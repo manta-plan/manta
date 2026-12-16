@@ -72,10 +72,13 @@ services:
     environment:
       <<: *env-images
       DATARECORD_SESSION_IMAGE: ${MANTA_IMAGE_PREFIX:?}/manta-datarecord-session:${IMAGE_TAG:?}
+      # Named in the X-Manta-Commit header, so an open tab can tell that it is out of date.
+      IMAGE_TAG: ${IMAGE_TAG:?}
 
   # One-shot on every deployment: embeds new and changed docs pages for the AI
   # chat, deletes removed ones, and skips the rest by their hash, then exits.
-  # The pages are the checkout's docs/ on the VM. Only started with the profile
+  # The pages are the checkout's docs/ on the VM, and the PyPSA user guide, which
+  # it downloads from docs.pypsa.org. Only started with the profile
   # `chat`, which scripts/deploy/vm-deploy.sh sets when the instance has
   # CHAT_ENABLED=true. It calls Vertex AI as the VM's service account, so it
   # needs no key. The local dev stack has no docs-ingest: the chat runs only on a VM.

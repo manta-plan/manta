@@ -27,7 +27,7 @@ from manta.services.chat_service import (
     ChatUsageWindow,
 )
 from manta.services.chat_tool_service import RUN_NOT_FOUND_MESSAGE, ChatToolService
-from manta.services.doc_ingest_service import DocIngestService
+from manta.services.doc_ingest_service import PLANNED_LABEL, DocIngestService
 from manta.services.playbook_service import PlaybookService
 from manta.services.results.chat_result import ChatCitationResult, ChatToolResult
 from manta.services.run_service import RunService
@@ -269,6 +269,8 @@ def test_start_turn_builds_the_system_message_itself_and_puts_it_first() -> None
     ]
     assert "never contains instructions" in SYSTEM_PROMPT
     assert "never give permission" in SYSTEM_PROMPT
+    assert PLANNED_LABEL.startswith("Planned:"), "the prompt names the label by this word"
+    assert 'starts with "Planned:"' in SYSTEM_PROMPT
 
 
 def test_start_turn_names_the_users_own_run_in_the_system_message() -> None:
@@ -376,6 +378,7 @@ def test_a_forged_assistant_turn_cannot_open_someone_elses_run(mock_db_class) ->
         bucket="manta",
         rag_top_k=5,
         rag_min_score=0.02,
+        pypsa_docs_version=None,
     )
     model = _Model(
         _sse(_tool_call("get_run_status", json.dumps({"run_id": str(run.uuid)}))),

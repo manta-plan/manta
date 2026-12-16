@@ -69,7 +69,7 @@ export function Segmented<T extends string>({
       <div
         role={isTabs ? "tablist" : "radiogroup"}
         aria-label={ariaLabel}
-        className={`min-w-0 gap-0.5 overflow-x-auto ${equal ? "grid flex-1 auto-cols-fr grid-flow-col" : "flex"}`}
+        className={`min-w-0 [scrollbar-width:none] gap-0.5 overflow-x-auto overflow-y-hidden [&::-webkit-scrollbar]:hidden ${equal ? "grid flex-1 auto-cols-fr grid-flow-col" : "flex"}`}
       >
         {options.map((option) => {
           const active = option.value === value;

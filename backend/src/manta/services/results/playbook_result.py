@@ -24,9 +24,16 @@ class PlaybookStepSummaryResult(BaseModel):
 
 
 class PlaybookSummaryResult(BaseModel):
+    id: str
+    """The stem of the playbook's filename in the library, e.g. `capacity-expansion`:
+    what a run is created with (see PlaybookRequest.id) and what RunResult.playbook
+    holds."""
+
     name: str
-    """The playbook's own name — what a run is created with (see
-    CreateRunRequest.playbook)."""
+    """The name of the playbook to show people, e.g. `Long-term planning`."""
+
+    description: str
+    """One sentence on what the playbook does. Empty when the playbook has none."""
 
     steps: list[PlaybookStepSummaryResult]
 
@@ -46,7 +53,14 @@ class PlaybookBlockResult(BaseModel):
 
 
 class GetPlaybookResult(BaseModel):
+    id: str
+    """The stem of the playbook's filename in the library (see PlaybookSummaryResult.id)."""
+
     name: str
+    """The name of the playbook to show people (see PlaybookSummaryResult.name)."""
+
+    description: str
+    """One sentence on what the playbook does. Empty when the playbook has none."""
 
     inputs: dict[str, InputSpec]
     """The inputs a run of this playbook takes, by name: the playbook's own, and those

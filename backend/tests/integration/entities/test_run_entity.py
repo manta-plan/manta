@@ -10,7 +10,7 @@ from sqlalchemy import Engine
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from manta.config.example_data_config import EXAMPLE_RUN, EXAMPLE_RUN_SNAPSHOT
+from manta.config.example_data_config import EXAMPLE_RUNS, example_run_snapshot
 from manta.entities import Project, Run, User
 
 
@@ -36,10 +36,10 @@ def test_a_run_has_either_a_flow_run_or_a_snapshot(
             Run(
                 project_id=project.id,
                 prefect_flow_run_id=uuid4() if flow_run else None,
-                playbook=EXAMPLE_RUN["playbook"],
+                playbook=EXAMPLE_RUNS[0]["playbook"],
                 inputs={},
                 settings={},
-                snapshot=EXAMPLE_RUN_SNAPSHOT if snapshot else None,
+                snapshot=example_run_snapshot(EXAMPLE_RUNS[0]) if snapshot else None,
             )
         )
         with nullcontext() if valid else pytest.raises(IntegrityError, match="xor_snapshot"):

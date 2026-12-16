@@ -16,9 +16,12 @@ from manta.config.chat_config import chat_auth_headers
 from manta.entities.doc_chunk import EMBEDDING_DIMENSIONS
 from manta.services import doc_ingest_service as doc_ingest_service_module
 from manta.services.doc_ingest_service import (
+    PLANNED_LABEL,
     DocIngestService,
+    DocPage,
     EmbeddingError,
     chunk_markdown,
+    manta_doc_pages,
 )
 
 BASE_URL = "http://models.test/v1"
@@ -130,6 +133,98 @@ def test_chunk_markdown_strips_front_matter_and_handles_a_page_without_headings(
     assert len(chunks) == 1
     assert chunks[0].heading_path == ""
     assert chunks[0].content == "Just text.\nSecond line."
+
+
+LICENCE_BELOW_FRONT_MATTER_PAGE = """---
+tags:
+  - Everyone
+---
+
+<!--
+SPDX-License-Identifier: CC-BY-4.0
+-->
+
+# T
+
+x
+"""
+
+
+def test_chunk_markdown_drops_the_licence_comment_below_front_matter() -> None:
+    chunks = chunk_markdown(LICENCE_BELOW_FRONT_MATTER_PAGE)
+
+    assert [chunk.content for chunk in chunks] == ["T\n\nx"], "the comment is no chunk"
+
+
+PLANNED_SECTION_PAGE = """# Deployment
+
+Manta runs on one virtual machine.
+
+## Kubernetes
+
+!!! warning "Planned"
+
+    This section describes work that is not built yet.
+
+Each run gets a pod.
+
+A second paragraph about pods.
+
+### What it requires
+
+A cluster.
+
+```markdown
+!!! warning "Planned"
+```
+
+## Scaling
+
+One machine today.
+"""
+
+
+def test_chunk_markdown_labels_every_chunk_of_a_planned_section_and_below_it() -> None:
+    chunks = chunk_markdown(PLANNED_SECTION_PAGE, max_chars=120)
+
+    planned = {
+        chunk.heading_path
+        for chunk in chunks
+        if chunk.content.startswith(f"{chunk.heading_path}\n\n{PLANNED_LABEL}\n\n")
+    }
+    kubernetes = [chunk for chunk in chunks if chunk.heading_path == "Deployment > Kubernetes"]
+    assert len(kubernetes) > 1, "the section is long enough to split"
+    assert planned == {
+        "Deployment > Kubernetes",
+        "Deployment > Kubernetes > What it requires",
+    }, "the label covers the section and its subheadings, and ends at the next section"
+    assert all(PLANNED_LABEL in chunk.content for chunk in kubernetes), "every piece has it"
+    assert all(
+        PLANNED_LABEL not in chunk.content
+        for chunk in chunks
+        if chunk.heading_path in ("Deployment", "Deployment > Scaling")
+    ), "text before and after the planned section has no label"
+
+
+def test_chunk_markdown_ignores_a_planned_warning_inside_a_code_block() -> None:
+    page = '# Docs\n\n```markdown\n!!! warning "Planned"\n```\n\n## Next\n\nBuilt.'
+
+    chunks = chunk_markdown(page)
+
+    assert all(PLANNED_LABEL not in chunk.content for chunk in chunks), "an example is no label"
+
+
+def test_chunk_markdown_labels_every_chunk_of_a_page_with_planned_status() -> None:
+    page = (
+        "---\nstatus: planned\ntags:\n  - Everyone\n---\n\n# Future\n\nIntro.\n\n## Part\n\nText."
+    )
+
+    chunks = chunk_markdown(page)
+
+    assert [chunk.content for chunk in chunks] == [
+        f"Future\n\n{PLANNED_LABEL}\n\nIntro.",
+        f"Future > Part\n\n{PLANNED_LABEL}\n\nText.",
+    ], "the front matter labels the whole page"
 
 
 def test_chunk_markdown_uses_a_headings_own_anchor() -> None:
@@ -265,7 +360,7 @@ def test_status_sorts_pages_by_how_they_compare_with_the_stored_chunks(tmp_path:
     for name in ("new.md", "edited.md", "same.md", "other-model.md"):
         (guide / name).write_text(f"# {name}\n\nText.\n", encoding="utf-8")
     db = MagicMock()
-    db.query.return_value.distinct.return_value = [
+    db.query.return_value.filter.return_value.distinct.return_value = [
         ("user-guide/edited.md", _sha256("# edited.md\n\nOld text.\n"), "bge-m3"),
         ("user-guide/same.md", _sha256("# same.md\n\nText.\n"), "bge-m3"),
         ("user-guide/other-model.md", _sha256("# other-model.md\n\nText.\n"), "old-model"),
@@ -291,7 +386,7 @@ def test_status_lists_a_page_of_overlapping_sections_once(tmp_path: Path) -> Non
     (tmp_path / "user-guide").mkdir()
     (tmp_path / "user-guide" / "runs.md").write_text("# Runs\n", encoding="utf-8")
     db = MagicMock()
-    db.query.return_value.distinct.return_value = []
+    db.query.return_value.filter.return_value.distinct.return_value = []
 
     # When
     status = DocIngestService(db, MagicMock(), BASE_URL, "bge-m3").status(
@@ -300,3 +395,45 @@ def test_status_lists_a_page_of_overlapping_sections_once(tmp_path: Path) -> Non
 
     # Then
     assert status.new == ["user-guide/runs.md"]
+
+
+def test_manta_doc_pages_address_each_page_by_its_path_and_hash_its_text(tmp_path: Path) -> None:
+    # Given
+    (tmp_path / "user-guide").mkdir()
+    (tmp_path / "user-guide" / "runs.md").write_text("# Runs\n", encoding="utf-8")
+
+    # When
+    pages = manta_doc_pages(tmp_path, ["user-guide"])
+
+    # Then
+    assert pages == [
+        DocPage(
+            doc_path="user-guide/runs.md",
+            markdown="# Runs\n",
+            url="user-guide/runs.md",
+            kind="user-guide",
+            content_hash=_sha256("# Runs\n"),
+        )
+    ], "the hash is of the text alone, so chunks stored before sources existed stay valid"
+
+
+def test_status_of_pages_compares_with_the_chunks_of_that_source_only() -> None:
+    # Given
+    db = MagicMock()
+    db.query.return_value.filter.return_value.distinct.return_value = [
+        ("user-guide/faq/", "old-hash", "bge-m3"),
+        ("user-guide/gone/", "hash", "bge-m3"),
+    ]
+    service = DocIngestService(db, MagicMock(), BASE_URL, "bge-m3")
+    page = DocPage(
+        "user-guide/faq/", "# FAQ\n", "https://docs.test/v1/faq/", "user-guide", "new-hash"
+    )
+
+    # When
+    status = service.status_of_pages("pypsa", [page])
+
+    # Then
+    assert status.changed == ["user-guide/faq/"]
+    assert status.removed == ["user-guide/gone/"]
+    criterion = db.query.return_value.filter.call_args.args[0]
+    assert criterion.right.value == "pypsa", "only the stored chunks of the source are read"

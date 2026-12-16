@@ -64,6 +64,37 @@ def chat_docs_sections() -> list[str]:
     return [s.strip() for s in sections.split(",") if s.strip()]
 
 
+def chat_pypsa_docs_version() -> str | None:
+    """The version of the PyPSA documentation the chat searches, as its site names
+    it, such as `v1.4.0`. It follows the PyPSA version that playbook-library locks,
+    and a unit test fails when the two differ. Set but empty means none: the chat
+    then has no PyPSA documentation."""
+    load_dotenv()
+    return os.environ.get("CHAT_PYPSA_DOCS_VERSION", "v1.4.0").strip() or None
+
+
+def chat_pypsa_docs_base_url() -> str:
+    load_dotenv()
+    return os.environ.get("CHAT_PYPSA_DOCS_BASE_URL", "https://docs.pypsa.org").rstrip("/")
+
+
+def chat_pypsa_docs_sections() -> list[str]:
+    """The paths of the PyPSA documentation that are indexed. The API reference and
+    the examples are left out by default: they are for people who write code with
+    PyPSA, and the chat explains its terms to people who do not."""
+    load_dotenv()
+    sections = os.environ.get("CHAT_PYPSA_DOCS_SECTIONS", "user-guide")
+    return [s.strip() for s in sections.split(",") if s.strip()]
+
+
+def chat_pypsa_docs_excluded() -> list[str]:
+    """Paths below `chat_pypsa_docs_sections` that are not indexed. Plotting is
+    left out by default, as it is about PyPSA's Python API only."""
+    load_dotenv()
+    excluded = os.environ.get("CHAT_PYPSA_DOCS_EXCLUDED", "user-guide/plotting")
+    return [s.strip() for s in excluded.split(",") if s.strip()]
+
+
 def chat_rag_top_k() -> int:
     load_dotenv()
     return int(os.environ.get("CHAT_RAG_TOP_K", "5"))

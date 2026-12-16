@@ -191,6 +191,19 @@ describe("validation", () => {
 });
 
 describe("buildSettings", () => {
+  it("keeps and validates a disabled group's settings when sending a run", () => {
+    const load_shedding = { marginal_cost: 42 };
+    const preparation = { add_load_shedding: false, load_shedding };
+    const dispatch = { preparation };
+    expect(validateStep(step("dispatch"), dispatch)).toEqual([]);
+    expect(buildSettings(playbook, { dispatch }).dispatch.preparation).toEqual(preparation);
+    expect(
+      validateStep(step("dispatch"), {
+        preparation: { ...preparation, load_shedding: { marginal_cost: 0 } },
+      }).map((error) => error.path),
+    ).toContain("preparation/load_shedding/marginal_cost");
+  });
+
   it("keeps the default settings as they are", () => {
     expect(buildSettings(playbook, getInitialSettings(playbook))).toEqual(
       playbook.default_settings,
@@ -321,6 +334,18 @@ describe("group labels", () => {
 });
 
 describe("collectGroups", () => {
+  it.each(["missing", "count"])("rejects a condition without a boolean sibling named %s", (key) => {
+    expect(() =>
+      collectGroups(
+        {
+          count: { type: "integer" },
+          options: { type: "object", properties: {}, "x-enabled-by": key },
+        },
+        {},
+      ),
+    ).toThrow(`needs a boolean sibling named ${key}`);
+  });
+
   const groupsOf = (name: string) => {
     const schema = step(name).configSchema!;
     return collectGroups(schema.properties ?? {}, schema.$defs ?? {});

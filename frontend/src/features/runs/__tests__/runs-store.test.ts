@@ -69,7 +69,7 @@ function run(uuid: string, status = "COMPLETED"): GetRunResponse {
   return {
     uuid,
     project_uuid: project,
-    playbook: playbook.name,
+    playbook: playbook.id,
     status,
     created_at: "2026-11-01T10:00:00Z",
     start_time: "2026-11-01T10:00:05Z",
@@ -110,7 +110,7 @@ function storeRevisions(scenario: string, revision: string): StoreRevisions {
 function newDraft(settings = defaultSettings, inputs: RunInputs = {}) {
   return useRunsStore.getState().createDraft({
     projectId: project,
-    playbook: playbook.name,
+    playbook: playbook.id,
     dataRecord,
     scenarioId: "scenario-a",
     scenarioLabel: "Scenario A",
@@ -385,7 +385,7 @@ describe("planDraft", () => {
 
     await useRunsStore.getState().planDraft(draft.id);
 
-    expect(playbooksApi.validatePlaybookConfig).toHaveBeenCalledWith(playbook.name, {
+    expect(playbooksApi.validatePlaybookConfig).toHaveBeenCalledWith(playbook.id, {
       inputs: { expansion_mode: "overnight" },
       settings: {},
     });
@@ -514,7 +514,7 @@ describe("planDraft", () => {
 
 describe("startDraft", () => {
   function ready() {
-    useRunsStore.setState({ playbookDetails: { [playbook.name]: playbook } });
+    useRunsStore.setState({ playbookDetails: { [playbook.id]: playbook } });
     vi.mocked(playbooksApi.validatePlaybookConfig).mockResolvedValue(validPlan);
     vi.mocked(runsApi.createRun).mockResolvedValue({
       uuid: "run-1",
@@ -535,12 +535,12 @@ describe("startDraft", () => {
     const uuid = await useRunsStore.getState().startDraft(draft.id);
 
     expect(uuid).toBe("run-1");
-    expect(playbooksApi.validatePlaybookConfig).toHaveBeenCalledWith(playbook.name, {
+    expect(playbooksApi.validatePlaybookConfig).toHaveBeenCalledWith(playbook.id, {
       inputs,
       settings: playbook.default_settings,
     });
     expect(runsApi.createRun).toHaveBeenCalledWith(project, {
-      playbook: playbook.name,
+      playbook: playbook.id,
       inputs,
       settings: playbook.default_settings,
       dataRecord,
@@ -686,7 +686,7 @@ describe("startDraft", () => {
       const [clusterStep, ...rest] = playbook.doc.steps;
       const steps = [{ ...clusterStep, with: { segments: "${{ inputs.segments }}" } }, ...rest];
       useRunsStore.setState({
-        playbookDetails: { [playbook.name]: { ...playbook, doc: { ...playbook.doc, steps } } },
+        playbookDetails: { [playbook.id]: { ...playbook, doc: { ...playbook.doc, steps } } },
       });
       vi.mocked(playbooksApi.validatePlaybookConfig).mockResolvedValue({
         ...validPlan,
@@ -837,7 +837,7 @@ describe("run details", () => {
 
     await useRunsStore.getState().resolveRunSettings("a");
 
-    expect(playbooksApi.validatePlaybookConfig).toHaveBeenCalledWith(playbook.name, {
+    expect(playbooksApi.validatePlaybookConfig).toHaveBeenCalledWith(playbook.id, {
       inputs: started.inputs,
       settings: started.settings,
     });
@@ -1024,7 +1024,7 @@ describe("stopRun", () => {
 describe("playbooks", () => {
   it("loads the list once", async () => {
     vi.mocked(playbooksApi.listPlaybooks).mockResolvedValue({
-      items: [{ name: "a", steps: [] }],
+      items: [{ id: "a", name: "A", description: "", steps: [] }],
       total: 1,
     });
 
@@ -1053,13 +1053,13 @@ describe("playbooks", () => {
     vi.mocked(playbooksApi.getPlaybook).mockResolvedValue(playbook);
 
     await Promise.all([
-      useRunsStore.getState().loadPlaybookDetail(playbook.name),
-      useRunsStore.getState().loadPlaybookDetail(playbook.name),
+      useRunsStore.getState().loadPlaybookDetail(playbook.id),
+      useRunsStore.getState().loadPlaybookDetail(playbook.id),
     ]);
-    await useRunsStore.getState().loadPlaybookDetail(playbook.name);
+    await useRunsStore.getState().loadPlaybookDetail(playbook.id);
 
     expect(playbooksApi.getPlaybook).toHaveBeenCalledTimes(1);
-    expect(useRunsStore.getState().playbookDetails[playbook.name]).toBe(playbook);
+    expect(useRunsStore.getState().playbookDetails[playbook.id]).toBe(playbook);
   });
 
   it.each([

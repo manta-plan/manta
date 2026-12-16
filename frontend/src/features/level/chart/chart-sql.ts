@@ -331,8 +331,8 @@ const vre = (handle: RecordHandle) =>
   `entity IN (SELECT label FROM ${handle.name("manta.attribute_summary")} WHERE dim = 'entity' AND attribute = 'p_max_pu' AND series_rows > 0)`;
 
 /**
- * Available generation (MW per snapshot): capacity × p_max_pu (1 where none
- * is stored), per carrier or in all. Optimised capacity in Inspect.
+ * Available generation (MW per snapshot): sign × capacity × p_max_pu (1 where
+ * none is stored), per carrier or in all. Optimised capacity in Inspect.
  */
 export function loadAvailable(
   context: QueryContext,
@@ -342,7 +342,7 @@ export function loadAvailable(
   return loadLists(
     context,
     [
-      `g AS (SELECT entity, carrier, ${cap} AS cap FROM members WHERE ctype = 'Generator'${options.vreOnly ? ` AND ${vre(context.handle)}` : ""})`,
+      `g AS (SELECT entity, carrier, sign * ${cap} AS cap FROM members WHERE ctype = 'Generator'${options.vreOnly ? ` AND ${vre(context.handle)}` : ""})`,
       `pu AS (${attributeValuesSql(context, "p_max_pu", "entity", "SELECT entity AS key, entity AS subject FROM g")})`,
     ],
     `SELECT ${options.byCarrier ? "g.carrier" : "'all'"} AS key, t.snapshot, sum(g.cap * coalesce(pu.value, 1)) AS v
@@ -352,11 +352,13 @@ export function loadAvailable(
   );
 }
 
-/** Rows of (entity, carrier, ctype, bus, snapshot, p) for the level's members of `ctypes` in the window (a run result's p). */
+/** Rows of (entity, carrier, ctype, bus, snapshot, p) for the level's members of `ctypes` in the window: a run result's p, times `sign` for one-ports. */
 function powerSql({ handle, scope }: QueryContext, ctypes: string[], extra = ""): string {
   return `
     SELECT m.entity, m.carrier, m.ctype, m.bus, p.snapshot,
-           CASE WHEN m.ctype IN ('Line', 'Transformer') THEN abs(p.value) ELSE p.value END AS p
+           CASE WHEN m.ctype IN ('Line', 'Transformer') THEN abs(p.value)
+                WHEN m.ctype IN ('Generator', 'StorageUnit', 'Store', 'Load') THEN m.sign * p.value
+                ELSE p.value END AS p
     FROM ${handle.name("attributes.p")} p
     JOIN members m ON m.entity = p.connection.entity
     WHERE m.ctype IN (${ctypes.map(sqlString).join(", ")}) AND p.connection.port = 0 AND ${spanCondition("p.snapshot", scope.period, scope.timeWindow)}${extra}`;
@@ -407,6 +409,26 @@ export async function loadMeanPrice(context: QueryContext): Promise<(number | nu
     `SELECT 'price' AS key, snapshot, avg(value) AS v FROM vals GROUP BY snapshot`,
   );
   return lists.get("price") ?? null;
+}
+
+/** The bus series of load shed, which a result declares only where its dispatch sheds load. */
+const P_SHED = "p_shed";
+
+/** What load shed is called where it stands beside supply. */
+export const SHED = "Load shedding";
+
+/** Load shed (MW per snapshot) summed over the level's buses; null where the result declares none. */
+export async function loadShed(context: QueryContext): Promise<(number | null)[] | null> {
+  if (!(await context.handle.declaredAttributes()).has(P_SHED)) return null;
+  const lists = await loadLists(
+    context,
+    [
+      `vals AS (${attributeValuesSql(context, P_SHED, "bus", `SELECT bus AS key, bus AS subject FROM (${levelBusesSql(context, false)})`)})`,
+    ],
+    `SELECT 'shed' AS key, snapshot, sum(value) AS v FROM vals GROUP BY snapshot`,
+    true,
+  );
+  return lists.get("shed") ?? null;
 }
 
 // ------------------------------------------------------------ Statistics: bars
@@ -490,7 +512,8 @@ export async function loadLines(
  * snapshot weighted by the hours it stands for), per category and carrier.
  * Categories: the component type, the bus, or the bus and type. Lines are
  * left out per bus; loads always; stores and lines from output. A link
- * counts at bus0, with what it delivers at its output.
+ * counts at bus0, with what it delivers at its output. Output adds the load
+ * shed at the level's buses, where the result stores it, as its own carrier.
  */
 export async function loadOptimisedMix(
   context: QueryContext,
@@ -508,13 +531,28 @@ export async function loadOptimisedMix(
         WHERE m.ctype <> 'Load' AND m.capacity IS NOT NULL ${by === "ctype" ? "" : "AND m.ctype NOT IN ('Line', 'Transformer')"}${busFilter}
         GROUP BY ALL HAVING sum(coalesce(m.capacity_opt, m.capacity)) > ${NEGLIGIBLE}`
       : `
-        SELECT ${category} AS category, m.carrier, sum(greatest(CASE WHEN p.connection.port > 0 THEN -p.value ELSE p.value END, 0) * coalesce(w.value, 1))::DOUBLE AS value
+        SELECT ${category} AS category, m.carrier, sum(greatest(CASE WHEN m.ctype = 'Link' THEN -p.value ELSE m.sign * p.value END, 0) * coalesce(w.value, 1))::DOUBLE AS value
         FROM ${context.handle.name("attributes.p")} p
         JOIN members m ON m.entity = p.connection.entity
         LEFT JOIN ${context.handle.name("attributes.snapshot_weighting_generators")} w ON w.snapshot = p.snapshot
         WHERE ((m.ctype IN ('Generator', 'StorageUnit') AND p.connection.port = 0) OR (m.ctype = 'Link' AND p.connection.port > 0))
           AND ${spanCondition("p.snapshot", context.scope.period, context.scope.timeWindow)}${busFilter}
-        GROUP BY ALL HAVING sum(greatest(CASE WHEN p.connection.port > 0 THEN -p.value ELSE p.value END, 0) * coalesce(w.value, 1)) > ${NEGLIGIBLE}`;
-  const rows = await loadRows<CategoryValue>(context, body);
+        GROUP BY ALL HAVING sum(greatest(CASE WHEN m.ctype = 'Link' THEN -p.value ELSE m.sign * p.value END, 0) * coalesce(w.value, 1)) > ${NEGLIGIBLE}`;
+  const shedCategory = {
+    ctype: sqlString(SHED),
+    bus: "s.bus",
+    "bus-ctype": `s.bus || ' · ' || ${sqlString(SHED)}`,
+  }[by];
+  const shed =
+    what === "output" && (await context.handle.declaredAttributes()).has(P_SHED)
+      ? `
+        UNION ALL
+        SELECT ${shedCategory} AS category, ${sqlString(SHED)} AS carrier, sum(s.value * coalesce(w.value, 1))::DOUBLE AS value
+        FROM ${context.handle.name(`attributes.${sqlName(P_SHED)}`)} s
+        LEFT JOIN ${context.handle.name("attributes.snapshot_weighting_generators")} w ON w.snapshot = s.snapshot
+        WHERE s.bus IN (${levelBusesSql(context, false)}) AND ${spanCondition("s.snapshot", context.scope.period, context.scope.timeWindow)}
+        GROUP BY ALL HAVING sum(s.value * coalesce(w.value, 1)) > ${NEGLIGIBLE}`
+      : "";
+  const rows = await loadRows<CategoryValue>(context, body + shed);
   return rows.map((row) => ({ ...row, value: Number(row.value) }));
 }

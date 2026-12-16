@@ -25,8 +25,13 @@ from fastapi import Depends, HTTPException
 from playbook.playbooks import BlockStepDoc, PlaybookDoc, PlaybookStepDoc
 from pydantic import AfterValidator, BaseModel, Field, ValidationError
 
-from manta.config.chat_config import chat_rag_min_score, chat_rag_top_k
+from manta.config.chat_config import (
+    chat_pypsa_docs_version,
+    chat_rag_min_score,
+    chat_rag_top_k,
+)
 from manta.config.s3_config import s3_bucket_name
+from manta.entities.doc_chunk import MANTA_SOURCE, PYPSA_SOURCE
 from manta.services.datarecord_store_service import DatarecordStoreService
 from manta.services.doc_ingest_service import DocIngestService
 from manta.services.playbook_service import PlaybookService
@@ -121,7 +126,9 @@ class _NoArguments(BaseModel):
 
 
 class _ConfigSchemaArguments(BaseModel):
-    playbook: str = Field(description="The playbook's name, e.g. the `playbook` of a run.")
+    playbook: str = Field(
+        description="The playbook's id, e.g. `capacity-expansion` or the `playbook` of a run."
+    )
     step: str | None = Field(
         default=None,
         description="A step of the playbook, to get the settings of that step.",
@@ -227,7 +234,9 @@ def _playbook_overview(playbook: GetPlaybookResult) -> dict:
     """What tells one playbook from another: what each input means and what each
     top-level step runs."""
     return {
-        "playbook": playbook.name,
+        "playbook": playbook.id,
+        "name": playbook.name,
+        "description": playbook.description,
         "inputs": {name: spec.description for name, spec in playbook.inputs.items()},
         "steps": [_step_overview(step, playbook) for step in playbook.doc.steps],
     }
@@ -271,6 +280,7 @@ class ChatToolService:
         bucket: str = Depends(s3_bucket_name),
         rag_top_k: int = Depends(chat_rag_top_k),
         rag_min_score: float = Depends(chat_rag_min_score),
+        pypsa_docs_version: str | None = Depends(chat_pypsa_docs_version),
     ) -> None:
         self.run_service = run_service
         self.playbook_service = playbook_service
@@ -304,6 +314,7 @@ class ChatToolService:
                 # Public documentation, which shows example paths and dev defaults.
                 redact=False,
             ),
+            *self._pypsa_docs_tools(pypsa_docs_version),
             ChatTool(
                 name="list_my_runs",
                 label="Listing your runs",
@@ -640,11 +651,11 @@ class ChatToolService:
         return reference.label if reference is not None else run.scenario
 
     def _list_playbooks(self, call: _ToolCall) -> _ToolOutput:
-        names = [item.name for item in self.playbook_service.list_playbooks().items]
+        ids = [item.id for item in self.playbook_service.list_playbooks().items]
         return _ToolOutput(
             {
                 "playbooks": [
-                    _playbook_overview(self.playbook_service.get_playbook(name)) for name in names
+                    _playbook_overview(self.playbook_service.get_playbook(id_)) for id_ in ids
                 ],
                 "note": "Call get_config_schema for an input's options or a step's settings.",
             }
@@ -657,13 +668,19 @@ class ChatToolService:
         except HTTPException as error:
             if error.status_code != 404:
                 raise
-            names = ", ".join(item.name for item in self.playbook_service.list_playbooks().items)
-            raise _ToolFailedError(f"Playbook not found. The playbooks are: {names}.") from None
+            ids = ", ".join(
+                f"{item.id} ({item.name})" for item in self.playbook_service.list_playbooks().items
+            )
+            raise _ToolFailedError(
+                f"Playbook {arguments.playbook!r} not found. The playbook ids are: {ids}."
+            ) from None
 
         if arguments.step is None:
             return _ToolOutput(
                 {
-                    "playbook": playbook.name,
+                    "playbook": playbook.id,
+                    "name": playbook.name,
+                    "description": playbook.description,
                     "inputs": {
                         name: spec.model_dump(mode="json", exclude_none=True)
                         for name, spec in playbook.inputs.items()
@@ -686,7 +703,7 @@ class ChatToolService:
         block = playbook.blocks[step.block]
         return _ToolOutput(
             {
-                "playbook": playbook.name,
+                "playbook": playbook.id,
                 "step": step.id,
                 "block": step.block,
                 "summary": block.summary,
@@ -696,16 +713,53 @@ class ChatToolService:
             }
         )
 
+    def _pypsa_docs_tools(self, version: str | None) -> list[ChatTool]:
+        """The search of the PyPSA documentation, or no tool when the instance
+        indexes no version of it."""
+        if version is None:
+            return []
+        return [
+            ChatTool(
+                name="search_pypsa_docs",
+                label="Searching the PyPSA documentation",
+                description=(
+                    f"Searches the documentation of PyPSA {version.removeprefix('v')}, the "
+                    "modelling framework Manta's runs use, and returns numbered passages. "
+                    "Use it to explain a PyPSA term that appears in a setting, a result or "
+                    "a log: an attribute such as 'p_nom_opt' or 'marginal_cost', a "
+                    "component such as 'Link' or 'StorageUnit', or a term of the "
+                    "optimisation such as 'unit commitment'. Search for the term itself. "
+                    "It knows nothing about Manta."
+                ),
+                arguments=_SearchDocsArguments,
+                max_chars=12_000,
+                failure_message="PyPSA docs search unavailable",
+                handler=self._search_pypsa_docs,
+                redact=False,
+            )
+        ]
+
     def _search_docs(self, call: _ToolCall) -> _ToolOutput:
+        return self._search(call, MANTA_SOURCE, title_prefix="", name="documentation")
+
+    def _search_pypsa_docs(self, call: _ToolCall) -> _ToolOutput:
+        return self._search(call, PYPSA_SOURCE, title_prefix="PyPSA: ", name="PyPSA documentation")
+
+    def _search(self, call: _ToolCall, source: str, title_prefix: str, name: str) -> _ToolOutput:
+        """The passages of one source that match the query, each with its citation.
+        `title_prefix` goes before the page title of every citation, so the user
+        sees whose documentation a source is from."""
         arguments = call.arguments
-        hits = self.doc_ingest_service.search(arguments.query, top_k=arguments.k or self.rag_top_k)
+        hits = self.doc_ingest_service.search(
+            arguments.query, top_k=arguments.k or self.rag_top_k, source=source
+        )
         passages: list[dict] = []
         citations: list[ChatCitationResult] = []
         room = call.max_chars - _MIN_OUTPUT_CHARS
         # Vector search always returns its nearest chunks, however far away they
         # are, so an off-topic question still has hits. Those score too low.
         for hit in [hit for hit in hits if hit.score >= self.rag_min_score]:
-            citation = self._citation(call.citation_offset + len(citations) + 1, hit)
+            citation = self._citation(call.citation_offset + len(citations) + 1, hit, title_prefix)
             passage = {**citation.model_dump(), "content": hit.content}
             room -= len(_dump(passage)) + 2
             if room < 0:
@@ -718,16 +772,14 @@ class ChatToolService:
             passages.append(passage)
             citations.append(citation)
         if not passages:
-            return _ToolOutput(
-                {"passages": [], "note": "The documentation has nothing on this. Say so."}
-            )
+            return _ToolOutput({"passages": [], "note": f"The {name} has nothing on this. Say so."})
         return _ToolOutput({"passages": passages}, citations)
 
-    def _citation(self, index: int, hit: DocSearchHit) -> ChatCitationResult:
+    def _citation(self, index: int, hit: DocSearchHit, title_prefix: str) -> ChatCitationResult:
         return ChatCitationResult(
             index=index,
             # The page's own title is the outermost heading of every chunk on it.
-            title=hit.heading_path.split(" > ")[0] or hit.doc_path,
+            title=title_prefix + (hit.heading_path.split(" > ")[0] or hit.doc_path),
             heading_path=hit.heading_path,
             url=hit.url,
         )

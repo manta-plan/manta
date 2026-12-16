@@ -27,7 +27,7 @@ class Run(Base):
     """The run's flow run in this deployment's Prefect. None for a run with a snapshot."""
     # TODO(post-MVP): once ephemeral playbooks are introduced, replace this column
     # with a separate playbooks table holding all of a playbook's data, referenced
-    # from here. A bare library playbook name is fine for the MVP.
+    # from here. A bare library playbook id, the stem of its filename, is fine for the MVP.
     playbook: Mapped[str]
     inputs: Mapped[dict] = mapped_column(JSONB)
     """The input values the run was created with, as the caller sent them."""
@@ -39,5 +39,5 @@ class Run(Base):
     snapshot."""
     snapshot: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
     """A finished run this deployment's Prefect never had, served as recorded: its store,
-    the revision it started from, status, steps and logs (see EXAMPLE_RUN_SNAPSHOT).
+    the revision it started from, status, steps and logs (see example_run_snapshot).
     None for a run in Prefect."""

@@ -630,7 +630,7 @@ function entityTiles(ctx: TileContext): (TileSpec | null)[] {
                 : ctype === "Store" || ctype === "StorageUnit"
                   ? flow.out
                   : flow.both_ways;
-          const capacity = e?.capacity_opt ?? e?.capacity ?? 0;
+          const capacity = Math.abs(e?.sign ?? 1) * (e?.capacity_opt ?? e?.capacity ?? 0);
           const hours = results.hours.span_hours;
           const factor =
             energy !== null && capacity > 0 && hours > 0 && ctype !== "Store"

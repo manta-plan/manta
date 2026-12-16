@@ -13,6 +13,7 @@ import {
   loadBusCarriers,
   loadCountries,
   queryTableInfo,
+  queryWeight,
   reproducingSql,
 } from "./record-result-source";
 import { BUILT_IN_QUERIES } from "./result-queries";
@@ -35,7 +36,9 @@ function errorMessage(error: unknown) {
 /**
  * Something read from one result's registration, cached for good under the
  * result's revision of the loaded record. `args` says which; null for either
- * skips. With `keepPrevious`, the last key's data stays while the next loads.
+ * skips. With `keepPrevious`, the last key's data stays while the next loads. The answer is also
+ * kept in the browser for the next visit (see persisted-results.ts) unless `isPersisted` is false:
+ * for what is not just the result's data, such as a read that reports how long it took.
  */
 export function useResultRead<T>(
   name: string,
@@ -43,7 +46,8 @@ export function useResultRead<T>(
   args: readonly unknown[] | null,
   read: (handle: RecordHandle) => Promise<T>,
   keepPrevious = false,
-  isQueued = false,
+  queueWeight: number | null = null,
+  isPersisted = true,
 ) {
   const recordHandle = useProjectStore((s) => s.record?.handle ?? null);
   const handle = recordHandle && result ? recordHandle.withRevision(result.revision) : null;
@@ -53,7 +57,8 @@ export function useResultRead<T>(
     args,
     read,
     { revalidateIfStale: false, keepPreviousData: keepPrevious },
-    isQueued,
+    queueWeight,
+    isPersisted,
   );
 }
 
@@ -180,7 +185,7 @@ export function useResultQuery(query: CustomQuery | null, resultId: string | nul
     args,
     (handle) => resultSource.runQuery(handle, request!),
     true,
-    true,
+    request ? queryWeight(request) : null,
   );
   return useMemo((): QueryState => {
     // This request's failure comes first: `data` may be the previous query's, kept while this one loaded.

@@ -59,6 +59,12 @@ CHAT_EMBED_MODEL
 # vertex on Vertex AI, which serves gemini-embedding-2 through its own call
 # and not through the OpenAI-compatible one.
 CHAT_EMBED_API
+# The PyPSA documentation the docs ingest downloads; see docker/README.md,
+# under "Chat docs index". Unset, each takes its default there.
+CHAT_PYPSA_DOCS_VERSION
+CHAT_PYPSA_DOCS_SECTIONS
+CHAT_PYPSA_DOCS_EXCLUDED
+CHAT_PYPSA_DOCS_BASE_URL
 # The basemap keys, which the map sends with its basemap requests. CARTO and
 # Esri restrict them to *.manta-plan.org by referrer. Unset, the map uses the
 # anonymous basemaps. The Esri key expires a year after it is made.
