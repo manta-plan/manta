@@ -98,7 +98,7 @@ export function LevelPage({
 // ------------------------------------------------------------ Page head
 
 function PageHead() {
-  const { result } = useLevelPage();
+  const { stage, result } = useLevelPage();
   return (
     <header className="border-surface-700 bg-surface-800 flex shrink-0 flex-col gap-1.5 border-b px-4 pt-2.5 pb-3">
       <Breadcrumb />
@@ -108,7 +108,7 @@ function PageHead() {
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <div className="flex min-w-0 flex-[1_1_20rem] items-center gap-3">
           <Title />
-          <CountPill />
+          {(stage === "build" || result) && <CountPill />}
           <SourceNote />
           {result && <AggregationMark result={result.id} labelled />}
         </div>

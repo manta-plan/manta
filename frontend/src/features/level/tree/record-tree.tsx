@@ -243,7 +243,9 @@ function orNone(id: string, children: TreeNode[]): TreeNode[] {
 }
 
 export function RecordTree() {
-  const { periods, period } = usePeriods();
+  const { periods, period, awaitingRun } = usePeriods();
+  if (awaitingRun)
+    return <div className="text-surface-400 px-3 py-2 text-[12px]">No run selected</div>;
   if (periods.length > 0 && period === null) return <ShownScenarioNote />;
   return <PeriodTree period={period} />;
 }

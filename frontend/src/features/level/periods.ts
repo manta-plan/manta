@@ -72,6 +72,7 @@ export function usePeriods(): {
   periods: PeriodOption[];
   period: string | null;
   span: PeriodSpan | null;
+  awaitingRun: boolean;
   isLoading: boolean;
   error: string | null;
 } {
@@ -93,6 +94,7 @@ export function usePeriods(): {
     periods,
     period: shown,
     span,
+    awaitingRun: mode === "unselected" && handle !== null,
     isLoading: data.status === "loading",
     error: data.status === "error" ? data.error : null,
   };

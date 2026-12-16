@@ -2,12 +2,16 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { RecordHandle } from "../../project/lib/record-server/handle";
+import * as recordData from "../../project/lib/record-data";
 import { NO_PERIOD } from "../level-sql";
 import { useLevelStore } from "../level-store";
 import { loadPeriods, selectedSpan } from "../periods";
 import { seasonWindow } from "../seasons";
+import { RecordTree } from "../tree/record-tree";
 
 const WINTER = [11, 0, 1];
 
@@ -102,6 +106,45 @@ describe("investment period selection", () => {
     const handle = recordWithPeriods();
     vi.mocked(handle.serverQuery).mockRejectedValueOnce(new Error("Could not read dispatch"));
     await expect(loadPeriods(handle, "result")).rejects.toThrow("Could not read dispatch");
+  });
+});
+
+describe("record tree without investment periods", () => {
+  function renderTree(tab: "build" | "inspect", isResult: boolean, periods: string[] | null) {
+    const handle = new RecordHandle("project", "store", "revision", new Map());
+    vi.stubGlobal("location", { pathname: `/project/p1/${tab}`, search: "" });
+    vi.spyOn(recordData, "useShownHandle").mockReturnValue({ handle, isResult });
+    const read = vi.spyOn(recordData, "useShownData").mockReturnValue({
+      status: "loading",
+      refreshing: false,
+    });
+    if (periods)
+      read.mockReturnValueOnce({
+        status: "ready",
+        data: periods.map((period) => ({ period })),
+        refreshing: false,
+      });
+    try {
+      const html = renderToStaticMarkup(createElement(RecordTree));
+      return { html, reads: read.mock.calls.map(([name, args]) => [name, args]) };
+    } finally {
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    }
+  }
+
+  it.each(["loading", "ready"])("hides the input tree before selecting a run (%s)", (status) => {
+    const { html, reads } = renderTree("inspect", false, status === "ready" ? [] : null);
+    expect(html).not.toContain("Opening the record");
+    expect(html).toContain("No run selected");
+    expect(reads).toEqual([["level-periods", ["unselected", "revision"]]]);
+  });
+
+  it.each(["build", "inspect"] as const)("reads the active single window in %s", (tab) => {
+    const { html, reads } = renderTree(tab, tab === "inspect", [NO_PERIOD]);
+    expect(html).not.toContain("No run selected");
+    expect(reads).toContainEqual(["tree-counts", [NO_PERIOD]]);
+    expect(reads).toContainEqual(["tree-locations", [NO_PERIOD]]);
   });
 });
 
