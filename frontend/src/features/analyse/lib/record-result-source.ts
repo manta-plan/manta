@@ -61,7 +61,7 @@ function snapshotHasPeriods(handle: RecordHandle): Promise<boolean> {
   if (known !== undefined) return known;
   const shape = handle
     .serverQuery<{ periods: boolean }>(
-      compileQuerySql(hasPeriodsSql("dimensions.snapshot"), handle.prefix),
+      compileQuerySql(hasPeriodsSql("dimensions.snapshot"), handle.prefix, new Set()),
     )
     .then(([row]) => row === undefined || row.periods);
   periodShapes.set(key, shape);
@@ -80,7 +80,7 @@ async function compileResultSql(
     snapshotHasPeriods(handle),
     handle.declaredAttributes(),
   ]);
-  return compileQuerySql(sql, handle.prefix, BUILT_IN_QUERIES, hasPeriods, roles, declared);
+  return compileQuerySql(sql, handle.prefix, declared, hasPeriods, roles);
 }
 
 /** Rows of `sql` (plain record names; computed tables by name) for one result. */

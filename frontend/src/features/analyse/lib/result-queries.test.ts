@@ -55,10 +55,10 @@ describe("built-in queries", () => {
   it.each(BUILT_IN_QUERIES.map((query) => [query.name, query]))(
     "%s reads no snapshot period for a record without investment periods",
     (_name, query) => {
-      const without = compileQuerySql(`SELECT * FROM ${query.name}`, "rec", undefined, false);
+      const without = compileQuerySql(`SELECT * FROM ${query.name}`, "rec", new Set(), false);
       expect(without).not.toMatch(/snapshot\.period/);
       expect(without).not.toContain("@");
-      const withPeriods = compileQuerySql(`SELECT * FROM ${query.name}`, "rec", undefined, true);
+      const withPeriods = compileQuerySql(`SELECT * FROM ${query.name}`, "rec", new Set(), true);
       expect(withPeriods).not.toContain("@");
     },
   );
@@ -82,20 +82,20 @@ describe("built-in queries", () => {
   });
 
   it("counts every active entity in the one empty period when there are no periods", () => {
-    const sql = compileQuerySql("SELECT * FROM capacity", "rec", undefined, false);
+    const sql = compileQuerySql("SELECT * FROM capacity", "rec", new Set(), false);
     expect(sql).toContain("y.period IS NULL");
     expect(sql).toContain("SELECT DISTINCT NULL::DOUBLE AS period FROM");
   });
 
   it.each(["capacity_factor", "merit_order"])("%s leaves the shedding carrier out", (name) => {
-    const sql = compileQuerySql(`SELECT * FROM ${name}`, "rec", undefined, false);
+    const sql = compileQuerySql(`SELECT * FROM ${name}`, "rec", new Set(), false);
     expect(sql, "these read generators only").toContain("carrier IS DISTINCT FROM 'load'");
   });
 
   it.each(["capacity", "shedding_balance", "carrier_costs", "component_costs"])(
     "%s leaves out the shedding generators, not other components of their carrier",
     (name) => {
-      const sql = compileQuerySql(`SELECT * FROM ${name}`, "rec", undefined, false);
+      const sql = compileQuerySql(`SELECT * FROM ${name}`, "rec", new Set(), false);
       expect(sql, "only a generator stands for load shedding").toContain(
         "NOT (e.ctype = 'Generator' AND e.carrier IS NOT DISTINCT FROM 'load')",
       );
@@ -205,14 +205,10 @@ describe("built-in queries", () => {
 
 describe("load shed", () => {
   const compile = (name: string, declared: string[], hasPeriods = true) =>
-    compileQuerySql(
-      `SELECT * FROM ${name}`,
-      "rec",
-      undefined,
-      hasPeriods,
-      { variable: [], shedding: "VOLL" },
-      new Set(declared),
-    );
+    compileQuerySql(`SELECT * FROM ${name}`, "rec", new Set(declared), hasPeriods, {
+      variable: [],
+      shedding: "VOLL",
+    });
 
   it.each(["unserved_energy", "unserved_share", "shedding_balance"])(
     "%s adds p_shed, where the result declares it, to the shedding generators' output",

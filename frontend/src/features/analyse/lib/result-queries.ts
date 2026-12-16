@@ -1615,15 +1615,15 @@ function referencedQueries(sql: string, queries: ResultQuery[]): ResultQuery[] {
 /**
  * The SQL ready to run for one result: computed tables it reads by name
  * become CTEs before it, and every record view is qualified with the
- * result's prefix. (Computed tables read only the record, never each other.)
+ * result's prefix. `declared` names the attributes the result has; an optional
+ * one it lacks reads no rows. (Computed tables read only the record, never each other.)
  */
 export function compileQuerySql(
   sql: string,
   prefix: string,
-  queries: ResultQuery[] = BUILT_IN_QUERIES,
+  declared: ReadonlySet<string>,
   hasPeriods = true,
   roles: CarrierRoles = DEFAULT_CARRIER_ROLES,
-  declared: ReadonlySet<string> = new Set(),
 ): string {
   const resolve = (text: string) =>
     resolveCarrierRoles(
@@ -1631,7 +1631,7 @@ export function compileQuerySql(
       roles,
     );
   const body = sql.trim().replace(/;\s*$/, "");
-  const used = referencedQueries(body, queries);
+  const used = referencedQueries(body, BUILT_IN_QUERIES);
   if (used.length === 0) return resolve(body);
   // Inlined, not materialised, so an element's filters reach into each table.
   const ctes = used.map(
