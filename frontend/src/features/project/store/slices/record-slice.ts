@@ -18,30 +18,34 @@ import {
   withNewRevisions,
 } from "../../lib/record-server/record-info";
 import { RecordHandle } from "../../lib/record-server/handle";
+import { getIn } from "../../../../utils/jsonObject";
 import { likelyDashboardResult } from "../../../analyse/lib/initial-result";
 import { initialScenario, revisionId, writeScenarioToUrl } from "../../lib/record-scenarios";
-import type { RecordInfo } from "../../lib/record-server/types";
+import type { RecordInfo, Revision } from "../../lib/record-server/types";
 import { type ProjectStoreGet, type ProjectStoreSet, type LoadedRecord } from "../types";
 
 type ScenarioParts = Omit<LoadedRecord, "info" | "scenarioChanges">;
 
-// The record's info with `name` registered in the session: a revision other than
-// the default scenario is registered when first shown.
-async function withRevisionOpen(
+async function openRevision(
   recordHandle: RecordHandle,
   info: RecordInfo,
   name: string | null,
-): Promise<RecordInfo> {
+): Promise<Revision> {
   const revision = info.revisions.find((item) => item.name === name);
-  if (!revision || revision.open) return info;
-  await recordHandle.withRevision(revision.id).register();
-  return withOpen(info, revision.name);
+  if (!revision) throw new Error(`The record has no revision ${name} to show.`);
+  if (revision.open) return revision;
+  const { manifest } = await recordHandle.withRevision(revision.id).register();
+  if (revision.kind !== "result") return { ...revision, open: true };
+  const results = getIn(manifest, ["files", "attributes"]);
+  if (!Array.isArray(results) || !results.every((attribute) => typeof attribute === "string"))
+    throw new Error(`The result manifest for ${revision.name} has no valid attribute list.`);
+  return { ...revision, open: true, results };
 }
 
-function withOpen(info: RecordInfo, name: string): RecordInfo {
+function withOpen(info: RecordInfo, opened: Revision): RecordInfo {
   return {
     ...info,
-    revisions: info.revisions.map((item) => (item.name === name ? { ...item, open: true } : item)),
+    revisions: info.revisions.map((item) => (item.name === opened.name ? opened : item)),
   };
 }
 
@@ -111,7 +115,7 @@ async function fetchRecord(
     signal,
   );
   const scenario = initialScenario(opened, likelyDashboardResult(opened, window.location.pathname));
-  const info = await withRevisionOpen(recordHandle, opened, scenario);
+  const info = withOpen(opened, await openRevision(recordHandle, opened, scenario));
   const parts = await fetchScenario(recordHandle, info, scenario);
   const scenarioChanges = await getScenarioChanges(parts.handle, changedScenarios(info));
   return { info, scenarioChanges, ...parts };
@@ -227,17 +231,17 @@ export function createRecordSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
       const reads = record.handle.withSignal(
         loadSignal ? AbortSignal.any([loadSignal, signal]) : signal,
       );
-      withRevisionOpen(reads, record.info, name)
-        .then(async (info) => {
+      openRevision(reads, record.info, name)
+        .then(async (opened) => {
           signal.throwIfAborted();
-          const parts = await fetchScenario(reads, info, name);
+          const parts = await fetchScenario(reads, record.info, name);
           signal.throwIfAborted();
           const latest = get().record!;
           if (revisionId(latest.info, name) !== parts.handle.revision) {
             get().showScenario(name, { reload: true });
             return;
           }
-          const shown = withOpen(latest.info, name);
+          const shown = withOpen(latest.info, opened);
           writeScenarioToUrl(shown, name);
           const handle = record.handle.withRevision(parts.handle.revision);
           set({
