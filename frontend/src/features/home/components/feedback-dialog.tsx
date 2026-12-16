@@ -400,7 +400,7 @@ function ZoomPanImage({ src, alt }: { src: string; alt: string }) {
 }
 
 /** Plain header icon button + dialog, for page headers outside the project toolbar. */
-export function FeedbackButton() {
+export function FeedbackButton({ tourId }: { tourId?: string }) {
   const [open, setOpen] = useState(false);
   return (
     <FeedbackDialog
@@ -412,6 +412,7 @@ export function FeedbackButton() {
           className="text-surface-300 hover:bg-surface-700 hover:text-surface-50 flex h-7 w-7 items-center justify-center rounded transition-colors"
           aria-label="Send feedback"
           title="Send feedback"
+          data-tour={tourId}
         >
           <LuMessageSquareText size={15} />
         </button>
