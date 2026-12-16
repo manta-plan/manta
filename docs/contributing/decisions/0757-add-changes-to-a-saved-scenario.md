@@ -95,7 +95,9 @@ Each such draft is a save of its own, so each one either moves the reference or 
 A 409 makes the frontend show that the project changed while saving and tell the user to reload.
 
 A commit whose connection failed may have succeeded.
-The frontend then lists the references. When the scenario's reference moved past the revision it held, it treats the save as done.
+The frontend then lists the references.
+When the scenario's reference moved past the revision it held, the commit may have landed, or another tab may have moved the reference, and nothing tells the two apart.
+The draft stays, and the failure tells the user that the scenario may already hold the changes, to reload the page, and to delete the draft or save it again after looking.
 In every other failure the scenario is as it was, so the draft stays with the failure shown on it.
 
 **After the save.**
