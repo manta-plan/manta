@@ -358,14 +358,16 @@ describe("AiChatPanel", () => {
   ])("is disabled and says so when %s", (_case, disabledStatus) => {
     const html = render({ availability: "disabled", status: disabledStatus, draft: "Hello" });
 
-    expect(html).toContain("Chat isn&#x27;t enabled in this deployment.");
+    expect(html).toContain(
+      "Rai, the AI assistant, isn&#x27;t available in this deployment yet. Once it is, you can ask it about Manta and your runs here.",
+    );
     expect(html).not.toContain("Coming soon");
     expect(html).not.toContain("Manta&#x27;s AI assistant");
     expect(html).not.toContain("Running on");
     expect(html.match(textarea)?.[0]).toContain('disabled=""');
     expect(html.match(sendButton)?.[0]).toContain('disabled=""');
     expect(html.match(sendButton)?.[0]).toContain(
-      'title="Chat isn&#x27;t enabled in this deployment"',
+      'title="The AI assistant isn&#x27;t available in this deployment"',
     );
     expect(html).not.toContain("questions left today");
   });
@@ -375,7 +377,7 @@ describe("AiChatPanel", () => {
 
     expect(html).toContain("Rai is typing…");
     expect(html).not.toContain("Manta&#x27;s AI assistant");
-    expect(html).not.toContain("Chat isn&#x27;t enabled");
+    expect(html).not.toContain("isn&#x27;t available in this deployment");
     expect(html.match(sendButton)?.[0]).toContain('disabled=""');
   });
 

@@ -24,7 +24,14 @@ import {
   loadMatches,
   loadPeriodOptions,
 } from "../scenarios/change-sql";
-import { filterWords, listWords, opWords, periodWords, plural } from "../scenarios/change-wording";
+import {
+  filterWords,
+  listWords,
+  opWords,
+  periodWords,
+  plural,
+  runResultTitle,
+} from "../scenarios/change-wording";
 import { draftParent } from "../scenarios/draft-parent";
 import { levelFilterTarget } from "../scenarios/level-target";
 
@@ -280,6 +287,27 @@ describe("change wording", () => {
     [["b1", "b2"], "Bus", undefined, "2 Buses chosen in the table"],
   ])("words a list of %j %s in %s as %j", (entities, ctype, period, words) => {
     expect(listWords({ kind: "entities", entities, ctype, period })).toBe(words);
+  });
+
+  it("explains a run result's result attributes in its tooltip", () => {
+    const result = { label: "Run #4", description: "Capacity expansion" };
+    const lines = runResultTitle(result, false).split("\n");
+
+    expect(lines.slice(0, 2), "the label and description come first").toEqual([
+      "Run #4",
+      "Capacity expansion",
+    ]);
+    expect(lines[2], "the tooltip says what a result attribute is").toMatch(
+      /^Result attributes are the values this run adds to its scenario/,
+    );
+    expect(lines.at(-1)).toBe("Click to show it");
+    expect(runResultTitle(result, true), "the shown result cannot be shown again").not.toContain(
+      "Click to show it",
+    );
+    expect(
+      runResultTitle({ label: "Run #4", description: "" }, true).split("\n"),
+      "an empty description adds no blank line",
+    ).toHaveLength(2);
   });
 
   it("defaults group levels without a type to Generator", () => {

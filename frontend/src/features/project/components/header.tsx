@@ -253,7 +253,7 @@ export function Header() {
               )}
               <ToolbarIconButton
                 icon={RaiIcon}
-                label="Ask Rai"
+                label="Ask Rai, the AI assistant"
                 active={utilityDrawerFlow === "ai-chat"}
                 onClick={() => toggleUtilityDrawer("ai-chat")}
               />

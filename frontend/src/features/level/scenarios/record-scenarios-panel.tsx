@@ -35,7 +35,14 @@ import {
 } from "../../project/lib/draft-scenarios";
 import { levelPageId, type Level } from "../level";
 import type { DraftFigures } from "./change-sql";
-import { filterWords, listWords, opWords, periodWords, plural } from "./change-wording";
+import {
+  filterWords,
+  listWords,
+  opWords,
+  periodWords,
+  plural,
+  runResultTitle,
+} from "./change-wording";
 import { usePeriods } from "../periods";
 import { COMING_SOON_HINT } from "./dialog-parts";
 import { loadDraftBase } from "./save-sql";
@@ -263,13 +270,7 @@ export function RecordScenariosPanel({
                     <div
                       key={runResult.name}
                       onClick={() => showScenario(runResult.name)}
-                      title={[
-                        runResult.label,
-                        runResult.description,
-                        !isShownResult && "Click to show it",
-                      ]
-                        .filter(Boolean)
-                        .join("\n")}
+                      title={runResultTitle(runResult, isShownResult)}
                       className={`flex h-[24px] cursor-pointer items-center gap-1.5 pr-2 pl-9 text-[12px] ${
                         isShownResult
                           ? "bg-accent-600/25 text-surface-50"

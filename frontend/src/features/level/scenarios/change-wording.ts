@@ -64,6 +64,24 @@ export function periodWords(
 export const plural = (count: number, one: string, many: string) =>
   `${count.toLocaleString()} ${count === 1 ? one : many}`;
 
+/**
+ * The tooltip of a run result in the Scenarios panel: its label and description, what its
+ * "result attributes" count is, and "Click to show it" unless it is the one shown.
+ */
+export function runResultTitle(
+  result: { label: string; description: string },
+  isShown: boolean,
+): string {
+  return [
+    result.label,
+    result.description,
+    "Result attributes are the values this run adds to its scenario, such as optimised capacity and dispatch.",
+    !isShown && "Click to show it",
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
 /** "Generator" for a list of one, else "Generators" or "Buses": the ctype of a list. */
 export const listNoun = ({ entities, ctype }: DraftListTarget) =>
   entities.length === 1 ? ctype : `${ctype}${ctype.endsWith("s") ? "es" : "s"}`;
