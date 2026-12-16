@@ -4,7 +4,7 @@
 
 import { sqlString } from "../../project/lib/record-server/client";
 import type { RecordHandle } from "../../project/lib/record-server/handle";
-import { levelCtes, spanCondition, type QueryContext } from "../level-sql";
+import { levelCtes, propertySql, spanCondition, type QueryContext } from "../level-sql";
 
 // The table's reads, one per kind of level (SQL tab, "Entity table" 4.2 to
 // 4.4). Filtering, sorting and statistics run in the browser over the rows:
@@ -84,8 +84,8 @@ export interface LocationRow {
 /** Whether the shown revision (or the result) has an attribute view. */
 export type HasView = (attribute: string) => boolean;
 
-const props = (handle: RecordHandle) => `props AS (
-  SELECT p.entity, json_extract_string(to_json(p), '$.asset_status') AS status
+const props = (handle: RecordHandle, hasStatus: boolean) => `props AS (
+  SELECT p.entity, ${propertySql("asset_status", hasStatus)} AS status
   FROM ${handle.name("properties.entity")} p)`;
 
 export const geometryCte = (handle: RecordHandle, withGeometry: boolean) =>
@@ -129,13 +129,14 @@ export async function withGeometry<T>(
   }
 }
 
-export function loadMixedRows(context: QueryContext, hasView: HasView): Promise<MixedRow[]> {
+export async function loadMixedRows(context: QueryContext, hasView: HasView): Promise<MixedRow[]> {
+  const hasStatus = await context.handle.hasProperty("entity", "asset_status");
   const summary = context.handle.name("manta.attribute_summary");
   return withGeometry<MixedRow>(
     context.handle,
     (geometry) => `
     WITH ${levelCtes(context)},
-    ${props(context.handle)},
+    ${props(context.handle, hasStatus)},
     ${geometryCte(context.handle, geometry)},
     summary AS (
       SELECT s.label AS entity, s.attribute, s.bus, s.constant, s.series_rows
@@ -158,12 +159,13 @@ export function loadMixedRows(context: QueryContext, hasView: HasView): Promise<
   );
 }
 
-export function loadMemberRows(context: QueryContext): Promise<MemberRow[]> {
+export async function loadMemberRows(context: QueryContext): Promise<MemberRow[]> {
+  const hasStatus = await context.handle.hasProperty("entity", "asset_status");
   return withGeometry<MemberRow>(
     context.handle,
     (geometry) => `
     WITH ${levelCtes(context)},
-    ${props(context.handle)},
+    ${props(context.handle, hasStatus)},
     ${geometryCte(context.handle, geometry)}
     SELECT m.entity, m.ctype, m.carrier, m.bus, m.bus1, m.location, m.location1, m.cap_attribute,
            m.capacity_opt::DOUBLE AS capacity_opt, g.status, geo.kind AS geometry
@@ -270,14 +272,19 @@ export async function loadEntityDims(
   technology_group: string | null;
   geometry: string | null;
 } | null> {
+  const [status, technologyGroup, geometry] = await Promise.all(
+    ["asset_status", "technology_group", "geometry"].map(async (property) =>
+      propertySql(property, await handle.hasProperty("entity", property)),
+    ),
+  );
   const rows = await handle.serverQuery<{
     status: string | null;
     technology_group: string | null;
     geometry: string | null;
   }>(`
-    SELECT json_extract_string(to_json(p), '$.asset_status') AS status,
-           json_extract_string(to_json(p), '$.technology_group') AS technology_group,
-           nullif(trim(json_extract_string(to_json(p), '$.geometry')), '') AS geometry
+    SELECT ${status} AS status,
+           ${technologyGroup} AS technology_group,
+           nullif(trim(${geometry}), '') AS geometry
     FROM ${handle.name("properties.entity")} p WHERE p.entity = ${sqlString(entity)}`);
   return rows[0] ?? null;
 }
