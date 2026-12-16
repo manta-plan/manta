@@ -37,6 +37,7 @@ export function DialogShell({
   children,
   footer,
   notice,
+  tourId,
 }: {
   open: boolean;
   onClose: () => void;
@@ -45,12 +46,17 @@ export function DialogShell({
   children: ReactNode;
   footer: ReactNode;
   notice?: ReactNode;
+  /** The dialog's `data-tour` anchor, for a guided tour to point at. */
+  tourId?: string;
 }) {
   return (
     <Dialog.Root open={open} onOpenChange={(next) => !next && onClose()}>
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 z-40 bg-black/50" />
-        <Dialog.Popup className="border-surface-600 bg-surface-800 fixed top-1/2 left-1/2 z-40 flex max-h-[calc(100vh-64px)] w-[440px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-lg border shadow-2xl shadow-black/50 outline-none">
+        <Dialog.Popup
+          data-tour={tourId}
+          className="border-surface-600 bg-surface-800 fixed top-1/2 left-1/2 z-40 flex max-h-[calc(100vh-64px)] w-[440px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-lg border shadow-2xl shadow-black/50 outline-none"
+        >
           <div className="px-5 pt-5">
             <Dialog.Title className="text-surface-50 text-[14px] font-semibold">
               {title}

@@ -74,6 +74,7 @@ export function HomeLayout({ children }: HomeLayoutProps) {
           <DocumentationLink />
           <button
             onClick={() => startHomeTour()}
+            data-tour="home-tour"
             className="text-surface-300 hover:bg-surface-700 hover:text-surface-50 flex h-7 w-7 items-center justify-center rounded"
             aria-label="Start tour"
             title="Start tour"
@@ -87,9 +88,9 @@ export function HomeLayout({ children }: HomeLayoutProps) {
           >
             {theme === "dark" ? <LuMoon size={15} /> : <LuSun size={15} />}
           </button>
-          <FeedbackButton />
+          <FeedbackButton tourId="home-feedback" />
           <span aria-hidden="true" className="bg-surface-600 mx-1 h-5 w-px" />
-          <RaiButton modal={false} />
+          <RaiButton modal={false} tourId="home-rai" />
           <button
             onClick={() => void logout()}
             className="text-surface-300 hover:bg-surface-700 hover:text-surface-50 flex h-7 items-center gap-1.5 rounded px-2 text-[12px] font-medium"
@@ -147,7 +148,7 @@ export function HomeLayout({ children }: HomeLayoutProps) {
             via translate-x-full when closed — overflow-auto on both axes would
             let that off-screen geometry count toward this element's scrollable
             width, putting a horizontal scrollbar on every page. */}
-        <main className="relative flex-1 overflow-x-hidden overflow-y-auto">
+        <main data-tour="home-main" className="relative flex-1 overflow-x-hidden overflow-y-auto">
           <GradientWashBackground />
           <div className="relative h-full">{children}</div>
           <NewProjectDrawer />

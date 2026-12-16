@@ -144,6 +144,7 @@ function TabBar({
       <div
         role="tablist"
         aria-label="Dashboard tabs"
+        data-tour="dashboard-tabs"
         className="flex min-w-0 items-end gap-1 overflow-x-auto"
       >
         {dashboard.tabs.map((tab) => {
@@ -275,10 +276,13 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
   const [filterPicks, setFilterPicks] = useState<FilterPicks>({});
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [isPrinting, setPrinting] = useState(false);
+  const [pendingElements, setPendingElements] = useState(0);
   useEffect(() => {
     if (!isPrinting) return;
     const controller = new AbortController();
-    void printDashboard(controller.signal).finally(() => setPrinting(false));
+    void printDashboard(controller.signal, setPendingElements).finally(() => {
+      if (!controller.signal.aborted) setPrinting(false);
+    });
     return () => controller.abort();
   }, [isPrinting]);
   const [isFreezeOpen, setFreezeOpen] = useState(false);
@@ -672,15 +676,31 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
             )}
             {frozen && (
               <>
-                <button
-                  type="button"
-                  onClick={() => setPrinting(true)}
-                  title="Print every tab, or save them as a PDF from the print dialog"
-                  className={buttonClassName}
-                >
-                  <LuFileDown size={13} />
-                  Export PDF
-                </button>
+                {isPrinting ? (
+                  <>
+                    <span role="status" className="text-surface-300 text-[11px]">
+                      Preparing PDF{pendingElements > 0 && ` · ${pendingElements} left`}
+                    </span>
+                    <button
+                      type="button"
+                      className={buttonClassName}
+                      onClick={() => setPrinting(false)}
+                    >
+                      <LuX size={13} />
+                      Cancel export
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setPrinting(true)}
+                    title="Print every tab, or save them as a PDF from the print dialog"
+                    className={buttonClassName}
+                  >
+                    <LuFileDown size={13} />
+                    Export PDF
+                  </button>
+                )}
                 <button
                   type="button"
                   disabled
@@ -708,7 +728,12 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
               </button>
             )}
             {!frozen && (
-              <button type="button" onClick={() => setFreezeOpen(true)} className={buttonClassName}>
+              <button
+                type="button"
+                data-tour="freeze"
+                onClick={() => setFreezeOpen(true)}
+                className={buttonClassName}
+              >
                 <LuSnowflake size={13} />
                 Freeze
               </button>
