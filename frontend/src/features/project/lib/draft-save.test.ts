@@ -393,13 +393,15 @@ describe("adding the changes of a draft to its scenario", () => {
     expect(api.deleteReference, "the user's scenario is never deleted").not.toHaveBeenCalled();
   });
 
-  it("counts the save as done when its answer failed after the reference moved", async () => {
+  it("keeps the draft when its answer failed after the reference moved, whoever moved it", async () => {
     refuseCommit(new Error("connection lost"));
     api.listRevisions.mockResolvedValue(store([reference("wind", "rev-new")]));
 
-    const saved = await saveDraft(amending());
+    const failure = (await saveDraft(amending()).catch((error: unknown) => error)) as SaveFailure;
 
-    expect(saved.reference.revision).toBe("rev-new");
+    expect(failure).toBeInstanceOf(SaveFailure);
+    expect(failure.message).toMatch(/connection lost.*may already hold these changes/);
+    expect(failure.kept, "the scenario is listed again").toBe("wind");
     expect(api.deleteReference).not.toHaveBeenCalled();
   });
 

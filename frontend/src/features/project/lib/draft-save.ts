@@ -198,7 +198,8 @@ async function undoReference(
 /**
  * Adds the operations to the draft's parent scenario with one commit, which either moves its
  * reference or leaves it. More than one commit is refused, because no route moves a reference back.
- * A commit whose answer failed may have landed: the save is done when the reference moved on.
+ * A commit whose answer failed may have landed, or another writer may have moved the reference:
+ * the draft is kept, and the failure says the scenario may hold the changes already.
  */
 async function amendScenario(
   request: SaveRequest,
@@ -220,16 +221,22 @@ async function amendScenario(
   } catch (error) {
     const message = failureText(error);
     if (error instanceof ApiError && error.status === 409) throw new SaveFailure(message);
+    let moved: boolean;
     try {
       const found = (await listRevisions(project, store)).references.find(
         (reference) => reference.name === parent.name,
       );
-      if (found && found.revision !== parent.id) return { reference: found, leftOut };
+      moved = found !== undefined && found.revision !== parent.id;
     } catch (checkError) {
       throw new SaveFailure(
         `${message} The scenario ${parent.name} could not be checked: ${describe(checkError)}`,
       );
     }
+    if (moved)
+      throw new SaveFailure(
+        `${message} The scenario ${parent.name} has moved on since this draft was made, so it may already hold these changes. Reload the page to see it, then delete the draft or save it again.`,
+        parent.name,
+      );
     throw new SaveFailure(message);
   }
 }

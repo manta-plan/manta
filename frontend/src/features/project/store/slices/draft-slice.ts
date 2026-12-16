@@ -34,6 +34,8 @@ export interface DraftSaveNote {
   scenario: string;
   label: string;
   leftOut: number;
+  /** What the save could not do afterwards, such as show the scenario. */
+  warning?: string;
 }
 
 const newId = (prefix: string) => `${prefix}-${crypto.randomUUID()}`;
@@ -185,16 +187,28 @@ export function createDraftSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
       }
       track(null);
       get().deleteDraft(id);
+      let refreshed = true;
       try {
         await get().refreshRevisions();
       } catch (error) {
+        refreshed = false;
         console.error("Failed to list the saved scenario", error);
       }
       const name = saved.reference.name;
       set({
-        draftSaveNote: { scenario: name, label: saved.reference.label, leftOut: saved.leftOut },
+        draftSaveNote: {
+          scenario: name,
+          label: saved.reference.label,
+          leftOut: saved.leftOut,
+          ...(refreshed
+            ? {}
+            : {
+                warning:
+                  "The project's scenarios could not be listed again: reload the page to see it.",
+              }),
+        },
       });
-      if (get().record?.info.revisions.some((revision) => revision.name === name))
+      if (refreshed && get().record?.info.revisions.some((revision) => revision.name === name))
         get().showScenario(name, { reload: draft.amend });
     },
 

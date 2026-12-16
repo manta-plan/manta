@@ -214,7 +214,7 @@ export function RecordScenariosPanel({
                 <LuGitCommitVertical size={13} className="text-accent-400 shrink-0" />
                 <span className="truncate">{scenario.label}</span>
                 <span
-                  className={`ml-auto shrink-0 truncate text-[11px] ${hiddenRunResult ? "text-accent-300 max-w-1/2" : "text-surface-500"} ${isBuild && parent ? "group-focus-within:hidden group-hover:hidden" : ""}`}
+                  className={`ml-auto shrink-0 truncate text-[11px] ${hiddenRunResult ? "text-accent-300 max-w-1/2" : "text-surface-500"}`}
                 >
                   {meta}
                 </span>
@@ -227,7 +227,7 @@ export function RecordScenariosPanel({
                       event.stopPropagation();
                       amendScenario(scenario.name);
                     }}
-                    className="text-surface-400 hover:bg-surface-600 hover:text-surface-50 focus-visible:text-surface-50 ml-auto hidden shrink-0 rounded p-0.5 outline-none group-focus-within:block group-hover:block"
+                    className="text-surface-400 hover:bg-surface-600 hover:text-surface-50 focus-visible:text-surface-50 shrink-0 rounded p-0.5 opacity-0 outline-none group-focus-within:opacity-100 group-hover:opacity-100 focus-visible:opacity-100"
                   >
                     <LuPlus size={12} />
                   </button>
@@ -328,15 +328,17 @@ export function RecordScenariosPanel({
 function SaveNote() {
   const note = useProjectStore((s) => s.draftSaveNote);
   const dismiss = useProjectStore((s) => s.dismissDraftSaveNote);
-  if (!note || note.leftOut === 0) return null;
+  if (!note || (note.leftOut === 0 && !note.warning)) return null;
   return (
     <div
       role="status"
       className="border-surface-700 text-surface-300 flex shrink-0 items-start gap-2 border-t px-3 py-2 text-[11px] leading-4"
     >
       <span className="min-w-0 flex-1">
-        Saved “{note.label}”. {plural(note.leftOut, "entity had", "entities had")} no value to
-        change and {note.leftOut === 1 ? "was" : "were"} left out.
+        Saved “{note.label}”.
+        {note.leftOut > 0 &&
+          ` ${plural(note.leftOut, "entity had", "entities had")} no value to change and ${note.leftOut === 1 ? "was" : "were"} left out.`}
+        {note.warning && ` ${note.warning}`}
       </span>
       <button
         type="button"
