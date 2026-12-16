@@ -133,7 +133,8 @@ That call takes one text, so the ingest sends one request for each chunk.
 Vertex AI serves the model in the location `global` only.
 Replace `<project>` in both URLs with a Google Cloud project that has the Vertex AI API enabled.
 
-The backend and `manta-ingest-docs` sign every request with a short-lived token from Google's Application Default Credentials, so the chat needs no API key.
+The backend and `manta-ingest-docs` sign every request to Vertex AI with a short-lived token from Google's Application Default Credentials, so the chat needs no API key.
+They send the token only to `aiplatform.googleapis.com` and its regional hosts, over HTTPS: a request to any other base URL goes unsigned.
 The credentials are those of the VM's service account, so the chat runs only on a deployed instance.
 The local stack does not call Vertex AI, and keeps the chat off.
 
