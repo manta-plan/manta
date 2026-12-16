@@ -40,7 +40,8 @@ The browser sends its SQL to `/quack` on the app's own origin.
 The Caddy of the frontend container receives the request, checks it with the backend, and forwards it to the session container.
 The dev server proxies `/quack` to that Caddy on `localhost:80`, so start the full stack first (`docker/compose-dev-fullstack.yaml`).
 Set `QUACK_PROXY_URL` if the frontend container is published on another port.
-No `.env.local` or `VITE_*` variables are needed.
+No `.env.local` or `VITE_*` variables are needed, unless the backend's `S3_BUCKET` is not `manta`.
+In that case, set `VITE_S3_BUCKET` to the same bucket, because the frontend builds the S3 path of a run's data record itself.
 
 ## Running
 

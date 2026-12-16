@@ -39,7 +39,7 @@ It assumes you have read [The parts of Manta](../parts.md).
 - A datarecord session is a container that serves read-only SQL on one project's stores to one user.
   The backend starts one for each user and project.
 - When the web app registers a revision with the backend, the session exposes it as views in the DuckDB schema `manta."<name>"`, which [`datarecord-session/README.md`](https://github.com/manta-plan/manta/blob/main/datarecord-session/README.md) lists.
-- The session accepts only `SELECT` statements on its own catalogue and refuses functions that read files or URLs or reveal its settings.
+- The session accepts only `SELECT` statements on its own DuckDB catalog and refuses functions that read files or URLs or reveal its settings.
 - The backend gives each session the project's folder as the root of its stores.
 
 ## Who starts and stops a session

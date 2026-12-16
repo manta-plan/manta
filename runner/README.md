@@ -27,8 +27,8 @@ A dependency on one playbook library would make that a cycle.
 | `config.py` | The images, work pools, timeouts, limits, network, object store, and Prefect API, all read from the environment. |
 | `deploy.py` | `python -m runner.deploy`, which creates the work pools, registers the deployments, and registers the automations. |
 
-[Orchestration with Prefect](../docs/explanation/platform/orchestration.md) explains the parts of Prefect that `runner` uses and the reasons for this design.
-[Run lifecycle](../docs/explanation/platform/run-lifecycle.md) follows one run through them.
+[Orchestration with Prefect](../docs/design/platform/orchestration.md) explains the parts of Prefect that `runner` uses and the reasons for this design.
+[Run lifecycle](../docs/design/platform/run-lifecycle.md) follows one run through them.
 
 ## How a run executes
 
@@ -61,18 +61,18 @@ It sets the limits on the work pools, also on a pool that already exists.
 - `MANTA_MAX_CONCURRENT_PLAYBOOK_RUNS` is the concurrency limit of the playbooks pool.
   A run submitted beyond the limit is accepted and waits in Prefect as `SCHEDULED` until a slot is free.
   The blocks pool has no limit of its own.
-  See [How many playbooks run at once](../docs/explanation/platform/orchestration.md#how-many-playbooks-run-at-once).
+  See [How many playbooks run at once](../docs/design/platform/orchestration.md#how-many-playbooks-run-at-once).
 - `MANTA_BLOCK_TIMEOUT_SECONDS` and `MANTA_PLAYBOOK_TIMEOUT_SECONDS` are the timeouts of the two flows.
   Each is read in the process that executes its flow: the block's container, which gets the value from the blocks pool, and the playbook worker.
   The playbook timeout covers every step, so `runner.deploy` refuses one that is not larger than the block timeout.
-  See [How long a run may take](../docs/explanation/platform/orchestration.md#how-long-a-run-may-take).
+  See [How long a run may take](../docs/design/platform/orchestration.md#how-long-a-run-may-take).
 - `MANTA_BLOCK_MEMORY_LIMIT_MB`, in MiB, and `MANTA_BLOCK_CPU_LIMIT`, in CPUs, apply to every block container.
   The value `0` switches a limit off.
   `runner.deploy` refuses a value below `0`.
-  See [How much memory and CPU a block may use](../docs/explanation/platform/orchestration.md#how-much-memory-and-cpu-a-block-may-use).
+  See [How much memory and CPU a block may use](../docs/design/platform/orchestration.md#how-much-memory-and-cpu-a-block-may-use).
 - `MANTA_PLAYBOOK_HEARTBEAT_SECONDS` and `MANTA_PLAYBOOK_HEARTBEAT_TIMEOUT_SECONDS` set when Prefect ends a playbook run whose process is gone and cancels the step it was waiting for.
   `runner.deploy` registers the automations that do both.
-  See [What ends a run whose process is gone](../docs/explanation/platform/orchestration.md#what-ends-a-run-whose-process-is-gone).
+  See [What ends a run whose process is gone](../docs/design/platform/orchestration.md#what-ends-a-run-whose-process-is-gone).
 
 A block past its timeout ends as `FAILED` with the state name `TimedOut`.
 `PrefectBlockRunner` turns that state into a `BlockTimedOutError`, which is a `TimeoutError`, so the playbook run ends as `TimedOut` as well.

@@ -6,7 +6,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # playbook-library
 
-`playbook-library` contains the blocks and playbooks that Manta ships, built on [PyPSA](https://pypsa.org).
+`playbook-library` contains the blocks and playbooks that Manta ships, currently built on [PyPSA](https://pypsa.org).
 The [`playbook`](../playbook) package defines what a block and a playbook are and runs them.
 This package holds the energy modelling work itself, which a user picks and runs.
 
@@ -18,7 +18,7 @@ A block is one unit of work on a model:
 | `overnight_capacity_expansion` | Decide what to build, treating the whole model as one moment in time; on a model with investment periods, its step selects one `period` |
 | `myopic_capacity_expansion` | Decide what to build one investment period at a time, in order |
 | `perfect_capacity_expansion` | Decide what to build in every investment period at once, with perfect foresight |
-| `rolling_horizon_dispatch` | Decide how to run a system, one window of time at a time; it dispatches every investment period, or the one its step selects |
+| `rolling_horizon_dispatch` | Decide how to run a system, one window of time at a time, for a selected investment period |
 
 A playbook chains those blocks into something you can run.
 Every input of both playbooks has a default, so a user can run either without setting an input:
@@ -111,7 +111,7 @@ The tests pass in `dev`, which has no PyPSA.
 This shows that the package registers its blocks and reads its catalogue and playbooks without the dependencies of any block.
 <!-- --8<-- [end:docs-environments] -->
 
-[Environments and playbook libraries](../docs/explanation/playbooks/environments.md) explains how Manta builds the image a step runs in from an environment.
+[Environments and playbook libraries](../docs/design/playbooks/environments.md) explains how Manta builds the image a step runs in from an environment.
 
 ## Adding a block
 

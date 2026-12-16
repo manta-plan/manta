@@ -11,7 +11,7 @@ The Compose files in this folder start the services Manta needs and, if you want
 The `compose-dev-*.yaml` files are for local development only: they use default credentials, keep no backups, and set no restart policy, so a crashed service stays visible.
 The internal test deployment layers `compose-deploy.yaml` on them (see [Deployed instances](#deployed-instances)), but it is a prototype with no backups and not a production deployment.
 
-[Deployment](../docs/explanation/deployment/deployment.md) describes how the stack runs on a laptop and on the test deployment's VM, and what differs between the two.
+[Deployment](../docs/design/deployment/deployment.md) describes how the stack runs on a laptop and on the test deployment's VM, and what differs between the two.
 
 ## Usage
 
@@ -99,7 +99,7 @@ That is also the setup for a load balancer that terminates TLS, such as a Google
   Its UI is at <http://localhost:4200> and asks for the login in `PREFECT_API_AUTH_STRING` (`prefect:prefect` in [`backend/.env`](../backend/.env)).
 - **block-image-builder-pypsa**, **playbooks-provision**, **block-worker**, and **playbook-worker** run playbooks.
   The first builds the image of the `pypsa` block environment and exits, the second creates the Prefect work pools and deployments and exits, and the two workers stay running.
-  [Deployment](../docs/explanation/deployment/deployment.md) describes them.
+  [Deployment](../docs/design/deployment/deployment.md) describes them.
 - **keycloak** is the identity provider.
   Its admin console is at <http://localhost:8080>, with the bootstrap login `admin`/`admin`.
 - **datarecord-session-image-builder** (in `compose-dev-backend.yaml`) builds the image `${DATARECORD_SESSION_IMAGE}` of the [datarecord session](../datarecord-session/README.md) and exits.

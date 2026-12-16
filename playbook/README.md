@@ -13,11 +13,10 @@ You write a block in Python and a playbook in YAML.
 Each block declares the environment it needs, so one playbook can use blocks whose dependencies cannot be installed side by side.
 Each step runs in the environment of its block and passes its result to the next step.
 
-This package is the framework: it defines a block and a playbook, checks playbooks, and runs them.
-It ships no blocks and no playbooks.
+This package doesn't ship any playbooks or blocks itself, it only defines them, validates them, and runs them.
 The ones Manta ships are in [`playbook-library`](../playbook-library), which imports this package as your own library would.
 
-For the reasons behind the design, see [Blocks, playbooks, and the catalogue](../docs/explanation/playbooks/blocks-and-playbooks.md).
+For the reasons behind the design, see [Blocks, playbooks, and the catalogue](../docs/design/playbooks/blocks-and-playbooks.md).
 For every key of a playbook document, see [the playbook syntax](../docs/reference/playbook/syntax.md).
 
 ## What is deliberately not here
@@ -365,7 +364,7 @@ A real block, as opposed to a framework feature, belongs in [`playbook-library`]
 
 ## Current limitations
 
-[What this design costs](../docs/explanation/playbooks/blocks-and-playbooks.md#what-this-design-costs) gives the reasons for the limits on `if`, on settings, and on `initial_data`.
+[What this design costs](../docs/design/playbooks/blocks-and-playbooks.md#what-this-design-costs) gives the reasons for the limits on `if`, on settings, and on `initial_data`.
 
 - Resource requirements (CPU, memory, walltime) are not modelled yet.
 - `if` can refer only to inputs, not to the contents of the data.

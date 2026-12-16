@@ -16,7 +16,7 @@ The session accepts only `SELECT` statements on the catalog `manta` and refuses 
 The docstring of `src/datarecord_session/guard.py` lists these rules.
 The guard is a proof of concept, not an audited security boundary.
 
-[How the web app reads a data record](../docs/explanation/data/reading.md) describes the path of a query from the browser to the session.
+[How the web app reads a data record](../docs/design/data/reading.md) describes the path of a query from the browser to the session.
 [Datarecord session errors](../docs/reference/backend/datarecord-session-errors.md) lists the errors of the backend routes that call the session and of the Quack path.
 
 ## Start-up
