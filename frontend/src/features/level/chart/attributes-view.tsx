@@ -41,6 +41,7 @@ export function AttributesView({ inspect }: { inspect: boolean }) {
   const setAttribute = useLevelStore((s) => s.setChartAttribute);
   const setAggregation = useLevelStore((s) => s.setChartAggregation);
   const withBuses = isLocationLevel(level);
+  const isGroup = isGroupLevel(level);
   const manifest = record?.info.manifest;
 
   const optionsData = useLevelData("level-chart-attributes", scope, [withBuses], (context) =>
@@ -112,7 +113,7 @@ export function AttributesView({ inspect }: { inspect: boolean }) {
         items={attributeItems}
         onChange={(value) => value !== pickedId && setAttribute(value)}
       />
-      {aggregationItems.length > 0 && (
+      {isGroup && aggregationItems.length > 0 && (
         <ChartSelect
           ariaLabel="Aggregation"
           value={isPicked ? PICKED : aggregation}
@@ -123,8 +124,7 @@ export function AttributesView({ inspect }: { inspect: boolean }) {
     </>
   );
 
-  if (isPicked)
-    return <PickedView inspect={inspect} controls={controls} statisticsOn={isGroupLevel(level)} />;
+  if (isPicked) return <PickedView inspect={inspect} controls={controls} statisticsOn={isGroup} />;
 
   let body;
   if (optionsData.status === "error")
@@ -162,8 +162,8 @@ export function AttributesView({ inspect }: { inspect: boolean }) {
     body = (
       <div className={chart.refreshing ? "opacity-60 transition-opacity" : ""}>
         <Caption>
-          <span className="text-surface-200">{option.id}</span> [{unit}] ·{" "}
-          {aggregationCaption(option, aggregation!)}
+          <span className="text-surface-200">{option.id}</span> [{unit}]
+          {isGroup && ` · ${aggregationCaption(option, aggregation!)}`}
         </Caption>
         <SpecChart spec={spec} height={PLOT_HEIGHT} />
       </div>
@@ -173,7 +173,7 @@ export function AttributesView({ inspect }: { inspect: boolean }) {
   return (
     <DrawerFrame
       mode="attributes"
-      statisticsOn={isGroupLevel(level)}
+      statisticsOn={isGroup}
       controls={controls}
       actions={spec && option && <CsvButton spec={spec} name={option.id.replace(" · ", "-")} />}
     >
