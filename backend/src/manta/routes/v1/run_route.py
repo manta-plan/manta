@@ -37,7 +37,7 @@ def create_run(
 ) -> CreateRunResult:
     return service.create_run(
         project_uuid=request.project_uuid,
-        playbook=request.playbook.name,
+        playbook=request.playbook.id,
         inputs=request.playbook.inputs,
         settings=request.playbook.settings,
         store_url=request.data_record.store_url,
@@ -60,6 +60,7 @@ def list_runs(
         limit=request.limit,
         offset=request.offset,
         status_filters=request.statuses,
+        search=request.search,
         user=user,
         scenario=request.scenario,
         stores=stores,

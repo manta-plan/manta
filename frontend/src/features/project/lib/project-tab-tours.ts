@@ -5,7 +5,6 @@
 import { startAnalyseWorkspaceTour } from "../../analyse/lib/analyse-tours";
 import type { ProjectTab } from "./project-route";
 import {
-  startFirstInspectTour,
   startBuildWorkspaceTour,
   startInspectWorkspaceTour,
   startRunWorkspaceTour,
@@ -18,7 +17,7 @@ const PROJECT_TAB_TOURS: Record<ProjectTab, (onStarted?: () => void) => void> = 
   analyse: startAnalyseWorkspaceTour,
 };
 
+/** Starts `tab`'s tour: the same one on the first visit, which passes `onFirstVisit`, and from the tour button. */
 export function startProjectTabTour(tab: ProjectTab, onFirstVisit?: () => void) {
-  const start = tab === "inspect" && onFirstVisit ? startFirstInspectTour : PROJECT_TAB_TOURS[tab];
-  start(onFirstVisit);
+  PROJECT_TAB_TOURS[tab](onFirstVisit);
 }

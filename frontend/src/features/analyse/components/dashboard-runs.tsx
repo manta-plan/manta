@@ -30,7 +30,7 @@ export function DashboardRunBar({ dashboard, setRef }: { dashboard: Dashboard; s
     >
       <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1">
         <span className="text-surface-300 font-medium">This dashboard shows</span>
-        <span className="flex items-center gap-1.5">
+        <span data-tour="results-selector" className="flex items-center gap-1.5">
           Result
           <RunPicker
             label="Dashboard result"
@@ -39,7 +39,7 @@ export function DashboardRunBar({ dashboard, setRef }: { dashboard: Dashboard; s
             onChange={(value) => setRef({}, "result", value)}
           />
         </span>
-        <span className="flex items-center gap-1.5">
+        <span data-tour="compare-with" className="flex items-center gap-1.5">
           Compare with
           <RunPicker
             label="Dashboard comparison"

@@ -19,8 +19,9 @@ import {
 import { Link, useLocation, useParams } from "wouter";
 import { ConfirmDialog } from "../../../components/confirm-dialog";
 import { projectRunHref } from "../../project/lib/project-route";
-import { getRunsPanelEmptyMessage } from "../run-draft";
+import { draftMatchesSearch, getRunsPanelEmptyMessage } from "../run-draft";
 import { useRunScenarioText } from "../run-scenario";
+import { usePlaybookName } from "../playbook-name";
 import { formatRunStatus, normalizeRunStatus } from "../status";
 import { splitStatusFilter } from "../status-groups";
 import { useRunsStore } from "../store/runs-store";
@@ -60,25 +61,26 @@ export function RunsPanel() {
   const [, navigate] = useLocation();
   const runs = useRunsStore((s) => s.runs);
   const scenarioText = useRunScenarioText();
+  const playbookName = usePlaybookName();
   const runsTotal = useRunsStore((s) => s.runsTotal);
   const runsOffset = useRunsStore((s) => s.runsOffset);
   const runsError = useRunsStore((s) => s.runsError);
   const isRefreshingRuns = useRunsStore((s) => s.isRefreshingRuns);
   const selectedStatuses = useRunsStore((s) => s.selectedStatuses);
-  const activeSearchRunId = useRunsStore((s) => s.activeSearchRunId);
+  const activeSearch = useRunsStore((s) => s.activeSearch);
   const allDrafts = useRunsStore((s) => s.drafts);
   const deleteDraft = useRunsStore((s) => s.deleteDraft);
   const goToPreviousPage = useRunsStore((s) => s.goToPreviousPage);
   const goToNextPage = useRunsStore((s) => s.goToNextPage);
   const [draftToDelete, setDraftToDelete] = useState<{ id: string; name: string } | null>(null);
 
-  const isSearching = activeSearchRunId.length > 0;
+  const isSearching = activeSearch.length > 0;
   const isFiltered = selectedStatuses.length > 0 || isSearching;
-  // A search names a run of the backend, so drafts are not part of it.
-  const drafts =
-    isSearching || !splitStatusFilter(selectedStatuses).showsDrafts
-      ? []
-      : allDrafts.filter((draft) => draft.projectId === projectId);
+  const drafts = splitStatusFilter(selectedStatuses).showsDrafts
+    ? allDrafts.filter(
+        (draft) => draft.projectId === projectId && draftMatchesSearch(draft, activeSearch),
+      )
+    : [];
   const emptyMessage = getRunsPanelEmptyMessage({
     hasRows: drafts.length > 0 || runs.length > 0,
     isFiltered,
@@ -114,6 +116,7 @@ export function RunsPanel() {
 
         {drafts.map((draft) => {
           const isSelected = detailId === draft.id;
+          const name = playbookName(draft.playbook);
 
           return (
             <div className="group relative" key={draft.id}>
@@ -126,7 +129,7 @@ export function RunsPanel() {
               >
                 <LuFilePen className="text-surface-400 shrink-0" size={14} aria-hidden="true" />
                 <div className="min-w-0 flex-1">
-                  <div className="text-surface-50 truncate font-medium">{draft.playbook}</div>
+                  <div className="text-surface-50 truncate font-medium">{name}</div>
                   <div className="text-surface-400 truncate text-[11px]">
                     {draft.scenarioLabel ? `${draft.scenarioLabel} · ` : ""}
                     Not saved: lost on reload
@@ -135,9 +138,9 @@ export function RunsPanel() {
               </Link>
               <div className="absolute top-1/2 right-2 flex -translate-y-1/2 items-center">
                 <button
-                  aria-label={`Delete draft ${draft.playbook}`}
+                  aria-label={`Delete draft ${name}`}
                   className="text-surface-400 hover:bg-surface-600 hover:text-danger-400 flex h-6 w-6 items-center justify-center rounded opacity-0 outline-none group-hover:opacity-100 focus-visible:opacity-100"
-                  onClick={() => setDraftToDelete({ id: draft.id, name: draft.playbook })}
+                  onClick={() => setDraftToDelete({ id: draft.id, name })}
                   title="Delete run"
                   type="button"
                 >
@@ -165,7 +168,9 @@ export function RunsPanel() {
                 size={14}
               />
               <div className="min-w-0 flex-1">
-                <div className="text-surface-50 truncate font-medium">{run.name}</div>
+                <div className="text-surface-50 truncate font-medium">
+                  {playbookName(run.playbook)}
+                </div>
                 <div className="text-surface-400 truncate text-[11px]">
                   <span className="sr-only">{formatRunStatus(run.status)}. </span>
                   {subLine(run, scenarioText(run))}
@@ -182,7 +187,7 @@ export function RunsPanel() {
         )}
       </div>
 
-      {runsTotal > 0 && !isSearching ? (
+      {runsTotal > 0 ? (
         <div className="border-surface-600 text-surface-400 flex shrink-0 items-center justify-between gap-2 border-t px-3 py-1.5 text-[11px]">
           <span>
             Showing {pageStart}–{pageEnd} of {runsTotal}

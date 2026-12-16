@@ -32,6 +32,10 @@ Both playbooks aggregate each investment period into as many segments as their `
 Both set the aggregation of each solve in the `with` of its step: buses merged by `country` and assets by `technology_group`.
 They therefore run on a model that has investment periods and those two properties, such as `HRV-SVN-full-res`.
 
+When a PyPSA block expands grouped results back to the original resolution, it records the grouping in the result revision's `meta.manta.aggregation`.
+For example, `{"snapshot": "seg_730", "bus": "country", "entity": "technology_group"}` identifies the time partition and the properties used to group buses and assets.
+The block omits dimensions it kept at full resolution.
+
 > This package is developed inside the `manta` monorepo for now.
 > It depends on `playbook` but on no other part of Manta, because it is also the reference for anyone who writes their own library of blocks and playbooks.
 
@@ -48,6 +52,7 @@ src/playbook_library/
   pypsa_time_aggregation.py     Clusters a network to a time aggregation and expands its results to every snapshot
   pypsa_rolling_horizon.py      Solves a network one window of snapshots at a time
   time_aggregation.py           Time aggregations of a record, and the rules that expand series over them
+  pypsa_load_shedding.py        Adds load shedding to a solve and writes it as the result `p_shed`
   pypsa_configs.py              Configuration classes for PyPSA's optimize options
   linopy_configs.py             Configuration class for the HiGHS solver options
   datarecord_helpers.py         Reads the names in a revision that block settings can refer to
@@ -135,12 +140,12 @@ Keep PyPSA imports inside the block modules and the `pypsa_*` modules they impor
 
 1. Write it as a YAML document in `playbooks/`.
    For the format, see [the playbook syntax](../docs/reference/playbook/syntax.md).
-   For a real playbook, see `capacity_expansion_plus_dispatch.yaml`.
+   For a real playbook, see `capacity-expansion-plus-dispatch.yaml`.
 2. Write in the step's `with` the settings that make the playbook what it is, such as the aggregation each solve uses.
    A run can replace a value written there, unless `with` sets it through an input expression.
    A run can also give every other setting of the block.
 3. Declare an input for a value that decides which steps run, or that several steps share.
-   `capacity_expansion_plus_dispatch.yaml` declares `solver_name`, and the `with` of each optimisation step reads it, so one input sets the solver of every step.
+   In `capacity-expansion-plus-dispatch.yaml`, the `with` of each optimisation step reads the input `solver_name`, so one input sets the solver of every step.
    Give an input a default only if it suits any model.
    Leave out the default of an input that depends on the model, and write the steps to run without it.
    Do not ship any other default settings: every setting a run does not give is the default of its block.

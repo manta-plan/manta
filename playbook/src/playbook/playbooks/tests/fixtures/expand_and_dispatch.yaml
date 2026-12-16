@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 name: expand_and_dispatch
+description: Plan capacity, then dispatch the result week by week.
 
 initial_data:
   dims: [snapshot, period]

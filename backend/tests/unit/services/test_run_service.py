@@ -34,7 +34,7 @@ from runner.flows import (
     catalogue_parameter,
 )
 
-from manta.config.example_data_config import EXAMPLE_RUN, EXAMPLE_RUN_SNAPSHOT
+from manta.config.example_data_config import EXAMPLE_RUNS, example_run_snapshot
 from manta.entities import Project, Run
 from manta.services import run_service as run_service_module
 from manta.services.datarecord_store_file_service import StoreFile, StoreReference
@@ -47,6 +47,8 @@ from manta.services.s3_file_storage_service import S3FileStorageService
 from manta.services.user_service import UserService
 
 _BUCKET = "manta"
+EXAMPLE_RUN = EXAMPLE_RUNS[0]
+EXAMPLE_RUN_SNAPSHOT = example_run_snapshot(EXAMPLE_RUN)
 _STORE_URL = f"s3://{_BUCKET}/{uuid4()}/store"
 _REVISION_UUID = UUID("3de02051-8918-45ab-a61b-980b3da170c4")
 
@@ -206,13 +208,13 @@ def test_create_run_persists_a_run_and_returns_its_dto(
     assert result.playbook == _LIBRARY_PLAYBOOK
     assert result.created_at == db.created_at
 
-    # ...and what actually reaches Prefect is the playbook resolved by name, the
+    # ...and what actually reaches Prefect is the playbook resolved by id, the
     # inputs as given (none, so the runner takes each default), the record as plain
     # data, and the catalogue encoded
     # as a JSON string (never a dict — see runner.flows.catalogue_parameter).
     assert dispatch.call_args.args[0] == run_service_module.PLAYBOOK_DEPLOYMENT
     parameters = dispatch.call_args.kwargs["parameters"]
-    assert parameters["playbook"]["name"] == _LIBRARY_PLAYBOOK
+    assert parameters["playbook"]["name"] == library_playbooks()[_LIBRARY_PLAYBOOK].doc.name
     assert parameters["inputs"] == {}
     assert parameters["revision"] == {"store": _store_url(project), "id": str(_REVISION_UUID)}
     assert isinstance(parameters["catalogue"], str)
@@ -722,6 +724,89 @@ def test_list_runs_filters_project_runs_by_status(
     assert [run.status for run in result.items] == ["RUNNING"]
 
 
+def _searched_runs(monkeypatch: pytest.MonkeyPatch, mock_db_class) -> tuple[RunService, Run, Run]:
+    """A service over a project with a completed capacity-expansion run and a running
+    dispatch run, and the two runs."""
+    project = _existing_project()
+    expansion_run = _existing_run(project)
+    dispatch_run = _existing_run(project)
+    dispatch_run.id = 2
+    dispatch_run.uuid = uuid4()
+    dispatch_run.prefect_flow_run_id = uuid4()
+    dispatch_run.playbook = "dispatch"
+    db = mock_db_class(query_results={Project: project, Run: [expansion_run, dispatch_run]})
+    monkeypatch.setattr(
+        run_service_module,
+        "_read_flow_runs",
+        MagicMock(
+            return_value={
+                expansion_run.prefect_flow_run_id: _fake_flow_run("COMPLETED"),
+                dispatch_run.prefect_flow_run_id: _fake_flow_run("RUNNING"),
+            }
+        ),
+    )
+    return RunService(db=db, user_service=UserService(db)), expansion_run, dispatch_run
+
+
+@pytest.mark.parametrize(
+    ("search", "statuses", "expected"),
+    [
+        ("capac", None, ["expansion"]),
+        ("  CAPAC ", None, ["expansion"]),
+        ("store", None, ["expansion", "dispatch"]),
+        ("store", ["RUNNING"], ["dispatch"]),
+        ("no such run", None, []),
+        ("", None, ["expansion", "dispatch"]),
+    ],
+    ids=["playbook", "any_case", "data_record", "with_status", "no_match", "empty"],
+)
+def test_list_runs_searches_project_runs(
+    monkeypatch: pytest.MonkeyPatch,
+    mock_db_class,
+    search: str,
+    statuses: list[str] | None,
+    expected: list[str],
+) -> None:
+    # Given
+    service, expansion_run, dispatch_run = _searched_runs(monkeypatch, mock_db_class)
+    uuids = {"expansion": expansion_run.uuid, "dispatch": dispatch_run.uuid}
+
+    # When
+    result = service.list_runs(
+        project_uuid=_existing_project().uuid,
+        limit=10,
+        offset=0,
+        status_filters=statuses,
+        search=search,
+        user=_existing_user(),
+    )
+
+    # Then
+    assert [run.uuid for run in result.items] == [uuids[name] for name in expected]
+    assert result.total == len(expected)
+    assert result.summary.total == 2, "the summary counts the runs the search leaves out too"
+
+
+def test_list_runs_searches_by_part_of_a_run_uuid(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class
+) -> None:
+    # Given
+    service, expansion_run, dispatch_run = _searched_runs(monkeypatch, mock_db_class)
+
+    # When
+    result = service.list_runs(
+        project_uuid=_existing_project().uuid,
+        limit=10,
+        offset=0,
+        status_filters=None,
+        search=str(dispatch_run.uuid)[:13].upper(),
+        user=_existing_user(),
+    )
+
+    # Then
+    assert [run.uuid for run in result.items] == [dispatch_run.uuid]
+
+
 def test_list_runs_counts_and_filters_timed_out_runs_apart_from_failed_ones(
     monkeypatch: pytest.MonkeyPatch, mock_db_class
 ) -> None:
@@ -988,9 +1073,13 @@ def test_get_run_steps_reports_the_latest_block_run_of_a_step_run_twice(
     assert step.start_time == second
 
 
-@pytest.mark.parametrize("selection", [{}, {"period": "2030"}], ids=["whole", "selected"])
+@pytest.mark.parametrize(
+    "selection",
+    [{}, {"period": 2030}, {"period": "2030"}],
+    ids=["whole", "selected", "selected-as-text-before-members-kept-their-type"],
+)
 def test_get_run_steps_reports_the_output_record_each_block_run_published(
-    monkeypatch: pytest.MonkeyPatch, mock_db_class, selection: dict[str, str]
+    monkeypatch: pytest.MonkeyPatch, mock_db_class, selection: dict[str, int | str]
 ) -> None:
     # Given a run whose overnight expansion has completed, writing a new revision
     project = _existing_project()
@@ -1414,7 +1503,8 @@ def test_get_run_logs_of_a_step_the_playbook_does_not_have_raises_404(
 def test_a_run_of_a_playbook_the_library_no_longer_ships_still_reads_back(
     monkeypatch: pytest.MonkeyPatch, mock_db_class
 ) -> None:
-    # Given a run stored under a playbook name the library no longer has
+    # Given a run stored under a playbook id the library no longer has, dispatched
+    # before playbooks had a description
     project = _existing_project()
     user = _existing_user()
     run = _existing_run(project)
@@ -1840,6 +1930,9 @@ def test_list_user_runs_returns_the_users_runs_with_their_project_and_status(
         "playbook",
         "status",
         "created_at",
+        "scenario",
+        "scenario_label",
+        "number",
     }
 
 
@@ -1890,6 +1983,84 @@ def test_list_user_runs_gives_a_snapshot_run_its_recorded_status_without_prefect
     assert [(item.uuid, item.status) for item in result.items] == [
         (run.uuid, EXAMPLE_RUN_SNAPSHOT["status"])
     ], "a snapshot run has no flow run, so its status comes from the snapshot"
+
+
+def _newest_of_two_base_runs(monkeypatch: pytest.MonkeyPatch, mock_db_class):
+    """A project with two runs from the root scenario, of which the user listing finds
+    only the newer; the service, its runs oldest first, and the flow run ids read from
+    Prefect, call by call."""
+    project = _existing_project()
+    runs, flow_runs = _runs_of(project, _REVISION_UUID, _REVISION_UUID)
+    db = mock_db_class(query_results={Project: [project], Run: [runs[1]]})
+    reads: list[list[UUID]] = []
+
+    def _read_flow_runs(flow_run_ids: list[UUID]) -> dict:
+        reads.append(list(flow_run_ids))
+        return {flow_run_id: flow_runs[flow_run_id] for flow_run_id in flow_run_ids}
+
+    monkeypatch.setattr(run_service_module, "_read_flow_runs", _read_flow_runs)
+    service = RunService(db=db, storage=_FakeStorage(), user_service=UserService(db))
+    monkeypatch.setattr(service, "_list_project_runs", lambda project_id: runs[::-1])
+    return service, runs, reads
+
+
+def test_list_user_runs_with_stores_numbers_a_run_among_all_the_runs_of_its_project(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class
+) -> None:
+    # Given
+    service, runs, reads = _newest_of_two_base_runs(monkeypatch, mock_db_class)
+    stores = _FakeStoreService(_store_json(_OTHER_REVISION), {})
+
+    # When
+    result = service.list_user_runs(user=_existing_user(), limit=1, stores=stores)
+
+    # Then
+    assert [(run.uuid, run.scenario, run.scenario_label, run.number) for run in result.items] == [
+        (runs[1].uuid, "base", "Base case", 2)
+    ], "the number counts the project's older run, though it is not listed"
+    assert reads == [[runs[1].prefect_flow_run_id], [runs[0].prefect_flow_run_id]], (
+        "a flow run already read for the listing is not read again for the numbering"
+    )
+
+
+def test_list_user_runs_without_stores_leaves_scenario_and_number_empty(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class
+) -> None:
+    # Given
+    service, runs, reads = _newest_of_two_base_runs(monkeypatch, mock_db_class)
+
+    # When
+    result = service.list_user_runs(user=_existing_user(), limit=1)
+
+    # Then
+    assert [(run.uuid, run.scenario, run.scenario_label, run.number) for run in result.items] == [
+        (runs[1].uuid, None, None, None)
+    ]
+    assert reads == [[runs[1].prefect_flow_run_id]], (
+        "without stores the project's other runs are not read"
+    )
+
+
+def test_list_user_runs_with_stores_places_a_snapshot_run_without_prefect(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class
+) -> None:
+    # Given
+    project = _existing_project()
+    run = _snapshot_run(project)
+    db = mock_db_class(query_results={Project: [project], Run: [run]})
+    _forbid_get_client(monkeypatch)
+    service = RunService(db=db, storage=_FakeStorage(), user_service=UserService(db))
+    stores = _FakeStoreService(None, {})
+
+    # When
+    result = service.list_user_runs(user=_existing_user(), limit=5, stores=stores)
+
+    # Then
+    assert [
+        (item.uuid, item.scenario, item.scenario_label, item.number) for item in result.items
+    ] == [(run.uuid, None, None, None)], (
+        "a snapshot run is placed from its snapshot, without asking Prefect"
+    )
 
 
 def test_owns_run_is_true_for_the_owners_run_without_asking_prefect(
@@ -2302,7 +2473,8 @@ def _store_json(scenario_revision: UUID, **extra_references: dict) -> dict:
 
 
 class _PublishingService:
-    """A RunService over a fake storage, publishing into fake reference and store services."""
+    """A RunService over a fake storage, publishing into fake reference and store services.
+    The project's runs are the run of `db` and `earlier` runs created before it."""
 
     def __init__(
         self,
@@ -2311,12 +2483,23 @@ class _PublishingService:
         meta_kinds: dict[str, str] | None = None,
         missing: frozenset[str] = frozenset(),
         extra: dict | None = None,
+        earlier: int = 0,
     ) -> None:
+        self.db = db
+        self.earlier = earlier
         self.service = RunService(
             db=db, storage=_FakeStorage(missing), user_service=UserService(db)
         )
+        self.service._list_project_runs = self._project_runs
         self.references = _FakeReferenceService(extra)
         self.stores = _FakeStoreService(store_file, meta_kinds or {})
+
+    def _project_runs(self, project_id: int) -> list[Run]:
+        run = self.db.query(Run).one_or_none()
+        earlier = [_existing_run(self.db.query(Project).one_or_none()) for _ in range(self.earlier)]
+        for minutes, earlier_run in enumerate(earlier, start=1):
+            earlier_run.created_at = run.created_at - timedelta(minutes=minutes)
+        return [run, *earlier]
 
     def publish_results(self, project_uuid: UUID, run_uuid: UUID, user):
         return self.service.publish_results(
@@ -2367,14 +2550,16 @@ _ALL_STEPS = {
 }
 
 
+@pytest.mark.parametrize(("earlier", "number"), [(0, 1), (2, 3)])
 def test_publish_results_adds_a_reference_for_each_completed_result_step(
-    monkeypatch: pytest.MonkeyPatch, mock_db_class
+    monkeypatch: pytest.MonkeyPatch, mock_db_class, earlier: int, number: int
 ) -> None:
-    # Given a completed run with a clustering, an expansion and a dispatch step
+    # Given a completed run with a clustering, an expansion and a dispatch step, after
+    # `earlier` runs of the same scenario
     project, run, db, _client, block_runs, artifacts = _publish_setup(
         monkeypatch, mock_db_class, "COMPLETED", _ALL_STEPS
     )
-    service, references = _publishing_service(db, _store_json(uuid4()))
+    service, references = _publishing_service(db, _store_json(uuid4()), earlier=earlier)
 
     # When
     result = service.publish_results(project.uuid, run.uuid, user=_existing_user())
@@ -2387,7 +2572,8 @@ def test_publish_results_adds_a_reference_for_each_completed_result_step(
     outputs = {a.flow_run_id: UUID(json.loads(a.data)[0]["id"]) for a in artifacts}
     overnight = added[f"base/expansion_overnight-{short}"]
     assert overnight.revision == outputs[block_runs[1].id]
-    assert overnight.label == f"Base case: Overnight capacity expansion (run {short})"
+    assert overnight.label == f"Run #{number} (step: Overnight capacity expansion)"
+    assert overnight.description == f"Long term + short term planning, run {short}"
     assert overnight.base == "base"
     assert (overnight.kind, overnight.run, overnight.step) == (
         "result",
@@ -2395,7 +2581,7 @@ def test_publish_results_adds_a_reference_for_each_completed_result_step(
         "expansion_overnight",
     )
     dispatch = added[f"base/dispatch-{short}"]
-    assert dispatch.label == f"Base case: Rolling horizon dispatch (run {short})"
+    assert dispatch.label == f"Run #{number} (step: Rolling horizon dispatch)"
     assert dispatch.step == "dispatch"
     assert [(r.name, r.revision, r.step) for r in result.results] == [
         (name, ref.revision, ref.step) for name, ref in added.items()
@@ -2490,10 +2676,9 @@ def test_publish_results_names_the_scenario_the_run_started_from(
     # When
     result = service.publish_results(project.uuid, run.uuid, user=_existing_user())
 
-    # Then the results are based on that scenario and labelled after it
+    # Then the results are based on that scenario
     assert {r.base for r in result.results} == {"base/other"}
     assert result.results[0].name.startswith("base/other/expansion_overnight-")
-    assert result.results[0].label.startswith("Other: ")
 
 
 def test_publish_results_names_the_stored_scenario_after_it_moved_on(
@@ -2926,6 +3111,27 @@ def test_a_stored_scenario_wins_over_the_one_that_points_to_the_revision(
 
     # Then
     assert run.scenario == "base/other"
+
+
+def test_a_run_whose_scenario_is_gone_is_numbered_under_the_scenario_of_its_revision(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class
+) -> None:
+    # Given a run of the root scenario, and a later one whose scenario was deleted
+    project = _existing_project()
+    runs, flow_runs = _runs_of(project, _REVISION_UUID, _REVISION_UUID)
+    runs[0].scenario = "base"
+    runs[1].scenario = "base/deleted"
+    service, stores = _placing_service(
+        monkeypatch, mock_db_class, project, runs, flow_runs, _store_json(_OTHER_REVISION)
+    )
+
+    # When
+    result = _list(service, project, stores)
+
+    # Then
+    assert [(run.scenario, run.number) for run in result.items] == [("base", 1), ("base", 2)], (
+        "a run is numbered under the scenario it would be published under"
+    )
 
 
 def test_a_run_from_a_revision_no_scenario_points_to_has_no_scenario_or_number(

@@ -28,7 +28,16 @@ type RunLogsSectionProps = {
 // The tab of the playbook's own log. No step has this name: a step's name is never empty.
 const playbookTab = "";
 
-// The log of a run with its Refresh button, shared by the table row and the run workspace.
+/**
+ * Whether reading the run again can show anything new: its status is unknown or can still
+ * change, or the last read failed and is worth retrying. A finished run's log is complete.
+ */
+function canRefresh(status: string | undefined, error: string | null) {
+  return status === undefined || !isRunFinished(status) || error !== null;
+}
+
+// The log of a run with its Refresh button while there is something to refresh, shared by the
+// table row and the run workspace.
 // The playbook's own log shows first, and each step that runs a block has a tab for its log.
 export function RunLogsSection({
   state,
@@ -80,18 +89,20 @@ export function RunLogsSection({
     <section>
       <div className="flex items-center justify-between gap-3">
         <h3 className="text-surface-400 text-[11px] font-semibold tracking-wide uppercase">Logs</h3>
-        <Button
-          aria-label="Refresh run details"
-          className="border-surface-600 text-surface-200 hover:bg-surface-700 focus-visible:outline-accent-400 inline-flex h-7 items-center gap-1.5 rounded border px-2 text-[12px] font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-          disabled={state.isLoading}
-          onClick={refresh}
-        >
-          <FiRefreshCw
-            className={`size-3 ${state.isLoading ? "animate-spin" : ""}`}
-            aria-hidden="true"
-          />
-          {state.isLoading ? "Refreshing..." : "Refresh"}
-        </Button>
+        {canRefresh(status, state.error) ? (
+          <Button
+            aria-label="Refresh run details"
+            className="border-surface-600 text-surface-200 hover:bg-surface-700 focus-visible:outline-accent-400 inline-flex h-7 items-center gap-1.5 rounded border px-2 text-[12px] font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+            disabled={state.isLoading}
+            onClick={refresh}
+          >
+            <FiRefreshCw
+              className={`size-3 ${state.isLoading ? "animate-spin" : ""}`}
+              aria-hidden="true"
+            />
+            {state.isLoading ? "Refreshing..." : "Refresh"}
+          </Button>
+        ) : null}
       </div>
       {stepNames.length === 0 ? null : (
         <Segmented

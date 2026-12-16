@@ -13,6 +13,7 @@ import {
   loadBusCarriers,
   loadCountries,
   queryTableInfo,
+  queryWeight,
   reproducingSql,
 } from "./record-result-source";
 import { BUILT_IN_QUERIES } from "./result-queries";
@@ -20,7 +21,7 @@ import { useRecordData } from "../../project/lib/record-data";
 import type { RecordHandle } from "../../project/lib/record-server/handle";
 import { recordResults } from "../../project/lib/record-results";
 import { useProjectStore } from "../../project/store/project-store";
-import { queuedQuery } from "./query-queue";
+import { useIsElementNear } from "./element-visibility";
 
 // How the Analyse tab reads result data: through SWR, in the app's one record
 // cache (recordData.ts), like Build and Inspect. A solved result never
@@ -35,7 +36,9 @@ function errorMessage(error: unknown) {
 /**
  * Something read from one result's registration, cached for good under the
  * result's revision of the loaded record. `args` says which; null for either
- * skips. With `keepPrevious`, the last key's data stays while the next loads.
+ * skips. With `keepPrevious`, the last key's data stays while the next loads. The answer is also
+ * kept in the browser for the next visit (see persisted-results.ts) unless `isPersisted` is false:
+ * for what is not just the result's data, such as a read that reports how long it took.
  */
 export function useResultRead<T>(
   name: string,
@@ -43,13 +46,20 @@ export function useResultRead<T>(
   args: readonly unknown[] | null,
   read: (handle: RecordHandle) => Promise<T>,
   keepPrevious = false,
+  queueWeight: number | null = null,
+  isPersisted = true,
 ) {
   const recordHandle = useProjectStore((s) => s.record?.handle ?? null);
   const handle = recordHandle && result ? recordHandle.withRevision(result.revision) : null;
-  return useRecordData(`analyse-${name}`, handle, args, read, {
-    revalidateIfStale: false,
-    keepPreviousData: keepPrevious,
-  });
+  return useRecordData(
+    `analyse-${name}`,
+    handle,
+    args,
+    read,
+    { revalidateIfStale: false, keepPreviousData: keepPrevious },
+    queueWeight,
+    isPersisted,
+  );
 }
 
 // ------------------------------------------------------------ Catalogue
@@ -145,6 +155,7 @@ function followedFilters(request: QueryRequest): Partial<InspectFilters> {
     ...(placeholders.has("carriers") ? { carriers: request.filters.carriers } : {}),
     ...(placeholders.has("time_range") ? { timeRange: request.filters.timeRange } : {}),
     ...(placeholders.has("week") ? { week: request.filters.week } : {}),
+    ...(placeholders.has("month") ? { month: request.filters.month } : {}),
     ...(placeholders.has("bus_carriers") ? { busCarriers: request.filters.busCarriers } : {}),
   };
 }
@@ -152,13 +163,15 @@ function followedFilters(request: QueryRequest): Partial<InspectFilters> {
 /**
  * The answer to one query of one result, under the page's filters. Pass null
  * for either to skip it, e.g. when nothing is being compared. The previous
- * answer stays on screen while a changed query loads.
+ * answer stays on screen while a changed query loads. An element that is not
+ * near the screen yet (see element-visibility.ts) waits, and shows as loading.
  */
 export function useResultQuery(query: CustomQuery | null, resultId: string | null): QueryState {
   const { filters } = useInspectFilters();
   const result = useCatalogueResult(resultId);
   const roles = useCarrierRoles(useProjectStore((s) => s.record?.handle.project ?? null));
-  const request: QueryRequest | null = query ? { query, filters, roles } : null;
+  const isNear = useIsElementNear();
+  const request: QueryRequest | null = query && isNear ? { query, filters, roles } : null;
   const args = request
     ? [
         JSON.stringify(request.query),
@@ -170,8 +183,9 @@ export function useResultQuery(query: CustomQuery | null, resultId: string | nul
     "query",
     result,
     args,
-    (handle) => queuedQuery(() => resultSource.runQuery(handle, request!)),
+    (handle) => resultSource.runQuery(handle, request!),
     true,
+    request ? queryWeight(request) : null,
   );
   return useMemo((): QueryState => {
     // This request's failure comes first: `data` may be the previous query's, kept while this one loaded.

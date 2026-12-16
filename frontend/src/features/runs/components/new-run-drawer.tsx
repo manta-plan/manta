@@ -105,6 +105,11 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
         : getInitialInputs(detail);
   const scenarios = record === null ? [] : listRecordScenarios(record.info.revisions);
   const scenarioName = pickedScenario ?? record?.info.defaultScenario ?? null;
+  const scenarioRevision = record?.info.revisions.find((item) => item.name === scenarioName);
+  const scenarioRecord =
+    record === null || scenarioRevision === undefined
+      ? null
+      : record.handle.withRevision(scenarioRevision.id);
   const isLoadingDetail = playbook !== null && detail === undefined && detailError === undefined;
   const blockedReason =
     playbook === null
@@ -200,10 +205,13 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
             <FormSelect
               ariaLabel="Playbook"
               onValueChange={setPlaybook}
-              options={playbooks.map((item) => ({ label: item.name, value: item.name }))}
+              options={playbooks.map((item) => ({ label: item.name, value: item.id }))}
               placeholder="Select a playbook"
               value={playbook}
             />
+          )}
+          {detail === undefined || detail.description === "" ? null : (
+            <p className="text-surface-400 text-[11px]">{detail.description}</p>
           )}
           {detailError === undefined ? null : (
             <p className="text-[12px] text-red-300" role="alert">
@@ -216,6 +224,7 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
           <PlaybookInputsForm
             idPrefix="new-run-input"
             onChange={(next) => setEditedInputs({ playbook, inputs: next })}
+            record={scenarioRecord}
             specs={detail.inputs}
             value={inputs}
           />

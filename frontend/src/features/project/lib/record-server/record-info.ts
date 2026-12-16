@@ -7,6 +7,7 @@ import { listRevisions, listStores } from "./api";
 import type { StoreReference, StoreRevisions, StoreSummary } from "./api";
 import type { DiffPair } from "./handle";
 import { registerView } from "./registrations";
+import { solveAggregation } from "../solve-aggregation";
 import type { Manifest, RecordInfo, Revision } from "./types";
 
 // A project's store as the app sees it: the store's references as scenarios
@@ -46,25 +47,35 @@ export function rootOf(
 }
 
 function revisionsOf(
-  references: StoreReference[],
+  { references, revisions }: StoreRevisions,
   lineage: Record<string, string | null>,
   root: string,
 ): Revision[] {
   const rank = (reference: StoreReference) =>
     reference.name === root ? 0 : reference.kind === "scenario" ? 1 : 2;
+  const metaOf = new Map(revisions.map((revision) => [revision.id, revision.meta]));
+  const revisionOf = new Map(references.map((reference) => [reference.name, reference.revision]));
   return references
     .filter((reference) => reference.kind === "scenario" || reference.kind === "result")
     .toSorted((a, b) => rank(a) - rank(b))
-    .map((reference) => ({
-      name: reference.name,
-      id: reference.revision,
-      parent: baseOf(reference, references, lineage),
-      kind: reference.kind as Revision["kind"],
-      label: reference.label,
-      description: reference.description ?? "",
-      open: false,
-      results: [],
-    }));
+    .map((reference) => {
+      const parent = baseOf(reference, references, lineage);
+      const base = parent === null ? null : (revisionOf.get(parent) ?? null);
+      return {
+        name: reference.name,
+        id: reference.revision,
+        parent,
+        kind: reference.kind as Revision["kind"],
+        label: reference.label,
+        description: reference.description ?? "",
+        open: false,
+        results: [],
+        aggregation:
+          reference.kind === "result"
+            ? solveAggregation(reference.revision, base, lineage, metaOf)
+            : null,
+      };
+    });
 }
 
 export function lineageOf({ revisions }: StoreRevisions): Record<string, string | null> {
@@ -81,7 +92,7 @@ export async function loadRecordInfo(
   signal.throwIfAborted();
   const lineage = lineageOf(found);
   const defaultScenario = rootOf(found.references, lineage).name;
-  const revisions = revisionsOf(found.references, lineage, defaultScenario);
+  const revisions = revisionsOf(found, lineage, defaultScenario);
   const root = revisions.find((revision) => revision.name === defaultScenario)!;
   // The default scenario is registered to learn the schema, the views and the
   // manifest the app reads.
@@ -95,11 +106,32 @@ export async function loadRecordInfo(
     lineage,
     views: registration.views,
     // The layer's manifest repeats the schema the app reads under `schema`.
-    manifest: {
-      id: root.id,
-      ...(registration.manifest.schema as object),
-    } as unknown as Manifest,
+    manifest: withCurrencyUnits({ id: root.id, ...registration.manifest.schema }),
   };
+}
+
+/**
+ * The manifest with the word `currency` in its units (PyPSA's `currency/MWh` and the like)
+ * replaced by €, so every table, chart and dialog shows `€/MWh`. € because all example models are
+ * in EUR, until datarecords carry the currency per attribute unit.
+ */
+export function withCurrencyUnits(manifest: Manifest): Manifest {
+  const unit = (text: string | null) => text?.replace(/\bcurrency\b/g, "€") ?? null;
+  const specs = <T extends { unit: string | null }>(byName: Record<string, T> | undefined) =>
+    byName &&
+    Object.fromEntries(
+      Object.entries(byName).map(([name, spec]) => [name, { ...spec, unit: unit(spec.unit) }]),
+    );
+  return {
+    ...manifest,
+    dimensions: specs(manifest.dimensions),
+    attributes: specs(manifest.attributes),
+    properties:
+      manifest.properties &&
+      Object.fromEntries(
+        Object.entries(manifest.properties).map(([dim, byName]) => [dim, specs(byName)]),
+      ),
+  } as Manifest;
 }
 
 /**
@@ -130,7 +162,7 @@ export async function withNewRevisions(project: string, info: RecordInfo): Promi
   const found = await listRevisions(project, info.id);
   const known = new Set(info.revisions.map((revision) => revision.name));
   const lineage = lineageOf(found);
-  const revisions = revisionsOf(found.references, lineage, info.defaultScenario);
+  const revisions = revisionsOf(found, lineage, info.defaultScenario);
   if (revisions.every((revision) => known.has(revision.name))) return info;
   const current = new Map(info.revisions.map((revision) => [revision.name, revision]));
   return {

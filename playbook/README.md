@@ -127,7 +127,7 @@ A playbook still writes the setting by its field name.
 
 ### Running under a `select`
 
-A step's [`select`](../docs/reference/playbook/syntax.md#select) narrows the revision to one member of each dimension it names, such as `{"period": "2050"}`.
+A step's [`select`](../docs/reference/playbook/syntax.md#select) narrows the revision to one member of each dimension it names, such as `{"period": 2050}`.
 The `RevisionRef` carries those members as its `selection`.
 `run_block` in `playbook.blocks.run` passes `run` the revision without each selected dimension and writes what `run` commits through `base.store` back at the selected members.
 A selection changes three things for the author of a block:

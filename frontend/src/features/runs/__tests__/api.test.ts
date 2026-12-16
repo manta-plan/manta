@@ -65,10 +65,29 @@ describe("toFriendlyRunError", () => {
 describe("project scoped requests", () => {
   it("lists the runs of the given project", async () => {
     mockedGetJson.mockResolvedValue({});
-    await listRuns("uuid-a", { limit: 10, offset: 20, statuses: ["RUNNING", "COMPLETED"] });
+    await listRuns("uuid-a", {
+      limit: 10,
+      offset: 20,
+      statuses: ["RUNNING", "COMPLETED"],
+      search: "",
+    });
 
     expect(mockedGetJson).toHaveBeenCalledWith(
       "/v1/runs?project_uuid=uuid-a&limit=10&offset=20&statuses=RUNNING&statuses=COMPLETED",
+    );
+  });
+
+  it("sends the search of a run list as it was typed", async () => {
+    mockedGetJson.mockResolvedValue({});
+    await listRuns("uuid-a", {
+      limit: 10,
+      offset: 0,
+      statuses: [],
+      search: "capacity & co",
+    });
+
+    expect(mockedGetJson).toHaveBeenCalledWith(
+      "/v1/runs?project_uuid=uuid-a&limit=10&offset=0&search=capacity+%26+co",
     );
   });
 
@@ -126,7 +145,7 @@ describe("project scoped requests", () => {
     expect(url).toBe("/v1/runs");
     expect(body.project_uuid).toBe("uuid-a");
     expect(body.playbook).toEqual({
-      name: "pb",
+      id: "pb",
       inputs: { expansion_mode: "myopic" },
       settings: { cluster: { segments: 5 } },
     });

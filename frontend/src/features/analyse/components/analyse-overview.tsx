@@ -11,6 +11,7 @@ import { LIBRARY_FOLDERS } from "../lib/element-library";
 import { BUILT_IN_DASHBOARDS } from "../data/dashboards";
 import { projectAnalyseHref } from "../../project/lib/project-route";
 import { recordResults } from "../../project/lib/record-results";
+import { resultLabel } from "../../project/lib/record-scenarios";
 import { useLoadResultCatalogue } from "../lib/use-result-data";
 import { startAnalyseWorkspaceTour } from "../lib/analyse-tours";
 import { useProjectStore } from "../../project/store/project-store";
@@ -71,7 +72,7 @@ function HowAnalyseWorks() {
     <section className="border-surface-700 border-b">
       <OverviewSectionHeader title="How Analyse works">
         <div className="flex items-center gap-1">
-          <OverviewTourButton onClick={startAnalyseWorkspaceTour} />
+          <OverviewTourButton onClick={() => startAnalyseWorkspaceTour()} />
         </div>
       </OverviewSectionHeader>
       <div className="divide-surface-700 grid divide-y lg:grid-cols-[1fr_auto_1fr] lg:divide-x lg:divide-y-0">
@@ -144,10 +145,7 @@ function ResultsInRecord() {
           {results.map((result) => (
             <li key={result.id} className="flex items-center gap-3 px-5 py-2">
               <span className="text-surface-100 min-w-0 flex-1 truncate font-mono text-[12px]">
-                {result.label}
-              </span>
-              <span className="text-surface-400 w-40 shrink-0 truncate text-[12px]">
-                {result.scenarioLabel ? `from ${result.scenarioLabel}` : ""}
+                {resultLabel(result)}
               </span>
             </li>
           ))}

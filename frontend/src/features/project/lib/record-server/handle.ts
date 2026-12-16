@@ -2,8 +2,9 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import type { Registration } from "./api";
+import type { ViewRegistration } from "./api";
 import { serverQuery } from "./client";
+import { serverQueries } from "./batch";
 import { diffPrefix, registerDiff, registerView, registrationPrefix } from "./registrations";
 import { viewName } from "./view-names";
 
@@ -50,8 +51,14 @@ export class RecordHandle {
   }
 
   /** Registers the revision in the project's session; shared by every reader of it. */
-  register(): Promise<Registration> {
+  register(): Promise<ViewRegistration> {
     return registerView(this.project, this.store, this.revision);
+  }
+
+  /** The attributes the revision's own schema declares: those its views can be read from. */
+  async declaredAttributes(): Promise<ReadonlySet<string>> {
+    const { manifest } = await this.register();
+    return new Set(Object.keys(manifest.schema.attributes));
   }
 
   /** A record view, `schema.view`, in this revision, as serverQuery reads it. */
@@ -72,6 +79,13 @@ export class RecordHandle {
 
   serverQuery<T>(sql: string): Promise<T[]> {
     return serverQuery<T>(this.project, sql, this.signal, () => this.registerReads(sql));
+  }
+
+  /** The rows of each of `sqls`, in one request: for small plain selects read together. */
+  serverQueries(sqls: string[]): Promise<unknown[][]> {
+    return serverQueries(this.project, sqls, this.signal, () =>
+      this.registerReads(sqls.join("\n")),
+    );
   }
 
   /** The prefix of a scenario's diff registration: what it changed against the scenario it was made from. */

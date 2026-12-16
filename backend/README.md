@@ -67,15 +67,15 @@ The backend creates the bucket each time it starts, if it is missing, so you onl
 
 With `EXAMPLE_DATA_SEED=true`, as `backend/.env` sets it, startup also does the following:
 
-1. It downloads the example `datarecord` stores listed in `EXAMPLE_DATA_STORES` (all of them when empty) from the `2026-12-09` folder of the public `manta-public-test-data` bucket into `s3://manta/example-data/<store>`.
+1. It downloads the example `datarecord` stores listed in `EXAMPLE_DATA_STORES` (all of them when empty) from the `2026-12-15` folder of the public `manta-public-test-data` bucket into `s3://manta/example-data/<store>`.
    That folder belongs to no project, so no run writes to it.
    The backend skips a store that is already there, so only a clean SeaweedFS volume needs the download.
    Without internet access, the backend logs a warning and starts without the stores.
-2. It creates the `manta-admin` user and its "Example project" `33b9abe3-2f25-4824-89e2-5a3d93671b6c`, unless they exist.
+2. It creates the `manta-admin` user and its project "Croatia & Slovenia future energy plan" (`33b9abe3-2f25-4824-89e2-5a3d93671b6c`), unless they exist.
    The user's Keycloak id is pinned in [manta-realm.json](https://github.com/manta-plan/manta/blob/main/docker/conf/manta-realm.json) (`0b7b2a6e-4c55-4b1e-9d0e-6f3c2a8e5d41`).
 3. It copies every downloaded store into that project, under `s3://manta/33b9abe3-2f25-4824-89e2-5a3d93671b6c/<store>`, within S3 itself.
 
-With `EXAMPLE_PROJECT_FOR_NEW_USERS=true` (the default), every newly registered user also gets an "Example project" of their own, with the same copies.
+With `EXAMPLE_PROJECT_FOR_NEW_USERS=true` (the default), every newly registered user also gets their own example project with the same name and stores.
 A failed copy only logs a warning: the backend still creates the project, without the data.
 
 Each project gets its own copies, so its runs can write new revisions without changing another project's data.
@@ -88,39 +88,41 @@ The table shows each store, its size, and its `base` revision:
 | `HRV-SVN-aggregated` | 1.9 MB | `73b66d48-cdda-4822-b2e8-94da05279654` |
 | `HRV-SVN-full-res` | 12.9 MB | `9e9ee96a-8af7-466f-9252-aae4646eb664` |
 | `HRV-SVN-full-res-incl-results` | 50.0 MB | `9e9ee96a-8af7-466f-9252-aae4646eb664` |
+| `HRV-SVN-beta` | 94.9 MB | `9e9ee96a-8af7-466f-9252-aae4646eb664` |
 | `HRV-SVN-full-res-weather-years` | 106.7 MB | `6cb02d4f-8b62-40df-932f-33382b1cc7e4` |
 
 Each store's `store.json` names its revisions under `references`.
 A run starts from the revision named `base`.
 A download or copy is complete once the store has its `store.json`, which the backend writes last.
-`backend/.env` leaves `HRV-SVN-full-res-weather-years` out of `EXAMPLE_DATA_STORES` because of its size: the backend copies each store into every new account's project.
-The integration tests download only `HRV-SVN-aggregated`.
+`backend/.env` lists only `HRV-SVN-beta` in `EXAMPLE_DATA_STORES`, because the backend copies each store into every new account's project and the app lists every store a project has.
+The tests download the other stores they need from the bucket themselves.
 
 Keycloak only imports the realm into a fresh database.
 If `manta-admin` does not own its example project, your Keycloak database was created before the id was pinned.
 Recreate it with `docker compose --env-file ../backend/.env -f compose-dev-services.yaml down -v` (from `docker/`), which deletes every volume of the dev services, including the Postgres and SeaweedFS data.
 
-#### The example run
+#### The example runs
 
-`HRV-SVN-full-res-incl-results` contains the inputs and results of one `capacity-expansion-plus-dispatch` run.
-`backend/src/manta/config/example_run.json` contains a snapshot of that run.
-The backend adds the run to the Example project of each new account, so the Run tab lists it without Prefect.
-To replace the run, on a deployment where it ran:
+`HRV-SVN-beta` contains the inputs of `HRV-SVN-full-res`, the scenario `low-cost-offshore-wind`, and the results of two `capacity-expansion-plus-dispatch` runs: one on the base case and one on the scenario.
+`backend/src/manta/config/example_runs.json` contains a snapshot of both runs.
+The backend adds the runs to the example project of each new account, so the Run tab lists them without Prefect.
+To replace the runs, on a deployment where they ran:
 
-1. Export its store with `scripts/example-data/export_store.py`, passing the revisions of the steps you want to show.
+1. Export their store with `scripts/example-data/export_store.py`, passing the revisions the runs start from and those of the steps you want to show.
    The script stops if `store.json` names a revision it would leave out.
 2. In each result revision's `manifest.json`, set `meta` to `manta.kind: result`, and add the revision to `references` in `store.json`.
 3. Upload the store to a new dated folder of the public bucket.
    Set `PUBLIC_DATA_VERSION` to that folder in both `backend/src/manta/services/example_data_service.py` and `playbook-library/src/playbook_library/public_data.py`.
-4. Export the run with `scripts/example-data/export_run.py <run uuid> <store>`, where `<store>` is the name of the uploaded store.
-   Save its output as `backend/src/manta/config/example_run.json`.
-   At each signup, the backend checks that the copied store has every revision the file names and adds no run if one is missing.
+   A store under a new name can go into the current folder instead, which changes no store that is already there.
+4. Export each run with `scripts/example-data/export_run.py <run uuid> <store>`, where `<store>` is the name of the uploaded store.
+   Save the outputs, as a list, as `backend/src/manta/config/example_runs.json`.
+   At each signup, the backend checks that the copied store has every revision that a run names and leaves out a run that misses one.
 
 A deployment that has already downloaded a store keeps its copy, because the backend skips a store whose `store.json` exists.
 So after you replace a store's revisions, delete `s3://manta/example-data/<store>` on each deployment, or deploy with its data reset, so that the next start downloads the store again.
 
-Accounts that already exist keep their own copies and get no example run, because the backend only copies stores and adds the run when it creates an account.
-To give every account the new stores and the example run, deploy with `--reset-data`, which deletes all projects and runs.
+Accounts that already exist keep their own copies and get no example runs, because the backend only copies stores and adds the runs when it creates an account.
+To give every account the new stores and the example runs, deploy with `--reset-data`, which deletes all projects and runs.
 The accounts stay in Keycloak, so the backend sets each one up again at its next sign-in.
 
 ## Linting & formatting

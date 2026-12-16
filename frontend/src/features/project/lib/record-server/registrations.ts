@@ -4,7 +4,7 @@
 
 import { onSessionOpened, putRegistration } from "./api";
 import { onRegistrationMissing } from "./missing-registration";
-import type { Registration } from "./api";
+import type { Registration, ViewRegistration } from "./api";
 
 // A registration exposes one revision of a store, or the changes between two,
 // to SQL under a name. The names derive from the revisions, so a reference
@@ -75,13 +75,13 @@ export function registerView(
   project: string,
   store: string,
   revision: string,
-): Promise<Registration> {
+): Promise<ViewRegistration> {
   return register(project, viewRegistrationName(revision), {
     kind: "view",
     store,
     revision,
     packs: PACKS,
-  });
+  }) as Promise<ViewRegistration>;
 }
 
 export function registerDiff(

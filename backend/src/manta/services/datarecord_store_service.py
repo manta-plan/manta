@@ -12,6 +12,7 @@ from datarecord import Store, Workspace
 from fastapi import Depends
 
 from manta.config.datarecord_config import datarecord_root, get_datarecord_workspace
+from manta.config.example_data_config import EXAMPLE_STORE_DESCRIPTIONS
 from manta.services.datarecord_store_file_service import StoreFile, store_file_key
 from manta.services.errors import BackendError, StoreNotFoundError
 from manta.services.results.authenticated_user_result import AuthenticatedUserResult
@@ -51,7 +52,11 @@ class DatarecordStoreService:
         }
         return ListDatarecordStoresResult(
             items=[
-                DatarecordStoreResult(name=name, label=file.label, description=file.description)
+                DatarecordStoreResult(
+                    name=name,
+                    label=file.label,
+                    description=EXAMPLE_STORE_DESCRIPTIONS.get(name, file.description),
+                )
                 for name, file in sorted(found.items())
                 if file is not None
             ]

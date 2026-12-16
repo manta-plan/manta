@@ -5,12 +5,17 @@
 name: REUSE lint
 
 on:
+  merge_group:
   pull_request:
   push:
     branches: [main]
 
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   reuse:

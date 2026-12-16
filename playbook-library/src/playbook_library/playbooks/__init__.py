@@ -6,9 +6,10 @@
 
 A library playbook is a YAML document in this directory, optionally with a document of
 default settings of the same filename under `configs/`. The default settings are by
-step id, in the shape that `apply_settings` takes. Playbooks are looked up by the name
-written inside the document, so what a user picks is what the document says it is, not
-what a file happens to be called. The default of each input is in the playbook itself.
+step id, in the shape that `apply_settings` takes. Playbooks are looked up by the stem
+of their filename, as a nested playbook step finds its playbook by file. The `name`
+inside the document is only what people read. The default of each input is in the
+playbook itself.
 
 Reading a playbook from here does not import the blocks it names, so anything driving
 Manta can list and offer them without a modelling environment.
@@ -31,11 +32,11 @@ class LibraryPlaybook:
 
 
 def library_playbooks() -> dict[str, LibraryPlaybook]:
-    """Return every playbook that ships in this library, by the name in its document.
+    """Return every playbook that ships in this library, by the stem of its filename.
 
     Raises:
-        PlaybookLoadError: If a document is not a playbook, two documents have the
-            same name, or a document of default settings is not a mapping.
+        PlaybookLoadError: If a document is not a playbook, or a document of default
+            settings is not a mapping.
     """
     found: dict[str, LibraryPlaybook] = {}
     root = resources.files(__package__)
@@ -43,9 +44,9 @@ def library_playbooks() -> dict[str, LibraryPlaybook]:
         if not entry.name.endswith(".yaml"):
             continue
         doc = parse_doc(yaml.safe_load(entry.read_text()), source=entry.name)
-        if doc.name in found:
-            raise PlaybookLoadError(f"two library playbooks both call themselves {doc.name!r}")
-        found[doc.name] = LibraryPlaybook(doc=doc, default_settings=_default_settings(root, entry))
+        found[entry.name.removesuffix(".yaml")] = LibraryPlaybook(
+            doc=doc, default_settings=_default_settings(root, entry)
+        )
     return found
 
 

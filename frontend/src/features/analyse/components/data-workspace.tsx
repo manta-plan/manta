@@ -33,6 +33,7 @@ import {
 } from "../lib/use-result-data";
 import type { RecordHandle } from "../../project/lib/record-server/handle";
 import { useProjectStore } from "../../project/store/project-store";
+import { resultLabel } from "../../project/lib/record-scenarios";
 
 // A table registry page on Analyse: a computed table (what it computes, its SQL,
 // its assumptions, its columns, a preview for the shown result and what
@@ -185,11 +186,19 @@ type Load<T> =
 
 /** `read` for the shown result, through the record cache (SWR): read once per result and `key`, with how long it took. */
 function useShownRead<T>(read: (handle: RecordHandle) => Promise<T>, key: string): Load<T> {
-  const { data, error } = useResultRead("data-page", useShownResult(), [key], async (shown) => {
-    const started = performance.now();
-    const value = await read(shown);
-    return { value, seconds: (performance.now() - started) / 1000 };
-  });
+  const { data, error } = useResultRead(
+    "data-page",
+    useShownResult(),
+    [key],
+    async (shown) => {
+      const started = performance.now();
+      const value = await read(shown);
+      return { value, seconds: (performance.now() - started) / 1000 };
+    },
+    false,
+    null,
+    false,
+  );
   if (data) return { status: "done", data: data.value, seconds: data.seconds };
   if (error !== undefined)
     return { status: "error", error: error instanceof Error ? error.message : String(error) };
@@ -222,8 +231,10 @@ function formatCell(value: unknown): string {
       : value.toLocaleString(undefined, { maximumSignificantDigits: 4 });
   if (typeof value === "object") {
     const record = value as Record<string, unknown>;
-    if ("period" in record && "timestep" in record)
-      return `${String(record.period)} · ${new Date(Number(record.timestep)).toISOString().slice(0, 16).replace("T", " ")}`;
+    if ("timestep" in record) {
+      const time = new Date(Number(record.timestep)).toISOString().slice(0, 16).replace("T", " ");
+      return "period" in record ? `${String(record.period)} · ${time}` : time;
+    }
     if ("entity" in record && "bus" in record)
       return `${String(record.entity)} @ ${String(record.bus)}`;
     return JSON.stringify(value);
@@ -419,8 +430,8 @@ function ComputedPage({
               title="Preview"
               detail={
                 load.status === "done"
-                  ? `First ${load.data.rows.length} rows for ${result.label} · ${load.seconds.toFixed(1)} s`
-                  : `For ${result.label}`
+                  ? `First ${load.data.rows.length} rows for ${resultLabel(result)} · ${load.seconds.toFixed(1)} s`
+                  : `For ${resultLabel(result)}`
               }
             >
               <Preview load={load} />
@@ -518,7 +529,7 @@ function RawPage({
   const counts = useShownRead(async (shown) => {
     const [row] = await runResultSql<{ rows: number; series: number }>(
       shown,
-      `SELECT count(*) AS rows, count(*) FILTER (WHERE snapshot IS NOT NULL) AS series FROM ${view}`,
+      `SELECT count(*) AS rows, count(*) FILTER (WHERE snapshot.timestep IS NOT NULL) AS series FROM ${view}`,
     ).catch(() =>
       runResultSql<{ rows: number; series: number }>(
         shown,
@@ -549,8 +560,8 @@ function RawPage({
               title="Preview"
               detail={
                 load.status === "done"
-                  ? `First ${load.data.rows.length} rows for ${result.label} · ${load.seconds.toFixed(1)} s`
-                  : `For ${result.label}`
+                  ? `First ${load.data.rows.length} rows for ${resultLabel(result)} · ${load.seconds.toFixed(1)} s`
+                  : `For ${resultLabel(result)}`
               }
               action={<CopyButton text={`SELECT * FROM attributes.${attribute}`} />}
             >

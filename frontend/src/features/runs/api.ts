@@ -57,7 +57,7 @@ export async function createRun(projectUuid: string, options: CreateRunOptions) 
   try {
     return await postJson<CreateRunResponse>("/v1/runs", {
       project_uuid: projectUuid,
-      playbook: { name: options.playbook, inputs: options.inputs, settings: options.settings },
+      playbook: { id: options.playbook, inputs: options.inputs, settings: options.settings },
       data_record: {
         store_url: `s3://${storageBucket}/${projectUuid}/${options.dataRecord.name}`,
         revision_uuid: options.dataRecord.revision_uuid,
@@ -73,6 +73,8 @@ type ListRunsParams = {
   limit: number;
   offset: number;
   statuses: RunStatus[];
+  /** Text the runs must contain, in their UUID, playbook, data record or scenario; "" for all. */
+  search: string;
 };
 
 export function listRuns(projectUuid: string, params: ListRunsParams) {
@@ -84,6 +86,11 @@ export function listRuns(projectUuid: string, params: ListRunsParams) {
   params.statuses.forEach((status) => {
     searchParams.append("statuses", status);
   });
+
+  if (params.search.length > 0) {
+    searchParams.set("search", params.search);
+  }
+
   return getJson<ListRunsResponse>(`/v1/runs?${searchParams.toString()}`);
 }
 
@@ -97,6 +104,7 @@ export async function listAllRuns(projectUuid: string): Promise<GetRunResponse[]
       limit: RUNS_PAGE_SIZE,
       offset: runs.length,
       statuses: [],
+      search: "",
     });
     runs.push(...page.items);
     if (page.items.length === 0 || runs.length >= page.total) break;

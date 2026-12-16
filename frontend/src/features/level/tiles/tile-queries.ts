@@ -69,6 +69,8 @@ export interface Volumes {
 export interface EntityRow {
   entity: string;
   ctype: string;
+  /** PyPSA's sign. None for links and lines. */
+  sign: number | null;
   carrier: string | null;
   name: string | null;
   color: string | null;

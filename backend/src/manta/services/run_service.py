@@ -542,6 +542,16 @@ def _block_title(block: str) -> str:
     return block.replace("_", " ").capitalize()
 
 
+def _run_scenario(
+    recorded: str | None, kinds: dict[str, str | None], revision: UUID, file: StoreFile
+) -> str | None:
+    """The scenario a run is numbered and published under: the one it recorded while that is
+    still a scenario reference of `file`, else the one `_scenario_reference` finds."""
+    if recorded in file.references and kinds.get(recorded) != RESULT_KIND:
+        return recorded
+    return _scenario_reference(kinds, revision, file)
+
+
 def _scenario_reference(
     kinds: dict[str, str | None], revision: UUID, file: StoreFile
 ) -> str | None:
@@ -593,6 +603,22 @@ def _normalize_status_filters(status_filters: list[str] | None) -> set[str] | No
 
     normalized_status_filters = {status_filter.upper() for status_filter in status_filters}
     return normalized_status_filters or None
+
+
+def _matches_search(run_result: GetRunResult, search: str | None) -> bool:
+    """Whether `search` is in the run's UUID, its playbook, its scenario, the name of its
+    data record or a member the record is narrowed to, whatever the case. Every run matches
+    no search."""
+    needle = (search or "").strip().casefold()
+    data_record = run_result.data_record
+    searched = [
+        str(run_result.uuid),
+        run_result.playbook,
+        run_result.scenario or "",
+        data_record.store_url.rstrip("/").rsplit("/", 1)[-1],
+        *data_record.selection.values(),
+    ]
+    return any(needle in text.casefold() for text in searched)
 
 
 def _build_run_summary(run_results: list[GetRunResult]) -> GetRunSummaryResult:
@@ -809,11 +835,13 @@ class RunService:
         user: AuthenticatedUserResult,
         scenario: str | None = None,
         stores: DatarecordStoreService | None = None,
+        search: str | None = None,
     ) -> ListRunsResult:
-        """A page of the project's runs, newest first, or oldest first by `number` when
-        `scenario` names one. Without `stores` the runs carry the scenario they were created
-        with, but no number or result revision, and none of a run created without one. The
-        store service is passed in, not injected."""
+        """A page of the project's runs that have one of `status_filters` and match `search`
+        (see _matches_search), newest first, or oldest first by `number` when `scenario`
+        names one. The summary counts all the project's runs. Without `stores` the runs carry
+        the scenario they were created with, but no number or result revision, and none of a
+        run created without one. The store service is passed in, not injected."""
         project = self.user_service.get_owned_project(project_uuid, user)
 
         runs = self._list_project_runs(project.id)
@@ -830,6 +858,7 @@ class RunService:
                 or run_result.status.upper() in normalized_status_filters
             )
             and (scenario is None or run_result.scenario == scenario)
+            and _matches_search(run_result, search)
         ]
         if scenario is not None:
             filtered_run_results.sort(key=lambda run_result: run_result.number or 0)
@@ -844,12 +873,19 @@ class RunService:
         )
 
     def list_user_runs(
-        self, user: AuthenticatedUserResult, limit: int, status_filters: list[str] | None = None
+        self,
+        user: AuthenticatedUserResult,
+        limit: int,
+        status_filters: list[str] | None = None,
+        stores: DatarecordStoreService | None = None,
     ) -> ListUserRunsResult:
         """The user's newest runs over all their projects, newest first.
 
         With `status_filters`, only the newest `_USER_RUNS_STATUS_SCAN` runs are
-        looked through, so an older run with that status is not found."""
+        looked through, so an older run with that status is not found. Without `stores`
+        the runs carry no scenario, scenario label or number; with it, every run of each
+        project with a listed run is read, as `get_run` does. The store service is passed
+        in, not injected."""
         projects = {
             project.id: project
             for project in self.db.query(Project).filter(Project.owner_id == user.id).all()
@@ -877,7 +913,66 @@ class RunService:
         ]
         if normalized_status_filters is not None:
             items = [item for item in items if item.status.upper() in normalized_status_filters]
-        return ListUserRunsResult(items=items[:limit])
+        items = items[:limit]
+        if stores is not None:
+            items = self._place_user_runs(items, projects, flow_runs, user, stores)
+        return ListUserRunsResult(items=items)
+
+    def _place_user_runs(
+        self,
+        items: list[UserRunResult],
+        projects: dict[int, Project],
+        flow_runs: dict[UUID, FlowRun],
+        user: AuthenticatedUserResult,
+        stores: DatarecordStoreService,
+    ) -> list[UserRunResult]:
+        """`items` with the scenario, its label and the number of each run, placed by
+        `_place_runs` among all the runs of its project. Only projects with a listed run
+        are read, and only the flow runs missing from `flow_runs` are read from Prefect."""
+        placements: dict[UUID, dict] = {}
+        listed_uuids = {item.uuid for item in items}
+        listed_project_uuids = {item.project_uuid for item in items}
+        for project in projects.values():
+            if project.uuid not in listed_project_uuids:
+                continue
+            runs = self._list_project_runs(project.id)
+            missing = [
+                flow_run_id for flow_run_id in _flow_run_ids(runs) if flow_run_id not in flow_runs
+            ]
+            project_flow_runs = {**flow_runs, **_read_flow_runs(missing)}
+            results = self._build_run_results(project.uuid, runs, project_flow_runs)
+            listed = [
+                result
+                for result in self._place_runs(project, results, user, stores)
+                if result.uuid in listed_uuids
+            ]
+            labels = self._scenario_labels(project, listed, stores)
+            for result in listed:
+                placements[result.uuid] = {
+                    "scenario": result.scenario,
+                    "scenario_label": labels.get(result.uuid),
+                    "number": result.number,
+                }
+        return [item.model_copy(update=placements[item.uuid]) for item in items]
+
+    def _scenario_labels(
+        self, project: Project, results: list[GetRunResult], stores: DatarecordStoreService
+    ) -> dict[UUID, str]:
+        """The label of the scenario each placed run of `results` started from, by run.
+        Reads the store file of each store once more, after `_place_runs` read it."""
+        files: dict[str, StoreFile | None] = {}
+        labels: dict[UUID, str] = {}
+        for result in results:
+            if result.scenario is None:
+                continue
+            store_url = result.data_record.store_url
+            if store_url not in files:
+                store = self._project_store_name(project, store_url)
+                files[store_url] = stores.store_file(project.uuid, store)
+            file = files[store_url]
+            if file is not None and result.scenario in file.references:
+                labels[result.uuid] = file.references[result.scenario].label
+        return labels
 
     def owns_run(self, run_uuid: UUID, user: AuthenticatedUserResult) -> bool:
         """Whether the run exists and is the user's. Reads the database only, so it
@@ -1036,10 +1131,10 @@ class RunService:
         stores: DatarecordStoreService,
     ) -> list[GetRunResult]:
         """`results` with the scenario, number and result revision of each run, read from
-        the stores the runs started from. A run keeps the scenario it was created with. For
-        a run that has none, the scenario is the one that points to its revision now, so a
-        run in a store the project does not have, or from a revision no scenario points to,
-        has none of them."""
+        the stores the runs started from. A run keeps the scenario it was created with while
+        the store still has that scenario. Otherwise, as for a run that recorded none, the
+        scenario is the one that points to its revision now, so a run in a store the project
+        does not have, or from a revision no scenario points to, has none of them."""
         scenarios: dict[UUID, tuple[str, str]] = {}
         result_revisions: dict[UUID, UUID] = {}
         for store_url in {result.data_record.store_url for result in results}:
@@ -1057,8 +1152,8 @@ class RunService:
             for result in results:
                 if result.data_record.store_url != store_url:
                     continue
-                scenario = result.scenario or _scenario_reference(
-                    kinds, result.data_record.revision_uuid, file
+                scenario = _run_scenario(
+                    result.scenario, kinds, result.data_record.revision_uuid, file
                 )
                 if scenario is not None:
                     scenarios[result.uuid] = (store_url, scenario)
@@ -1226,23 +1321,15 @@ class RunService:
             if reference.run == run_uuid
         }
         if not published:
-            kinds = {
-                reference.name: reference.kind
-                for reference in stores.list_revisions(project.uuid, store, user).references
-            }
-            base = (
-                run.scenario
-                if run.scenario in file.references and kinds.get(run.scenario) != RESULT_KIND
-                else _scenario_reference(kinds, record.revision_uuid, file)
-            )
-            if base is None:
+            placed = self.get_run(run_uuid, user, stores)
+            if placed.scenario is None or placed.number is None:
                 raise HTTPException(
                     status_code=409,
                     detail=f"Revision {record.revision_uuid} the run started from is not a "
                     f"scenario reference of store {store!r}",
                 )
             new = self._result_references(
-                run, flow_run, project, store, base, file.references[base].label
+                run, placed.number, flow_run, project, store, placed.scenario
             )
             added = store_files.add_references(project.uuid, store, new) if new else {}
             published = {
@@ -1254,7 +1341,7 @@ class RunService:
         )
 
     def _result_references(
-        self, run: Run, flow_run: FlowRun, project: Project, store: str, base: str, base_label: str
+        self, run: Run, number: int, flow_run: FlowRun, project: Project, store: str, base: str
     ) -> dict[str, StoreReference]:
         """The references for the completed result steps of the run, by name."""
         with get_client(sync_client=True) as client:
@@ -1262,8 +1349,9 @@ class RunService:
         block_runs_by_step_name = _latest_block_runs_by_step_name(block_runs)
         outputs = _read_block_run_outputs(list(block_runs_by_step_name.values()))
         short_id = run.uuid.hex[:RUN_ID_LENGTH]
+        playbook = _flow_run_playbook(flow_run)
         references = {}
-        for step in _flow_run_playbook(flow_run).steps:
+        for step in playbook.steps:
             if not isinstance(step, BlockStep) or step.block.name not in RESULT_BLOCKS:
                 continue
             block_run = block_runs_by_step_name.get(step.id)
@@ -1275,8 +1363,8 @@ class RunService:
             references[f"{base}/{step.id}-{short_id}"] = StoreReference(
                 revision=output.revision_uuid,
                 base=base,
-                label=f"{base_label}: {_block_title(step.block.name)} (run {short_id})",
-                description="",
+                label=f"Run #{number} (step: {_block_title(step.block.name)})",
+                description=f"{playbook.name}, run {short_id}",
                 kind=RESULT_KIND,
                 run=run.uuid,
                 step=step.id,

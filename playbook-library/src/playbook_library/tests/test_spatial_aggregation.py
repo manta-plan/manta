@@ -464,6 +464,7 @@ def test_merging_by_bus_drops_transformers_within_a_merged_bus(
         _, result = write_aggregated_results(n_c, n, rev, SPATIAL, False)
         expanded = to_network(result)
 
+        assert result.meta["manta"]["aggregation"] == {"bus": "zone", "entity": "carrier"}
         assert n_c.transformers.empty
         assert expanded.transformers.loc["t", "s_nom_opt"] == 100.0
         assert (expanded.transformers_t.p0["t"] == 0).all()
@@ -1540,7 +1541,7 @@ def _imbalance(n: pypsa.Network, segments: np.ndarray) -> pd.Series:
         pytest.param("zoned_record", {}, {"bus": "zone", "entity": "carrier"}, 3, id="zoned"),
         pytest.param(
             "hrv_svn_aggregated",
-            {"period": "2050"},
+            {"period": 2050},
             {"bus": "country", "entity": "technology_group"},
             72,
             marks=pytest.mark.slow,

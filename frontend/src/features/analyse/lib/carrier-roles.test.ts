@@ -138,6 +138,10 @@ describe("built-in queries with carrier markers", () => {
       expect(sql).not.toContain("@");
       expect(sql, `${name} reads the project's carriers`).toMatch(/'wind'|'VOLL'/);
       expect(sql, `${name} keeps no PyPSA-Eur name of its own`).not.toMatch(/'onwind'|= 'load'/);
+      expect(
+        sql,
+        `${name} keeps carrier-less entities when leaving the shedding carrier out`,
+      ).not.toContain("<> 'VOLL'");
     },
   );
 });

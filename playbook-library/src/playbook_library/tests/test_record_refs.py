@@ -36,22 +36,25 @@ def test_aggregation_names_are_checked_against_the_record_and_the_time_partition
     ]
 
 
-@pytest.mark.parametrize(("dim", "example"), [("period", "2050"), ("port", "0"), ("bus", "bus")])
-def test_single_part_coordinates_are_read_as_text(
-    store_revision, new_multi_period_network, dim, example
-):
-    rev = store_revision(new_multi_period_network(), "multi")
+MULTI, SINGLE = "new_multi_period_network", "new_single_period_network"
+
+
+@pytest.mark.parametrize(
+    ("builder", "dim", "example"),
+    [
+        (MULTI, "period", "2050"),
+        (MULTI, "port", "0"),
+        (MULTI, "bus", "bus"),
+        (SINGLE, "timestep", "2030-01-01 00:00:00"),
+    ],
+)
+def test_single_part_coordinates_are_read_as_text(request, store_revision, builder, dim, example):
+    rev = store_revision(request.getfixturevalue(builder)(), "record")
     assert example in record_contents(rev, [dim]).coordinates[dim]
 
 
-def test_single_period_snapshots_are_read_as_text(single_period):
-    assert (
-        "2030-01-01 00:00:00"
-        in record_contents(single_period, ["snapshot"]).coordinates["snapshot"]
-    )
-
-
-def test_multi_part_coordinates_are_refused(store_revision, new_multi_period_network):
-    rev = store_revision(new_multi_period_network(), "multi")
+@pytest.mark.parametrize("builder", [MULTI, SINGLE], ids=["multi-period", "single-period"])
+def test_multi_part_coordinates_are_refused(request, store_revision, builder):
+    rev = store_revision(request.getfixturevalue(builder)(), "record")
     with pytest.raises(TypeError, match="'snapshot' has coordinates like"):
         record_contents(rev, ["snapshot"])

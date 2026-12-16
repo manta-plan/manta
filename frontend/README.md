@@ -128,16 +128,16 @@ To run a playbook from the dev server, you need the full stack and a copy of the
 
 2. Check that the project has data records.
    A run reads its data record from `s3://manta/<project_uuid>/<store>`.
-   - With `EXAMPLE_DATA_SEED=true` (the default in `backend/.env`), the backend creates the `manta-admin` user and its "Example project" at startup, with a copy of every example data record.
+   - With `EXAMPLE_DATA_SEED=true` (the default in `backend/.env`), the backend creates the `manta-admin` user and its project "Croatia & Slovenia future energy plan" at startup, with a copy of every example data record that `EXAMPLE_DATA_STORES` lists.
      [Example data](https://github.com/manta-plan/manta/blob/main/backend/README.md#example-data) has the detail.
-   - With `EXAMPLE_PROJECT_FOR_NEW_USERS=true` (the default), every newly registered user gets an "Example project" of their own.
+   - With `EXAMPLE_PROJECT_FOR_NEW_USERS=true` (the default), every newly registered user gets their own copy of the example project.
    - For any other project, copy the data records into `s3://manta/<project_uuid>/`, in the same layout.
      For example, `s3://manta/example-data/HRV-SVN-aggregated` goes to `s3://manta/<project_uuid>/HRV-SVN-aggregated`.
      You can browse and upload in the SeaweedFS admin UI at <http://localhost:23646> (`SEAWEEDFS_ADMIN_PORT`).
 
 3. Open the project in the app.
    The **Data Catalogue** lists the project's data records.
-   The project opens the data record it names, else `HRV-SVN-full-res-incl-results`, else its first.
+   The project opens the data record it names, else `HRV-SVN-beta`, else its first.
    Create a run, pick a playbook, and run it.
    The run uses the data record that the project opens.
    If the app shows a data error, the datarecord session did not start or `/quack` does not reach the Caddy of the frontend container.

@@ -2,12 +2,19 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { RecordHandle } from "../../project/lib/record-server/handle";
 import { viewRegistrationName } from "../../project/lib/record-server/registrations";
 import { BUILT_IN_ELEMENT_SPECS, follow } from "./built-in-element-specs";
 import { BUILT_IN_QUERIES } from "./result-queries";
-import { conditions, elementSql, runResultSql } from "./record-result-source";
+import {
+  conditions,
+  elementSql,
+  queryWeight,
+  recordResultSource,
+  reproducingSql,
+  runResultSql,
+} from "./record-result-source";
 import { EMPTY_FILTERS } from "./inspect-filters";
 
 const api = vi.hoisted(() => ({
@@ -16,14 +23,29 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock("../../project/lib/record-server/api", () => api);
 
+const record = new RecordHandle("project", "store", "base", new Map());
+
+const registration = (name: string, attributes: string[] = []) => ({
+  name,
+  prefix: name,
+  kind: "view",
+  views: {},
+  manifest: { schema: { attributes: Object.fromEntries(attributes.map((name) => [name, {}])) } },
+});
+
+beforeEach(() => {
+  api.putRegistration.mockImplementation(async (_project: string, name: string) =>
+    registration(name),
+  );
+});
+
 describe("result reads", () => {
   it("register and read the revision of the result handle they are given", async () => {
-    const record = new RecordHandle("project", "store", "base", new Map());
     const handle = record.withRevision("solved");
     const order: string[] = [];
     api.putRegistration.mockImplementation(async (_project: string, name: string) => {
       order.push(`register ${name}`);
-      return { name, prefix: handle.prefix, kind: "view", views: {}, manifest: { schema: {} } };
+      return registration(name);
     });
     const sqls: string[] = [];
     vi.spyOn(RecordHandle.prototype, "serverQuery").mockImplementation(async (sql: string) => {
@@ -47,13 +69,6 @@ describe("result reads", () => {
 
   it("compile under the carrier roles they are given, not the ones saved since", async () => {
     const handle = new RecordHandle("project", "store", "base", new Map()).withRevision("solved");
-    api.putRegistration.mockResolvedValue({
-      name: "n",
-      prefix: handle.prefix,
-      kind: "view",
-      views: {},
-      manifest: { schema: {} },
-    });
     const sqls: string[] = [];
     vi.spyOn(RecordHandle.prototype, "serverQuery").mockImplementation(async (sql: string) => {
       sqls.push(sql);
@@ -63,6 +78,51 @@ describe("result reads", () => {
     await runResultSql(handle, "SELECT @shedding_carrier", { variable: [], shedding: "VOLL" });
 
     expect(sqls.at(-1), "the captured roles reach the SQL").toContain("'VOLL'");
+  });
+});
+
+describe("the weight of a query", () => {
+  const base = BUILT_IN_ELEMENT_SPECS["weekly-power-balance"].query;
+  const request = (table: string, groupBy: string[]) => ({
+    query: { ...base, table, groupBy },
+    filters: EMPTY_FILTERS,
+    roles: { variable: [], shedding: "VOLL" },
+  });
+
+  it("is least for a per-period table, and most for a time series", () => {
+    expect(queryWeight(request("capacity", ["carrier"])), "no snapshots to read").toBe(0);
+    expect(queryWeight(request("supply", ["carrier"]))).toBe(1);
+    expect(queryWeight(request("supply", ["snapshot", "carrier"]))).toBe(2);
+  });
+});
+
+describe("element queries", () => {
+  const query = BUILT_IN_ELEMENT_SPECS["weekly-power-balance"].query;
+  const roles = { variable: [], shedding: "VOLL" };
+
+  it("asked in one turn by readers with handles of the same revision share one request", async () => {
+    const record = new RecordHandle("project", "store", "base", new Map());
+    const single = vi
+      .spyOn(RecordHandle.prototype, "serverQuery")
+      .mockImplementation(async () => []);
+    const shared = vi
+      .spyOn(RecordHandle.prototype, "serverQueries")
+      .mockImplementation(async (sqls: string[]) => sqls.map(() => []));
+    single.mockClear();
+
+    await Promise.all(
+      [1, 2, 3].map(() =>
+        recordResultSource.runQuery(record.withRevision("batched"), {
+          query,
+          filters: EMPTY_FILTERS,
+          roles,
+        }),
+      ),
+    );
+
+    expect(shared, "the three element queries went in one request").toHaveBeenCalledTimes(1);
+    expect(shared.mock.calls[0][0]).toHaveLength(3);
+    expect(single, "only the shape of the snapshot was asked on its own").toHaveBeenCalledTimes(1);
   });
 });
 
@@ -124,6 +184,14 @@ describe("the week and country conditions", () => {
     );
   });
 
+  it("keep the snapshots of the picked month, whatever the year", () => {
+    const sql = conditions({
+      query: { ...query, where: follow("month") },
+      filters: { ...EMPTY_FILTERS, month: 3 },
+    });
+    expect(sql).toEqual(["month(@timestep(snapshot)) = 3"]);
+  });
+
   it("count the days of a time range in the leap-year-2000 calendar of the labels", () => {
     const sql = conditions({
       query: { ...query, where: follow("time_range") },
@@ -149,5 +217,36 @@ describe("the latest period condition", () => {
       'CAST("period" AS VARCHAR) IN ((SELECT max(@period_text(snapshot)) FROM dimensions.snapshot))',
     );
     expect(sql, "no year is written into the built-in element").not.toContain("2050");
+  });
+});
+
+describe("built-in queries per result", () => {
+  it("reads load_shed from a run that declares p_shed and no rows from one that doesn't", async () => {
+    const declared: Record<string, string[]> = { shed: ["p", "p_shed"], plain: ["p"] };
+    api.putRegistration.mockImplementation(
+      async (_project: string, name: string, request: { revision: string }) =>
+        registration(name, declared[request.revision]),
+    );
+    vi.spyOn(RecordHandle.prototype, "serverQuery").mockImplementation(async (sql: string) =>
+      sql.includes("struct_keys(snapshot)") ? [{ periods: true }] : [],
+    );
+    const sqlFor = (revision: string) =>
+      reproducingSql(record.withRevision(revision), {
+        query: {
+          table: "load_shed",
+          aggregate: "sum",
+          groupBy: [],
+          where: [],
+          orderBy: null,
+          limit: null,
+        },
+        filters: EMPTY_FILTERS,
+      });
+
+    const [shed, plain] = await Promise.all([sqlFor("shed"), sqlFor("plain")]);
+
+    expect(shed).toContain(`${record.withRevision("shed").prefix}.attributes.p_shed`);
+    expect(plain).not.toContain("p_shed");
+    expect(plain).toContain("WHERE false");
   });
 });
