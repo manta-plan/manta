@@ -61,6 +61,12 @@ export class RecordHandle {
     return new Set(Object.keys(manifest.schema.attributes));
   }
 
+  /** The properties of the dim `subject` the revision's own schema declares: a record may leave some out. */
+  async declaredProperties(subject: string): Promise<ReadonlySet<string>> {
+    const { manifest } = await this.register();
+    return new Set(Object.keys(manifest.schema.properties[subject] ?? {}));
+  }
+
   /** A record view, `schema.view`, in this revision, as serverQuery reads it. */
   name(view: string): string {
     return viewName(view, this.prefix);

@@ -42,6 +42,11 @@ export function inPeriod(period: string): string {
   return period === NO_PERIOD ? "" : ` in ${period}`;
 }
 
+/** An optional property of `p` as text; NULL where the revision's schema doesn't declare it (RecordHandle.declaredProperties). */
+export function propertySql(property: string, declared: boolean): string {
+  return declared ? `p.${property}::VARCHAR` : "NULL::VARCHAR";
+}
+
 export interface LevelQueryScope {
   level: Level;
   /** The investment period (a snapshot period, as text), or NO_PERIOD when the record has none. */

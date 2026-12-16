@@ -168,8 +168,11 @@ type InputsRow = Record<
   location_count?: number | null;
 };
 
-async function loadInputs(context: QueryContext, parts: InputParts): Promise<TileInputs> {
-  const [row] = await context.handle.serverQuery<InputsRow>(inputsSql(context, parts));
+export async function loadInputs(context: QueryContext, parts: InputParts): Promise<TileInputs> {
+  const hasStatus = (await context.handle.declaredProperties("entity")).has("asset_status");
+  const [row] = await context.handle.serverQuery<InputsRow>(
+    inputsSql(context, parts, { hasStatus }),
+  );
   return {
     hours: parse<Hours>(row.hours) ?? { span_hours: 0, period_hours: 0 },
     counts: parse<Counts>(row.counts) ?? {

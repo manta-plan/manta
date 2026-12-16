@@ -7,6 +7,7 @@ import type { Level } from "../level";
 import {
   levelConditions,
   levelCtes,
+  propertySql,
   spanCondition,
   type QueryContext,
   type LevelQueryScope,
@@ -101,8 +102,15 @@ const RATED = `SELECT * REPLACE (
         abs(coalesce(sign, 1)) * capacity_opt AS capacity_opt
       ) FROM members`;
 
-/** The inputs query: counts, capacity by type and carrier, and the parts `parts` asks for. */
-export function inputsSql(context: QueryContext, parts: InputParts): string {
+/**
+ * The inputs query: counts, capacity by type and carrier, and the parts `parts` asks for.
+ * `hasStatus` is whether the revision declares the entity property asset_status.
+ */
+export function inputsSql(
+  context: QueryContext,
+  parts: InputParts,
+  { hasStatus = true }: { hasStatus?: boolean } = {},
+): string {
   const summary = context.handle.name("manta.attribute_summary");
   const span = (column: string) =>
     spanCondition(column, context.scope.period, context.scope.timeWindow);
@@ -110,8 +118,7 @@ export function inputsSql(context: QueryContext, parts: InputParts): string {
     levelCtes(context),
     `rated AS (${RATED})`,
     `level_all AS (${levelAllSql(context.scope)})`,
-    // asset_status is optional in a record: read through JSON so a record without it reads NULL.
-    `status AS (SELECT entity, json_extract_string(to_json(p), '$.asset_status') AS status FROM ${context.handle.name("properties.entity")} p)`,
+    `status AS (SELECT entity, ${propertySql("asset_status", hasStatus)} AS status FROM ${context.handle.name("properties.entity")} p)`,
     hoursCtes(context),
   ];
   const columns = [
