@@ -535,8 +535,7 @@ export async function loadLines(
  * Categories: the component type, the bus, or the bus and type. Lines are
  * left out per bus; loads always; stores and lines from output. A link
  * counts at bus0, with what it delivers at its output. Output counts p_shed and
- * the shedding generators as LOAD_SHEDDING; capacity leaves
- * those generators out.
+ * the shedding generators as LOAD_SHEDDING; capacity leaves those generators out.
  */
 export async function loadOptimisedMix(
   context: QueryContext,
