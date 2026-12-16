@@ -67,23 +67,28 @@ def _summary_select(prefix: str, schema: Schema, attribute: str) -> str:
     dims = schema.attributes[attribute].dims
     subject = next(dim for dim in SUBJECTS if dim in dims)
     table = f"{prefix}.attributes.{quote(attribute)} a"
-    if subject == "connection":
-        entity = field_of(schema, "connection", "entity")
-        dim, label, bus = "entity", f"a.connection.{entity}", "c.bus"
-        table += f" JOIN {prefix}.properties.connection c ON c.connection = a.connection"
-    else:
-        dim, label, bus = subject, f"a.{quote(subject)}", "NULL"
     series = "snapshot" in dims and subject != "snapshot"
     constant = (
-        "any_value(a.value::VARCHAR) FILTER (WHERE a.snapshot IS NULL)"
-        if series
-        else "any_value(a.value::VARCHAR)"
+        "any_value(a.value) FILTER (WHERE a.snapshot IS NULL)" if series else "any_value(a.value)"
     )
     rows = "count(*) FILTER (WHERE a.snapshot IS NOT NULL)" if series else "0::BIGINT"
+    per_subject = (
+        f"SELECT a.{quote(subject)} AS subject, {constant} AS constant, {rows} AS series_rows "
+        f"FROM {table} GROUP BY ALL"
+    )
+    if subject == "connection":
+        entity = field_of(schema, "connection", "entity")
+        return (
+            f"SELECT {literal(attribute)} AS attribute, 'entity' AS dim, "
+            f"s.subject.{entity}::VARCHAR AS label, c.bus::VARCHAR AS bus, "
+            "any_value(s.constant)::VARCHAR AS constant, "
+            "sum(s.series_rows)::BIGINT AS series_rows "
+            f"FROM ({per_subject}) s "
+            f"JOIN {prefix}.properties.connection c ON c.connection = s.subject GROUP BY ALL"
+        )
     return (
-        f"SELECT {literal(attribute)} AS attribute, '{dim}' AS dim, {label}::VARCHAR AS label, "
-        f"{bus}::VARCHAR AS bus, {constant} AS constant, {rows} AS series_rows FROM {table} "
-        "GROUP BY ALL"
+        f"SELECT {literal(attribute)} AS attribute, '{subject}' AS dim, subject::VARCHAR AS label, "
+        f"NULL::VARCHAR AS bus, constant::VARCHAR AS constant, series_rows FROM ({per_subject})"
     )
 
 
