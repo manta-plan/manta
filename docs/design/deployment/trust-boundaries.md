@@ -54,13 +54,15 @@ It assumes you have read [The parts of Manta](../parts.md).
 - A guest can sign in when `GUEST_LOGIN_ENABLED` is on.
   The backend limits guest sign-ins by the client address that Caddy sets.
 - A user cannot import a model file today.
-  The data records of the Example project of each new account are a copy of the example data.
+  The data records of the example project of each new account are a copy of the example data.
   The backend downloads that data from a public bucket at its first start, when `EXAMPLE_DATA_SEED` is on.
 - The backend calls two more outside services when they are set up:
     - The chat sends each question to the language model provider at `CHAT_BASE_URL`, with the earlier messages and the results of its lookups.
       It is off unless `CHAT_ENABLED` is on.
     - The feedback dialog posts to the script at `FEEDBACK_SCRIPT_URL`.
       The backend answers `503` when it is not set.
+- With the chat on, the docs ingest downloads the PyPSA user guide from docs.pypsa.org on every deployment and stores it in the docs index.
+  The download holds only public pages, and the chat cites each page it uses.
 - The hosted instance pulls its images from GitHub Container Registry and the third-party images from their own registries.
 
 ## The data Manta handles

@@ -6,6 +6,7 @@ import { useMemo, useRef, type KeyboardEvent, type ReactNode } from "react";
 import { LuArrowDown, LuArrowUp, LuArrowUpDown, LuChartLine, LuPencil } from "react-icons/lu";
 import { InfoTooltip } from "../../../components/info-tooltip";
 import { formatNumber } from "../../project/lib/record-format";
+import { plural } from "../scenarios/change-wording";
 import type { OpenAttributeChange } from "../scenarios/use-attribute-change";
 import { useLevelStore } from "../level-store";
 import { ColumnMenu } from "./column-menu";
@@ -43,6 +44,7 @@ export function DataTable<R>({
   rowKey,
   onOpenRow,
   openLabel,
+  rowTourId,
   onChange,
   isRefreshing = false,
   status,
@@ -54,7 +56,12 @@ export function DataTable<R>({
   rowKey: (row: R) => string;
   onOpenRow?: (row: R) => void;
   openLabel?: (row: R) => string;
-  /** Where a cell's pencil goes: set, the columns that have an `edit` show a pencil. */
+  /** A row's `data-tour` anchor, for a guided tour to point at. */
+  rowTourId?: (row: R) => string | undefined;
+  /**
+   * Where a pencil goes: set, the columns that have an `edit` show one in each cell and one in
+   * the header.
+   */
   onChange?: OpenAttributeChange;
   isRefreshing?: boolean;
   /** A loading or error message in place of the rows. */
@@ -105,7 +112,7 @@ export function DataTable<R>({
                 <HeaderCell
                   key={column.key}
                   column={column}
-                  editable={Boolean(onChange)}
+                  onChange={onChange}
                   width={widths.get(column.key) ?? MIN_CHARS}
                   rows={rows}
                   filteredRows={shownRows}
@@ -128,6 +135,7 @@ export function DataTable<R>({
                   onOpen={onOpenRow}
                   onChange={onChange}
                   label={openLabel?.(row)}
+                  tourId={rowTourId?.(row)}
                 />
               ))}
               {end < shownRows.length && (
@@ -158,12 +166,14 @@ function Row<R>({
   onOpen,
   onChange,
   label,
+  tourId,
 }: {
   row: R;
   columns: TableColumn<R>[];
   onOpen?: (row: R) => void;
   onChange?: OpenAttributeChange;
   label?: string;
+  tourId?: string;
 }) {
   const open = onOpen ? () => onOpen(row) : undefined;
   const onKeyDown = (event: KeyboardEvent<HTMLTableRowElement>) => {
@@ -176,6 +186,7 @@ function Row<R>({
     <tr
       tabIndex={open ? 0 : undefined}
       aria-label={label}
+      data-tour={tourId}
       onClick={open}
       onKeyDown={onKeyDown}
       style={{ height: ROW_HEIGHT }}
@@ -198,7 +209,7 @@ function Row<R>({
               {edit && (
                 <button
                   type="button"
-                  aria-label={`Change ${edit.attribute} of ${edit.target.kind === "entity" ? edit.target.entity : ""} in a draft scenario`}
+                  aria-label={`Change ${edit.attribute} of ${edit.target.entity} in a draft scenario`}
                   title={
                     edit.series
                       ? "Change this series in a draft scenario"
@@ -223,13 +234,13 @@ function Row<R>({
 
 function HeaderCell<R>({
   column,
-  editable,
+  onChange,
   width,
   rows,
   filteredRows,
 }: {
   column: TableColumn<R>;
-  editable: boolean;
+  onChange?: OpenAttributeChange;
   width: number;
   rows: readonly R[];
   filteredRows: readonly R[];
@@ -252,8 +263,8 @@ function HeaderCell<R>({
       scope="col"
       aria-sort={direction === "asc" ? "ascending" : direction === "desc" ? "descending" : "none"}
       title={
-        column.edit && editable
-          ? `${column.description ?? column.header}. Hover a cell and click its pencil to change it.`
+        column.edit && onChange
+          ? `${column.description ?? column.header}. Click the pencil here to change it for every row shown, or hover a cell and click its pencil to change that one value.`
           : column.description
       }
       style={{ minWidth: `${width}ch` }}
@@ -262,8 +273,8 @@ function HeaderCell<R>({
       <span className={`flex items-center gap-1 ${column.kind === "number" ? "justify-end" : ""}`}>
         <span className="truncate">{column.header}</span>
         {column.headerHelp && <InfoTooltip name={column.header} text={column.headerHelp} />}
-        {column.edit && editable && (
-          <LuPencil size={10} aria-label="Editable" className="text-surface-500 shrink-0" />
+        {column.edit && onChange && (
+          <ChangeColumn column={column} rows={filteredRows} onChange={onChange} />
         )}
         {column.series && <ChartAll column={column} rows={filteredRows} />}
         <button
@@ -284,6 +295,55 @@ function HeaderCell<R>({
         <ColumnMenu column={column} rows={rows} filteredRows={filteredRows} />
       </span>
     </th>
+  );
+}
+
+/**
+ * The pencil of an editable column: opens the change dialog on the attribute for the entities of
+ * the rows shown, as a list. The dialog opens on the value they all share, else on none, and on
+ * Multiply when any of them holds a time series.
+ */
+function ChangeColumn<R>({
+  column,
+  rows,
+  onChange,
+}: {
+  column: TableColumn<R>;
+  rows: readonly R[];
+  onChange: OpenAttributeChange;
+}) {
+  const edits = useMemo(() => rows.flatMap((row) => column.edit?.(row) ?? []), [column, rows]);
+  const first = edits.at(0);
+  const label = first
+    ? `Change ${first.attribute} for the ${plural(edits.length, "row", "rows")} shown, in a draft scenario`
+    : "No row shown can be changed";
+  const open = () => {
+    if (!first) return;
+    const values = new Set(edits.map((edit) => edit.value));
+    onChange(
+      {
+        kind: "entities",
+        entities: edits.map((edit) => edit.target.entity),
+        ctype: first.target.ctype,
+      },
+      {
+        attribute: first.attribute,
+        series: edits.some((edit) => edit.series),
+        value: values.size === 1 ? first.value : null,
+      },
+    );
+  };
+  return (
+    <button
+      type="button"
+      onClick={open}
+      disabled={!first}
+      aria-label={label}
+      title={label}
+      className="focus-visible:ring-accent-500 text-surface-500 hover:text-surface-100 disabled:hover:text-surface-500 flex h-5 w-5 shrink-0 items-center justify-center rounded outline-none focus-visible:ring-1 disabled:opacity-40"
+    >
+      <LuPencil size={10} />
+    </button>
   );
 }
 

@@ -31,7 +31,7 @@ Four constraints shape the choice.
 
 The backend answers the chat through `/v1/chat`, streamed to the project drawer.
 The answer comes from Claude Haiku (`claude-haiku-5-5`), called through Anthropic's OpenAI-compatible API.
-The model looks things up through read-only tools that the backend runs as the signed-in user: a search of the public docs, lookups of that user's runs, steps, and logs, and lookups of the playbooks and their settings.
+The model looks things up through read-only tools that the backend runs as the signed-in user: a search of the public docs, a search of the PyPSA documentation, lookups of that user's runs, steps, and logs, and lookups of the playbooks and their settings.
 The docs search uses a pgvector index in its own Postgres, separate from the app database.
 The chat is off unless `CHAT_ENABLED=true`.
 It runs in the dev stack only.
@@ -59,7 +59,7 @@ Other options were considered:
 browser (project drawer)                     backend                               outside
   conversation in sessionStorage   ──POST──▶  /v1/chat  ── chat completions ──▶   Anthropic API (Claude Haiku)
   streamed reply               ◀──SSE──        │ tools, run as the user
-                                               ├─ search_docs ──▶ vector-postgres (doc_chunks) ◀── docs-ingest
+                                               ├─ search_docs, search_pypsa_docs ──▶ vector-postgres (doc_chunks) ◀── docs-ingest
                                                │                    question embedded by Ollama (bge-m3)
                                                └─ list_my_runs, get_run_status, get_run_steps,
                                                   get_run_logs, list_playbooks,
@@ -80,7 +80,11 @@ The backend redacts each tool's result before the model reads it.
 **The docs index.**
 `manta-ingest-docs` splits each page of `user-guide`, `installation`, `design`, `howto`, and `roadmap` into chunks by heading, embeds them, and stores them in `doc_chunks` on `vector-postgres`.
 It skips a page whose hash and embedding model are unchanged, so a change of `CHAT_EMBED_MODEL` embeds every page again.
+Every chunk of planned text starts with a line that says so, after its heading path: each chunk of a page with `status: planned` in its front matter, and each chunk of a section with the warning `!!! warning "Planned"` or of a subsection below it.
+The system prompt tells the model to say that such a passage is planned and that Manta does not do it today.
 A search merges the nearest chunks with the best full-text matches by reciprocal-rank fusion.
+It also downloads the sections of one version of docs.pypsa.org that `CHAT_PYPSA_DOCS_VERSION` and `CHAT_PYPSA_DOCS_SECTIONS` name, converts each page to Markdown, and stores its chunks in the same table, told apart by their `source`.
+`search_docs` reads only Manta's chunks and `search_pypsa_docs` only PyPSA's; `CHAT_PYPSA_DOCS_VERSION` defaults to `v1.4.0`, and set to empty it indexes no PyPSA pages and the model is not offered `search_pypsa_docs`.
 Only public docs go into the index, never user data.
 
 **The key.**

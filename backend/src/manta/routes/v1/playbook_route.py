@@ -22,26 +22,26 @@ def list_playbooks(service: PlaybookService = Depends()) -> ListPlaybooksResult:
 
 
 @router.get(
-    "/{playbook_name}",
+    "/{playbook_id}",
     response_model=GetPlaybookResult,
     dependencies=[Security(authenticated_user)],
 )
-def get_playbook(playbook_name: str, service: PlaybookService = Depends()) -> GetPlaybookResult:
-    return service.get_playbook(playbook_name)
+def get_playbook(playbook_id: str, service: PlaybookService = Depends()) -> GetPlaybookResult:
+    return service.get_playbook(playbook_id)
 
 
 @router.post(
-    "/{playbook_name}/validate",
+    "/{playbook_id}/validate",
     response_model=ValidatePlaybookConfigResult,
     dependencies=[Security(authenticated_user)],
 )
 def validate_playbook_config(
-    playbook_name: str,
+    playbook_id: str,
     request: ValidatePlaybookConfigRequest,
     service: PlaybookService = Depends(),
 ) -> ValidatePlaybookConfigResult:
     # Issues are the expected answer here, since an editor calls this as the user
     # edits: inputs and settings with issues are a 200 listing them, not an error status.
     return service.validate_playbook_config(
-        playbook_name, inputs=request.inputs, settings=request.settings
+        playbook_id, inputs=request.inputs, settings=request.settings
     )

@@ -57,6 +57,7 @@ def _service(
     doc_ingest_service=None,
     rag_min_score: float = 0.02,
     playbook_service=None,
+    pypsa_docs_version: str | None = None,
     stores=None,
 ) -> ChatToolService:
     return ChatToolService(
@@ -67,6 +68,7 @@ def _service(
         bucket=BUCKET,
         rag_top_k=5,
         rag_min_score=rag_min_score,
+        pypsa_docs_version=pypsa_docs_version,
     )
 
 
@@ -512,6 +514,11 @@ def test_get_config_schema_describes_a_playbook_then_one_of_its_steps() -> None:
     )
 
     # Then
+    assert (overview["playbook"], overview["name"]) == (
+        "capacity-expansion-plus-dispatch",
+        "Long term + short term planning",
+    )
+    assert overview["description"], "the model reads what the playbook does"
     assert overview["inputs"]["expansion_mode"]["default"] == "overnight"
     assert overview["default_settings"] == {}, "a library playbook ships no default settings"
     assert [(s["step"], s["block"]) for s in overview["steps"]] == [
@@ -579,7 +586,7 @@ def test_get_config_schema_names_the_playbooks_and_steps_that_exist() -> None:
 
     # Then
     assert no_playbook.ok is False
-    assert "capacity-expansion" in _payload(no_playbook)["error"]
+    assert "capacity-expansion (Long-term planning)" in _payload(no_playbook)["error"]
     assert no_step.ok is False
     assert "expansion_overnight" in _payload(no_step)["error"]
 
@@ -597,7 +604,7 @@ def test_search_docs_drops_weak_hits_and_cites_only_what_the_model_gets() -> Non
     result = _run(_service(doc_ingest_service=docs), "search_docs", {"query": "start a run"})
 
     # Then
-    docs.search.assert_called_once_with("start a run", top_k=5)
+    docs.search.assert_called_once_with("start a run", top_k=5, source="manta")
     assert result.ok is True
     assert [citation.model_dump() for citation in result.citations] == [
         {
@@ -620,6 +627,73 @@ def test_search_docs_drops_weak_hits_and_cites_only_what_the_model_gets() -> Non
     ]
     assert passages[0]["content"] == "Runs > Start\n\nPress Run."
     assert "page-3" not in result.content
+
+
+def test_search_pypsa_docs_is_a_tool_only_when_a_version_is_indexed() -> None:
+    # When
+    without = [d["function"]["name"] for d in _service().definitions()]
+    with_version = _service(pypsa_docs_version="v1.4.0").definitions()
+
+    # Then
+    assert "search_pypsa_docs" not in without
+    assert [d["function"]["name"] for d in with_version][:2] == [
+        "search_docs",
+        "search_pypsa_docs",
+    ], "both searches come before the tools about runs"
+    assert "PyPSA 1.4.0" in with_version[1]["function"]["description"]
+
+
+def test_search_pypsa_docs_searches_the_pypsa_source_and_names_it_in_the_citation() -> None:
+    # Given
+    docs = MagicMock(spec=DocIngestService)
+    docs.search.return_value = [
+        DocSearchHit(
+            doc_path="user-guide/components/generators/",
+            heading_path="Generator",
+            url="https://docs.pypsa.org/v1.4.0/user-guide/components/generators/#generator",
+            content="Generator\n\nattribute: p_nom_opt; description: Optimised nominal capacity.",
+            score=0.0328,
+            vector_rank=1,
+            text_rank=1,
+        )
+    ]
+    service = _service(doc_ingest_service=docs, pypsa_docs_version="v1.4.0")
+
+    # When
+    result = _run(service, "search_pypsa_docs", {"query": "p_nom_opt"})
+
+    # Then
+    docs.search.assert_called_once_with("p_nom_opt", top_k=5, source="pypsa")
+    assert [citation.model_dump() for citation in result.citations] == [
+        {
+            "index": 1,
+            "title": "PyPSA: Generator",
+            "heading_path": "Generator",
+            "url": "https://docs.pypsa.org/v1.4.0/user-guide/components/generators/#generator",
+        }
+    ]
+    assert "p_nom_opt" in _payload(result)["passages"][0]["content"]
+
+
+def test_search_pypsa_docs_says_which_documentation_has_nothing() -> None:
+    # Given
+    docs = MagicMock(spec=DocIngestService)
+    docs.search.return_value = []
+    service = _service(doc_ingest_service=docs, pypsa_docs_version="v1.4.0")
+
+    # When
+    result = _run(service, "search_pypsa_docs", {"query": "start a run"})
+
+    # Then
+    assert _payload(result)["note"] == "The PyPSA documentation has nothing on this. Say so."
+
+
+def test_search_pypsa_docs_is_refused_when_no_version_is_indexed() -> None:
+    # When
+    result = _run(_service(), "search_pypsa_docs", {"query": "p_nom_opt"})
+
+    # Then
+    assert result.ok is False, "a tool outside the registry does not run"
 
 
 def test_search_docs_returns_no_passage_and_no_citation_for_an_off_topic_question() -> None:
@@ -650,7 +724,7 @@ def test_search_docs_numbers_passages_on_from_earlier_searches_and_caps_k() -> N
     )
 
     # Then
-    docs.search.assert_called_once_with("runs", top_k=8)
+    docs.search.assert_called_once_with("runs", top_k=8, source="manta")
     assert [citation.index for citation in result.citations] == [3, 4]
 
 
@@ -919,6 +993,7 @@ def test_list_playbooks_says_what_each_playbook_takes_and_runs() -> None:
     playbooks = {item["playbook"]: item for item in _payload(result)["playbooks"]}
     assert set(playbooks) == {"capacity-expansion", "capacity-expansion-plus-dispatch"}
     expansion = playbooks["capacity-expansion"]
+    assert expansion["name"] == "Long-term planning", "a playbook is listed by id, with its name"
     assert expansion["inputs"]["expansion_mode"] == (
         "How to optimise capacities over the investment periods."
     )

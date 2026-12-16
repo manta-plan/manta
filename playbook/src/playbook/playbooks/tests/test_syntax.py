@@ -46,6 +46,10 @@ def test_each_kind_of_step_is_told_apart():
     assert isinstance(partition, BlockStepDoc)
 
 
+def test_a_playbook_without_a_description_has_an_empty_one():
+    assert PlaybookDoc.model_validate(one_step({"id": "a", "block": "b"})).description == ""
+
+
 @pytest.mark.parametrize("member", ["w1", 2050, "${{ inputs.period }}", "w${{ inputs.week }}"])
 @pytest.mark.parametrize("kind", [{"block": "b"}, {"playbook": "c"}])
 def test_a_step_selects_a_member_as_written(kind, member):
@@ -59,6 +63,7 @@ def test_a_step_selects_a_member_as_written(kind, member):
     [
         pytest.param({"name": "x", "steps": []}, id="no-steps"),
         pytest.param({"name": "x", "steps": [{"id": "a", "block": "b"}], "extra": 1}, id="extra"),
+        pytest.param({"name": "", "steps": [{"id": "a", "block": "b"}]}, id="empty-name"),
         pytest.param(one_step({"id": "a"}), id="step-runs-nothing"),
         pytest.param(one_step({"id": "a", "block": "b", "playbook": "c"}), id="block-and-playbook"),
         pytest.param(one_step({"id": "a", "block": "b", "inputs": "inherit"}), id="block-inherit"),

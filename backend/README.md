@@ -62,14 +62,14 @@ Like migrations, the target bucket is provisioned automatically on startup (see 
 
 With `EXAMPLE_DATA_SEED=true` (the default in `backend/.env`), startup also:
 
-1. Downloads the example datarecord stores listed in `EXAMPLE_DATA_STORES` (all of them when empty) from the `2026-12-14` folder of the public `manta-public-test-data` bucket, into `s3://manta/example-data/<store>`.
+1. Downloads the example datarecord stores listed in `EXAMPLE_DATA_STORES` (all of them when empty) from the `2026-12-15` folder of the public `manta-public-test-data` bucket, into `s3://manta/example-data/<store>`.
    That belongs to no project, so no run ever writes to it.
    Stores already there are skipped, so only a clean SeaweedFS volume pays for the download.
    Without internet access, the app logs a warning and starts without them.
-2. Creates the `manta-admin` user, with its Keycloak id pinned in [manta-realm.json](https://github.com/manta-plan/manta/blob/main/docker/conf/manta-realm.json) (`0b7b2a6e-4c55-4b1e-9d0e-6f3c2a8e5d41`), and its "Example project" `33b9abe3-2f25-4824-89e2-5a3d93671b6c`, unless they exist.
+2. Creates the `manta-admin` user, with its Keycloak id pinned in [manta-realm.json](https://github.com/manta-plan/manta/blob/main/docker/conf/manta-realm.json) (`0b7b2a6e-4c55-4b1e-9d0e-6f3c2a8e5d41`), and its project "Croatia & Slovenia future energy plan" (`33b9abe3-2f25-4824-89e2-5a3d93671b6c`), unless they exist.
 3. Copies every downloaded store into that project, under `s3://manta/33b9abe3-2f25-4824-89e2-5a3d93671b6c/<store>`, within S3 itself.
 
-With `EXAMPLE_PROJECT_FOR_NEW_USERS=true` (the default), every newly registered user also gets an "Example project" of their own, with the same copies.
+With `EXAMPLE_PROJECT_FOR_NEW_USERS=true` (the default), every newly registered user also gets their own example project with the same name and stores.
 A failed copy only logs a warning: the project is still created, just without the data.
 
 Projects get copies so their runs can write new revisions into them without touching anyone else's.
@@ -77,27 +77,30 @@ The stores, sizes and `base` revisions:
 
 | Store | Size | `base` revision |
 | --- | --- | --- |
-| `ac-dc-meshed` | 0.1 MB | `91f2cd57-d6c8-48fd-b408-ca72d610c285` |
-| `model-energy` | 0.3 MB | `0ac16379-b53c-4e09-bef9-c804a36d5d0f` |
+| `ac-dc-meshed` | 0.1 MB | `747e1fe5-2f22-487b-a2df-7ea04436b701` |
+| `model-energy` | 0.3 MB | `de7784bd-9423-4754-acf4-7abfcd7cf091` |
 | `HRV-SVN-aggregated` | 1.9 MB | `73b66d48-cdda-4822-b2e8-94da05279654` |
 | `HRV-SVN-full-res` | 12.9 MB | `9e9ee96a-8af7-466f-9252-aae4646eb664` |
 | `HRV-SVN-full-res-incl-results` | 50.0 MB | `9e9ee96a-8af7-466f-9252-aae4646eb664` |
+| `HRV-SVN-beta` | 94.9 MB | `9e9ee96a-8af7-466f-9252-aae4646eb664` |
 | `HRV-SVN-full-res-weather-years` | 106.7 MB | `6cb02d4f-8b62-40df-932f-33382b1cc7e4` |
 
 Each store's `store.json` names its revisions under `references`, `base` being the one a run starts from.
 A download or copy is complete once a store has its `store.json`, which is written last.
-`backend/.env` leaves `HRV-SVN-full-res-weather-years` out of `EXAMPLE_DATA_STORES`, for its size, because each store is copied into every new account's project.
-`HRV-SVN-full-res-incl-results` holds the inputs and results of one `capacity-expansion-plus-dispatch` run, and `config/example_run.json` holds a snapshot of that run.
-The backend adds the run to the Example project of each new account, so the Run tab lists it without Prefect.
-To replace the run, on a deployment where it ran:
+`backend/.env` lists only `HRV-SVN-beta` in `EXAMPLE_DATA_STORES`, because each store is copied into every new account's project and the app lists every store a project holds.
+The tests download the other stores from the bucket themselves.
+`HRV-SVN-beta` holds the inputs of `HRV-SVN-full-res`, the scenario `low-cost-offshore-wind`, and the results of one `capacity-expansion-plus-dispatch` run on each, and `config/example_runs.json` holds a snapshot of both runs.
+The backend adds the runs to the Example project of each new account, so the Run tab lists them without Prefect.
+To replace the runs, on a deployment where they ran:
 
-1. Export its store with `scripts/example-data/export_store.py`, passing the revisions of the steps you want to show.
+1. Export their store with `scripts/example-data/export_store.py`, passing the revisions the runs start from and those of the steps you want to show.
    The script stops if `store.json` names a revision it would leave out.
 2. In each result revision's `manifest.json`, set `meta` to `manta.kind: result`, and add the revision to `references` in `store.json`.
 3. Upload the store to a new dated folder of the public bucket, and set `PUBLIC_DATA_VERSION` to that folder, both in `services/example_data_service.py` and in `playbook-library/src/playbook_library/public_data.py`.
-4. Export the run with `scripts/example-data/export_run.py <run uuid> <store>`, where `<store>` is the name of the uploaded store.
-   Save its output as `config/example_run.json`.
-   The backend checks at each signup that every revision the file names is in the copied store, and adds no run if one is missing.
+   A store under a new name can go into the current folder instead, which changes no store that is already there.
+4. Export each run with `scripts/example-data/export_run.py <run uuid> <store>`, where `<store>` is the name of the uploaded store.
+   Save their outputs, as a list, as `config/example_runs.json`.
+   The backend checks at each signup that every revision a run names is in the copied store, and adds no run that misses one.
 
 A deployment that has already downloaded a store keeps its copy, because the backend skips a store whose `store.json` exists.
 So after replacing a store's revisions, delete `s3://manta/example-data/<store>` on each deployment, or start it with its data reset, before the next start downloads the store again.

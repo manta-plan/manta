@@ -16,6 +16,7 @@ function revision(name: string, parent: string | null, kind: Revision["kind"] = 
     description: "",
     open: false,
     results: [],
+    aggregation: null,
   };
 }
 

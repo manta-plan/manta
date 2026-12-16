@@ -51,6 +51,58 @@ const html = renderToString(
 );
 
 describe("PlaybookConfigForm", () => {
+  it.each([undefined, false, true])("keeps the cost with add_load_shedding set to %s", (on) => {
+    const dispatch = detail.blocks.rolling_horizon_dispatch.config_schema as BlockConfigSchema;
+    const form = renderToString(
+      <PlaybookConfigForm
+        idPrefix="dispatch"
+        onChange={() => {}}
+        schema={dispatch}
+        value={{
+          add_load_shedding: false,
+          preparation: { add_load_shedding: on, load_shedding: { marginal_cost: 42 } },
+        }}
+        written={{ preparation: { load_shedding: {} } }}
+      />,
+    );
+    const group = form.match(/<fieldset[^>]*>.*?<\/fieldset>/s)?.[0];
+
+    expect(group).toContain('id="dispatch.preparation.load_shedding.marginal_cost"');
+    expect(group).toContain('value="42"');
+    expect(group).not.toContain("load_shedding.enabled");
+    expect(group?.includes('disabled=""')).toBe(on === false);
+    expect(form.includes("Available when")).toBe(on === false);
+  });
+
+  it.each([
+    [false, undefined, true],
+    [true, undefined, false],
+    ["${{ inputs.active }}", undefined, true],
+    ["${{ inputs.active }}", { active: false }, true],
+    ["${{ inputs.active }}", { active: true }, false],
+  ] as const)(
+    "uses the playbook switch %s resolved to %j for a scalar",
+    (active, resolved, disabled) => {
+      const form = renderToString(
+        <PlaybookConfigForm
+          idPrefix="step"
+          onChange={() => {}}
+          resolved={resolved}
+          schema={{
+            properties: {
+              active: { type: "boolean", default: false },
+              cost: { type: "number", "x-enabled-by": "active" },
+            },
+          }}
+          value={{ active: true, cost: 12 }}
+          written={{ active }}
+        />,
+      );
+      expect(form).toMatch(/<fieldset[^>]*>.*id="step.cost".*value="12".*<\/fieldset>/s);
+      expect(form.includes('disabled=""')).toBe(disabled);
+    },
+  );
+
   it("shows an attribute name in a label as code, the rest as text", () => {
     expect(html).toMatch(/>Clip <code class="font-mono">p_max_pu<\/code>/);
     expect(html, "no backtick reaches the page").not.toContain("`");

@@ -889,6 +889,12 @@
                 "description": "Set time-varying availabilities (`p_max_pu`, `p_min_pu`) and storage inflows to zero\nwhen their absolute value is at or below this threshold. This removes tiny values that\nslow the solver. Choose None to leave these values unchanged.",
                 "title": "Clip `p_max_pu`"
               },
+              "add_load_shedding": {
+                "default": true,
+                "description": "Let the dispatch shed load as `load_shedding` sets. Turn off to keep its settings unused.",
+                "title": "Add Load Shedding",
+                "type": "boolean"
+              },
               "load_shedding": {
                 "anyOf": [
                   {
@@ -899,7 +905,8 @@
                   }
                 ],
                 "default": null,
-                "description": "Let each bus shed load at a cost, so that demand the capacities cannot meet is shed.\n\nA value adds a load-shedding generator at every bus, with this cost and size, before\nthe block dispatches. None adds no load shedding."
+                "description": "Let each bus with a load shed it at this cost, as the result `p_shed`, in MW. None sheds\nno load.",
+                "x-enabled-by": "add_load_shedding"
               }
             },
             "title": "Model Preparation",
@@ -978,27 +985,11 @@
             "additionalProperties": false,
             "properties": {
               "marginal_cost": {
-                "default": 100.0,
-                "description": "Cost of shedding one unit of load, in the model's currency per unit that `scale` sets:\nwith the default `scale`, per kWh.",
-                "maximum": 10000.0,
-                "minimum": 0.0,
+                "default": 100000.0,
+                "description": "Cost of shedding load, in the model's currency per MWh.",
+                "exclusiveMinimum": 0.0,
+                "maximum": 10000000.0,
                 "title": "Marginal Cost",
-                "type": "number"
-              },
-              "p_nom": {
-                "default": 1000000000.0,
-                "description": "Most load each bus can shed, in the unit that `scale` sets: with the default `scale`, kW.",
-                "maximum": 10000000000.0,
-                "minimum": 0.0,
-                "title": "Capacity (`p_nom`)",
-                "type": "number"
-              },
-              "scale": {
-                "default": 0.001,
-                "description": "Scale of shed load against the model's power unit. The default 1e-3 measures shed load\nin kW where the model uses MW.",
-                "exclusiveMinimum": 1e-06,
-                "maximum": 1000000.0,
-                "title": "Scale",
                 "type": "number"
               }
             },

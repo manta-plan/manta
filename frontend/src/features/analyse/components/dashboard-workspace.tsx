@@ -85,6 +85,7 @@ import {
 } from "../lib/use-result-data";
 import { itemLabel } from "../lib/element-library";
 import { showToast } from "../../../utils/toasts";
+import { resultLabel } from "../../project/lib/record-scenarios";
 
 const buttonClassName =
   "border-surface-600 bg-surface-800 text-surface-200 hover:bg-surface-700 focus-visible:border-accent-500 flex h-7 items-center gap-1.5 rounded border px-2 text-[12px] font-medium outline-none disabled:cursor-default disabled:opacity-40 disabled:hover:bg-surface-800";
@@ -143,6 +144,7 @@ function TabBar({
       <div
         role="tablist"
         aria-label="Dashboard tabs"
+        data-tour="dashboard-tabs"
         className="flex min-w-0 items-end gap-1 overflow-x-auto"
       >
         {dashboard.tabs.map((tab) => {
@@ -274,10 +276,13 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
   const [filterPicks, setFilterPicks] = useState<FilterPicks>({});
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [isPrinting, setPrinting] = useState(false);
+  const [pendingElements, setPendingElements] = useState(0);
   useEffect(() => {
     if (!isPrinting) return;
     const controller = new AbortController();
-    void printDashboard(controller.signal).finally(() => setPrinting(false));
+    void printDashboard(controller.signal, setPendingElements).finally(() => {
+      if (!controller.signal.aborted) setPrinting(false);
+    });
     return () => controller.abort();
   }, [isPrinting]);
   const [isFreezeOpen, setFreezeOpen] = useState(false);
@@ -472,12 +477,14 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
       result: resolveRef("result", dashboard, tab).ref,
       comparison: resolveRef("comparison", dashboard, tab).ref,
     };
-    const { selected: selectedRun, compared: comparisonRun } = resolveSelection(
+    const { selected, compared } = resolveSelection(
       runs,
       catalogue.results,
       resolveRef("result", dashboard, tab, item).ref,
       resolveRef("comparison", dashboard, tab, item).ref,
     );
+    const selectedRun = { id: selected.id, label: resultLabel(selected) };
+    const comparisonRun = compared && { id: compared.id, label: resultLabel(compared) };
     const elementRuns = {
       inherited,
       canCompare: true,
@@ -669,15 +676,31 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
             )}
             {frozen && (
               <>
-                <button
-                  type="button"
-                  onClick={() => setPrinting(true)}
-                  title="Print every tab, or save them as a PDF from the print dialog"
-                  className={buttonClassName}
-                >
-                  <LuFileDown size={13} />
-                  Export PDF
-                </button>
+                {isPrinting ? (
+                  <>
+                    <span role="status" className="text-surface-300 text-[11px]">
+                      Preparing PDF{pendingElements > 0 && ` · ${pendingElements} left`}
+                    </span>
+                    <button
+                      type="button"
+                      className={buttonClassName}
+                      onClick={() => setPrinting(false)}
+                    >
+                      <LuX size={13} />
+                      Cancel export
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setPrinting(true)}
+                    title="Print every tab, or save them as a PDF from the print dialog"
+                    className={buttonClassName}
+                  >
+                    <LuFileDown size={13} />
+                    Export PDF
+                  </button>
+                )}
                 <button
                   type="button"
                   disabled
@@ -705,7 +728,12 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
               </button>
             )}
             {!frozen && (
-              <button type="button" onClick={() => setFreezeOpen(true)} className={buttonClassName}>
+              <button
+                type="button"
+                data-tour="freeze"
+                onClick={() => setFreezeOpen(true)}
+                className={buttonClassName}
+              >
                 <LuSnowflake size={13} />
                 Freeze
               </button>

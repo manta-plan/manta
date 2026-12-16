@@ -209,7 +209,15 @@ function MixedTable({
   );
   const rows = data.status === "ready" ? data.data : EMPTY_MIXED;
   const columns = useMemo(() => mixedColumns(ctx, rows), [ctx, rows]);
-  return <EntityTable data={data} rows={rows} columns={columns} openLevel={ctx.openLevel} />;
+  return (
+    <EntityTable
+      data={data}
+      rows={rows}
+      columns={columns}
+      openLevel={ctx.openLevel}
+      isGenerator={(row) => row.ctype === "Generator"}
+    />
+  );
 }
 
 function MembersTable({
@@ -264,6 +272,7 @@ function MembersTable({
       columns={columns}
       openLevel={ctx.openLevel}
       onChange={ctx.openChange}
+      isGenerator={() => ctype === "Generator"}
     />
   );
 }
@@ -274,12 +283,14 @@ function EntityTable<R extends { entity: string }>({
   columns,
   openLevel,
   onChange,
+  isGenerator,
 }: {
   data: DataState;
   rows: readonly R[];
   columns: TableColumn<R>[];
   openLevel: (level: Level) => void;
   onChange?: OpenAttributeChange | null;
+  isGenerator: (row: R) => boolean;
 }) {
   return (
     <DataTable
@@ -290,6 +301,7 @@ function EntityTable<R extends { entity: string }>({
       rowKey={(row) => row.entity}
       onOpenRow={(row) => openLevel({ kind: "entity", entity: row.entity })}
       openLabel={(row) => `Open ${row.entity}`}
+      rowTourId={(row) => (isGenerator(row) ? "generator-row" : undefined)}
       onChange={onChange ?? undefined}
       isRefreshing={data.status === "ready" && data.refreshing}
       status={statusOf(data, "entities")}

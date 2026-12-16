@@ -390,6 +390,8 @@ describe("freezing a dashboard", () => {
     scenarioLabel: "Base",
     label: `Base #${number}`,
     number,
+    playbookName: null,
+    shortId: "1a2b3c4d",
     finishedAt: null,
     running: false,
   });

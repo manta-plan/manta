@@ -208,11 +208,19 @@ def test_a_block_solving_by_an_aggregation_writes_results_at_every_snapshot(
     assert not p.duplicated(["entity", "snapshot"]).any()
     assert set(p["snapshot"]) == set(snapshots)
     assert sorted(p.query("entity == 'load'")["snapshot"]) == sorted(snapshots)
+    assert result.meta["manta"]["aggregation"] == aggregation
+    assert "aggregation" not in result.meta
     if twinned:
         flows = p.pivot(index="snapshot", columns="entity", values="value")
         twins = flows.columns[flows.columns.str.endswith(TWIN)]
         assert np.nanmax(flows[twins].abs().to_numpy()) > 1
         np.testing.assert_allclose(flows[twins], flows[twins.str.removesuffix(TWIN)])
+
+
+def test_a_block_solving_the_whole_model_names_no_aggregation(single_period):
+    rev = _run(TimePartition, CLUSTER, single_period)
+    result = _run(OvernightCapacityExpansion, {}, rev)
+    assert "manta" not in result.meta, "a full-resolution solve writes no grouping metadata"
 
 
 @pytest.mark.parametrize(("block_cls", "config", "base_name", "selection", "_"), AGGREGATED)
@@ -803,8 +811,19 @@ def test_load_shedding_meets_the_demand_fixed_capacities_cannot(
 
     result = _dispatch(rev, selection, preparation={"load_shedding": {}}, **config)
 
-    p = _stored(result, "p").query("entity == 'bus load shedding'")
-    assert p["value"].sum() * 1e-3 == pytest.approx(shed)
+    assert _stored(result, "p_shed")["value"].sum() == pytest.approx(shed)
+    assert result.ancestry() == [*rev.ancestry(), result.id], "shedding adds no input revision"
+    assert to_network(result).generators.index.equals(n.generators.index), "nor generators"
+
+
+def test_dispatch_can_switch_off_configured_load_shedding(single_period):
+    expanded = _run(OvernightCapacityExpansion, {}, single_period)
+    settings = {"add_load_shedding": False, "load_shedding": {"marginal_cost": 42.0}}
+
+    result = _dispatch(expanded, preparation=settings)
+
+    assert result.ancestry() == [*expanded.ancestry(), result.id]
+    assert "p_shed" not in result.record.schema.attributes, "the dispatch may shed no load"
 
 
 def test_load_shedding_refuses_a_revision_selected_to_a_scenario(
@@ -1142,11 +1161,8 @@ def test_a_rolling_horizon_in_hours_refuses_snapshots_it_cannot_count(
         ("optimize_config.horizon_hours", 0),
         ("optimize_config.horizon_hours", 8785),
         ("optimize_config.overlap_hours", -1),
-        ("preparation.load_shedding.marginal_cost", -1.0),
-        ("preparation.load_shedding.marginal_cost", 1.1e4),
-        ("preparation.load_shedding.p_nom", -1.0),
-        ("preparation.load_shedding.scale", 0.0),
-        ("preparation.load_shedding.scale", 1.1e6),
+        ("preparation.load_shedding.marginal_cost", 0.0),
+        ("preparation.load_shedding.marginal_cost", 1.1e7),
         ("preparation.clip_p_max_pu", -0.01),
         ("preparation.clip_p_max_pu", 1.1),
     ],

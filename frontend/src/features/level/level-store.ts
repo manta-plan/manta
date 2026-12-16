@@ -23,7 +23,7 @@ export interface TimeWindow {
   months?: readonly number[];
 }
 
-/** One column's filter in the table: a number range, a set of values, or a substring. */
+/** One column's filter in the table: a number range, a set of values, or a substring in which `*` stands for any text. */
 export type ColumnFilter =
   | { kind: "range"; min: number | null; max: number | null }
   | { kind: "values"; values: string[] }

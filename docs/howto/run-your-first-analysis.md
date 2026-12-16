@@ -12,18 +12,23 @@ SPDX-License-Identifier: CC-BY-4.0
 # Run your first analysis
 
 This guide shows how to answer a planning question in the web app, from a first look at the model to a dashboard that compares two results.
-You need a Manta account and you will use the **Example project** that Manta creates when you first sign in.
+You need a Manta account and will use **Croatia & Slovenia future energy plan**, the example project that Manta creates when you first sign in.
 
 The example project holds a model of the power system of Croatia and Slovenia, with 32 substations, hourly data for one weather year, and the investment periods 2030, 2040, and 2050.
 In 2050 the model allows no CO2 emissions, so the cheapest system must rely on renewable energy and storage.
 Croatia has a long Adriatic coast, but the base case builds almost no offshore wind, opting instead for solar power.
 A question we may want to ask is: what would the 2050 system look like if offshore wind costs 40% less than the model assumes?
 
+The example project already answers a milder version of this question.
+It comes with the scenario **Low Cost Offshore Wind**, which makes all offshore wind 30% cheaper to build, and completed runs for the base case and this scenario.
+In this guide, you build the 40% scenario and its two runs yourself, and you can look at the finished results whenever you want to see what a page shows before your own runs complete.
+
 In this guide, you will follow the four tabs of a project: **Build**, **Run**, **Inspect**, and **Analyse**.
 
 ## Look at the model
 
-1. On the **Projects** page, select **Example project**.
+1. On the **Projects** page, select **Croatia & Slovenia future energy plan**.
+   Older accounts may still see **Example project**.
    The **Build** tab opens on the page **All entities**, with the base case of the model.
    The map shows the 32 locations of the model, the lines between them, and the existing assets.
    These assets are grouped together until you zoom in.
@@ -42,51 +47,66 @@ In this guide, you will follow the four tabs of a project: **Build**, **Run**, *
 
 ![The Build tab with Offshore Wind (DC) open for 2050: six tiles, a table of 18 candidates, a map with the offshore regions along the Croatian coast, and a chart of hourly availability.](../static/first-analysis-build.webp)
 
-Rai, Manta's assistant, answers questions from the documentation and from your own runs.
-To open it, select **Ask Rai** in the top-right corner of the page.
-When a term on the page is new to you, ask Rai about it, for example "What is a candidate, and how does it differ from an existing asset?"
+!!! rai "Ask Rai about new terms"
+
+    Rai, Manta's assistant, answers questions from the documentation and from your own runs.
+    To open it, select **Ask Rai** in the top-right corner of the page.
+    When a term on the page is new to you, ask Rai about it, for example "What is a candidate, and how does it differ from an existing asset?"
 
 ## Create a scenario
 
 A scenario is a variation on the base model.
 You can make multiple model variations within a single scenario and create several scenarios.
 Here, we will just vary one input attribute.
+The **Scenarios** panel already lists **Low Cost Offshore Wind**.
+Select its change to see how it is made: it multiplies `capital_cost` by 0.7 for all 84 offshore wind candidates, AC, DC and floating, built in 2030, 2040 or 2050.
+The scenario you create here changes only **Offshore Wind (DC)**, by a larger cut.
 
-1. Check that **Investment period** still shows **2050**, and with **Offshore Wind (DC)** open, select the pencil in the top right corner of the page, **Change… (in a draft scenario)**.
-   The dialog **Add a change** opens, and **Applies to** already reads **Generator**, **Offshore Wind (DC)**, and **Anywhere**.
-   You can confirm it covers all entities of interest as it says "18 matching entities in 2050".
+1. With **Offshore Wind (DC)** open and **2050** as the **Investment period**, select the pencil in the top right corner of the page, **Change… (in a draft scenario)**.
+   The dialog **Add a change** opens, and **Applies to** already reads **Generator**, **Offshore Wind (DC)**, and **Any location**.
+   Above it, **Investment periods** is on **Built in** with **2050** chosen, so the change applies to the offshore wind entities built in 2050.
+   The hint under **Applies to** gives their count and what they match on: "6 entities at 6 locations match: every Generator Offshore Wind (DC) built in 2050".
+   The dialog defaults to the investment period the page shows.
+   You can choose to change this in the dialog.
+   Whatever period chosen when you add the change will then be fixed; selecting another period on the main page later doesn't modify it.
 2. In **New scenario's name**, enter `Cheaper offshore wind`.
 3. In **Attribute**, pick `capital_cost`.
 4. Under **Change**, select **Multiply** and enter `0.6`.
-   The line below reads "capital_cost: multiply by 0.6 for 18 entities, counted in 2050."
+   The line below repeats that count: "capital_cost: multiply by 0.6 for 6 entities."
 
-   ![The dialog Add a change, with the scenario name Cheaper offshore wind, the attribute capital_cost, and Multiply set to 0.6 for 18 matching entities in 2050.](../static/first-analysis-change.webp)
+   ![The dialog Add a change, with the scenario name Cheaper offshore wind, Investment periods on Built in 2050, the attribute capital_cost, and Multiply set to 0.6.](../static/first-analysis-change.webp)
 5. Select **Add change**.
    The **Scenarios** panel lists **Cheaper offshore wind** with the badge **Draft** and one change.
    Manta keeps a draft only in your browser cache - you will need to actively save it if you want the scenario to be available in future sessions.
    Until it is saved, you also can't schedule a run from a scenario.
 6. Point at the draft in the **Scenarios** panel and select **Save to the project**.
-   Manta saves the change for the entities it counted in 2050.
+   Manta saves the change for the entities built in 2050.
    The scenario is now locked in and shows "1 change".
    If you click on that change under the scenario name, it will open a table showing you the changed rows of data and their new values.
 
-!!! warning
-    If you select a different investment period whilst a scenario is still a draft, the scenario changes will be applied to the currently selected investment period.
-    Only once a scenario is saved will it be immune to this selection.
+!!! note
+    An entity's `capital_cost` holds one value for every investment period, so a change for 2050 applies to the entities built in 2050.
+    The candidates built in 2030 and 2040 are still active in 2050, but the model can't add capacity to them in 2050, so the change leaves them as they are.
+    To change them too, choose their periods under **Investment periods**.
+    **Before 2030** takes the assets built before the first period.
+    It will only be visible to select when the chosen technology carrier has any entities matching that period.
+    For an attribute that applies while an asset runs, such as `p_max_pu`, switch to **Active in**: the change then applies to every entity active in the periods chosen, and changes a time series only in their snapshots.
 
 ## Start the two runs
 
 A run executes a [playbook](../user-guide/playbooks.md) on one scenario.
-The playbook `capacity-expansion` decides which asset candidates to build at the lowest combined operating and investment cost.
+The playbook **Long-term planning** (`capacity-expansion`) decides which asset candidates to build at the lowest combined operating and investment cost.
 Here, we will start one run on the base case and one on the newly created scenario, with the same inputs, so the cost of offshore wind is the only difference between the two results.
 
-Rai can help you choose the playbook and its inputs.
-Ask "Which playbook should I use to decide what to build?", and Rai compares the playbooks that a run can execute.
-Ask "What do Expansion Mode, Period and Time Segments mean? What else can I set?" for the inputs of `capacity-expansion` and the settings of its blocks.
+!!! rai "Ask Rai to choose a playbook"
+
+    Rai can help you choose the playbook and its inputs.
+    Ask "Which playbook should I use to decide what to build?", and Rai compares the playbooks that a run can execute.
+    Ask "What do Expansion Mode, Period and Time Segments mean? What else can I set?" for the inputs of **Long-term planning** and the settings of its blocks.
 
 1. Select the **Run** tab, then **New run** (in the top right of the page or the `+` button in the "Runs" section on the left).
 2. In **Scenario**, keep **Base case**.
-3. In **Playbook**, pick `capacity-expansion`.
+3. In **Playbook**, pick **Long-term planning**.
    Keep its inputs as they are: **Expansion Mode** `overnight`, **Period** 2050, and **Time Segments** 730.
    With these inputs the run plans the end-state of the system for 2050 in one step, on 730 stretches of grouped, consecutive hours in place of 8,760 single hours.
    For more details on time segmentation, see the PyPSA documentation on [time series aggregation](https://docs.pypsa.org/latest/examples/time-series-aggregation).
@@ -96,24 +116,27 @@ Ask "What do Expansion Mode, Period and Time Segments mean? What else can I set?
    In this example, we will not update this configuration.
    ![The draft of a capacity-expansion run on the base case, with its three inputs and the blocks cluster and expansion_overnight under Planned Flow.](../static/first-analysis-run.webp)
 5. Select **Start run**, at the top right of the page.
-   The **Runs** panel lists this run as **Base case #2**, because the example project comes with one pre-completed run of the base case already.
-6. Select **New run** again, pick **Cheaper offshore wind** in **Scenario** and `capacity-expansion` in **Playbook**, then create and start the run in the same way.
+   The **Runs** panel lists this run as **Base case #2**, because the example project comes with one finished run of the base case already.
+6. Select **New run** again, pick **Cheaper offshore wind** in **Scenario** and **Long-term planning** in **Playbook**, then create and start the run in the same way.
    You do not need to wait for the first run, because two of your runs can be active at once.
 
 Each run moves from **Queued** to **Running** to **Completed**.
 To read the solver's log, open the run and scroll down to the **Logs** section in the bottom panel on the page, then select the `expansion_overnight` tab.
 The runs will take some minutes to complete.
 Once completed, you can view the results on the **Inspect** and **Analyse** tabs, as the next two sections describe.
-If you'd like to already familiarise yourself with these pages while you wait, then you can already do so using the pre-completed result of the run marked **Base case #1**.
+While you wait, you can already explore these pages with the finished runs **Base case #1** and **Low Cost Offshore Wind #1**.
+These ran **Long term + short term planning**, which adds a rolling horizon dispatch of 2050 after the capacity expansion, so their results include a dispatch step that your runs will not have.
 
 !!! note "If Manta refuses the second run"
 
     Manta limits the number of unfinished runs each user can have, as described in the ["Start and follow a run" how-to](start-and-follow-a-run.md#start-a-run).
     If Manta shows the message "Active run limit reached", wait for the first run to be completed before starting the next one.
 
-When both runs have completed, Rai can check them by the names that the **Runs** panel shows.
-Ask "Did both runs use the same inputs?" to confirm that the scenario is the only difference between them.
-Ask "Did the solver find an optimum in Base case #2?", and Rai reads the end of the log of `expansion_overnight`, where the solver reports it.
+!!! rai "Ask Rai to check the runs"
+
+    When both runs have completed, Rai can check them by the names that the **Runs** panel shows.
+    Ask "Did both runs use the same inputs?" to confirm that the scenario is the only difference between them.
+    Ask "Did the solver find an optimum in Base case #2?", and Rai reads the end of the log of `expansion_overnight`, where the solver reports it.
 
 ## Inspect the results
 
@@ -128,7 +151,7 @@ The **Inspect** tab has the same pages as **Build**, with the results of a run a
    The table also now has columns for result attributes, such as `p_nom_opt [MW]`, the optimal capacity of each generator, and **Generation in 2050 [TWh]**, the sum of its optimal dispatch over the year.
 4. Select **Offshore Wind (DC)** under **Generator** in the directory tree on the left to update the tiles to show the overall installed capacity of this technology group.
 5. Back in the **Scenarios** panel, switch to the result of your run under **Base case** and read the same tiles, to compare the difference in installed capacity.
-   Your run will be the lowest one in the list, below the pre-completed run that the example project automatically comes with.
+   Your run will be the lowest one in the list, below the results of the finished run that the example project comes with.
 
 ![The Inspect tab with the Generator page of the scenario's result for 2050: tiles with the actual total capacity, Solar as the largest carrier, and the curtailment.](../static/first-analysis-inspect.webp)
 
@@ -147,9 +170,11 @@ This is offset by about a third less solar capacity.
 You can see how this affects dispatch throughout the year by navigating to the chart below the table and selecting **Dispatch** from the dropdown in the **statistics** tab.
 With such cheap offshore wind, there is less overall curtailment and the market value of generated electricity falls by about 10%.
 
-To compare the total cost of the two systems, ask Rai "Which run had the lower objective?"
-Rai reads the objective, the total cost that the solver minimised, from the solver's log of each run.
-The scenario's objective is the lower one, because it could build the system of the base case and pay less for it.
+!!! rai "Ask Rai to compare the costs"
+
+    To compare the total cost of the two systems, ask Rai "Which run had the lower objective?"
+    Rai reads the objective, the total cost that the solver minimised, from the solver's log of each run.
+    The scenario's objective is the lower one, because it could build the system of the base case and pay less for it.
 
 ## Compare the runs in a dashboard
 
@@ -184,4 +209,4 @@ This means you can safely share this dashboard with stakeholders.
 To save it as a PDF, select **Export PDF** in the top-right corner of the page.
 
 You now have a scenario, the two runs that test it, and a frozen dashboard that states the result: at 60% of its assumed cost, offshore wind replaces about a third of the solar in the 2050 system and lowers the average price of generated electricity.
-To extend this, you could create more scenarios or try running with a different playbook, perhaps one that runs a perfect-foresight capacity expansion across all investment periods.
+To extend this, you could compare your result with the overnight capacity expansion result of **Low Cost Offshore Wind #1**, which cuts the cost of every kind of offshore wind by less, or try running with a different playbook, perhaps one that runs a perfect-foresight capacity expansion across all investment periods.

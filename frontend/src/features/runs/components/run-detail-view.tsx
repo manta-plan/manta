@@ -2,7 +2,6 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { continueDraftTour } from "../../project/lib/workspace-tours";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { FiRefreshCw } from "react-icons/fi";
 import {
@@ -189,24 +188,22 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
   const openAiChat = useProjectStore((s) => s.openAiChat);
 
   const kind = selected?.kind;
-  const playbookName =
+  const playbookId =
     selected?.kind === "draft"
       ? selected.draft.playbook
       : selected?.kind === "run"
         ? (selected.detail?.playbook ?? selected.run.playbook)
         : null;
   const playbook = useRunsStore((s) =>
-    playbookName === null ? undefined : s.playbookDetails[playbookName],
+    playbookId === null ? undefined : s.playbookDetails[playbookId],
   );
   const playbookError = useRunsStore((s) =>
-    playbookName === null ? undefined : s.playbookDetailErrors[playbookName],
+    playbookId === null ? undefined : s.playbookDetailErrors[playbookId],
   );
   const isPlaybookMissing = useRunsStore((s) =>
-    playbookName === null ? false : s.missingPlaybooks[playbookName] === true,
+    playbookId === null ? false : s.missingPlaybooks[playbookId] === true,
   );
-  useEffect(() => {
-    if (kind === "draft" && playbook) continueDraftTour();
-  }, [kind, playbook]);
+  const shownPlaybook = playbook?.name ?? playbookId ?? "";
   const isStartingThisDraft = startingDraftId === runId;
 
   // Another run's block settings do not belong next to this one.
@@ -230,10 +227,10 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
   }, [kind, isStartingThisDraft, navigate, projectId]);
 
   useEffect(() => {
-    if (playbookName !== null) {
-      void loadPlaybookDetail(playbookName);
+    if (playbookId !== null) {
+      void loadPlaybookDetail(playbookId);
     }
-  }, [playbookName, loadPlaybookDetail]);
+  }, [playbookId, loadPlaybookDetail]);
 
   // Which steps a draft runs follows from its inputs, and only the backend works that out.
   const draftInputs = selected?.kind === "draft" ? selected.draft.inputs : null;
@@ -377,24 +374,21 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
     ) : null;
 
   return (
-    <div
-      data-tour={draft !== null ? "run-draft" : undefined}
-      className="bg-surface-900 relative flex h-full w-full flex-col overflow-clip"
-    >
+    <div className="bg-surface-900 relative flex h-full w-full flex-col overflow-clip">
       <div className="border-surface-600 flex h-10 shrink-0 items-center gap-3 border-b px-3">
         <BackLink projectId={projectId} />
         <span className="text-surface-600" aria-hidden="true">
           /
         </span>
         <h1 className="text-surface-50 mr-auto min-w-0 truncate text-[13px] font-semibold">
-          {draft?.playbook ?? (selected.kind === "run" ? selected.run.name : "")}
+          {shownPlaybook}
         </h1>
         {selected.kind === "run" && (runStatus === "FAILED" || runStatus === "CRASHED") ? (
           <button
             className="border-surface-600 text-surface-200 hover:bg-surface-700 focus-visible:outline-accent-400 ml-auto inline-flex h-7 shrink-0 items-center gap-1.5 rounded border px-2 text-[12px] font-medium focus-visible:outline-2 focus-visible:outline-offset-2"
             onClick={() =>
               openAiChat({
-                run: { id: selected.run.id, name: selected.run.name },
+                run: { id: selected.run.id, name: shownPlaybook },
                 question: whyFailedQuestion,
               })
             }
@@ -408,13 +402,12 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
           <StopRunButton
             className="ml-auto"
             runId={selected.run.id}
-            runName={selected.run.name}
+            runName={shownPlaybook}
             status={runStatus}
           />
         ) : null}
         {draft !== null ? (
           <button
-            data-tour="start-run"
             className="bg-accent-600 hover:bg-accent-500 focus-visible:outline-accent-400 ml-auto inline-flex h-7 shrink-0 items-center gap-1.5 rounded px-2.5 text-[12px] font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 disabled:pointer-events-none disabled:opacity-50"
             disabled={isStartDisabled}
             onClick={() => void handleStart()}
@@ -495,7 +488,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
                 <div className="min-w-0">
                   <dt className={cardLabelClassName}>Playbook</dt>
                   <dd className="text-surface-50 mt-1 truncate text-[13px] font-semibold">
-                    {selected.run.playbook}
+                    {shownPlaybook}
                   </dd>
                 </div>
               </dl>
@@ -503,13 +496,16 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
           </div>
 
           <div className="border-surface-600 shrink-0 border-b p-3">
-            <div className="border-surface-700 bg-surface-800 rounded-lg border p-3">
+            <div
+              data-tour={draft === null ? "run-input" : undefined}
+              className="border-surface-700 bg-surface-800 rounded-lg border p-3"
+            >
               <h2 className={`${cardLabelClassName} mb-2`}>Input</h2>
               <dl className="flex flex-col gap-1 text-[12px]">
                 {draft !== null ? (
                   <>
                     <InputRow label="Scenario" value={draft.scenarioLabel ?? "None (base model)"} />
-                    <InputRow label="Playbook" value={draft.playbook} />
+                    <InputRow label="Playbook" value={shownPlaybook} />
                     <InputRow label="Data record" value={draft.dataRecord.name} />
                   </>
                 ) : selected.kind === "run" ? (
@@ -518,10 +514,13 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
                       label="Scenario"
                       value={scenarioText(selected.detail ?? selected.run) ?? "Not recorded"}
                     />
-                    <InputRow label="Playbook" value={selected.run.playbook} />
+                    <InputRow label="Playbook" value={shownPlaybook} />
                   </>
                 ) : null}
               </dl>
+              {playbook === undefined || playbook.description === "" ? null : (
+                <p className="text-surface-400 mt-1 text-[11px]">{playbook.description}</p>
+              )}
               {draft !== null && playbook !== undefined && inputIssues !== null ? (
                 <>
                   {Object.keys(playbook.inputs).length === 0 ? null : (
@@ -557,8 +556,8 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
         {selected.kind === "run" && isPlaybookMissing ? (
           <div className="border-surface-600 text-surface-400 flex max-h-64 shrink-0 flex-col gap-2 overflow-y-auto border-b p-3 text-[12px]">
             <p>
-              The library no longer has the playbook {playbookName}, so the flow of this run cannot
-              be drawn.
+              The library no longer has the playbook {playbookId}, so the flow of this run cannot be
+              drawn.
               {selected.detail === null ? null : " It was started with these inputs and settings:"}
             </p>
             {selected.detail === null ? null : (
@@ -584,7 +583,10 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
             {playbook === undefined ? "Loading playbook..." : "Loading steps..."}
           </div>
         ) : (
-          <div className={draft !== null || settingsOpen ? "min-h-0 flex-1" : "h-64 shrink-0"}>
+          <div
+            data-tour="run-flow"
+            className={draft !== null || settingsOpen ? "min-h-0 flex-1" : "h-64 shrink-0"}
+          >
             <RunFlowSnapshot
               onSelectStep={openRunNodeConfigDrawer}
               selections={selections}
