@@ -80,6 +80,8 @@ The backend redacts each tool's result before the model reads it.
 **The docs index.**
 `manta-ingest-docs` splits each page of `user-guide`, `installation`, `design`, `howto`, and `roadmap` into chunks by heading, embeds them, and stores them in `doc_chunks` on `vector-postgres`.
 It skips a page whose hash and embedding model are unchanged, so a change of `CHAT_EMBED_MODEL` embeds every page again.
+Every chunk of planned text starts with a line that says so, after its heading path: each chunk of a page with `status: planned` in its front matter, and each chunk of a section with the warning `!!! warning "Planned"` or of a subsection below it.
+The system prompt tells the model to say that such a passage is planned and that Manta does not do it today.
 A search merges the nearest chunks with the best full-text matches by reciprocal-rank fusion.
 It also downloads the sections of one version of docs.pypsa.org that `CHAT_PYPSA_DOCS_VERSION` and `CHAT_PYPSA_DOCS_SECTIONS` name, converts each page to Markdown, and stores its chunks in the same table, told apart by their `source`.
 `search_docs` reads only Manta's chunks and `search_pypsa_docs` only PyPSA's; `CHAT_PYPSA_DOCS_VERSION` defaults to `v1.4.0`, and set to empty it indexes no PyPSA pages and the model is not offered `search_pypsa_docs`.

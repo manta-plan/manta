@@ -9,12 +9,13 @@ import { AiChatView } from "../features/project/components/ai-chat-view";
 import { RaiAnimated, RaiIcon } from "../features/project/components/rai-mascot";
 import { FeedbackButton } from "../features/home/components/feedback-dialog";
 
-export function RaiButton({ modal }: { modal: boolean }) {
+export function RaiButton({ modal, tourId }: { modal: boolean; tourId?: string }) {
   return (
     <Dialog.Root modal={modal}>
       <Dialog.Trigger
         aria-label="Ask Rai"
         title="Ask Rai"
+        data-tour={tourId}
         className="group text-surface-300 hover:bg-surface-700 hover:text-surface-50 aria-expanded:bg-accent-600 flex h-7 w-7 items-center justify-center rounded aria-expanded:text-white"
       >
         <RaiIcon />

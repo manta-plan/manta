@@ -84,9 +84,12 @@ export function isPerUnit(unit: string | null | undefined): boolean {
   return unit === "per unit" || unit === "p.u.";
 }
 
-/** Whether a unit is a price or a rate (currency per MWh and the like): never summed. */
+/**
+ * Whether a unit is a price or a rate (€/MWh and the like): never summed. A bare currency, the
+ * word `currency` or a currency symbol such as €, counts as a price.
+ */
 export function isRate(unit: string | null | undefined): boolean {
-  return !!unit && (unit.includes("/") || unit.includes("currency"));
+  return !!unit && /\/|currency|\p{Sc}/u.test(unit);
 }
 
 /** A sum's unit: MW and MWh read better in GW and GWh. */

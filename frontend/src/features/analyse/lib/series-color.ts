@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useMemo } from "react";
+import { LOAD_SHEDDING } from "./carrier-roles";
 import { CARRIER_GROUPS, carrierGroupOf } from "./inspect-filters";
 import { BAR_COLOR, CARRIER_COLORS } from "../../project/lib/use-element-chart";
 import { useProjectStore } from "../../project/store/project-store";
@@ -22,6 +23,7 @@ const SHED_COLOR = "#e5484d";
 const NAMED_COLORS: Record<string, string> = {
   Capex: BAR_COLOR,
   Opex: "#f2a541",
+  [LOAD_SHEDDING]: SHED_COLOR,
   [SHEDDING_QUANTITIES.shed]: SHED_COLOR,
   [SHEDDING_QUANTITIES.firm]: "#8b93a1",
 };

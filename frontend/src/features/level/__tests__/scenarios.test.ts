@@ -5,6 +5,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   applyChanges,
+  defaultScope,
   draftScenarioOptions,
   isChangeable,
   loadProjectDrafts,
@@ -16,8 +17,14 @@ import {
 } from "../../project/lib/draft-scenarios";
 import { RecordHandle } from "../../project/lib/record-server/handle";
 import type { Revision } from "../../project/lib/record-server/types";
-import { loadDraftFigures, loadMatches } from "../scenarios/change-sql";
-import { filterWords, opWords, plural } from "../scenarios/change-wording";
+import {
+  loadEntityPeriods,
+  loadDraftFigures,
+  loadFilterOptions,
+  loadMatches,
+  loadPeriodOptions,
+} from "../scenarios/change-sql";
+import { filterWords, listWords, opWords, periodWords, plural } from "../scenarios/change-wording";
 import { draftParent } from "../scenarios/draft-parent";
 import { levelFilterTarget } from "../scenarios/level-target";
 
@@ -64,6 +71,15 @@ const draft: DraftScenario = {
   ],
 };
 
+const listChange: DraftChange = {
+  id: "c5",
+  kind: "attribute",
+  attribute: "capital_cost",
+  target: { kind: "entities", entities: ["g1", "g2"], ctype: "Generator", period: "2040" },
+  op: "multiply",
+  value: 1.3,
+};
+
 describe("toChangeSet", () => {
   it("hands the backend the parent and each change in order", () => {
     const set = toChangeSet(draft);
@@ -71,7 +87,7 @@ describe("toChangeSet", () => {
     expect(set.changes).toEqual([
       {
         attribute: "capital_cost",
-        where: { ctype: "Generator", carrier: "solar" },
+        where: { ctype: "Generator", carrier: "solar", scope: "active" },
         op: "multiply",
         value: 1.3,
       },
@@ -83,6 +99,13 @@ describe("toChangeSet", () => {
         connections: [{ role: "attached", bus: "b1" }],
         values: { p_nom: 2 },
       },
+    ]);
+  });
+
+  it("hands the backend a list as the entities it names, without its period", () => {
+    const set = toChangeSet({ ...draft, changes: [listChange] });
+    expect(set.changes).toEqual([
+      { attribute: "capital_cost", where: { entities: ["g1", "g2"] }, op: "multiply", value: 1.3 },
     ]);
   });
 });
@@ -117,9 +140,55 @@ describe("draft storage", () => {
     expect(loadProjectDrafts("project"), "the draft comes back as it was saved").toEqual([added]);
     expect(loadProjectDrafts("other"), "another project has no drafts").toEqual([]);
   });
+
+  it("reads a filter stored with the one period it was counted in as applying to that period", () => {
+    const filterChange = (target: object) => ({
+      id: "c1",
+      kind: "attribute",
+      attribute: "capital_cost",
+      target: { kind: "filter", ctype: "Generator", carrier: null, location: null, ...target },
+      op: "multiply",
+      value: 0.6,
+    });
+    const items = new Map([
+      [
+        "manta-draft-scenarios-v1",
+        JSON.stringify({ project: [{ ...draft, changes: [filterChange({ period: "2050" })] }] }),
+      ],
+    ]);
+    vi.stubGlobal("localStorage", { getItem: (key: string) => items.get(key) ?? null });
+
+    expect(loadProjectDrafts("project")[0].changes).toEqual([filterChange({ periods: ["2050"] })]);
+  });
+
+  it("reads a list stored with its period as it was stored", () => {
+    const items = new Map([
+      [
+        "manta-draft-scenarios-v1",
+        JSON.stringify({ project: [{ ...draft, changes: [listChange] }] }),
+      ],
+    ]);
+    vi.stubGlobal("localStorage", { getItem: (key: string) => items.get(key) ?? null });
+
+    expect(loadProjectDrafts("project")[0].changes, "a list keeps its period").toEqual([
+      listChange,
+    ]);
+  });
 });
 
 describe("draft logic", () => {
+  it.each([
+    ["capital_cost", "built"],
+    ["p_nom_max", "built"],
+    ["e_nom", "built"],
+    ["lifetime", "built"],
+    ["p_max_pu", "active"],
+    ["marginal_cost", "active"],
+    ["efficiency", "active"],
+  ] as const)("changes %s of the entities %s in the periods by default", (attribute, scope) => {
+    expect(defaultScope(attribute)).toBe(scope);
+  });
+
   it("applies changes in order and gives up without a base for multiply or add", () => {
     expect(
       applyChanges(10, [
@@ -153,6 +222,16 @@ describe("draft logic", () => {
         subject,
       ),
     ).toBe(true);
+  });
+
+  it.each([
+    [["g0", "g1"], true],
+    [["g2"], false],
+  ])("matches a list naming %j to g1: %s", (entities, matches) => {
+    const subject = { entity: "g1", ctype: "Generator", carrier: "solar", locations: ["A"] };
+    expect(targetMatches({ kind: "entities", entities, ctype: "Generator" }, subject)).toBe(
+      matches,
+    );
   });
 
   it("offers only changeable attributes", () => {
@@ -195,6 +274,14 @@ describe("change wording", () => {
     expect(plural(1200, "entity", "entities")).toContain("entities");
   });
 
+  it.each([
+    [["g1", "g2"], "Generator", "2040", "2 Generators chosen in the table for 2040"],
+    [["g1"], "Generator", "2040", "1 Generator chosen in the table for 2040"],
+    [["b1", "b2"], "Bus", undefined, "2 Buses chosen in the table"],
+  ])("words a list of %j %s in %s as %j", (entities, ctype, period, words) => {
+    expect(listWords({ kind: "entities", entities, ctype, period })).toBe(words);
+  });
+
   it("defaults group levels without a type to Generator", () => {
     expect(levelFilterTarget({ kind: "all-entities" })).toMatchObject({ ctype: "Generator" });
     expect(levelFilterTarget({ kind: "carrier", ctype: "Load", carrier: "x" })).toMatchObject({
@@ -202,6 +289,24 @@ describe("change wording", () => {
       carrier: "x",
     });
     expect(levelFilterTarget({ kind: "entity", entity: "e" })).toBeNull();
+  });
+});
+
+describe("period wording", () => {
+  const periods = ["2030", "2040", "2050"];
+
+  it.each([
+    ["built", ["2050"], periods, " built in 2050"],
+    ["built", ["2030", "2040"], periods, " built in 2030 or 2040"],
+    ["built", ["before"], periods, " built before 2030"],
+    ["built", ["before", "2040", "2050"], periods, " built before 2030 or in 2040 or 2050"],
+    ["built", undefined, periods, " built in the period shown"],
+    ["active", ["2030", "2050"], periods, " active in 2030 or 2050"],
+    ["active", undefined, periods, " active in the period shown"],
+    ["built", [""], [""], ""],
+    ["active", ["b"], ["a", "b"], ""],
+  ] as const)("words %s %j of %j as %j", (scope, chosen, record, words) => {
+    expect(periodWords(scope, chosen, record)).toBe(words);
   });
 });
 
@@ -215,46 +320,116 @@ describe("change SQL", () => {
     });
     await loadMatches(
       handle,
-      { kind: "filter", ctype: "Generator", carrier: "it's", location: "A" },
-      "2030",
+      {
+        kind: "filter",
+        ctype: "Generator",
+        carrier: "it's",
+        location: "A",
+        periods: ["2040"],
+        scope: "built",
+      },
+      ["2030", "2040"],
     );
-    await loadDraftFigures(handle, draft.changes, "2030");
+    await loadDraftFigures(handle, draft.changes, ["2030", "2040"], "2030");
     const [matches, counts, stored] = sqls;
-    expect(matches).toContain("e.in_period AND e.ctype = 'Generator'");
+    expect(matches).toContain(
+      "e.in_period AND e.ctype = 'Generator' AND ((e.extendable AND e.build_year_unset) OR (e.build_year > 2030 AND e.build_year <= 2040 AND 2040 < e.build_year + e.lifetime))",
+    );
     expect(matches).toContain("e.carrier = 'it''s'");
     expect(matches).toContain("list_contains(e.locations, 'A')");
     expect(matches).toContain(handle.prefix);
-    expect(counts).toContain("VALUES ('c1', 'Generator', 'solar', NULL::VARCHAR)");
+    expect(counts).toContain(
+      "SELECT 'c1' AS id, e.entity FROM entities e WHERE e.in_period AND e.ctype = 'Generator' AND (e.build_year <= 2030 AND 2030 < e.build_year + e.lifetime) AND e.carrier = 'solar'",
+    );
     expect(stored).toContain("('g1', 'p_nom')");
     expect(stored).toContain("s.bus IS NULL");
   });
 });
 
-describe("draft figures by period", () => {
-  it("counts each filter in the period it holds and the rest in the period shown", async () => {
+describe("an entity's build period", () => {
+  const handleAnswering = (rows: { period: string }[]) => {
     const sqls: string[] = [];
     const handle = new RecordHandle("project", "store", "base", new Map());
     vi.spyOn(handle, "serverQuery").mockImplementation(async (sql: string) => {
       sqls.push(sql);
-      return [];
+      return rows as never[];
     });
-    const change = (id: string, period?: string): DraftChange => ({
+    return { handle, sqls };
+  };
+
+  it.each([
+    ["built", [{ period: "2040" }], ["2040"]],
+    ["built", [{ period: "2040" }, { period: "before" }], ["before", "2040"]],
+    ["active", [{ period: "2040" }, { period: "2030" }], ["2030", "2040"]],
+    ["built", [], []],
+  ] as const)("reads %s %j as %j", async (scope, rows, expected) => {
+    const { handle, sqls } = handleAnswering([...rows]);
+    expect(await loadEntityPeriods(handle, "it's", ["2030", "2040"], scope)).toEqual(expected);
+    expect(sqls[0]).toContain(
+      scope === "built"
+        ? "SELECT '2040' AS period WHERE EXISTS (SELECT 1 FROM entities e WHERE e.entity = 'it''s' AND ((e.extendable AND e.build_year_unset) OR (e.build_year > 2030 AND e.build_year <= 2040 AND 2040 < e.build_year + e.lifetime)))"
+        : "SELECT '2040' AS period WHERE EXISTS (SELECT 1 FROM entities e WHERE e.entity = 'it''s' AND (e.build_year <= 2040 AND 2040 < e.build_year + e.lifetime))",
+    );
+    expect(sqls[0].includes("'before' AS period"), "only built offers before").toBe(
+      scope === "built",
+    );
+  });
+
+  it("offers the periods in which the filter matches some entity", async () => {
+    const { handle, sqls } = handleAnswering([{ period: "2040" }]);
+    const target = {
+      kind: "filter",
+      ctype: "Generator",
+      carrier: "solar",
+      location: null,
+      scope: "built",
+    } as const;
+    expect(await loadPeriodOptions(handle, target, ["2030", "2040"])).toEqual(["2040"]);
+    expect(sqls[0]).toContain(
+      "SELECT 'before' AS period WHERE EXISTS (SELECT 1 FROM entities e WHERE e.in_period AND e.ctype = 'Generator' AND (NOT (e.extendable AND e.build_year_unset) AND e.build_year < 2030 AND 2030 < e.build_year + e.lifetime) AND e.carrier = 'solar')",
+    );
+  });
+
+  it("offers the types, carriers and locations of the entities of the periods", async () => {
+    const { handle, sqls } = handleAnswering([]);
+    await loadFilterOptions(handle, ["2030", "2040"], { periods: ["2040"], scope: "built" });
+    await loadFilterOptions(handle, ["2030", "2040"], { periods: ["2040"], scope: "active" });
+    expect(sqls[0]).toContain(
+      "WHERE e.in_period AND ((e.extendable AND e.build_year_unset) OR (e.build_year > 2030 AND e.build_year <= 2040 AND 2040 < e.build_year + e.lifetime))",
+    );
+    expect(sqls[1]).toContain(
+      "WHERE e.in_period AND (e.build_year <= 2040 AND 2040 < e.build_year + e.lifetime)",
+    );
+  });
+});
+
+describe("draft figures by period", () => {
+  it("counts a filter that matches nothing as none", async () => {
+    const handle = new RecordHandle("project", "store", "base", new Map());
+    vi.spyOn(handle, "serverQuery").mockImplementation(async () => [{ id: "a", n: 2 }] as never[]);
+    const change = (id: string): DraftChange => ({
       id,
       kind: "attribute",
       attribute: "capital_cost",
-      target: { kind: "filter", ctype: "Generator", carrier: null, location: null, period },
+      target: {
+        kind: "filter",
+        ctype: "Generator",
+        carrier: null,
+        location: null,
+        periods: ["2050"],
+      },
       op: "multiply",
       value: 0.6,
     });
 
-    await loadDraftFigures(handle, [change("a", "2050"), change("b")], "2030");
+    const figures = await loadDraftFigures(
+      handle,
+      [change("a"), change("b")],
+      ["2030", "2050"],
+      "2030",
+    );
 
-    const forA = sqls.find((sql) => sql.includes("VALUES ('a'"))!;
-    const forB = sqls.find((sql) => sql.includes("VALUES ('b'"))!;
-    expect(forA).toContain("2050");
-    expect(forA).not.toContain("2030");
-    expect(forB).toContain("2030");
-    expect(forB).not.toContain("2050");
+    expect(figures.matches).toEqual({ a: 2, b: 0 });
   });
 });
 

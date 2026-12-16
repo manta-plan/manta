@@ -22,6 +22,7 @@ To see only the guides for one reader, select that reader above the table.
 | Guide | For | Use it to |
 | --- | --- | --- |
 | [Add a playbook library to Manta](add-a-playbook-library.md) | Modelling tool developers | Make the blocks and playbooks of your own playbook library available to run in Manta. |
+| [Create a scenario with changes](create-a-scenario-with-changes.md) | App users | Create a scenario in the web app, add changes to it from a table, a page, or the Scenarios panel, save it, and start another scenario from it. |
 | [Prepare a modelling framework or workflow for Manta](prepare-for-manta.md) | Modelling tool developers | Describe your model data as a schema and split your workflow into blocks, ready for Manta. |
 | [Prepare a PyPSA model for Manta](prepare-pypsa-model.md) | App users, Modelling tool developers | Store a PyPSA network as a data record that Manta can open. |
 | [Run a playbook through the REST API](run-a-playbook-through-the-rest-api.md) | Manta developers | Check a change to the backend, the runner, or a block from start to end, without the web app. |

@@ -2,9 +2,12 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import type { CarrierRoles } from "../analyse/lib/carrier-roles";
+import type { PeriodScope } from "../project/lib/draft-scenarios";
 import { sqlString } from "../project/lib/record-server/client";
 import type { RecordHandle } from "../project/lib/record-server/handle";
-import { levelFilter, type Level, type LevelFilter } from "./level";
+import { ONE_PORTS, oneportSign } from "../project/lib/record-server/power-sql";
+import { ALL_ENTITIES, levelFilter, type Level, type LevelFilter } from "./level";
 import type { CrossFilter } from "./level-pick";
 import type { TimeWindow } from "./level-store";
 
@@ -54,10 +57,11 @@ export interface LevelQueryScope {
   filter?: CrossFilter | null;
 }
 
-/** The context of a level read: what to read (scope) and the revision to read it in (handle). */
+/** The context of a level read: what to read (scope), the revision to read it in (handle) and the parts the project gives its carriers (roles). */
 export interface QueryContext {
   handle: RecordHandle;
   scope: LevelQueryScope;
+  roles: CarrierRoles;
 }
 
 const literal = (value: string | null) => (value === null ? "NULL::VARCHAR" : sqlString(value));
@@ -69,11 +73,102 @@ function periodNumber(period: string): string {
   return Number.isFinite(value) ? String(value) : "NULL::DOUBLE";
 }
 
+/** Whether the record's periods are years, for build_year arithmetic. */
+function allYears(periods: readonly string[]): boolean {
+  return periods.length > 0 && periods.every((period) => Number.isFinite(Number(period)));
+}
+
+/** Whether the record has more than one period and they are years: what "built in" needs to tell periods apart. */
+export function periodsAreYears(periods: readonly string[]): boolean {
+  return periods.length > 1 && allYears(periods);
+}
+
+function checkPeriods(periods: readonly string[], selected: readonly string[]) {
+  const unknown = selected.filter((period) => !periods.includes(period));
+  if (unknown.length > 0)
+    throw new Error(`Not investment periods of the record: ${unknown.join(", ")}`);
+}
+
+/** The entry, among a filter's investment periods, for what was built before the first one. */
+export const BEFORE_PERIODS = "before";
+
+/**
+ * A condition on an `entities` row (alias e) that it was built in one of `selected`, of the
+ * record's `periods`, and is active in it: after the period before and by that period
+ * (build_year in (previous, Y], the first period taking build_year = Y). BEFORE_PERIODS takes
+ * what was built before the first period and is still active in it. A candidate without a build
+ * year can be built in any period, so it counts as built in each, but not before the first.
+ * True when `periodsAreYears` is false.
+ */
+export function builtInSql(periods: readonly string[], selected: readonly string[]): string {
+  checkPeriods(
+    periods,
+    selected.filter((period) => period !== BEFORE_PERIODS),
+  );
+  if (!periodsAreYears(periods)) return "true";
+  const ordered = periods.map(Number).sort((a, b) => a - b);
+  const unset = "(e.extendable AND e.build_year_unset)";
+  const years = selected.filter((period) => period !== BEFORE_PERIODS).map(Number);
+  const parts = years.map((year) => {
+    const previous = ordered[ordered.indexOf(year) - 1];
+    const built =
+      previous === undefined
+        ? `e.build_year = ${year}`
+        : `e.build_year > ${previous} AND e.build_year <= ${year}`;
+    return `(${built} AND ${year} < e.build_year + e.lifetime)`;
+  });
+  if (parts.length > 0) parts.unshift(unset);
+  if (selected.includes(BEFORE_PERIODS))
+    parts.push(
+      `(NOT ${unset} AND e.build_year < ${ordered[0]} AND ${ordered[0]} < e.build_year + e.lifetime)`,
+    );
+  if (parts.length === 0) return "false";
+  return parts.length === 1 ? parts[0] : `(${parts.join(" OR ")})`;
+}
+
+/**
+ * A condition on an `entities` row (alias e) that it is active in one of `selected`, of the
+ * record's `periods`. True when the periods aren't years.
+ */
+export function activeInSql(periods: readonly string[], selected: readonly string[]): string {
+  checkPeriods(periods, selected);
+  if (!allYears(periods)) return "true";
+  const spans = selected.map(
+    (period) =>
+      `(e.build_year <= ${Number(period)} AND ${Number(period)} < e.build_year + e.lifetime)`,
+  );
+  if (spans.length === 0) return "false";
+  return spans.length === 1 ? spans[0] : `(${spans.join(" OR ")})`;
+}
+
+/**
+ * The `scope` condition (built in, or active in, one of `selected`) on an `entities` row. With
+ * a single period, "built in" it is "active in" it: there is no period before to tell apart.
+ */
+export function periodScopeSql(
+  scope: PeriodScope,
+  periods: readonly string[],
+  selected: readonly string[],
+): string {
+  return scope === "built" && periodsAreYears(periods)
+    ? builtInSql(periods, selected)
+    : activeInSql(
+        periods,
+        selected.filter((period) => period !== BEFORE_PERIODS),
+      );
+}
+
+/** The entries a filter of `scope` offers among its periods: for "built", BEFORE_PERIODS first. */
+export function periodEntries(scope: PeriodScope, periods: readonly string[]): string[] {
+  return scope === "built" ? [BEFORE_PERIODS, ...periods] : [...periods];
+}
+
 /** The `entities` CTE body. */
 export function entitiesSql(handle: RecordHandle, period: string): string {
   const y = periodNumber(period);
   return `
     SELECT e.entity, e.ctype, e.carrier,
+           CASE WHEN e.ctype IN (${ONE_PORTS}) THEN ${oneportSign("e")} END AS sign,
            coalesce(a.bus, b.bus0) AS bus,
            coalesce(a.location, b.location0) AS location,
            b.bus1, b.location1,
@@ -85,6 +180,8 @@ export function entitiesSql(handle: RecordHandle, period: string): string {
            s.capacity_opt,
            coalesce(s.build_year, 0) AS build_year,
            coalesce(s.lifetime, 'inf'::DOUBLE) AS lifetime,
+           s.build_year IS NULL AS build_year_unset,
+           coalesce(s.extendable, false) AS extendable,
            coalesce(${y} IS NULL OR (coalesce(s.build_year, 0) <= ${y} AND ${y} < coalesce(s.build_year, 0) + coalesce(s.lifetime, 'inf'::DOUBLE)), true)
              AND coalesce(s.active, true) AS in_period
     FROM ${handle.name("properties.entity")} e
@@ -102,10 +199,12 @@ export function entitiesSql(handle: RecordHandle, period: string): string {
                max(TRY_CAST(constant AS DOUBLE)) FILTER (WHERE attribute IN ('p_nom_opt', 's_nom_opt', 'e_nom_opt')) AS capacity_opt,
                max(TRY_CAST(constant AS DOUBLE)) FILTER (WHERE attribute = 'build_year') AS build_year,
                max(TRY_CAST(constant AS DOUBLE)) FILTER (WHERE attribute = 'lifetime') AS lifetime,
-               bool_and(TRY_CAST(constant AS BOOLEAN)) FILTER (WHERE attribute = 'active') AS active
+               bool_and(TRY_CAST(constant AS BOOLEAN)) FILTER (WHERE attribute = 'active') AS active,
+               bool_or(TRY_CAST(constant AS BOOLEAN)) FILTER (WHERE attribute IN ('p_nom_extendable', 's_nom_extendable', 'e_nom_extendable')) AS extendable
         FROM ${handle.name("manta.attribute_summary")}
         WHERE dim = 'entity' AND bus IS NULL
-          AND attribute IN ('p_nom', 's_nom', 'e_nom', 'p_nom_opt', 's_nom_opt', 'e_nom_opt', 'build_year', 'lifetime', 'active')
+          AND attribute IN ('p_nom', 's_nom', 'e_nom', 'p_nom_opt', 's_nom_opt', 'e_nom_opt', 'build_year', 'lifetime', 'active',
+                            'p_nom_extendable', 's_nom_extendable', 'e_nom_extendable')
         GROUP BY label
     ) s USING (entity)`;
 }
@@ -202,6 +301,10 @@ export function spanSql(
   return `SELECT snapshot FROM ${handle.name("dimensions.snapshot")} WHERE ${spanCondition("snapshot", period, timeWindow)}`;
 }
 
+/** True for every entity of `relation` but the generators of the shedding carrier, which stand for shed load and not for a plant. */
+export const isPlant = ({ roles }: QueryContext, relation: string) =>
+  `(${relation}.ctype <> 'Generator' OR ${relation}.carrier IS DISTINCT FROM ${sqlString(roles.shedding)})`;
+
 /** `entities AS (…), members AS (…), span AS (…)`: put after WITH, then the query. */
 export function levelCtes({ handle, scope }: QueryContext): string {
   return [
@@ -218,6 +321,18 @@ export function windowKey(timeWindow: TimeWindow | null): (string | null)[] {
     timeWindow?.end ?? null,
     timeWindow?.months?.join(",") ?? null,
   ];
+}
+
+/** The scope with the level's own filters (and the cross-tree filter) off: what the whole map reads. */
+export function baseScope(scope: LevelQueryScope): LevelQueryScope {
+  return {
+    level: ALL_ENTITIES,
+    period: scope.period,
+    timeWindow: scope.timeWindow,
+    locations: [],
+    lines: [],
+    filter: null,
+  };
 }
 
 /** A stable cache key part for a scope (SWR args). */
