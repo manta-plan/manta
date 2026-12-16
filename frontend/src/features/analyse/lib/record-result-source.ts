@@ -195,8 +195,11 @@ const AGGREGATES: Record<Aggregate, string> = { sum: "sum", avg: "avg", max: "ma
 function timedAggregates(kind: ValueKind, aggregate: Aggregate): { space: string; time: string } {
   const space = kind === "price" ? AGGREGATES[aggregate] : "sum";
   if (aggregate === "avg")
-    return { space, time: kind === "energy" ? "avg(v)" : "sum(v * w) / nullif(sum(w), 0)" };
-  if (aggregate === "sum") return { space, time: kind === "energy" ? "sum(v)" : "sum(v * w)" };
+    return {
+      space,
+      time: kind === "energy" ? "avg(v)" : "sum(v * weight) / nullif(sum(weight), 0)",
+    };
+  if (aggregate === "sum") return { space, time: kind === "energy" ? "sum(v)" : "sum(v * weight)" };
   return { space, time: `${AGGREGATES[aggregate]}(v)` };
 }
 
@@ -357,15 +360,15 @@ export function elementSql(source: ResultQuery, request: QueryRequest): string {
   if (source.kind === "static" || !timed) {
     const selects = groups.map((name, index) => `${labelSql(name, true)} AS ${keys[index]}`);
     const combined =
-      source.weighted && aggregate === "avg"
-        ? "sum(value * w) / nullif(sum(w), 0)"
+      source.weighting && aggregate === "avg"
+        ? `sum(value * ${source.weighting}) / nullif(sum(${source.weighting}), 0)`
         : `${AGGREGATES[aggregate]}(value)${perPeriod}`;
     return `SELECT ${[...selects, `${combined} AS value`, `${order} AS o`].join(", ")} FROM ${from}${groups.length ? " GROUP BY ALL" : ""}`;
   }
   // Per snapshot first (summing or averaging over places), then over snapshots.
   const { space, time } = timedAggregates(source.kind, aggregate);
-  const hours = source.weighted ? "any_value(w)" : "1";
-  const inner = `SELECT ${[...groups.filter((name) => name !== "snapshot").map(column), "snapshot", `${space}(value) AS v`, `${hours} AS w`].join(", ")} FROM ${from} GROUP BY ALL`;
+  const weight = source.weighting ? `any_value(${source.weighting})` : "1";
+  const inner = `SELECT ${[...groups.filter((name) => name !== "snapshot").map(column), "snapshot", `${space}(value) AS v`, `${weight} AS weight`].join(", ")} FROM ${from} GROUP BY ALL`;
   const selects = groups.map(
     (name, index) =>
       `${labelSql(name, request.filters.period === null, resolution)} AS ${keys[index]}`,

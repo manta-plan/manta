@@ -65,6 +65,7 @@ def test_static_views_hold_the_constants(
             ],
         ),
         ("regions", []),
+        ("snapshot", [(1, {"timestep": 0}, "", 3.0, 2.0), (2, {"timestep": 1}, "", 1.0, 1.0)]),
         ("entity_geometry", []),
     ],
 )
@@ -72,6 +73,17 @@ def test_pypsa_eur_pack(
     quack: duckdb.DuckDBPyConnection, registered: str, view: str, expected: list[tuple]
 ) -> None:
     assert remote(quack, f'FROM {registered}."pypsa-eur".{view} ORDER BY ALL') == expected
+
+
+def test_the_snapshot_table_names_the_investment_period(
+    quack: duckdb.DuckDBPyConnection, register: Register, stores: dict[str, Revisions]
+) -> None:
+    response = register("periods", stores[PERIODS].base, store=PERIODS, packs=["pypsa-eur"])
+    table = f'{result(response)["prefix"]}."pypsa-eur".snapshot'
+
+    rows = remote(quack, f"SELECT id, period, duration, objective_weight FROM {table} ORDER BY id")
+
+    assert rows == [(1, "2030", 3.0, 2.0), (2, "2030", 1.0, 1.0)]
 
 
 @pytest.mark.parametrize(

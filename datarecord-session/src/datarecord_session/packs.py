@@ -20,12 +20,16 @@ the earlier record server. They encode PyPSA-Eur conventions:
   outputs gives several branches. An entity with one port is attached at it.
 - A region is a polygon of a PyPSA `Shape` entity, or a bus property in
   `BUS_SHAPES`.
+- A snapshot has two weights, 1 where none is stored: energy counts by the
+  hours in `snapshot_weighting_generators`, and money by
+  `snapshot_weighting_objective`, as in PyPSA's objective. Its period is text,
+  empty without investment periods.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
-from typing import Literal
+from typing import Literal, NamedTuple
 
 import duckdb
 from datarecord import Schema
@@ -34,6 +38,10 @@ Pack = Literal["pypsa-eur"]
 
 ZONE_LEVEL_PREFIX = "busmap_"
 VIRTUAL_LOCATIONS = ("EU", "")
+SNAPSHOT_WEIGHTS = {
+    "duration": "snapshot_weighting_generators",
+    "objective_weight": "snapshot_weighting_objective",
+}
 BUS_SHAPES = {"shape_onshore": "onshore", "shape_offshore": "offshore"}
 
 _WKT_TYPE = r"^\s*([A-Za-z]+)"
@@ -140,13 +148,45 @@ def _regions_sql(r: str, p: str, attributes: set[str], bus_columns: set[str]) ->
     return " UNION ALL ".join(parts) or empty
 
 
-def pypsa_eur_views(r: str, schema: Schema) -> dict[str, str]:
+def _snapshot_sql(r: str, schema: Schema) -> str:
+    """`(id, snapshot, period, duration, objective_weight)`. DuckDB overestimates the join of
+    snapshots and weights about a hundredfold, and then builds its hash tables on the hourly values:
+    stored, its size is known."""
+    periods = "period" in (schema.dimensions["snapshot"].over or {}).values()
+    period = f"s.snapshot.{field_of(schema, 'snapshot', 'period')}::VARCHAR" if periods else "''"
+    columns, joins = "", ""
+    for column, attribute in SNAPSHOT_WEIGHTS.items():
+        if attribute in schema.attributes:
+            columns += f", coalesce({column}.value, 1) AS {column}"
+            joins += f" LEFT JOIN {r}.attributes.{attribute} {column} USING (snapshot)"
+        else:
+            columns += f", 1::DOUBLE AS {column}"
+    return (
+        f"SELECT row_number() OVER (ORDER BY s.snapshot) AS id, s.snapshot, {period} AS period"
+        f"{columns} FROM {r}.dimensions.snapshot s{joins}"
+    )
+
+
+class Relation(NamedTuple):
+    """What a pack creates under one name.
+
+    A TABLE is stored at registration, which is safe since a registered revision
+    does not change. A VIEW runs its SQL in every query that reads it.
+    """
+
+    kind: Literal["TABLE", "VIEW"]
+    sql: str
+
+
+def pypsa_eur_relations(r: str, schema: Schema) -> dict[str, Relation]:
     p = f"{r}.{quote('pypsa-eur')}"
     attributes = set(schema.attributes)
     bus_columns = set(schema.properties.get("bus", {}))
     virtual = ", ".join(literal(location) for location in VIRTUAL_LOCATIONS)
     return {
-        "bus_location": f"""
+        "bus_location": Relation(
+            "VIEW",
+            f"""
             SELECT bus, carrier, location, x, y, location IN ({virtual}) AS virtual
             FROM (
                 SELECT b.bus, b.carrier, coalesce(nullif(b.location, ''), b.bus) AS location,
@@ -154,14 +194,20 @@ def pypsa_eur_views(r: str, schema: Schema) -> dict[str, str]:
                 FROM {r}.properties.bus b
             )
         """,
-        "locations": f"""
+        ),
+        "locations": Relation(
+            "VIEW",
+            f"""
             SELECT location, any_value(x) AS x, any_value(y) AS y, count(*) AS buses,
                    list(DISTINCT carrier ORDER BY carrier) AS carriers
             FROM {p}.bus_location WHERE NOT virtual
             GROUP BY location
         """,
-        "location_zones": _zones_sql(r, p, zone_levels(attributes), bus_columns),
-        "branches": f"""
+        ),
+        "location_zones": Relation("VIEW", _zones_sql(r, p, zone_levels(attributes), bus_columns)),
+        "branches": Relation(
+            "VIEW",
+            f"""
             WITH ends AS ({_ports_sql(r, schema)})
             SELECT e.entity, e.ctype, e.carrier,
                    i.bus AS bus0, o.bus AS bus1,
@@ -175,7 +221,10 @@ def pypsa_eur_views(r: str, schema: Schema) -> dict[str, str]:
             JOIN {p}.bus_location b0 ON b0.bus = i.bus
             JOIN {p}.bus_location b1 ON b1.bus = o.bus
         """,
-        "attached": f"""
+        ),
+        "attached": Relation(
+            "VIEW",
+            f"""
             WITH ends AS ({_ports_sql(r, schema)})
             SELECT e.entity, e.ctype, e.carrier, c.bus, b.location, b.virtual
             FROM ends c
@@ -183,19 +232,23 @@ def pypsa_eur_views(r: str, schema: Schema) -> dict[str, str]:
             JOIN {p}.bus_location b ON b.bus = c.bus
             WHERE c.ports = 1
         """,
-        "regions": _regions_sql(r, p, attributes, bus_columns),
-        "entity_geometry": _entity_geometry_sql(r, set(schema.properties.get("entity", {}))),
+        ),
+        "regions": Relation("VIEW", _regions_sql(r, p, attributes, bus_columns)),
+        "entity_geometry": Relation(
+            "VIEW", _entity_geometry_sql(r, set(schema.properties.get("entity", {})))
+        ),
+        "snapshot": Relation("TABLE", _snapshot_sql(r, schema)),
     }
 
 
-PACKS: dict[Pack, Callable[[str, Schema], dict[str, str]]] = {"pypsa-eur": pypsa_eur_views}
+PACKS: dict[Pack, Callable[[str, Schema], dict[str, Relation]]] = {"pypsa-eur": pypsa_eur_relations}
 
 
 def create_pack(
     con: duckdb.DuckDBPyConnection, prefix: str, pack: Pack, schema: Schema
 ) -> list[str]:
-    views = PACKS[pack](prefix, schema)
+    relations = PACKS[pack](prefix, schema)
     con.execute(f"CREATE SCHEMA {prefix}.{quote(pack)}")
-    for name, sql in views.items():
-        con.execute(f"CREATE VIEW {prefix}.{quote(pack)}.{name} AS {sql}")
-    return list(views)
+    for name, (kind, sql) in relations.items():
+        con.execute(f"CREATE {kind} {prefix}.{quote(pack)}.{name} AS {sql}")
+    return list(relations)

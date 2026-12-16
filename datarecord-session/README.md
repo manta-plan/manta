@@ -75,7 +75,7 @@ A registration of a revision contains these views:
 | `<prefix>.attribute_summary` | `(attribute, dim, label, bus, constant, series_rows)`: per attribute and subject, its constant value and how many rows vary by snapshot. A table, built when the revision is registered. |
 | `<prefix>.ctype_attributes` | `(ctype, attribute, entities)`: the attributes with a stored value for some entity of each ctype. |
 | `<prefix>.static_float`, `static_int`, `static_bool`, `static_str` | Every constant value of an attribute over `entity` or `connection`, as `(entity, bus, attribute, value)`; `bus` is the bus a connection's port attaches to. |
-| `<prefix>."pypsa-eur".<view>` | The map and topology views of PyPSA-Eur, when `packs` lists `pypsa-eur`. |
+| `<prefix>."pypsa-eur".<view>` | The map and topology views of PyPSA-Eur, when `packs` lists `pypsa-eur`. Its `snapshot` is a table `(id, snapshot, period, duration, objective_weight)`, built when the revision is registered: each snapshot with a number to join on, its investment period as text, the hours it stands for (`snapshot_weighting_generators`), and its weight in costs and revenue (`snapshot_weighting_objective`). |
 
 A registration of the kind `diff` holds the table `<prefix>.changes(attribute, dim, label, bus, before, after, series_rows, ratio)`: one row per attribute and subject whose value differs between the revisions `before` and `after`.
 A subject is an entity, a bus, a carrier or another dimension, and an attribute over `connection` is reported per entity and the bus the port attaches to.

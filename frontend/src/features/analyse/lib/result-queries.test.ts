@@ -51,6 +51,22 @@ describe("checkOutput", () => {
   );
 });
 
+describe("the weighting of averages", () => {
+  const check = (...names: string[]) =>
+    checkOutput(
+      ["value", ...names].map((name) => ({ name, type: "DOUBLE" })),
+      "power",
+    );
+
+  it.each(["duration", "weight"])("reads %s as the weighting, not as a dimension", (name) => {
+    expect(check("bus", name)).toMatchObject({ columns: ["bus"], weighting: name, problems: [] });
+  });
+
+  it("refuses two weightings", () => {
+    expect(check("duration", "weight").problems).toHaveLength(1);
+  });
+});
+
 describe("built-in queries", () => {
   it.each(BUILT_IN_QUERIES.map((query) => [query.name, query]))(
     "%s reads no snapshot period for a record without investment periods",
@@ -66,7 +82,7 @@ describe("built-in queries", () => {
   it.each(BUILT_IN_QUERIES.map((query) => [query.name, query]))(
     "%s selects every column it declares",
     (_name, query) => {
-      for (const column of query.columns)
+      for (const column of [...query.columns, query.weighting ?? "value"])
         expect(query.sql, `${query.name} declares ${column}`).toMatch(
           new RegExp(`\\b${column}\\b`),
         );
@@ -118,12 +134,12 @@ describe("built-in queries", () => {
   );
 
   it.each([
-    ["withdrawal", "-g.p * t.w / 1e6 AS value"],
+    ["withdrawal", "-g.p * t.duration / 1e6 AS value"],
     ["load", "-g.p / 1e3 AS value"],
-    ["demand_weighted_price", "sum(-l.p * t.w) AS w"],
+    ["demand_weighted_price", "sum(-l.p * t.duration) AS weight"],
     ["merit_order", "-g.p / 1e3 AS demand"],
     ["residual_load", "sum(-g.p) / 1e3 AS gw"],
-    ["cost_per_mwh", "sum(-g.p * t.w) AS mwh"],
+    ["cost_per_mwh", "sum(-g.p * t.duration) AS mwh"],
     ["unserved_share", "sum(-p) AS mw"],
   ])("%s counts a load's demand as its negative injection", (name, demand) => {
     expect(sqlOf(name), `${name} negates the load's injection`).toContain(demand);
@@ -152,12 +168,14 @@ describe("built-in queries", () => {
     (name) => {
       const sql = sqlOf(name);
       const [dispatch] = sql.match(/dispatch AS \([\s\S]*?FROM attributes\.p_dispatch pd/)!;
-      expect(dispatch, `${name} charges the rest on raw p`).toContain("p_raw AS p");
+      expect(dispatch, `${name} charges the rest on raw p`).toContain(
+        "p.value * t.objective_weight AS mwh",
+      );
       expect(dispatch, `${name} never charges a storage unit's net p`).toContain(
-        "WHERE e.ctype IN ('Generator', 'Store', 'Link')",
+        "x.ctype IN ('Generator', 'Store', 'Link')",
       );
       expect(sql, `${name} Opex reads the dispatch`).toContain(
-        "coalesce(ms.value, mk.value, 0) * d.p * t.w",
+        "sum(coalesce(c.by_series, 0) + coalesce(mk.value, 0) * coalesce(c.other_mwh, 0))",
       );
     },
   );
@@ -252,7 +270,7 @@ describe("load shed", () => {
 
   it("charges the shedding generators as load shedding", () => {
     expect(compile("carrier_costs", [])).toContain(
-      "CASE WHEN (d.ctype = 'Generator' AND d.carrier IS NOT DISTINCT FROM 'VOLL') THEN 'Load shedding' ELSE d.carrier END AS carrier, 'Opex'",
+      "CASE WHEN (x.ctype = 'Generator' AND x.carrier IS NOT DISTINCT FROM 'VOLL') THEN 'Load shedding' ELSE x.carrier END AS carrier, 'Opex'",
     );
   });
 
@@ -265,7 +283,7 @@ describe("load shed", () => {
         "rec.attributes.marginal_cost_shed c ON c.bus = s.bus AND (c.period IS NULL OR c.period = s.snapshot.period)",
       );
       expect(period(false)).toContain("(c.period IS NULL OR c.period = NULL::DOUBLE)");
-      expect(period(true)).toContain("sum(c.value * s.value * t.w)");
+      expect(period(true)).toContain("sum(c.value * s.value * t.objective_weight)");
       expect(compile(name, ["p_shed"]), "an undeclared cost is never read").not.toContain(
         "attributes.marginal_cost_shed",
       );
