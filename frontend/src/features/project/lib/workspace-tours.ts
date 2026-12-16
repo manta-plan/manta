@@ -12,10 +12,9 @@ import {
   whenTrue,
   type TourAction,
 } from "../../tours/tour-runner";
-import { useProjectStore, type ProjectState } from "../store/project-store";
-import type { DraftScenario } from "./draft-scenarios";
+import { type ProjectState } from "../store/project-store";
 import { isRunResult } from "./record-scenarios";
-import { storeHolds } from "./store-tour-actions";
+import { storeGrows, storeHolds } from "./store-tour-actions";
 
 export function startProjectTour(onBuildStarted?: () => void) {
   startTour("build", [
@@ -39,7 +38,9 @@ export function startProjectTour(onBuildStarted?: () => void) {
 const STARTING_AVAILABLE_GENERATION = "Starting available generation";
 
 function isShowingStatistic(label: string): boolean {
-  const picker = document.querySelector('[data-tour="charts"] [aria-label="Choose a statistic"]');
+  const picker = document.querySelector(
+    '[data-tour="charts"] [aria-label="Choose a statistic"]',
+  );
   return picker?.textContent?.trim() === label;
 }
 
@@ -47,18 +48,10 @@ function isShown(anchor: string): boolean {
   return document.querySelector(`[data-tour="${anchor}"]`) !== null;
 }
 
-/** The drafts' `count` grows past what it is as the step opens. */
-function draftsGrow(count: (drafts: DraftScenario[]) => number): TourAction {
-  return (done) => {
-    const before = count(useProjectStore.getState().draftScenarios);
-    return useProjectStore.subscribe((state) => {
-      if (count(state.draftScenarios) > before) done();
-    });
-  };
-}
+const draftCount = (state: ProjectState) => state.draftScenarios.length;
 
-const changeCount = (drafts: DraftScenario[]) =>
-  drafts.reduce((sum, draft) => sum + draft.changes.length, 0);
+const changeCount = (state: ProjectState) =>
+  state.draftScenarios.reduce((sum, draft) => sum + draft.changes.length, 0);
 
 /**
  * The Build tour: the user explores the model, then makes a first change in a new scenario.
@@ -105,11 +98,16 @@ export function startBuildWorkspaceTour(onStarted?: () => void) {
         ),
         whenTrue(() => isShowingStatistic(STARTING_AVAILABLE_GENERATION)),
       ),
+      tourStep(
+        "scenarios-panel",
+        "Scenarios",
+        'This tab also lets you change the model. A scenario is a set of changes that you want to explore on top of your existing model. Your model as it is is the "Base case".',
+      ),
       waitsFor(
         tourStep(
           "scenarios-panel",
-          "Scenarios",
-          'This tab also lets you change the model. A scenario is a set of changes that you want to explore on top of your existing model. Your model as it is is the "Base case".<br>Click <strong>+</strong> to create a new scenario that changes the base case.',
+          "New scenario",
+          "Click <strong>+</strong> to create a new scenario that changes the base case.",
         ),
         whenTrue(() => isShown("scenario-dialog")),
       ),
@@ -121,7 +119,7 @@ export function startBuildWorkspaceTour(onStarted?: () => void) {
             "Give the scenario a name and click <strong>Create</strong>.",
           ),
         ),
-        draftsGrow((drafts) => drafts.length),
+        storeGrows(draftCount),
       ),
       waitsFor(
         tourStep(
@@ -146,7 +144,7 @@ export function startBuildWorkspaceTour(onStarted?: () => void) {
             "Select the attribute <code>p_nom</code>, the operation <strong>Multiply</strong> and the value 1.3, then click <strong>Add change</strong>. This raises the starting capacity of all generators in the model by 30%.",
           ),
         ),
-        draftsGrow(changeCount),
+        storeGrows(changeCount),
       ),
       tourStep(
         "new-draft-change",
@@ -165,7 +163,10 @@ export function startBuildWorkspaceTour(onStarted?: () => void) {
 
 /** Puts the popover beside a dialog's fields, not over the fields that come next. */
 function sideStep(step: DriveStep): DriveStep {
-  return { ...step, popover: { ...step.popover, side: "right", align: "start" } };
+  return {
+    ...step,
+    popover: { ...step.popover, side: "right", align: "start" },
+  };
 }
 
 /** The Run tour, on the run that the example project already holds. */
@@ -215,7 +216,11 @@ function isShowingRunResult(state: ProjectState): boolean {
   const record = state.record;
   return (
     state.switchingScenario === null &&
-    isRunResult(record?.info.revisions.find((revision) => revision.name === record?.scenario))
+    isRunResult(
+      record?.info.revisions.find(
+        (revision) => revision.name === record?.scenario,
+      ),
+    )
   );
 }
 
@@ -246,7 +251,7 @@ export function startInspectWorkspaceTour(onStarted?: () => void) {
         tourStep(
           "charts",
           "Charts",
-          `Result charts are now available for your model.<br>Open Statistics and pick <strong>${DISPATCH_BY_CARRIER}</strong> to see how much each technology generated over time.`,
+          `Result charts are now available for your model. Select <strong>Statistics</strong> and then from the drop-down menu on the left pick <strong>${DISPATCH_BY_CARRIER}</strong> to see how much each technology generated over time.`,
         ),
         whenTrue(() => isShowingStatistic(DISPATCH_BY_CARRIER)),
       ),

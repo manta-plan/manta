@@ -3,15 +3,25 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { DriveStep } from "driver.js";
-import { startTour, tourStep, waitsFor, type TourAction } from "../../tours/tour-runner";
+import {
+  startTour,
+  tourStep,
+  waitsFor,
+  type TourAction,
+} from "../../tours/tour-runner";
 import { storeGrows, storeHolds } from "../../project/lib/store-tour-actions";
-import { useProjectStore, type ProjectState } from "../../project/store/project-store";
+import {
+  useProjectStore,
+  type ProjectState,
+} from "../../project/store/project-store";
 import { BUILT_IN_DASHBOARDS } from "../data/dashboards";
 
 const ENERGY_SYSTEM = BUILT_IN_DASHBOARDS[0];
 
 function selectedElementCount(state: ProjectState): number {
-  const dashboard = state.dashboards.find((item) => item.id === state.selectedDashboardId);
+  const dashboard = state.dashboards.find(
+    (item) => item.id === state.selectedDashboardId,
+  );
   return dashboard?.tabs.reduce((sum, tab) => sum + tab.items.length, 0) ?? 0;
 }
 
@@ -20,7 +30,9 @@ function selectedElementCount(state: ProjectState): number {
  * Dashboards that finish loading meanwhile are not open for editing, so they do not count.
  */
 const createsDashboard: TourAction = (done) => {
-  const before = new Set(useProjectStore.getState().dashboards.map((item) => item.id));
+  const before = new Set(
+    useProjectStore.getState().dashboards.map((item) => item.id),
+  );
   return useProjectStore.subscribe((state) => {
     const id = state.selectedDashboardId;
     if (state.isEditingLayout && id !== null && !before.has(id)) done();
@@ -31,7 +43,8 @@ const createsDashboard: TourAction = (done) => {
 function withElementsOpen(step: DriveStep): DriveStep {
   return {
     ...step,
-    onHighlightStarted: () => useProjectStore.getState().setElementsPanelOpen(true),
+    onHighlightStarted: () =>
+      useProjectStore.getState().setElementsPanelOpen(true),
   };
 }
 
@@ -66,13 +79,17 @@ export function startAnalyseWorkspaceTour(onStarted?: () => void) {
           tourStep(
             "elements-panel",
             "Add an element",
-            "Add <strong>Installed capacity by carrier</strong> from the library to your dashboard.",
+            "Open the <strong>Capacity and energy</strong> plots and select <strong>Installed capacity by carrier</strong> from the library to add to your dashboard.",
           ),
         ),
         storeGrows(selectedElementCount),
       ),
       waitsFor(
-        tourStep("edit-layout", "Done", "Click <strong>Done</strong> to stop editing the layout."),
+        tourStep(
+          "edit-layout",
+          "Done",
+          "Click <strong>Done</strong> to stop editing the layout.",
+        ),
         storeHolds((state) => !state.isEditingLayout),
       ),
       waitsFor(
@@ -92,7 +109,8 @@ export function startAnalyseWorkspaceTour(onStarted?: () => void) {
         element: '[data-tour="results-selector"] button[data-field="result"]',
         popover: {
           title: "Lock",
-          description: "If you do not want the dashboard to update automatically, lock it here.",
+          description:
+            "If you do not want the dashboard to update automatically, lock it here.",
         },
       },
       tourStep(
