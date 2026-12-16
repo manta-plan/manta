@@ -274,6 +274,9 @@ The workflow depends on two things in the repository's settings:
   The ruleset must not require an approval, because the app cannot approve its own PR.
   With a required approval, every second PR waits until someone approves it by hand.
 
+The check `all-checks` ignores the DCO check on a PR into a release branch.
+The second PR copies the squash commit from `main`, and GitHub can give that commit an author email that differs from the one in its sign-off, so DCO can fail there although it passed on the first PR.
+
 ## The staging instance
 
 The VM `staging` follows the release branch: [`deploy-staging.yml`](https://github.com/manta-plan/manta/blob/main/.github/workflows/deploy-staging.yml) runs the Deploy workflow on every push to `release/mvp-beta` and deploys the pushed commit to `staging.manta-plan.org`.
