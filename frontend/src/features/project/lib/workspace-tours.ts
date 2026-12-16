@@ -145,7 +145,7 @@ export function startBuildWorkspaceTour(onStarted?: () => void) {
         tourStep(
           "change-applies-to",
           "What the change applies to",
-          "Select <strong>Generator</strong>, <strong>Any carrier</strong> and <strong>Anywhere</strong>. The change then applies to every entity that is a generator.",
+          "Select <strong>Generator</strong>, <strong>Any carrier</strong> and <strong>Any location</strong>. The change then applies to every entity that is a generator.",
         ),
       ),
       waitsFor(
@@ -215,7 +215,7 @@ export function startRunWorkspaceTour(onStarted?: () => void) {
       tourStep(
         null,
         "Next steps",
-        "You can now create your own run, or go directly to <strong>Inspect</strong> with the existing run.",
+        "You can now create your own run, or go directly to <strong>Inspect</strong> with the existing runs.",
       ),
     ],
     onStarted,
