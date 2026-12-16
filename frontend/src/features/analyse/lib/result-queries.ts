@@ -226,7 +226,7 @@ const COSTS = `WITH t AS (
   JOIN properties.entity e ON e.entity = cc.entity
   JOIN (${ACTIVE}) a ON a.entity = cc.entity
   JOIN (${LOCATIONS}) l ON l.entity = cc.entity
-  WHERE e.carrier IS DISTINCT FROM @shedding_carrier
+  WHERE NOT ${isShedding("e")}
   UNION ALL
   -- Opex: marginal_cost × dispatch × hours (a series, or a constant for every snapshot).
   SELECT t.period, d.bus, d.ctype, ${shownCarrier("d")} AS carrier, 'Opex', sum(coalesce(ms.value, mk.value, 0) * d.p * t.w)
@@ -317,7 +317,7 @@ JOIN (
 JOIN (
     ${LOCATIONS}
 ) l ON l.entity = n.entity
-WHERE e.carrier IS DISTINCT FROM @shedding_carrier`;
+WHERE NOT ${isShedding("e")}`;
 
 /** One row per global constraint of a type, with its period (as text, empty for none) and its mu read as a positive price. */
 const GLOBAL_CONSTRAINTS = (where: string, columns: string, value: string) => `
@@ -1343,7 +1343,7 @@ WHERE l.value > 0`,
     weighted: true,
     assumptions: [
       `\`quantity\` is ${SHEDDING_QUANTITIES.residual} (load minus what the variable carriers could have produced, as in residual_load), ${SHEDDING_QUANTITIES.firm} or ${SHEDDING_QUANTITIES.shed}.`,
-      "Firm capacity is the optimised capacity (p_nom_opt) of generators and storage units that are neither variable nor the shedding carrier, at the same bus carrier, so it is the same at every snapshot.",
+      "Firm capacity is the optimised capacity (p_nom_opt) of generators and storage units that are neither variable nor shedding generators, at the same bus carrier, so it is the same at every snapshot.",
       SHED_RULE,
       "Both carrier sets are project settings: the variable carriers and the shedding carrier.",
       ACTIVE_RULE,
@@ -1363,7 +1363,7 @@ WITH ${LOAD_AND_AVAILABLE}, f AS (
         GROUP BY 1
     ) l ON l.entity = n.entity
     WHERE e.ctype IN ('Generator', 'StorageUnit')
-        AND e.carrier NOT IN @variable_carriers AND e.carrier IS DISTINCT FROM @shedding_carrier
+        AND e.carrier NOT IN @variable_carriers AND NOT ${isShedding("e")}
     GROUP BY ALL
 ), s AS (
     SELECT t.period, g.snapshot, g.bus, g.bus_carrier, sum(g.p) / 1e3 AS gw

@@ -87,17 +87,21 @@ describe("built-in queries", () => {
     expect(sql).toContain("SELECT DISTINCT NULL::DOUBLE AS period FROM");
   });
 
-  it("leaves the shedding carrier out of capacity, capacity factor, merit order and capex", () => {
-    for (const name of ["capacity", "capacity_factor", "merit_order", "capex"]) {
-      const sql = BUILT_IN_QUERIES.find((query) => query.name === name)?.sql;
-      if (sql === undefined) continue;
-      expect(sql, `${name} excludes the shedding generators`).toContain(
-        "IS DISTINCT FROM @shedding_carrier",
-      );
-    }
-    const compiled = compileQuerySql("SELECT * FROM capacity", "rec", undefined, false);
-    expect(compiled).toContain("IS DISTINCT FROM 'load'");
+  it.each(["capacity_factor", "merit_order"])("%s leaves the shedding carrier out", (name) => {
+    const sql = compileQuerySql(`SELECT * FROM ${name}`, "rec", undefined, false);
+    expect(sql, "these read generators only").toContain("carrier IS DISTINCT FROM 'load'");
   });
+
+  it.each(["capacity", "shedding_balance", "carrier_costs", "component_costs"])(
+    "%s leaves out the shedding generators, not other components of their carrier",
+    (name) => {
+      const sql = compileQuerySql(`SELECT * FROM ${name}`, "rec", undefined, false);
+      expect(sql, "only a generator stands for load shedding").toContain(
+        "NOT (e.ctype = 'Generator' AND e.carrier IS NOT DISTINCT FROM 'load')",
+      );
+      expect(sql, "the carrier alone decides nothing").not.toContain("carrier IS DISTINCT FROM");
+    },
+  );
 
   const sqlOf = (name: string) => BUILT_IN_QUERIES.find((query) => query.name === name)!.sql;
   const INJECTION =
