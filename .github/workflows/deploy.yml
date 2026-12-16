@@ -6,7 +6,7 @@ name: Deploy
 
 # Deploys a Manta instance to a VM on GCP and serves it at
 # https://<vm_name>.manta-plan.org. Run it by hand (Actions > Deploy > Run
-# workflow), or let deploy-staging.yml call it on every push to the release
+# workflow), or let deploy-staging.yml call it on every push to a release
 # branch. Usage is in docs/contributing/test-deployment.md.
 #
 # The images are built here, in CI (publish-images.yml, pushed to GitHub
@@ -28,8 +28,9 @@ name: Deploy
 # from GitHub secrets and variables of the VM's environment: see
 # scripts/deploy/instance-env.list. A VM with none keeps the backend's defaults.
 #
-# The VM `app` is the release instance. It takes only commits of the branch in
-# RELEASE_BRANCH below, and each commit deployed to it gets a tag. Usage is in
+# The VM `app` is the release instance. It takes only commits of a release
+# branch, which is a branch named with RELEASE_BRANCH_PREFIX below, and each
+# commit deployed to it gets a tag. Usage is in
 # docs/contributing/test-deployment.md, under "The release instance".
 #
 # A run started by hand can also set the limits of the instance, and the number
@@ -200,9 +201,9 @@ env:
   # The project of the manta-plan.org Cloud DNS zone. Defaults to the VM's own
   # project; set the variable when the VM lives elsewhere.
   GCP_DNS_PROJECT: ${{ vars.GCP_DNS_PROJECT || inputs.gcp_project }}
-  # The branch whose commits the release instance takes. Empty for every other
-  # VM, which takes any commit.
-  RELEASE_BRANCH: ${{ inputs.vm_name == 'app' && 'release/mvp-beta' || '' }}
+  # The start of the names of the branches whose commits the release instance
+  # takes. Empty for every other VM, which takes any commit.
+  RELEASE_BRANCH_PREFIX: ${{ inputs.vm_name == 'app' && 'release/mvp-beta-' || '' }}
 
 jobs:
   # Everything that can be checked without changing anything. With `dry_run`
@@ -281,7 +282,7 @@ jobs:
           echo "Deploying $REF at $sha"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
 
-      - name: Check that the release instance gets a commit of its branch
+      - name: Check that the release instance gets a commit of a release branch
         env:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ steps.ref.outputs.sha }}

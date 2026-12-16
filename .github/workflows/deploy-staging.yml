@@ -4,19 +4,25 @@
 
 name: Deploy staging
 
-# Deploys every push to the release branch `release/mvp-beta` to
-# staging.manta-plan.org, through deploy.yml.
+# Deploys every push to a release branch, `release/mvp-beta-*`, to
+# staging.manta-plan.org, through deploy.yml. Creating such a branch is a push
+# too, so a new release branch reaches staging by itself.
+#
+# Every deployment from here deletes the instance's data and its user accounts
+# first, so staging starts each time as a new instance does. A deployment to
+# staging that someone starts by hand, with the Deploy workflow, resets only
+# what its form ticks.
 #
 # The GCP project, the zone and the machine type are fixed here, not taken
 # from the repository variables. Usage is in
 # docs/contributing/test-deployment.md, under "The staging instance".
 #
-# A push runs the workflow file of the pushed branch, so the release branch
+# A push runs the workflow file of the pushed branch, so a release branch
 # must contain this file.
 
 on:
   push:
-    branches: [release/mvp-beta]
+    branches: ["release/mvp-beta-*"]
 
 permissions:
   # Write, though nothing here tags: deploy.yml's tag job asks for it, and
@@ -39,4 +45,6 @@ jobs:
       gcp_zone: us-central1-b
       machine_type: c4-highmem-4
       ref: ${{ github.sha }}
+      reset_data: true
+      reset_accounts: true
     secrets: inherit
