@@ -226,7 +226,7 @@ const CONSTANT = (attribute: string) => `SELECT entity, any_value(value) AS valu
     WHERE snapshot.timestep IS NULL
     GROUP BY entity`;
 
-/** The raw p of the CTE generators at the snapshots in the CTE t, on their ids. */
+/** The raw p of the CTE generators at each snapshot, on the ids of both. */
 const NUMBERED_DISPATCH = `SELECT generators.id AS entity_id, t.id AS snapshot_id, t.period, p.value
     FROM attributes.p p
     JOIN generators ON generators.connection = p.connection
@@ -243,7 +243,7 @@ const POWER_CAPACITY = `SELECT e.*, abs(${oneportSign("e")}) * n.value AS capaci
     FROM attributes.p_nom_opt n
     JOIN manta.entity_site e ON e.entity = n.entity`;
 
-/** The values of `attribute` that vary over time, on the ids of `entities`, a table or CTE with those of manta.entity_site, and the CTE t. */
+/** The values of `attribute` that vary over time, on the ids of manta.snapshot and of `entities`, which is manta.entity_site or a CTE of it. */
 const numberedSeries = (
   attribute: string,
   entities: string,
@@ -252,7 +252,7 @@ const numberedSeries = (
     JOIN ${entities} e ON e.entity = v.entity
     JOIN manta.snapshot t ON t.snapshot = v.snapshot`;
 
-/** Annualised costs (€/a) per period, entity type, carrier and location, from the CTEs t and `charged`: the year's dispatch of each entity times the marginal cost series, and what the series does not cover. */
+/** Annualised costs (€/a) per period, entity type, carrier and location, from the CTE `charged`: the year's dispatch of each entity times the marginal cost series, and what the series does not cover. */
 const COST_ROWS = `-- Capex: capital_cost × optimised capacity, for what's active in the period; the shedding generators have no capacity to build (their p_nom can be infinite).
   SELECT a.period, e.bus, e.ctype AS component, e.carrier, 'Capex' AS cost_type, cc.value * n.value AS value
   FROM attributes.capital_cost cc
@@ -593,12 +593,17 @@ const PLACE = ", coalesce(bl.location, gc.bus) AS bus, gc.carrier_attribute AS c
 const LAND_USE_LIMIT = GLOBAL_CONSTRAINTS(LAND_USE, PLACE, "k.value / 1e3");
 const LAND_USE_SHADOW_PRICE = GLOBAL_CONSTRAINTS(LAND_USE, PLACE, PRICE);
 
+/** The generators with an hourly p_max_pu. The session lists them when it opens the revision, so no p_max_pu is read. */
+const WEATHER_DRIVEN =
+  "SELECT label FROM manta.attribute_summary WHERE attribute = 'p_max_pu' AND dim = 'entity' AND is_series";
+
 /**
  * Per period, snapshot, bus, bus carrier and carrier, the power (MW) the active generators that
  * `where` keeps could have produced by their hourly p_max_pu, what they curtailed, and the hours a
  * snapshot stands for. The two hourly tables meet on integer ids with one value each, as rows with
  * their labels outgrow the session's memory. The p_max_pu can cover more periods than the result
- * dispatched, so only the snapshots in `produced` are read.
+ * dispatched, so only the snapshots in `produced` are read. A generator without a value at one of
+ * them has a row all the same, with nothing available, so that its location stays in the balances.
  */
 const availability = (where = "true") => `
 WITH generators AS NOT MATERIALIZED (
@@ -621,11 +626,12 @@ WITH generators AS NOT MATERIALIZED (
     JOIN (
         ${ACTIVE}
     ) a ON a.entity = generators.entity
+    WHERE generators.entity IN (${WEATHER_DRIVEN})
 ), sums AS (
-    SELECT n.site, p.snapshot_id, sum(n.max_injection_mw * pu.value) AS avail_mw,
+    SELECT n.site, p.snapshot_id, coalesce(sum(n.max_injection_mw * pu.value), 0) AS avail_mw,
         sum(greatest(n.max_injection_mw * pu.value - p.mw, 0)) AS curtailed_mw
     FROM produced p
-    JOIN series pu ON pu.entity_id = p.entity_id AND pu.snapshot_id = p.snapshot_id
+    LEFT JOIN series pu ON pu.entity_id = p.entity_id AND pu.snapshot_id = p.snapshot_id
     JOIN sized n ON n.id = p.entity_id AND n.period = p.period
     GROUP BY ALL
 )
@@ -636,7 +642,7 @@ JOIN (SELECT DISTINCT site, bus, bus_carrier, carrier FROM generators) s ON s.si
 
 const VARIABLE_AVAILABILITY = availability("carrier IN @variable_carriers");
 
-/** The CTEs t, l, v and b: per period, snapshot, bus and bus carrier, the load and what the variable carriers could have produced (GW), with the hours a snapshot stands for. */
+/** The CTEs l, v and b: per period, snapshot, bus and bus carrier, the load and what the variable carriers could have produced (GW), with the hours a snapshot stands for. */
 const LOAD_AND_AVAILABLE = `l AS (
     SELECT t.period, g.snapshot, g.bus, g.bus_carrier, sum(-g.p) / 1e3 AS gw, any_value(t.duration) AS duration
     FROM (
@@ -859,8 +865,7 @@ WITH a AS (
     FROM manta.entity_site e
     JOIN a ON a.entity = e.entity
     JOIN attributes.p_nom_opt n ON n.entity = e.entity
-    WHERE e.ctype = 'Generator' AND e.carrier IN @variable_carriers
-        AND e.entity IN (SELECT DISTINCT entity FROM attributes.p_max_pu)
+    WHERE e.ctype = 'Generator' AND e.carrier IN @variable_carriers AND e.entity IN (${WEATHER_DRIVEN})
 ), near AS MATERIALIZED (
     SELECT t.id, t.period, CASE WHEN ${isShedding("e")} THEN 'Shedding' ELSE e.ctype END AS kind,
         e.bus, e.bus_carrier, sum(${injection("e", "p.value")}) / 1e3 AS gw

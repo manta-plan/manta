@@ -34,6 +34,7 @@ const record = new RecordHandle("project", "store", "base", new Map());
 const result = record.withRevision("solved");
 const hourly = record.withRevision("hourly");
 const expanding = record.withRevision("expanding");
+const gaps = record.withRevision("gaps");
 const roles = { variable: ["onwind", "solar"], shedding: "VOLL" };
 
 const HOURS = 6000;
@@ -81,8 +82,15 @@ beforeAll(async () => {
       expanding,
     ),
   );
+  createRecord(gaps, { ...FOUR_SNAPSHOTS, missing: "entity = 'town'" });
+  duckdb.run(
+    atRecord(
+      "DELETE FROM attributes.p_max_pu WHERE month(snapshot.timestep) = 7 AND snapshot.period = 2030",
+      gaps,
+    ),
+  );
   await Promise.all(
-    [result, hourly, expanding].map((handle) => recordResultSource.loadPeriods(handle)),
+    [result, hourly, expanding, gaps].map((handle) => recordResultSource.loadPeriods(handle)),
   );
 });
 
@@ -222,6 +230,16 @@ describe("a query over time read from the browser's hourly series", () => {
       sources: 2,
     });
     for (const { sources } of await rows("variable_curtailment_share")) expect(sources).toBe(1);
+  });
+
+  it("sheds the same load with all locations picked, where a p_max_pu has no value", async () => {
+    const shed = async (buses: string[]) => {
+      const query = power(["quantity", "snapshot"], {}, "shedding_balance");
+      const request = { ...requestOf(query, { buses }), roles: { ...roles, variable: ["onwind"] } };
+      return valuesOf(await recordResultSource.runQuery(gaps, request), true);
+    };
+
+    expect(await shed(["L1", "L2"])).toEqual(await shed([]));
   });
 
   it("fills again only what depends on a carrier role that changed", async () => {
