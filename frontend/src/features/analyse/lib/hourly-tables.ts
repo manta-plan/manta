@@ -25,8 +25,8 @@ interface ListedSeries {
   has_steps: boolean;
 }
 
-/** Spreads the lists of the table `name` (see HOURLY), which it drops, into hourlyTable(name). */
-async function spread(name: string): Promise<void> {
+/** Spreads the lists of the table `name` (see HOURLY), which it drops, into hourlyTable(name), and returns their names. */
+async function spread(name: string): Promise<string[]> {
   const { steps, series } = hourlyTable(name);
   const listed = await browserQuery<ListedSeries>(
     `SELECT rowid::INT AS row, first_step::INT AS first, coalesce(list_last(steps), first_step + len(hourly) - 1)::INT AS last,
@@ -63,6 +63,7 @@ SELECT measure, component, carrier, bus_carrier, virtual, '${name}_' || rowid AS
     list_count(hourly) < (SELECT count(*) FROM ${steps}) AS has_gaps, list_count(hourly) = 0 AS is_empty
 FROM ${name}`);
   await browserQuery(`DROP TABLE ${name}`);
+  return [steps, series];
 }
 
 /** The browser's hourly table of the rows of `sql`, an entry of HOURLY, for the handle's revision. */

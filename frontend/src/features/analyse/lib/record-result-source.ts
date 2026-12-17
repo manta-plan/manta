@@ -17,7 +17,7 @@ import { CARRIER_GROUPS, type InspectFilters } from "./inspect-filters";
 import { browserColumns, browserQuery, sqlString } from "../../project/lib/record-server/client";
 import { coalescer, type Coalescer } from "../../project/lib/record-server/coalesce";
 import type { RecordHandle } from "../../project/lib/record-server/handle";
-import { browserTable } from "../../project/lib/record-server/browser-tables";
+import { browserTable, readingTables } from "../../project/lib/record-server/browser-tables";
 import { hasPeriodsSql } from "../../level/level-sql";
 import {
   BROWSER_TABLES,
@@ -911,7 +911,9 @@ async function runQuery(handle: RecordHandle, request: QueryRequest): Promise<Qu
   const source = allQueries().find((query) => query.name === request.query.table);
   if (!source)
     throw new Error(`There's no query named "${request.query.table}". Pick another in the editor.`);
-  const { xLabels, orders, columns } = await readAnswer(handle, source, request);
+  const { xLabels, orders, columns } = await readingTables(handle, () =>
+    readAnswer(handle, source, request),
+  );
   const { query } = request;
   const [xColumn = null, seriesColumn = null] = query.groupBy;
 

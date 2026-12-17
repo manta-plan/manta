@@ -16,7 +16,7 @@ vi.mock("../../../../auth/session", async (importOriginal) => ({
   getValidAccess: async () => (await import("./fake-session")).access(),
 }));
 
-import { browserTable } from "../browser-tables";
+import { browserTable, KEPT_RESULTS, readingTables, type Prepare } from "../browser-tables";
 import { browserQuery } from "../client";
 import { RecordHandle } from "../handle";
 
@@ -38,6 +38,8 @@ beforeEach(() => {
       if (failure) throw new Error(failure);
       tables.set(created, rows);
     }
+    const [, dropped] = sql.match(/^DROP TABLE (\w+)$/) ?? [];
+    if (dropped) tables.delete(dropped);
     const [, read] = sql.match(/^FROM (\w+)$/) ?? [];
     if (!read) return [];
     if (!tables.has(read)) throw new Error(`Catalog Error: ${read} does not exist`);
@@ -48,8 +50,15 @@ beforeEach(() => {
 let revisions = 0;
 const record = (signal?: AbortSignal) =>
   new RecordHandle("project", "store", `r${revisions}`, new Map(), signal);
-const read = async (sql: string, handle = record(), prepare?: (name: string) => Promise<void>) =>
-  browserQuery<{ rows: string }>(`FROM ${await browserTable(handle, sql, prepare)}`);
+const read = (sql: string, handle = record(), prepare?: Prepare) =>
+  readingTables(handle, async () =>
+    browserQuery<{ rows: string }>(`FROM ${await browserTable(handle, sql, prepare)}`),
+  );
+/** Reads a table of as many other results as keep theirs. */
+const readOthers = async () => {
+  for (let index = 0; index < KEPT_RESULTS; index++)
+    await read("other", record().withRevision(`r${revisions}-other-${index}`));
+};
 
 beforeEach(() => {
   revisions += 1;
@@ -83,7 +92,10 @@ describe("a table of the browser", () => {
   });
 
   it("is prepared once, before its readers get it, and loaded again if that failed", async () => {
-    const prepare = vi.fn(async (name: string) => void tables.set(name, "prepared"));
+    const prepare = vi.fn(async (name: string) => {
+      tables.set(name, "prepared");
+      return [name];
+    });
     prepare.mockRejectedValueOnce(new Error("Out of Memory Error"));
 
     await expect(read("year", record(), prepare)).rejects.toThrow("Out of Memory Error");
@@ -104,5 +116,38 @@ describe("a table of the browser", () => {
 
     await expect(stale).rejects.toThrow(/abort/i);
     await expect(fresh).resolves.toEqual([{ rows: "year" }]);
+  });
+
+  it("is dropped with all it was made into once enough other results were read, and loaded again when asked for", async () => {
+    const prepare = async (name: string) => {
+      tables.set(`${name}_steps`, "prepared");
+      return [name, `${name}_steps`];
+    };
+    await read("year", record(), prepare);
+    await readOthers();
+
+    await vi.waitFor(() => expect([...tables.values()]).toEqual(Array(KEPT_RESULTS).fill("other")));
+    await expect(read("year")).resolves.toEqual([{ rows: "year" }]);
+  });
+
+  it("is kept while its result is among those read last", async () => {
+    await read("year");
+    await readOthers();
+    await read("year");
+    loads.length = 0;
+    await read("other", record().withRevision(`r${revisions}-other-${KEPT_RESULTS - 1}`));
+    await read("year");
+
+    expect(loads).toEqual([]);
+  });
+
+  it("is not dropped while a query still reads it", async () => {
+    const rows = await readingTables(record(), async () => {
+      const name = await browserTable(record(), "year");
+      await readOthers();
+      return browserQuery(`FROM ${name}`);
+    });
+
+    expect(rows).toEqual([{ rows: "year" }]);
   });
 });
