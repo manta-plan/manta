@@ -40,7 +40,6 @@ import type { RunFlowNodeStatus } from "./run-flow-node";
 import { RunLogsSection, runDetailsRefreshMs } from "./run-logs";
 import { RunNodeConfigForm } from "./run-node-config-form";
 import { RunStatusBadge } from "./run-status-badge";
-import { RunStepsSection, RunStepsWarning } from "./run-steps";
 import { StopRunButton, StopRunError } from "./stop-run-button";
 
 // How long an error message stays on screen.
@@ -662,7 +661,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
       )}
       {draft === null ? (
         <div
-          className="bg-surface-950 min-h-0 flex-1 overflow-y-auto p-3 font-mono text-[11px]"
+          className="bg-surface-950 min-h-0 flex-1 overflow-y-auto p-3 text-[11px]"
           hidden={settingsOpen}
         >
           {expanded === undefined || (expanded.isLoading && expanded.logs === null) ? (
@@ -684,27 +683,15 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
               </button>
             </div>
           ) : (
-            <>
-              {expanded.stepsError === null ? null : (
-                <div className="mb-2 font-sans">
-                  <RunStepsWarning hasSteps={runSteps !== null} message={expanded.stepsError} />
-                </div>
-              )}
-              {runSteps === null ? null : (
-                <div className="mb-4 font-sans">
-                  <RunStepsSection steps={runSteps} />
-                </div>
-              )}
-              <RunLogsSection
-                // Another run starts on the playbook's log again.
-                key={runId}
-                autoRefreshMs={runDetailsRefreshMs}
-                logClassName="bg-transparent p-0"
-                onRefresh={(step) => void refreshRunDetails(runId, step)}
-                state={expanded}
-                status={runStatus ?? undefined}
-              />
-            </>
+            <RunLogsSection
+              // Another run starts on the playbook's log again.
+              key={runId}
+              autoRefreshMs={runDetailsRefreshMs}
+              layout="drawer"
+              onRefresh={(step) => void refreshRunDetails(runId, step)}
+              state={expanded}
+              status={runStatus ?? undefined}
+            />
           )}
         </div>
       ) : null}
