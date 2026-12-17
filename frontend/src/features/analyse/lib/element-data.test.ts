@@ -28,6 +28,13 @@ describe("elementDataTsv", () => {
 });
 
 describe("elementDataCsv", () => {
+  it("writes numbers in full precision", () => {
+    const precise: ElementData = { columns: ["Carrier", "Base [GW]"], rows: [["wind", 3.0949271]] };
+    expect(elementDataCsv(precise).split("\n")[1], "the CSV is not rounded").toBe(
+      '"wind","3.0949271"',
+    );
+  });
+
   it("quotes every cell and doubles quotes inside", () => {
     expect(elementDataCsv(data).split("\n")[2]).toBe('"gas ""CCGT""",""');
   });

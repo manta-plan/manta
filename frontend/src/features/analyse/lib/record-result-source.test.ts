@@ -124,6 +124,30 @@ describe("element queries", () => {
     expect(shared.mock.calls[0][0]).toHaveLength(3);
     expect(single, "only the shape of the snapshot was asked on its own").toHaveBeenCalledTimes(1);
   });
+
+  it("return values in full precision", async () => {
+    const rows = [
+      { x: "2030-01-01 00:00", s: "wind", value: 3.0949271, o: 1 },
+      { x: "2030-01-01 00:00", s: "gas", value: 1234.5678, o: 1 },
+    ];
+    vi.spyOn(RecordHandle.prototype, "serverQuery").mockImplementation(async (sql: string) =>
+      sql.includes(" AS value") ? rows : [],
+    );
+    vi.spyOn(RecordHandle.prototype, "serverQueries").mockImplementation(async (sqls: string[]) =>
+      sqls.map(() => rows),
+    );
+
+    const result = await recordResultSource.runQuery(record.withRevision("precise"), {
+      query,
+      filters: EMPTY_FILTERS,
+      roles,
+    });
+
+    expect(
+      Object.fromEntries(result.series.map((item) => [item.name, item.values])),
+      "values reach the table and the CSV unrounded",
+    ).toEqual({ gas: [1234.5678], wind: [3.0949271] });
+  });
 });
 
 describe("the SQL of a query over snapshots", () => {

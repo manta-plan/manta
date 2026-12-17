@@ -385,10 +385,6 @@ export async function reproducingSql(handle: RecordHandle, request: QueryRequest
   );
 }
 
-function roundValue(value: number) {
-  return Math.abs(value) >= 100 ? Math.round(value * 10) / 10 : Number(value.toPrecision(3));
-}
-
 /**
  * A guess of how long the session takes over `request`, for the queue to read the lighter first: a
  * per-period table has no snapshots (0); a time series keeps every snapshot of its table (2); the
@@ -431,7 +427,6 @@ async function runQuery(handle: RecordHandle, request: QueryRequest): Promise<Qu
     if (!cells.has(x)) cells.set(x, new Map());
     cells.get(x)!.set(row.s ?? "", row.value === null ? null : Number(row.value));
   }
-  // Unrounded, so ordering and the limit don't tie values that only differ past the rounding.
   let matrix = xLabels.map((x) => seriesLabels.map((s) => cells.get(x)?.get(s ?? "") ?? null));
 
   // Ordering and the limit pick X-axis labels; with series, by their total.
@@ -456,7 +451,7 @@ async function runQuery(handle: RecordHandle, request: QueryRequest): Promise<Qu
   const series = seriesLabels
     .map((label, index) => ({
       name: label ?? source.valueLabel,
-      values: matrix.map((row) => (row[index] === null ? null : roundValue(row[index]))),
+      values: matrix.map((row) => row[index]),
     }))
     .filter((item) => item.values.some((value) => value !== null));
   return {
