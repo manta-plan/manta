@@ -2,99 +2,36 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { createRequire } from "node:module";
-import { createDuckDB, NODE_RUNTIME, VoidLogger } from "@duckdb/duckdb-wasm/blocking";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { RecordHandle } from "../../project/lib/record-server/handle";
 import { BUILT_IN_ELEMENT_SPECS, follow } from "./built-in-element-specs";
 import { LATEST_PERIOD, type Aggregate, type CustomQuery } from "./custom-query";
 import { EMPTY_FILTERS, type InspectFilters } from "./inspect-filters";
+import { atRecord, createRecord, duckdb, openDuckDb } from "./fake-record";
 import { recordResultSource, reproducingSql } from "./record-result-source";
-
-const duckdb = vi.hoisted(() => ({
-  run: (_sql: string): unknown[] => [],
-  /** The SQL each request sent to the session, in order. */
-  asked: [] as string[],
-  /** The SQL of each table the session filled in the browser, in order. */
-  filled: [] as string[],
-}));
 
 vi.mock("../../project/lib/record-server/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../project/lib/record-server/client")>()),
-  browserQuery: async (sql: string) => duckdb.run(sql),
-  serverQuery: async (_project: string, sql: string) => {
-    duckdb.asked.push(sql);
-    return duckdb.run(sql);
-  },
-  fillBrowserTable: async (_project: string, name: string, sql: string) => {
-    duckdb.filled.push(sql);
-    duckdb.run(`CREATE TABLE "${name}" AS ${sql}`);
-  },
+  ...(await import("./fake-record")).fakeClient,
 }));
-vi.mock("../../project/lib/record-server/api", () => ({
-  onSessionOpened: () => () => {},
+vi.mock("../../project/lib/record-server/api", async () => ({
+  ...(await import("./fake-record")).fakeApi,
   putRegistration: async () => ({
     manifest: { schema: { attributes: { p: {}, p_shed: {}, marginal_cost_shed: {} } } },
   }),
 }));
 
+const result = new RecordHandle("project", "store", "base", new Map()).withRevision("solved");
+const roles = { variable: ["onwind"], shedding: "VOLL" };
+
 /**
- * A record of three periods, of which the result dispatched two. Location L1 has buses in two
- * countries, the gas bus is at a virtual location, and the link `plant` has outputs at two
- * locations. Only a store is at the H2 bus, beside links, so H2 is storage. Every port has power
- * of both signs. A snapshot counts by other weights in hours and in the objective. The marginal
- * cost and the efficiency of `wind` vary over time, with a constant where they have no value, and
- * `voll` emits without an efficiency; from 2040 on, `dam` has an infinite capacity.
+ * What the costs and sales read beside the shared record. A snapshot counts by other weights in
+ * hours and in the objective. The marginal cost and the efficiency of `wind` vary over time, with a
+ * constant where they have no value, and `voll` emits without an efficiency; from 2040 on, `dam`
+ * has an infinite capacity.
  */
-const RECORD = `
-CREATE TABLE dimensions.snapshot AS
-  SELECT {'period': period, 'timestep': timestep} AS snapshot
-  FROM (VALUES (2030, TIMESTAMP '2030-01-02'), (2030, TIMESTAMP '2030-07-02'),
-    (2040, TIMESTAMP '2040-07-02'), (2050, TIMESTAMP '2050-01-02')) v(period, timestep);
-CREATE TABLE "pypsa-eur".snapshot AS
-  SELECT row_number() OVER () AS id, snapshot, snapshot.period::VARCHAR AS period,
-    month(snapshot.timestep) * 1e6 AS duration, 1e6 + 3e5 * day(snapshot.timestep) * row_number() OVER () AS objective_weight
-  FROM dimensions.snapshot;
-CREATE TABLE properties.bus AS
-  FROM (VALUES ('b1', 'DE'), ('b1 H2', 'FR'), ('b2', 'FR'), ('gas', NULL)) v(bus, country);
-CREATE TABLE "pypsa-eur".bus_location AS
-  FROM (VALUES ('b1', 'L1', 'AC', false), ('b1 H2', 'L1', 'H2', false), ('b2', 'L2', 'AC', false),
-    ('gas', 'EU', 'gas', true)) v(bus, location, carrier, virtual);
-CREATE TABLE properties.entity AS
-  FROM (VALUES ('wind', 'Generator', NULL, 'onwind'), ('voll', 'Generator', 0.5, 'VOLL'),
-    ('demand', 'Load', NULL, NULL), ('well', 'Generator', NULL, 'gas'),
-    ('plant', 'Link', NULL, 'H2 plant'), ('tank', 'Store', NULL, 'H2 store'),
-    ('battery', 'StorageUnit', NULL, 'battery'), ('dam', 'StorageUnit', NULL, 'hydro'),
-    ('turbine', 'Link', NULL, 'CCGT'), ('cable', 'Link', NULL, 'DC')) v(entity, ctype, sign, carrier);
-CREATE TABLE properties.connection AS
-  SELECT {'entity': entity, 'port': port} AS connection, bus
-  FROM (VALUES ('wind', 0, 'b1'), ('voll', 0, 'b1'), ('demand', 0, 'b2'), ('well', 0, 'gas'),
-    ('plant', 0, 'b1'), ('plant', 1, 'b1 H2'), ('plant', 2, 'b2'),
-    ('tank', 0, 'b1 H2'), ('battery', 0, 'b1'), ('dam', 0, 'b2'), ('turbine', 0, 'gas'),
-    ('turbine', 1, 'b2'), ('cable', 0, 'b1'), ('cable', 1, 'b2')) v(entity, port, bus);
-CREATE TABLE "pypsa-eur".connection_site AS
-  SELECT connection, entity, connection.port AS port, ctype, sign, e.carrier, location AS bus,
-    country, b.carrier AS bus_carrier, virtual
-  FROM properties.connection c
-  JOIN properties.entity e ON e.entity = c.connection.entity
-  JOIN properties.bus USING (bus) JOIN "pypsa-eur".bus_location b USING (bus);
-CREATE TABLE "pypsa-eur".branches AS
-  SELECT entity, ctype, carrier, location0, location1, scope
-  FROM (VALUES ('plant', 'L1', 'L1', 'within'), ('plant', 'L1', 'L2', 'between'))
-    v(entity, location0, location1, scope)
-  JOIN properties.entity USING (entity);
-CREATE TABLE attributes.p AS
-  SELECT t.snapshot, connection,
-    (row_number() OVER (ORDER BY entity, port, id) * (-1) ** id)::DOUBLE AS value
-  FROM "pypsa-eur".snapshot t, "pypsa-eur".connection_site
-  WHERE t.period < '2050';
-CREATE TABLE attributes.p_shed AS
-  SELECT snapshot, 'b2' AS bus, 3.0 AS value FROM dimensions.snapshot;
-CREATE TABLE "pypsa-eur".entity_site AS
-  SELECT row_number() OVER (ORDER BY entity) AS id,
-    dense_rank() OVER (ORDER BY bus, bus_carrier, carrier) AS site,
-    connection, entity, ctype, sign, carrier, bus, bus_carrier
-  FROM "pypsa-eur".connection_site WHERE port = 0 AND NOT virtual;
+const COSTS = `
+UPDATE "pypsa-eur".snapshot SET objective_weight = 1e6 + 3e5 * day(snapshot.timestep) * id;
 CREATE TABLE attributes.p_dispatch AS
   SELECT connection.entity AS entity, snapshot, greatest(value, 0) AS value
   FROM attributes.p WHERE connection.entity IN ('battery', 'dam');
@@ -118,39 +55,20 @@ CREATE TABLE attributes.period_weighting_years AS
   FROM (VALUES (2030, 10.0), (2040, 5.0), (2050, 10.0)) v(period, value);
 CREATE TABLE attributes.capital_cost AS
   SELECT entity, 1e5 * length(entity) AS value FROM properties.entity WHERE ctype <> 'Load';
-CREATE TABLE attributes.p_nom_opt AS
+CREATE OR REPLACE TABLE attributes.p_nom_opt AS
   SELECT entity, CASE entity WHEN 'dam' THEN 'inf'::DOUBLE ELSE 40.0 END AS value
   FROM properties.entity WHERE ctype NOT IN ('Load', 'Store');
-CREATE TABLE attributes.s_nom_opt AS FROM attributes.p_nom_opt WHERE false;
-CREATE TABLE attributes.e_nom_opt AS SELECT 'tank' AS entity, 60.0 AS value;
-CREATE TABLE attributes.build_year AS
+CREATE OR REPLACE TABLE attributes.s_nom_opt AS FROM attributes.p_nom_opt WHERE false;
+CREATE OR REPLACE TABLE attributes.e_nom_opt AS SELECT 'tank' AS entity, 60.0 AS value;
+CREATE OR REPLACE TABLE attributes.build_year AS
   FROM (VALUES ('dam', 2040), ('tank', 2030)) v(entity, value);
-CREATE TABLE attributes.lifetime AS SELECT 'tank' AS entity, 15.0 AS value;
-CREATE TABLE attributes.active AS SELECT 'wind' AS entity, true AS value;`;
-
-const result = new RecordHandle("project", "store", "base", new Map()).withRevision("solved");
-const roles = { variable: ["onwind"], shedding: "VOLL" };
+CREATE OR REPLACE TABLE attributes.lifetime AS SELECT 'tank' AS entity, 15.0 AS value;
+CREATE OR REPLACE TABLE attributes.active AS SELECT 'wind' AS entity, true AS value;`;
 
 beforeAll(async () => {
-  const module = createRequire(import.meta.url).resolve(
-    "@duckdb/duckdb-wasm/dist/duckdb-base.wasm",
-  );
-  const base = { mainModule: module, mainWorker: "" };
-  const database = await createDuckDB({ base }, new VoidLogger(), NODE_RUNTIME);
-  await database.instantiate(() => {});
-  const connection = database.connect();
-  duckdb.run = (sql) =>
-    connection
-      .query(sql)
-      .toArray()
-      .map((row) => row.toJSON());
-  duckdb.run("ATTACH ':memory:' AS manta");
-  duckdb.run(`CREATE SCHEMA ${result.prefix}`);
-  for (const schema of ["attributes", "dimensions", "properties", '"pypsa-eur"'])
-    duckdb.run(`CREATE SCHEMA ${result.prefix}.${schema}`);
-  duckdb.run(
-    RECORD.replace(/(attributes|dimensions|properties|"pypsa-eur")\./g, `${result.prefix}.$1.`),
-  );
+  await openDuckDb();
+  createRecord(result);
+  duckdb.run(atRecord(COSTS, result));
   await recordResultSource.loadPeriods(result);
 });
 
@@ -290,7 +208,6 @@ describe("an energy total read from the browser's table", () => {
     ["a time series", { groupBy: ["snapshot", "carrier"] }, {}],
     ["an average", { aggregate: "avg" }, {}],
     ["an extreme", { aggregate: "max" }, {}],
-    ["power", { table: "power_balance" }, {}],
     ["a time range", {}, { timeRange: [1, 31] }],
     ["a week", {}, { week: 1 }],
     ["a month", {}, { month: 7 }],

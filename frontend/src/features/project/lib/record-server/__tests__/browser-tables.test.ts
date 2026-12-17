@@ -16,7 +16,8 @@ vi.mock("../../../../auth/session", async (importOriginal) => ({
   getValidAccess: async () => (await import("./fake-session")).access(),
 }));
 
-import { readBrowserTable } from "../browser-tables";
+import { browserTable } from "../browser-tables";
+import { browserQuery } from "../client";
 import { RecordHandle } from "../handle";
 
 stubBrowser();
@@ -47,8 +48,8 @@ beforeEach(() => {
 let revisions = 0;
 const record = (signal?: AbortSignal) =>
   new RecordHandle("project", "store", `r${revisions}`, new Map(), signal);
-const read = (sql: string, handle = record()) =>
-  readBrowserTable<{ rows: string }>(handle, sql, (name) => `FROM ${name}`);
+const read = async (sql: string, handle = record(), prepare?: (name: string) => Promise<void>) =>
+  browserQuery<{ rows: string }>(`FROM ${await browserTable(handle, sql, prepare)}`);
 
 beforeEach(() => {
   revisions += 1;
@@ -79,6 +80,19 @@ describe("a table of the browser", () => {
     expect(failed.map(({ status }) => status)).toEqual(["rejected", "rejected"]);
     await expect(read("year")).resolves.toEqual([{ rows: "year" }]);
     expect(loads, "one load failed for both, one succeeded").toHaveLength(2);
+  });
+
+  it("is prepared once, before its readers get it, and loaded again if that failed", async () => {
+    const prepare = vi.fn(async (name: string) => void tables.set(name, "prepared"));
+    prepare.mockRejectedValueOnce(new Error("Out of Memory Error"));
+
+    await expect(read("year", record(), prepare)).rejects.toThrow("Out of Memory Error");
+    const rows = [{ rows: "prepared" }];
+    await expect(Promise.all([1, 2].map(() => read("year", record(), prepare)))).resolves.toEqual([
+      rows,
+      rows,
+    ]);
+    expect(prepare, "once for the failed load, once for both readers").toHaveBeenCalledTimes(2);
   });
 
   it("is loaded anew when the load under way belongs to a record load that was aborted", async () => {

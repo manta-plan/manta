@@ -6,24 +6,29 @@ import {
   LATEST_PERIOD,
   isPlaceholderCondition,
   type Aggregate,
+  type CustomQuery,
   type QueryCondition,
   type QueryResult,
   type Resolution,
 } from "./custom-query";
+import { readHourlyTable } from "./hourly-tables";
 import { carrierRoles, resolveCarrierRoles, type CarrierRoles } from "./carrier-roles";
 import { CARRIER_GROUPS, type InspectFilters } from "./inspect-filters";
-import { sqlString } from "../../project/lib/record-server/client";
+import { browserColumns, browserQuery, sqlString } from "../../project/lib/record-server/client";
 import { coalescer, type Coalescer } from "../../project/lib/record-server/coalesce";
 import type { RecordHandle } from "../../project/lib/record-server/handle";
-import { readBrowserTable } from "../../project/lib/record-server/browser-tables";
+import { browserTable } from "../../project/lib/record-server/browser-tables";
 import { hasPeriodsSql } from "../../level/level-sql";
 import {
   BROWSER_TABLES,
   BUILT_IN_QUERIES,
   compileQuerySql,
   followsPlacesInside,
+  resolveSnapshotParts,
+  TIME_STEPS,
   withPlaceFilter,
   type BrowserTotal,
+  type HourlyTerms,
   type OutputColumn,
   type ResultQuery,
   type ValueKind,
@@ -33,8 +38,9 @@ import type { QueryRequest, ResultSource, ResultTableInfo } from "./result-sourc
 // Answers the Analyse page from the record: an element's query (one aggregate
 // of `value`, grouped by up to two columns, under the page filters) is
 // compiled to SQL over one of the queries (resultQueries.ts) and runs on the
-// server, next to the data. Only the grouped rows travel. A total over the whole year
-// runs in the browser instead, on a small table the server computes once.
+// server, next to the data. Only the grouped rows travel. A total over the whole year, and a
+// query over time that names no place, run in the browser instead, on tables the server
+// computes once.
 
 /** Every table elements can read: the computed ones. */
 export function allQueries(): ResultQuery[] {
@@ -200,15 +206,21 @@ export async function loadBusCarriers(handle: RecordHandle): Promise<string[]> {
 const AGGREGATES: Record<Aggregate, string> = { sum: "sum", avg: "avg", max: "max", min: "min" };
 
 /** How a timed query's values combine over places and labels at one snapshot, then over snapshots. */
-function timedAggregates(kind: ValueKind, aggregate: Aggregate): { space: string; time: string } {
+function timedAggregates(
+  kind: ValueKind,
+  aggregate: Aggregate,
+  v = "v",
+  weight = "weight",
+): { space: string; time: string } {
   const space = kind === "price" ? AGGREGATES[aggregate] : "sum";
   if (aggregate === "avg")
     return {
       space,
-      time: kind === "energy" ? "avg(v)" : "sum(v * weight) / nullif(sum(weight), 0)",
+      time: kind === "energy" ? `avg(${v})` : `sum(${v} * ${weight}) / nullif(sum(${weight}), 0)`,
     };
-  if (aggregate === "sum") return { space, time: kind === "energy" ? "sum(v)" : "sum(v * weight)" };
-  return { space, time: `${AGGREGATES[aggregate]}(v)` };
+  if (aggregate === "sum")
+    return { space, time: kind === "energy" ? `sum(${v})` : `sum(${v} * ${weight})` };
+  return { space, time: `${AGGREGATES[aggregate]}(${v})` };
 }
 
 /** Whether a query only adds energies up, hours included, so that adding them per snapshot first changes nothing but the cost. */
@@ -252,6 +264,15 @@ const tableLookups = (table: string): RecordLookups => ({
   isInCountries: (countries) =>
     `bus IN (SELECT bus FROM ${table} WHERE list_has_any(countries, [${sqlStrings(countries)}]))`,
 });
+
+/** The lookups in TIME_STEPS, which has the periods without a result too. A query about places does not read it. */
+const TIME_STEP_LOOKUPS: RecordLookups = {
+  latestPeriod: "(SELECT max(period) FROM time_step)",
+  periodCount: "(SELECT count(DISTINCT period) FROM time_step)",
+  isInCountries: () => {
+    throw new Error("The hourly series have no places.");
+  },
+};
 
 /** What the bus and country filters keep: both hold when both are set. */
 export function busConditions(
@@ -374,9 +395,13 @@ ${atPlaces(source.sql, request, SESSION_LOOKUPS)}
 ${selectSql(source, request, SESSION_LOOKUPS)}`;
 }
 
-/** The element's query as SQL over `table`, the browser's table that the source's total reads. */
-function browserTotalSql(source: TotalQuery, request: QueryRequest, table: string): string {
-  const { total } = source;
+/** The element's query as SQL over `table`, the browser's table that `total` reads. */
+function browserTotalSql(
+  source: ResultQuery,
+  total: BrowserTotal,
+  request: QueryRequest,
+  table: string,
+): string {
   const lookups = tableLookups(total.table);
   return `WITH ${total.table} AS (
     FROM ${table}
@@ -395,6 +420,32 @@ function atPlaces(sql: string, request: QueryRequest, lookups: RecordLookups): s
   return withPlaceFilter(sql, isFollowing ? busConditions(request.filters, lookups) : []);
 }
 
+/** What turns a sum over several periods into an average period's (a year's): how many periods it is divided by. */
+function perPeriodSql(source: ResultQuery, request: QueryRequest, lookups: RecordLookups): string {
+  const { query } = request;
+  const groups = query.groupBy;
+  const periods = periodsKept(query, request);
+  const isDivided =
+    effectiveAggregate(source.kind, query.aggregate) === "sum" &&
+    source.columns.includes("period") &&
+    !groups.includes("period") &&
+    // A snapshot belongs to one period, so its group is already a period's.
+    !groups.includes("snapshot") &&
+    periods !== 1;
+  return isDivided ? ` / ${periods ?? lookups.periodCount}` : "";
+}
+
+/** The resolution of the time labels, which only a query over snapshots has. */
+const resolutionOf = ({ groupBy, resolution }: CustomQuery) =>
+  groupBy[0] === "snapshot" ? resolution : undefined;
+
+/** What a group of snapshots sorts by; NULL for other groups, which sort by name. */
+function orderSql({ groupBy, resolution }: CustomQuery): string {
+  return groupBy[0] === "snapshot"
+    ? `epoch(${resolution ? "min" : "any_value"}(@timestep(snapshot))) + 1e10 * coalesce(any_value(@period_num(snapshot)), 0)`
+    : "NULL::DOUBLE";
+}
+
 /** The select of the element's query from its source query, `lookups` saying where it finds the rest. */
 function selectSql(source: ResultQuery, request: QueryRequest, lookups: RecordLookups): string {
   const { query } = request;
@@ -408,24 +459,9 @@ function selectSql(source: ResultQuery, request: QueryRequest, lookups: RecordLo
   const groups = query.groupBy;
   const keys = ["x", "s"].slice(0, groups.length);
   const timed = source.columns.includes("snapshot");
-  // A sum over several periods is an average period's (a year's), not the periods added up.
-  const periods = periodsKept(query, request);
-  const perPeriod =
-    aggregate === "sum" &&
-    source.columns.includes("period") &&
-    !groups.includes("period") &&
-    // A snapshot belongs to one period, so its group is already a period's.
-    !groups.includes("snapshot") &&
-    periods !== 1
-      ? periods === null
-        ? ` / ${lookups.periodCount}`
-        : ` / ${periods}`
-      : "";
-  const resolution = groups[0] === "snapshot" ? query.resolution : undefined;
-  const order =
-    groups[0] === "snapshot"
-      ? `epoch(${resolution ? "min" : "any_value"}(@timestep(snapshot))) + 1e10 * coalesce(any_value(@period_num(snapshot)), 0)`
-      : "NULL::DOUBLE";
+  const perPeriod = perPeriodSql(source, request, lookups);
+  const resolution = resolutionOf(query);
+  const order = orderSql(query);
   if (source.kind === "static" || !timed || isTotal(source.kind, aggregate, groups)) {
     const selects = groups.map((name, index) => `${labelSql(name, true)} AS ${keys[index]}`);
     const combined =
@@ -463,13 +499,17 @@ function roundValue(value: number) {
 
 /**
  * A guess of how long the session takes over `request`, for the queue to read the lighter first: a
- * per-period table has no snapshots (0); a time series keeps every snapshot of its table (2); the
- * rest add the snapshots up (1).
+ * per-period table has no snapshots, and the browser has the power at each snapshot (0) and other
+ * hourly series (1) without places; a time series keeps every snapshot of its table (3); the rest add
+ * the snapshots up (2). The first reads fill the browser's tables ahead of the others, the power
+ * first, so that a changed filter is answered first.
  */
 export function queryWeight(request: QueryRequest): number {
   const source = allQueries().find((query) => query.name === request.query.table);
+  const hourly = source && hourlyTerms(source, request);
+  if (hourly) return hourly.tables.length === 1 && source.kind === "power" ? 0 : 1;
   if (source?.kind === "static") return 0;
-  return request.query.groupBy.includes("snapshot") ? 2 : 1;
+  return request.query.groupBy.includes("snapshot") ? 3 : 2;
 }
 
 interface ElementRow {
@@ -479,65 +519,315 @@ interface ElementRow {
   o: number | null;
 }
 
-type TotalQuery = ResultQuery & { total: BrowserTotal };
-
 /**
  * Whether one of the browser's tables answers a query of `source`: they add up the whole year, so
  * a query that shows snapshots or keeps only some of them runs in the session.
  */
-function isBrowserTotal(source: ResultQuery, request: QueryRequest): source is TotalQuery {
-  const { query } = request;
-  const onTime = query.where.filter((condition) => condition.column === "snapshot");
+function isBrowserTotal(source: ResultQuery, request: QueryRequest): boolean {
+  const { aggregate, groupBy } = request.query;
   return (
-    source.total !== undefined &&
-    (!source.columns.includes("snapshot") ||
-      isTotal(source.kind, query.aggregate, query.groupBy)) &&
-    conditions({ ...request, query: { ...query, where: onTime } }).length === 0
+    (!source.columns.includes("snapshot") || isTotal(source.kind, aggregate, groupBy)) &&
+    conditionsOn(request, (name) => name === "snapshot").length === 0
   );
 }
 
-/** The rows of a total over the year, from the browser's table that its source names. */
-async function runBrowserTotal(
+/** Whether a column of a query says when, not what. */
+const isTime = (name: string) => ["period", "snapshot", "day", "hour"].includes(name);
+
+/**
+ * How the browser's hourly series answer a query of `source`, or undefined where the session has to.
+ * The series are added up over places, so they have no answer for a query that groups or filters by
+ * one; nor do they have the highest or lowest of the places' prices or shares.
+ */
+function hourlyTerms(source: ResultQuery, request: QueryRequest): HourlyTerms | undefined {
+  const { aggregate, groupBy } = request.query;
+  const { hourly, kind } = source;
+  if (!hourly) return undefined;
+  const isKnown = (name: string) => isTime(name) || hourly.labels.includes(name);
+  return (kind === "power" || kind === "energy" || effectiveAggregate(kind, aggregate) === "avg") &&
+    groupBy.every(isKnown) &&
+    conditionsOn(request, (name) => !isKnown(name)).length === 0
+    ? hourly
+    : undefined;
+}
+
+/** The conditions of the query on the columns that `isOne` picks, under the page filters. */
+function conditionsOn(
+  request: QueryRequest,
+  isOne: (column: string) => boolean,
+  lookups?: RecordLookups,
+): string[] {
+  const where = request.query.where.filter((condition) => isOne(condition.column));
+  return conditions({ ...request, query: { ...request.query, where } }, lookups);
+}
+
+/**
+ * Whether a chart of the query can show fewer hours than it has: the browser has its hourly series,
+ * and it shows them at each hour and in time order.
+ */
+export function canThin(request: QueryRequest): boolean {
+  const { table, groupBy, resolution, orderBy, limit } = request.query;
+  const source = allQueries().find((query) => query.name === table);
+  return (
+    source !== undefined &&
+    hourlyTerms(source, request) !== undefined &&
+    groupBy[0] === "snapshot" &&
+    resolution === undefined &&
+    orderBy === null &&
+    limit === null
+  );
+}
+
+/** Takes one value of a query's answer: its labels, and what its x sorts by if that is a time. */
+type PutCell = (x: string, s: string, value: number | null, order: number | null) => void;
+
+/** One term of a query (see HourlyTerms) that its filters keep, with the labels of the group it counts in. */
+interface Term {
+  x: string | null;
+  s: string | null;
+  name: string;
+  factor: string;
+  weight: string | null;
+  has_gaps: boolean;
+  is_empty: boolean;
+}
+
+/** The SQL that lists the query's terms from the browser's tables `series`. */
+function termsSql(
+  source: ResultQuery,
+  request: QueryRequest,
+  { labels, terms }: HourlyTerms,
+  series: string[],
+): string {
+  const where = conditionsOn(request, (name) => labels.includes(name));
+  const label = (name: string | undefined) =>
+    name !== undefined && labels.includes(name) ? labelSql(name, false) : "NULL::VARCHAR";
+  const [x, s] = request.query.groupBy;
+  const weight = source.kind === "power" || source.kind === "energy" ? "NULL" : "weight";
+  return `WITH series AS (
+    ${series.map((name) => `FROM ${name}`).join(" UNION ALL ")}
+)
+SELECT ${label(x)} AS x, ${label(s)} AS s, name, factor, ${weight} AS weight, has_gaps, is_empty
+FROM (${terms}) terms JOIN (SELECT name, has_gaps, is_empty FROM series) USING (name)${where.length > 0 ? ` WHERE ${where.join(" AND ")}` : ""}`;
+}
+
+/**
+ * The SQL of a group's value `v` at a time step, and of its `weight` in an average over time, from
+ * the group's terms. Where no term has a value both are NULL, which only terms with gaps need to
+ * look for.
+ */
+function atStepSql(kind: ValueKind, terms: Term[], hasGaps: boolean) {
+  const added = (values: string[]) =>
+    (hasGaps ? values.map((value) => `coalesce(${value}, 0)`) : values).join(" + ");
+  const guarded = (sql: string) =>
+    hasGaps
+      ? `CASE WHEN coalesce(${terms.map(({ name }) => name).join(", ")}) IS NOT NULL THEN ${sql} END`
+      : sql;
+  const sum = added(
+    terms.map(({ name, factor }) => `${factor === "1" ? "" : `${factor} * `}${name}::DOUBLE`),
+  );
+  if (kind === "power" || kind === "energy")
+    return { v: guarded(sum), weight: guarded("duration") };
+  const rows = added(
+    terms.map(({ name, weight }) =>
+      hasGaps ? `CASE WHEN ${name} IS NOT NULL THEN ${weight} END` : `${weight}::DOUBLE`,
+    ),
+  );
+  return {
+    v: guarded(`(${sum}) / nullif(${rows}, 0)`),
+    weight: guarded(kind === "static" ? `(${rows}) * duration` : "duration"),
+  };
+}
+
+/**
+ * The SQL that adds up each of `groups`, the query's terms by the labels they count in, from the
+ * browser's tables: a row per group of time steps, with the value of the i-th group as `v<i>`.
+ */
+function sumsSql(
+  source: ResultQuery,
+  request: QueryRequest,
+  groups: Term[][],
+  timeSteps: string,
+  tables: string[],
+): string {
+  const { query, filters } = request;
+  const { kind } = source;
+  const isJoined = tables.length > 1;
+  const steps = groups.map((terms) =>
+    atStepSql(kind, terms, isJoined || terms.some((term) => term.has_gaps)),
+  );
+  const where = conditionsOn(request, isTime, TIME_STEP_LOOKUPS);
+  const labels = query.groupBy.flatMap((name, index) =>
+    isTime(name)
+      ? `${labelSql(name, kind === "static" || filters.period === null, resolutionOf(query))} AS ${["x", "s"][index]}`
+      : [],
+  );
+  const perPeriod = perPeriodSql(source, request, TIME_STEP_LOOKUPS);
+  const aggregate = effectiveAggregate(kind, query.aggregate);
+  const values = steps.map(({ weight }, index) => {
+    const named = weight === "duration" ? weight : `w${index}`;
+    const { time } = timedAggregates(kind, aggregate, `v${index}`, named);
+    return `${time}${perPeriod} AS v${index}`;
+  });
+  const columns = steps.flatMap(({ v, weight }, index) => [
+    `${v} AS v${index}`,
+    ...(weight === "duration" ? [] : [`${weight} AS w${index}`]),
+  ]);
+  const [table, ...others] = tables;
+  const select = `SELECT ${[...labels, ...values, `${orderSql(query)} AS o`].join(", ")} FROM at_step${labels.length > 0 ? " GROUP BY ALL" : ""}`;
+  return `WITH time_step AS (
+    SELECT *, strftime(@timestep(snapshot), '%m-%d') AS day, strftime(@timestep(snapshot), '%H') AS hour
+    FROM ${timeSteps}
+), at_step AS (
+    SELECT snapshot, period, day, hour, duration, ${columns.join(", ")}
+    FROM ${[table, ...others.map((name) => `FULL JOIN ${name} USING (id)`)].join(" ")}
+    JOIN time_step USING (id)${where.length > 0 ? ` WHERE ${where.join(" AND ")}` : ""}
+)${request.isThinned ? thinnedSql(select, groups.length) : select}`;
+}
+
+/** How many of its time labels a thinned chart keeps, about. */
+export const THINNED_LABELS = 1000;
+
+/**
+ * The rows of `select`, which adds up `count` groups, at the time labels that keep the shape of
+ * their stack: those that DuckDB's lttb picks from its height, and its highest and lowest, which
+ * lttb can miss. The height adds up what is above and below zero, as supply and demand cancel in a
+ * balance. Without its ORDER BY, lttb reads the labels in the order they come.
+ */
+function thinnedSql(select: string, count: number): string {
+  const values = Array.from({ length: count }, (_, index) => `v${index}`).join(", ");
+  const side = (sign: "<" | ">") =>
+    `coalesce(list_sum(list_filter([${values}], lambda v: v ${sign} 0)), 0)`;
+  return `, shown AS MATERIALIZED (
+${select}
+), label AS (
+    SELECT o AS moment, above, below, above - below AS height
+    FROM (SELECT o, ${side(">")} AS above, ${side("<")} AS below FROM shown WHERE coalesce(${values}) IS NOT NULL)
+), kept AS (
+    SELECT unnest(lttb(moment, height, ${THINNED_LABELS} ORDER BY moment)).x AS moment FROM label
+    UNION ALL
+    SELECT unnest([arg_max(moment, height), arg_min(moment, height), arg_max(moment, above), arg_min(moment, below)]) FROM label
+)
+FROM shown WHERE o IN (FROM kept)`;
+}
+
+/**
+ * Puts the answer to a query that the browser's hourly series have, one value at a time. A group
+ * that never has a value, such as a share of no capacity, keeps its label.
+ */
+async function readHourly(
   handle: RecordHandle,
-  source: TotalQuery,
+  source: ResultQuery,
+  request: QueryRequest,
+  hourly: HourlyTerms,
+  put: PutCell,
+): Promise<void> {
+  const roles = request.roles ?? carrierRoles(handle.project);
+  const compiled = (sql: string) => compileResultSql(handle, sql, roles);
+  const [hasPeriods, timeSteps, tables] = await Promise.all([
+    snapshotHasPeriods(handle),
+    compiled(TIME_STEPS).then((sql) => browserTable(handle, sql)),
+    Promise.all(hourly.tables.map(async (sql) => readHourlyTable(handle, await compiled(sql)))),
+  ]);
+  const local = (sql: string) => resolveCarrierRoles(resolveSnapshotParts(sql, hasPeriods), roles);
+  const terms = await browserQuery<Term>(
+    local(
+      termsSql(
+        source,
+        request,
+        hourly,
+        tables.map(({ series }) => series),
+      ),
+    ),
+  );
+  const groups = new Map<string, Term[]>();
+  for (const term of terms) {
+    const key = JSON.stringify([term.x, term.s]);
+    groups.set(key, [...(groups.get(key) ?? []), term]);
+  }
+  if (groups.size === 0) return;
+  const rows = await browserColumns(
+    local(
+      sumsSql(
+        source,
+        request,
+        [...groups.values()],
+        timeSteps,
+        tables.map(({ steps }) => steps),
+      ),
+    ),
+  );
+  const times = rows.get("x") as ArrayLike<string> | undefined;
+  const others = rows.get("s") as ArrayLike<string> | undefined;
+  const orders = rows.get("o") as ArrayLike<number | null>;
+  [...groups.values()].forEach((group, index) => {
+    const [{ x, s }] = group;
+    const isEmpty = group.every((term) => term.is_empty);
+    const values = rows.get(`v${index}`) as ArrayLike<number | null>;
+    for (let row = 0; row < values.length; row++)
+      if (values[row] !== null || isEmpty)
+        put(times?.[row] ?? x ?? "", others?.[row] ?? s ?? "", values[row], orders[row]);
+  });
+}
+
+/** The rows of a total over the year, from the browser's table that `total` names. */
+async function readBrowserTotal(
+  handle: RecordHandle,
+  source: ResultQuery,
+  total: BrowserTotal,
   request: QueryRequest,
 ): Promise<ElementRow[]> {
   const roles = request.roles ?? carrierRoles(handle.project);
-  return readBrowserTable<ElementRow>(
+  const table = await browserTable(
     handle,
-    await compileResultSql(handle, BROWSER_TABLES[source.total.table], roles),
-    (table) => resolveCarrierRoles(browserTotalSql(source, request, table), roles),
+    await compileResultSql(handle, BROWSER_TABLES[total.table], roles),
   );
+  return browserQuery<ElementRow>(
+    resolveCarrierRoles(browserTotalSql(source, total, request, table), roles),
+  );
+}
+
+/** Puts the answer to a query, one value at a time, from wherever it is cheapest to read. */
+async function readCells(
+  handle: RecordHandle,
+  source: ResultQuery,
+  request: QueryRequest,
+  put: PutCell,
+): Promise<void> {
+  const hourly = hourlyTerms(source, request);
+  if (hourly) return readHourly(handle, source, request, hourly, put);
+  const { total } = source;
+  const rows =
+    total !== undefined && isBrowserTotal(source, request)
+      ? await readBrowserTotal(handle, source, total, request)
+      : await runElementSql<ElementRow>(handle, elementSql(source, request), request.roles);
+  for (const { x, s, value, o } of rows)
+    put(x ?? "", s ?? "", value === null ? null : Number(value), o === null ? null : Number(o));
 }
 
 async function runQuery(handle: RecordHandle, request: QueryRequest): Promise<QueryResult> {
   const source = allQueries().find((query) => query.name === request.query.table);
   if (!source)
     throw new Error(`There's no query named "${request.query.table}". Pick another in the editor.`);
-  const rows = isBrowserTotal(source, request)
-    ? await runBrowserTotal(handle, source, request)
-    : await runElementSql<ElementRow>(handle, elementSql(source, request), request.roles);
+  // Labels can hold any character, so cells are keyed by x then series, not by a joined string.
+  const cells = new Map<string, Map<string, number | null>>();
+  const firstOrder = new Map<string, number>();
+  const names = new Set<string>();
+  await readCells(handle, source, request, (x, s, value, order) => {
+    if (order !== null && !firstOrder.has(x)) firstOrder.set(x, order);
+    if (!cells.has(x)) cells.set(x, new Map());
+    cells.get(x)!.set(s, value);
+    names.add(s);
+  });
   const { query } = request;
   const [xColumn = null, seriesColumn = null] = query.groupBy;
 
   // X labels in time order for snapshots, else by name; series by name.
-  const firstOrder = new Map<string, number>();
-  for (const row of rows)
-    if (row.o !== null && !firstOrder.has(row.x ?? "")) firstOrder.set(row.x ?? "", Number(row.o));
   const byName = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });
-  let xLabels = [...new Set(rows.map((row) => row.x ?? ""))].sort(
+  let xLabels = [...cells.keys()].sort(
     xColumn === "snapshot" ? (a, b) => firstOrder.get(a)! - firstOrder.get(b)! : byName,
   );
-  const seriesLabels = seriesColumn
-    ? [...new Set(rows.map((row) => row.s ?? ""))].sort(byName)
-    : [null];
-  // Labels can hold any character, so cells are keyed by x then series, not by a joined string.
-  const cells = new Map<string, Map<string, number | null>>();
-  for (const row of rows) {
-    const x = row.x ?? "";
-    if (!cells.has(x)) cells.set(x, new Map());
-    cells.get(x)!.set(row.s ?? "", row.value === null ? null : Number(row.value));
-  }
+  const seriesLabels = seriesColumn ? [...names].sort(byName) : [null];
   // Unrounded, so ordering and the limit don't tie values that only differ past the rounding.
   let matrix = xLabels.map((x) => seriesLabels.map((s) => cells.get(x)?.get(s ?? "") ?? null));
 
@@ -572,6 +862,7 @@ async function runQuery(handle: RecordHandle, request: QueryRequest): Promise<Qu
     seriesColumn,
     xLabels: xColumn ? xLabels : [""],
     series,
+    isThinned: request.isThinned,
   };
 }
 

@@ -82,7 +82,8 @@ import { seriesColor, useRecordCarrierColors } from "../lib/series-color";
 import { MeritOrderPanel } from "./merit-order-panel";
 import { ViolinPanel } from "./violin-panel";
 import { CustomElementEditor } from "./custom-element-editor";
-import { effectiveAggregate } from "../lib/record-result-source";
+import { canThin, effectiveAggregate } from "../lib/record-result-source";
+import { useElementDataDrawer } from "../lib/element-set-context";
 import { SHEDDING_QUANTITIES } from "../lib/result-queries";
 import { EChart } from "../../project/components/echart";
 import { Segmented } from "../../../components/segmented";
@@ -1349,7 +1350,12 @@ export function CustomElement({
       : `This result has no "${item.query.table}" table. Pick another in the editor.`;
   // Nothing to ask while the query can't be drawn.
   const query = problem ? null : item.query;
-  const primaryState = useResultQuery(query, selectedRun.id);
+  // A comparison needs the same hours from both results.
+  const isThinned =
+    item.chart === "area" && !comparisonRun && canThin({ query: item.query, filters });
+  const isDataOpen = useElementDataDrawer()?.isOpen ?? false;
+  const primaryState = useResultQuery(query, selectedRun.id, isThinned);
+  const everyHourState = useResultQuery(isThinned && isDataOpen ? query : null, selectedRun.id);
   const comparedState = useResultQuery(query, comparisonRun?.id ?? null);
   const overlayQuery = query && item.chart === "map" ? (item.overlay ?? null) : null;
   const overlayState = useResultQuery(overlayQuery, selectedRun.id);
@@ -1367,7 +1373,13 @@ export function CustomElement({
     ? undefined
     : combineStates(
         primaryState,
-        overlayQuery ? overlayState : comparisonRun ? comparedState : null,
+        overlayQuery
+          ? overlayState
+          : comparisonRun
+            ? comparedState
+            : everyHourState.status === "loading"
+              ? null
+              : everyHourState,
       );
   const results = useMemo(
     () => [shown, comparison].filter((entry): entry is QueryResult => entry !== null),
@@ -1411,12 +1423,20 @@ export function CustomElement({
   }, [results, item.chart, item.mapScale, overlays]);
   const title = customElementTitle(item, table?.valueLabel ?? "Custom chart");
 
-  const data = useMemo<ElementData>(() => {
-    if (!shown) return { columns: [], rows: [] };
+  const everyHour = everyHourState.status === "ready" ? everyHourState.data : null;
+  // After a change the thinned hours stay on screen until the new answer is there.
+  const tabled = !shown?.isThinned ? shown : comparison ? null : everyHour;
+  const data = useMemo<ElementData | null>(() => {
+    if (!tabled) return shown ? null : { columns: [], rows: [] };
     if (comparison && comparisonRun)
-      return comparisonData(shown, comparison, selectedRun, comparisonRun);
-    return categoryData(shown.xColumn ?? "Value", shown.xLabels, shown.series, shown.table.unit);
-  }, [shown, comparison, selectedRun, comparisonRun]);
+      return comparisonData(tabled, comparison, selectedRun, comparisonRun);
+    return categoryData(
+      tabled.xColumn ?? "Value",
+      tabled.xLabels,
+      tabled.series,
+      tabled.table.unit,
+    );
+  }, [tabled, shown, comparison, selectedRun, comparisonRun]);
 
   // Only SQL the builder couldn't have written makes it an SQL element; looking at the SQL tab doesn't.
   const isSql = item.sql.trim() !== querySql(item.query).trim();

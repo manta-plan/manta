@@ -5,6 +5,7 @@
 import * as duckdb from "@duckdb/duckdb-wasm";
 import { getValidAccess } from "../../../auth/session";
 import { openSession } from "./api";
+import { columnsOf, type QueryTable } from "./arrow-columns";
 import { registrationMissing } from "./missing-registration";
 
 // The one place that knows how the browser reaches a project's datarecord
@@ -266,8 +267,6 @@ function toPlain(value: unknown): unknown {
   return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, toPlain(item)]));
 }
 
-type QueryTable = Awaited<ReturnType<duckdb.AsyncDuckDBConnection["query"]>>;
-
 const plainRows = <T>(table: QueryTable): T[] =>
   table.toArray().map((row) => toPlain(row.toJSON()) as T);
 
@@ -360,6 +359,11 @@ export async function fillBrowserTable(
 /** Rows of `sql` over the browser's own tables: it needs no session, and waits for none. */
 export async function browserQuery<T>(sql: string): Promise<T[]> {
   return plainRows<T>(await (await connection()).query(sql));
+}
+
+/** Like browserQuery, by column: many numbers read faster from a few arrays than from an object per row. */
+export async function browserColumns(sql: string): Promise<Map<string, ArrayLike<unknown>>> {
+  return columnsOf(await (await connection()).query(sql));
 }
 
 // A SQL string literal.

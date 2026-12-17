@@ -400,4 +400,6 @@ export interface QueryResult {
   seriesColumn: string | null;
   xLabels: string[];
   series: { name: string; values: (number | null)[] }[];
+  /** The rows are only the hours that keep the shape of a chart (see QueryRequest): not for a table. */
+  isThinned?: boolean;
 }

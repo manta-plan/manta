@@ -84,6 +84,24 @@ export interface ResultQuery {
   weighting: Weighting | null;
   /** The rows of `sql` added up over the whole year, from a table that the browser holds. */
   total?: BrowserTotal;
+  hourly?: HourlyTerms;
+}
+
+/**
+ * How the browser answers a query that names no place: from tables of hourly series (see HOURLY).
+ * A value of the query at a time step is the sum of its terms, each a series × a factor.
+ */
+export interface HourlyTerms {
+  /** The SQL of the tables it reads. */
+  tables: string[];
+  /** The columns of the query that tell its terms apart, beside those of time. */
+  labels: string[];
+  /**
+   * The terms as rows of `series`: their labels, the `name` of the series, and the SQL of the
+   * `factor`. A query of a price or a share averages over its rows, so its terms have a `weight`
+   * too: the SQL of how many rows, or how much demand, the series adds up.
+   */
+  terms: string;
 }
 
 export interface BuiltInQuery extends ResultQuery {
@@ -652,6 +670,55 @@ const LOAD_AND_AVAILABLE = `t AS (
     FROM l FULL JOIN v ON v.period = l.period AND v.snapshot = l.snapshot AND v.bus = l.bus AND v.bus_carrier = l.bus_carrier
 )`;
 
+/** The time steps of the record, on the ids the hourly series name them by: the table the browser reads their times from. */
+export const TIME_STEPS = "SELECT id, snapshot, period, duration FROM manta.snapshot";
+
+/**
+ * Rows of `id`, a time step, and `value` as one list in time order per group: the values start at
+ * `first_step` and follow each other, unless `steps` names the step of each.
+ */
+const asList = `min(id) AS first_step,
+    CASE WHEN max(id) - min(id) + 1 <> count(*) THEN list(id ORDER BY id) END AS steps,
+    list(value::FLOAT ORDER BY id) AS hourly`;
+
+/**
+ * Hourly series added up over their places, the tables the browser answers queries over time from:
+ * one row per series, with its labels and its values as a list, as a row per value takes twice the
+ * bytes. Each table is one pass over an hourly attribute.
+ */
+const HOURLY = {
+  /** `power`: the rows of `power_balance` (GW). */
+  power: `
+WITH t AS (
+    ${SNAPSHOTS}
+), ports AS (
+    SELECT e.connection, e.ctype AS component, ${shownCarrier("e")} AS carrier, e.bus_carrier, e.virtual,
+        ${injection("e", "1")} AS direction,
+        dense_rank() OVER (ORDER BY e.ctype, ${shownCarrier("e")}, e.bus_carrier, e.virtual) AS series
+    FROM manta.connection_site e
+    WHERE e.ctype IN (${BALANCED_TYPES})
+), added AS (
+    SELECT ports.series, t.id, sum(ports.direction * p.value) / 1e3 AS value
+    FROM attributes.p p
+    JOIN ports ON ports.connection = p.connection
+    JOIN t ON t.snapshot = p.snapshot
+    GROUP BY ALL
+), shed AS (
+    SELECT bl.carrier AS bus_carrier, bl.virtual, t.id, sum(s.value) / 1e3 AS value
+    FROM @p_shed s
+    JOIN manta.bus_location bl ON bl.bus = s.bus
+    JOIN t ON t.snapshot = s.snapshot
+    GROUP BY ALL
+)
+SELECT 'power' AS measure, component, carrier, bus_carrier, virtual, lists.* EXCLUDE (series)
+FROM (SELECT series, ${asList} FROM added GROUP BY series) lists
+JOIN (SELECT DISTINCT series, component, carrier, bus_carrier, virtual FROM ports) USING (series)
+UNION ALL
+SELECT 'power', 'Bus', '${LOAD_SHEDDING}', bus_carrier, virtual, ${asList}
+FROM shed
+GROUP BY bus_carrier, virtual`,
+};
+
 /** The `quantity` labels of the shedding_balance table; the chart draws the threshold and the shed marks by them. */
 export const SHEDDING_QUANTITIES = {
   residual: "Residual load",
@@ -739,6 +806,12 @@ WITH g AS (
 )
 SELECT t.period, t.snapshot, g.bus, g.carrier, g.bus_carrier, g.p / 1e3 AS value, t.duration
 FROM g JOIN t ON t.snapshot = g.snapshot`,
+    hourly: {
+      tables: [HOURLY.power],
+      labels: ["carrier", "bus_carrier"],
+      terms:
+        "SELECT carrier, bus_carrier, name, '1' AS factor FROM series WHERE component IN ('Generator', 'StorageUnit', 'Bus') AND NOT virtual",
+    },
   }),
   builtIn({
     name: "load",
@@ -762,6 +835,12 @@ WITH g AS (
 )
 SELECT t.period, t.snapshot, g.bus, g.carrier, g.bus_carrier, -g.p / 1e3 AS value, t.duration
 FROM g JOIN t ON t.snapshot = g.snapshot`,
+    hourly: {
+      tables: [HOURLY.power],
+      labels: ["carrier", "bus_carrier"],
+      terms:
+        "SELECT carrier, bus_carrier, name, '-1' AS factor FROM series WHERE component = 'Load' AND NOT virtual",
+    },
   }),
   builtIn({
     name: "prices",
@@ -1214,6 +1293,11 @@ SELECT * FROM su`,
       LOCATION,
     ],
     sql: balance("1 / 1e3"),
+    hourly: {
+      tables: [HOURLY.power],
+      labels: ["component", "carrier", "bus_carrier"],
+      terms: "SELECT component, carrier, bus_carrier, name, '1' AS factor FROM series",
+    },
   }),
   builtIn({
     name: "capacity_factor",

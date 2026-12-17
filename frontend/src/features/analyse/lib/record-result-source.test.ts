@@ -91,13 +91,13 @@ describe("the weight of a query", () => {
 
   it("is least for a per-period table, and most for a time series", () => {
     expect(queryWeight(request("capacity", ["carrier"])), "no snapshots to read").toBe(0);
-    expect(queryWeight(request("supply", ["carrier"]))).toBe(1);
-    expect(queryWeight(request("supply", ["snapshot", "carrier"]))).toBe(2);
+    expect(queryWeight(request("supply", ["carrier"]))).toBe(2);
+    expect(queryWeight(request("supply", ["snapshot", "carrier"]))).toBe(3);
   });
 });
 
 describe("element queries", () => {
-  const query = BUILT_IN_ELEMENT_SPECS["weekly-power-balance"].query;
+  const query = BUILT_IN_ELEMENT_SPECS["price-duration-system"].query;
   const roles = { variable: [], shedding: "VOLL" };
 
   it("asked in one turn by readers with handles of the same revision share one request", async () => {

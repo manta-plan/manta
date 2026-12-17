@@ -36,8 +36,8 @@ const QUERY: CustomQuery = {
   limit: null,
 };
 
-function Probe() {
-  return <p>{useResultQuery(QUERY, "run").status}</p>;
+function Probe({ isThinned = false }) {
+  return <p>{useResultQuery(QUERY, "run", isThinned).status}</p>;
 }
 
 function render(isNear: boolean | null) {
@@ -71,5 +71,12 @@ describe("useResultQuery", () => {
   it("asks outside a grid that defers its cells", () => {
     render(null);
     expect(read.args.at(-1), "an element in an editor or a print is always near").not.toBeNull();
+  });
+
+  it("keeps the fewer hours of a chart apart from every hour of its table", () => {
+    renderToStaticMarkup(<Probe />);
+    renderToStaticMarkup(<Probe isThinned />);
+    const [every, thinned] = read.args.slice(-2);
+    expect(thinned).not.toEqual(every);
   });
 });
