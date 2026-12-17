@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-"""The blocks that ship with Manta, run against a real but tiny network.
+"""The blocks of this library, run against a real but tiny network.
 
 Each test builds a network small enough to solve in a moment, stores it as the root
 revision of a datarecord store, and runs a block on it. A block reads one revision and
@@ -208,7 +208,7 @@ def test_a_block_solving_by_an_aggregation_writes_results_at_every_snapshot(
     assert not p.duplicated(["entity", "snapshot"]).any()
     assert set(p["snapshot"]) == set(snapshots)
     assert sorted(p.query("entity == 'load'")["snapshot"]) == sorted(snapshots)
-    assert result.meta["manta"]["aggregation"] == aggregation
+    assert result.meta["playbook"]["aggregation"] == aggregation
     assert "aggregation" not in result.meta
     if twinned:
         flows = p.pivot(index="snapshot", columns="entity", values="value")
@@ -220,7 +220,7 @@ def test_a_block_solving_by_an_aggregation_writes_results_at_every_snapshot(
 def test_a_block_solving_the_whole_model_names_no_aggregation(single_period):
     rev = _run(TimePartition, CLUSTER, single_period)
     result = _run(OvernightCapacityExpansion, {}, rev)
-    assert "manta" not in result.meta, "a full-resolution solve writes no grouping metadata"
+    assert "playbook" not in result.meta, "a full-resolution solve writes no grouping metadata"
 
 
 @pytest.mark.parametrize(("block_cls", "config", "base_name", "selection", "_"), AGGREGATED)

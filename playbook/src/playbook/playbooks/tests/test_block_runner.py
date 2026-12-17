@@ -6,7 +6,7 @@
 
 An orchestrator plugs in a `BlockRunner` and receives one fully spelled-out block
 invocation at a time; nothing else about running a playbook changes. These tests drive
-the executor with a recording runner, the way Manta's own runner is driven, so the
+the executor with a recording runner, as an orchestrator drives its own runner, so the
 contract an orchestrator relies on is pinned down here.
 """
 

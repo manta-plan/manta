@@ -27,7 +27,7 @@
                 "anyOf": [
                   {
                     "type": "string",
-                    "x-manta-record": {
+                    "x-record": {
                       "dim": "snapshot",
                       "kind": "property"
                     }
@@ -44,7 +44,7 @@
                 "anyOf": [
                   {
                     "type": "string",
-                    "x-manta-record": {
+                    "x-record": {
                       "dim": "bus",
                       "kind": "property"
                     }
@@ -61,7 +61,7 @@
                 "anyOf": [
                   {
                     "type": "string",
-                    "x-manta-record": {
+                    "x-record": {
                       "dim": "entity",
                       "kind": "property"
                     }
@@ -289,7 +289,7 @@
                 "anyOf": [
                   {
                     "type": "string",
-                    "x-manta-record": {
+                    "x-record": {
                       "dim": "snapshot",
                       "kind": "property"
                     }
@@ -306,7 +306,7 @@
                 "anyOf": [
                   {
                     "type": "string",
-                    "x-manta-record": {
+                    "x-record": {
                       "dim": "bus",
                       "kind": "property"
                     }
@@ -323,7 +323,7 @@
                 "anyOf": [
                   {
                     "type": "string",
-                    "x-manta-record": {
+                    "x-record": {
                       "dim": "entity",
                       "kind": "property"
                     }
@@ -550,7 +550,7 @@
                 "anyOf": [
                   {
                     "type": "string",
-                    "x-manta-record": {
+                    "x-record": {
                       "dim": "snapshot",
                       "kind": "property"
                     }
@@ -567,7 +567,7 @@
                 "anyOf": [
                   {
                     "type": "string",
-                    "x-manta-record": {
+                    "x-record": {
                       "dim": "bus",
                       "kind": "property"
                     }
@@ -584,7 +584,7 @@
                 "anyOf": [
                   {
                     "type": "string",
-                    "x-manta-record": {
+                    "x-record": {
                       "dim": "entity",
                       "kind": "property"
                     }
@@ -810,7 +810,7 @@
                 "anyOf": [
                   {
                     "type": "string",
-                    "x-manta-record": {
+                    "x-record": {
                       "dim": "snapshot",
                       "kind": "property"
                     }
@@ -827,7 +827,7 @@
                 "anyOf": [
                   {
                     "type": "string",
-                    "x-manta-record": {
+                    "x-record": {
                       "dim": "bus",
                       "kind": "property"
                     }
@@ -844,7 +844,7 @@
                 "anyOf": [
                   {
                     "type": "string",
-                    "x-manta-record": {
+                    "x-record": {
                       "dim": "entity",
                       "kind": "property"
                     }
@@ -1117,7 +1117,7 @@
             "description": "Name later steps use to solve by this time aggregation. Not `period` or `timestep`.",
             "title": "Name",
             "type": "string",
-            "x-manta-record": {
+            "x-record": {
               "dim": "snapshot",
               "kind": "creates"
             }
