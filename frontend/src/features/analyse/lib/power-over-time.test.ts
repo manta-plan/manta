@@ -93,8 +93,12 @@ const valuesOf = ({ xLabels, series }: QueryResult, hasSeries: boolean) =>
     ),
   );
 
-/** Expects the browser's answer to `query` to have the values of the session's SQL, and returns how many. */
-async function expectSessionValues(query: CustomQuery, filters: Partial<InspectFilters> = {}) {
+/** Expects the answer to `query` to have the values of the session's SQL, after `asked` requests to the session, and returns how many. */
+async function expectSessionValues(
+  query: CustomQuery,
+  filters: Partial<InspectFilters> = {},
+  asked = 0,
+) {
   const request = requestOf(query, filters);
   const rows = duckdb.run(await reproducingSql(result, request)) as {
     x?: string;
@@ -120,7 +124,7 @@ async function expectSessionValues(query: CustomQuery, filters: Partial<InspectF
       Math.abs(values[label] - value),
       `${label} is ${value}, to the three digits an answer has, under ${JSON.stringify(filters)}`,
     ).toBeLessThanOrEqual(0.00501 * Math.abs(value));
-  expect(duckdb.asked, "the session fills the tables and answers nothing").toEqual([]);
+  expect(duckdb.asked, "beside the tables the session fills").toHaveLength(asked);
   return rows.length;
 }
 
@@ -190,12 +194,11 @@ describe("a query over time read from the browser's hourly series", () => {
     ["a location picked", power(OVER_TIME, { where: [{ column: "bus", values: ["L1"] }] }), {}],
     ["the most used asset", power(["carrier"], { aggregate: "max" }, "utilisation"), {}],
   ])("is not used for %s", async (_name, query, filters) => {
-    const request = requestOf(query, filters);
-    await recordResultSource.runQuery(result, request);
+    const count = await expectSessionValues(query, filters, 1);
 
+    expect(count, "there are some").toBeGreaterThan(0);
     expect(duckdb.filled, "no table is filled for it").toEqual([]);
-    expect(duckdb.asked, "the session answers it").toHaveLength(1);
-    expect(canThin(request)).toBe(false);
+    expect(canThin(requestOf(query, filters))).toBe(false);
   });
 
   it("fills again only what depends on a carrier role that changed", async () => {

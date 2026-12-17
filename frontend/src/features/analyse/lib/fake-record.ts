@@ -4,7 +4,11 @@
 
 import { createRequire } from "node:module";
 import { createDuckDB, NODE_RUNTIME, VoidLogger } from "@duckdb/duckdb-wasm/blocking";
-import { columnsOf, type QueryTable } from "../../project/lib/record-server/arrow-columns";
+import {
+  columnsOf,
+  plainRows,
+  type QueryTable,
+} from "../../project/lib/record-server/arrow-columns";
 import type { RecordHandle } from "../../project/lib/record-server/handle";
 
 // A small record in a real DuckDB-Wasm, which stands in for both the session and the browser's
@@ -14,11 +18,7 @@ export const duckdb = {
   query: (_sql: string): QueryTable => {
     throw new Error("openDuckDb was not called");
   },
-  run: (sql: string): unknown[] =>
-    duckdb
-      .query(sql)
-      .toArray()
-      .map((row) => row.toJSON()),
+  run: (sql: string): unknown[] => plainRows(duckdb.query(sql)),
   /** The SQL each request sent to the session, in order. */
   asked: [] as string[],
   /** The SQL of each table the session filled in the browser, in order. */

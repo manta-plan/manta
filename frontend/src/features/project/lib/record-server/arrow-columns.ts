@@ -16,3 +16,23 @@ export function columnsOf(table: QueryTable): Map<string, ArrayLike<unknown>> {
     }),
   );
 }
+
+// Arrow values as plain JSON-ish values: BIGINT counts become numbers, lists
+// and structs become arrays and objects.
+function toPlain(value: unknown): unknown {
+  if (typeof value === "bigint") return Number(value);
+  if (
+    value === null ||
+    typeof value !== "object" ||
+    value instanceof Date ||
+    ArrayBuffer.isView(value)
+  )
+    return value;
+  if (Array.isArray(value)) return value.map(toPlain);
+  if (typeof (value as { toJSON?: unknown }).toJSON === "function")
+    return toPlain((value as { toJSON: () => unknown }).toJSON());
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, toPlain(item)]));
+}
+
+export const plainRows = <T>(table: QueryTable): T[] =>
+  table.toArray().map((row) => toPlain(row.toJSON()) as T);

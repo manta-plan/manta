@@ -97,7 +97,7 @@ describe("the weight of a query", () => {
 });
 
 describe("element queries", () => {
-  const query = BUILT_IN_ELEMENT_SPECS["price-duration-system"].query;
+  const query = BUILT_IN_ELEMENT_SPECS["average-price-per-period"].query;
   const roles = { variable: [], shedding: "VOLL" };
 
   it("asked in one turn by readers with handles of the same revision share one request", async () => {

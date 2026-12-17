@@ -513,8 +513,8 @@ export function queryWeight(request: QueryRequest): number {
 }
 
 interface ElementRow {
-  x?: string;
-  s?: string;
+  x?: string | null;
+  s?: string | null;
   value: number | null;
   o: number | null;
 }
@@ -578,8 +578,35 @@ export function canThin(request: QueryRequest): boolean {
   );
 }
 
-/** Takes one value of a query's answer: its labels, and what its x sorts by if that is a time. */
-type PutCell = (x: string, s: string, value: number | null, order: number | null) => void;
+/** A query's answer by column: the values of each series at each of the x labels, with what those sort by if they are times. */
+interface Answer {
+  xLabels: string[];
+  orders: (number | null)[];
+  columns: Map<string, ArrayLike<number | null>>;
+}
+
+/** The answer whose values are `rows`, each at its x and in its series. */
+function gathered(rows: Iterable<ElementRow>): Answer {
+  const positions = new Map<string, number>();
+  const orders: (number | null)[] = [];
+  const found = new Map<string, Map<number, number | null>>();
+  for (const row of rows) {
+    const [x, s] = [row.x ?? "", row.s ?? ""];
+    if (!positions.has(x)) {
+      positions.set(x, positions.size);
+      orders.push(row.o);
+    }
+    if (!found.has(s)) found.set(s, new Map());
+    found.get(s)!.set(positions.get(x)!, row.value);
+  }
+  const column = (values: Map<number, number | null>) =>
+    orders.map((_, position) => values.get(position) ?? null);
+  return {
+    xLabels: [...positions.keys()],
+    orders,
+    columns: new Map([...found].map(([name, values]) => [name, column(values)])),
+  };
+}
 
 /** One term of a query (see HourlyTerms) that its filters keep, with the labels of the group it counts in. */
 interface Term {
@@ -712,16 +739,15 @@ FROM shown WHERE o IN (FROM kept)`;
 }
 
 /**
- * Puts the answer to a query that the browser's hourly series have, one value at a time. A group
- * that never has a value, such as a share of no capacity, keeps its label.
+ * The answer to a query that the browser's hourly series have. A group that never has a value, such
+ * as a share of no capacity, keeps its label.
  */
 async function readHourly(
   handle: RecordHandle,
   source: ResultQuery,
   request: QueryRequest,
   hourly: HourlyTerms,
-  put: PutCell,
-): Promise<void> {
+): Promise<Answer> {
   const roles = request.roles ?? carrierRoles(handle.project);
   const compiled = (sql: string) => compileResultSql(handle, sql, roles);
   const [hasPeriods, timeSteps, tables] = await Promise.all([
@@ -745,7 +771,7 @@ async function readHourly(
     const key = JSON.stringify([term.x, term.s]);
     groups.set(key, [...(groups.get(key) ?? []), term]);
   }
-  if (groups.size === 0) return;
+  if (groups.size === 0) return gathered([]);
   const rows = await browserColumns(
     local(
       sumsSql(
@@ -760,14 +786,37 @@ async function readHourly(
   const times = rows.get("x") as ArrayLike<string> | undefined;
   const others = rows.get("s") as ArrayLike<string> | undefined;
   const orders = rows.get("o") as ArrayLike<number | null>;
-  [...groups.values()].forEach((group, index) => {
-    const [{ x, s }] = group;
-    const isEmpty = group.every((term) => term.is_empty);
-    const values = rows.get(`v${index}`) as ArrayLike<number | null>;
-    for (let row = 0; row < values.length; row++)
-      if (values[row] !== null || isEmpty)
-        put(times?.[row] ?? x ?? "", others?.[row] ?? s ?? "", values[row], orders[row]);
-  });
+  const summed = [...groups.values()].map((group, index) => ({
+    x: group[0].x,
+    s: group[0].s,
+    isEmpty: group.every((term) => term.is_empty),
+    values: rows.get(`v${index}`) as ArrayLike<number | null>,
+  }));
+  const steps = Array.from(orders, (_, row) => row);
+  if (times && !others) {
+    const kept = steps.filter((row) =>
+      summed.some(({ isEmpty, values }) => isEmpty || values[row] !== null),
+    );
+    return {
+      xLabels: kept.map((row) => times[row]),
+      orders: kept.map((row) => orders[row]),
+      columns: new Map(
+        summed.map(({ s, values }) => [s ?? "", kept.map((row) => values[row])] as const),
+      ),
+    };
+  }
+  return gathered(
+    summed.flatMap(({ x, s, isEmpty, values }) =>
+      steps
+        .filter((row) => isEmpty || values[row] !== null)
+        .map((row) => ({
+          x: times?.[row] ?? x,
+          s: others?.[row] ?? s,
+          value: values[row],
+          o: orders[row],
+        })),
+    ),
+  );
 }
 
 /** The rows of a total over the year, from the browser's table that `total` names. */
@@ -787,80 +836,122 @@ async function readBrowserTotal(
   );
 }
 
-/** Puts the answer to a query, one value at a time, from wherever it is cheapest to read. */
-async function readCells(
+/** A row of listedSql: the labels of all series, or the values of one. */
+interface ListedRow {
+  s: string | null;
+  labels: string[] | null;
+  positions: number[] | null;
+  listed: (number | null)[] | null;
+}
+
+/**
+ * The answer of `sql`, an element's query over snapshots, as lists: its x labels in time order, then
+ * a row per series with its values in that order, and their `positions` where it misses some. A row
+ * per value is five times as much to send, and takes the browser seconds to read.
+ */
+const listedSql = (sql: string, hasSeries: boolean) => `WITH answer AS MATERIALIZED (
+${sql}
+), label AS MATERIALIZED (
+    SELECT x, (row_number() OVER (ORDER BY min(o), x) - 1)::INTEGER AS position FROM answer GROUP BY x
+)
+SELECT NULL AS s, list(x ORDER BY position) AS labels, NULL AS positions, NULL AS listed FROM label
+UNION ALL
+SELECT ${hasSeries ? "s" : "''"}, NULL,
+    CASE WHEN count(*) < (SELECT count(*) FROM label) THEN list(position ORDER BY position) END,
+    list(value ORDER BY position)
+FROM answer JOIN label USING (x)
+GROUP BY ALL`;
+
+/** The answer to a query over snapshots from the session, in a request of its own: sharing one would turn its lists into text. */
+async function readListed(
   handle: RecordHandle,
   source: ResultQuery,
   request: QueryRequest,
-  put: PutCell,
-): Promise<void> {
+): Promise<Answer> {
+  const roles = request.roles ?? carrierRoles(handle.project);
+  const sql = await compileResultSql(handle, elementSql(source, request), roles);
+  const rows = await handle.serverQuery<ListedRow>(
+    listedSql(sql, request.query.groupBy.length > 1),
+  );
+  const xLabels = rows.find(({ labels }) => labels !== null)?.labels ?? [];
+  const spread = (values: (number | null)[], positions: number[]) => {
+    const column = Array<number | null>(xLabels.length).fill(null);
+    positions.forEach((position, index) => (column[position] = values[index]));
+    return column;
+  };
+  return {
+    xLabels,
+    orders: xLabels.map((_, position) => position),
+    columns: new Map(
+      rows.flatMap(({ s, positions, listed }) =>
+        listed === null ? [] : [[s ?? "", positions ? spread(listed, positions) : listed] as const],
+      ),
+    ),
+  };
+}
+
+/** The answer to a query, from wherever it is cheapest to read. */
+async function readAnswer(
+  handle: RecordHandle,
+  source: ResultQuery,
+  request: QueryRequest,
+): Promise<Answer> {
   const hourly = hourlyTerms(source, request);
-  if (hourly) return readHourly(handle, source, request, hourly, put);
+  if (hourly) return readHourly(handle, source, request, hourly);
+  if (request.query.groupBy[0] === "snapshot") return readListed(handle, source, request);
   const { total } = source;
-  const rows =
+  return gathered(
     total !== undefined && isBrowserTotal(source, request)
       ? await readBrowserTotal(handle, source, total, request)
-      : await runElementSql<ElementRow>(handle, elementSql(source, request), request.roles);
-  for (const { x, s, value, o } of rows)
-    put(x ?? "", s ?? "", value === null ? null : Number(value), o === null ? null : Number(o));
+      : await runElementSql<ElementRow>(handle, elementSql(source, request), request.roles),
+  );
 }
 
 async function runQuery(handle: RecordHandle, request: QueryRequest): Promise<QueryResult> {
   const source = allQueries().find((query) => query.name === request.query.table);
   if (!source)
     throw new Error(`There's no query named "${request.query.table}". Pick another in the editor.`);
-  // Labels can hold any character, so cells are keyed by x then series, not by a joined string.
-  const cells = new Map<string, Map<string, number | null>>();
-  const firstOrder = new Map<string, number>();
-  const names = new Set<string>();
-  await readCells(handle, source, request, (x, s, value, order) => {
-    if (order !== null && !firstOrder.has(x)) firstOrder.set(x, order);
-    if (!cells.has(x)) cells.set(x, new Map());
-    cells.get(x)!.set(s, value);
-    names.add(s);
-  });
+  const { xLabels, orders, columns } = await readAnswer(handle, source, request);
   const { query } = request;
   const [xColumn = null, seriesColumn = null] = query.groupBy;
 
   // X labels in time order for snapshots, else by name; series by name.
   const byName = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });
-  let xLabels = [...cells.keys()].sort(
-    xColumn === "snapshot" ? (a, b) => firstOrder.get(a)! - firstOrder.get(b)! : byName,
-  );
-  const seriesLabels = seriesColumn ? [...names].sort(byName) : [null];
-  // Unrounded, so ordering and the limit don't tie values that only differ past the rounding.
-  let matrix = xLabels.map((x) => seriesLabels.map((s) => cells.get(x)?.get(s ?? "") ?? null));
+  let shown = xLabels
+    .map((_, index) => index)
+    .sort(
+      xColumn === "snapshot"
+        ? (a, b) => orders[a]! - orders[b]!
+        : (a, b) => byName(xLabels[a], xLabels[b]),
+    );
+  const names = seriesColumn ? [...columns.keys()].sort(byName) : [""];
 
   // Ordering and the limit pick X-axis labels; with series, by their total.
   if (query.orderBy) {
-    const sign = query.orderBy.direction === "asc" ? 1 : -1;
-    const ordered = xLabels.map((label, index) => ({
-      label,
-      index,
-      total: matrix[index].reduce<number>((sum, value) => sum + (value ?? 0), 0),
-    }));
-    ordered.sort(
-      (a, b) =>
-        sign * (query.orderBy!.by === "value" ? a.total - b.total : byName(a.label, b.label)),
+    const { by, direction } = query.orderBy;
+    const sign = direction === "asc" ? 1 : -1;
+    const totals = xLabels.map((_, index) =>
+      names.reduce((sum, name) => sum + (columns.get(name)?.[index] ?? 0), 0),
     );
-    xLabels = ordered.map((item) => item.label);
-    matrix = ordered.map((item) => matrix[item.index]);
+    shown = shown.toSorted(
+      (a, b) => sign * (by === "value" ? totals[a] - totals[b] : byName(xLabels[a], xLabels[b])),
+    );
   }
-  if (query.limit !== null) {
-    xLabels = xLabels.slice(0, query.limit);
-    matrix = matrix.slice(0, query.limit);
-  }
-  const series = seriesLabels
-    .map((label, index) => ({
-      name: label ?? source.valueLabel,
-      values: matrix.map((row) => (row[index] === null ? null : roundValue(row[index]))),
+  if (query.limit !== null) shown = shown.slice(0, query.limit);
+  // Rounded last, so ordering and the limit don't tie values that only differ past the rounding.
+  const rounded = (value: number | null | undefined) =>
+    value === null || value === undefined ? null : roundValue(Number(value));
+  const series = names
+    .map((name) => ({
+      name: seriesColumn ? name : source.valueLabel,
+      values: shown.map((index) => rounded(columns.get(name)?.[index])),
     }))
     .filter((item) => item.values.some((value) => value !== null));
   return {
     table: queryTableInfo(source),
     xColumn,
     seriesColumn,
-    xLabels: xColumn ? xLabels : [""],
+    xLabels: xColumn ? shown.map((index) => xLabels[index]) : [""],
     series,
     isThinned: request.isThinned,
   };
