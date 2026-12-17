@@ -196,7 +196,6 @@ export function toRunListItem(run: GetRunResponse, owner: string): RunListItem {
     status: normalizeRunStatus(run.status),
     startedAt: run.created_at,
     scenario: run.scenario,
-    number: run.number,
     durationSeconds: runDurationSeconds(run.start_time, run.end_time),
     trigger: "Manual",
     owner,
