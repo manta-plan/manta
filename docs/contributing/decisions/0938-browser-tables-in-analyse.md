@@ -7,7 +7,7 @@ SPDX-License-Identifier: CC-BY-4.0
 
 | ADR        | 938 |
 | ---------- | --- |
-| Status     | Proposed, 17 December 2026 |
+| Status     | Implemented, 17 December 2026, in [#938](https://github.com/manta-plan/manta/pull/938), [#940](https://github.com/manta-plan/manta/pull/940), and [#957](https://github.com/manta-plan/manta/pull/957) |
 | Decided in | [PR #938](https://github.com/manta-plan/manta/pull/938) |
 
 The analyse tab currently round trips every single chart and filter setting and reloads their data from the main session. Here we define a new concept called browser tables which retrieve aggregated tables into the browsers duckdb memory and then compute filter changes from there.
@@ -56,8 +56,6 @@ We considered these alternatives:
 - Hourly series per location would answer the place filters too, but they are many times larger than the series per carrier and sector.
 
 ## Design
-
-This section is the plan until the implementation is merged.
 
 ```mermaid
 sequenceDiagram
@@ -127,7 +125,7 @@ The browser keeps two things, and a solved result never changes, so neither need
   Charts that ask for the same table at the same time share one load, and a failed load is tried again by the next chart.
   The browser keeps the tables of the three results that were read last and drops older ones, unless a chart still reads them.
   Three large results take about 225 MB.
-  Reloading the page removes all tables.
+  Reloading the page or signing out removes all tables.
 - The answers of the charts are kept per result, query, filters, and carrier settings, as before this decision.
   The last 400 are also in the browser's storage (IndexedDB), so a chart that was open before draws after a reload without its table.
 
