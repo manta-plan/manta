@@ -6,6 +6,16 @@ import { describe, expect, it } from "vitest";
 import { itemFilteredBy, tabFilters } from "../lib/tab-filters";
 import { builtInDashboardById } from "./dashboards";
 
+it("orders the Energy system tabs from energy balance to auxiliary impacts", () => {
+  expect(builtInDashboardById("energy-system")?.tabs.map((tab) => tab.id)).toEqual([
+    "energy-balance",
+    "economic-impact",
+    "dispatch-decisions",
+    "investment-decisions",
+    "auxiliary-impacts",
+  ]);
+});
+
 describe("the Economic impact tab", () => {
   const tab = builtInDashboardById("energy-system")?.tabs.find(
     (candidate) => candidate.id === "economic-impact",

@@ -3,16 +3,29 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { ReactNode } from "react";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import type { IconType } from "react-icons";
-import { LuArrowRight, LuLayoutDashboard, LuLibrary } from "react-icons/lu";
+import {
+  LuArrowRight,
+  LuChevronDown,
+  LuChevronRight,
+  LuCircleCheck,
+  LuGitCommitVertical,
+  LuLayoutDashboard,
+  LuLibrary,
+  LuPlay,
+} from "react-icons/lu";
 import { Link, useLocation, useParams } from "wouter";
 import { LIBRARY_FOLDERS } from "../lib/element-library";
 import { BUILT_IN_DASHBOARDS } from "../data/dashboards";
 import { projectAnalyseHref } from "../../project/lib/project-route";
-import { recordResults } from "../../project/lib/record-results";
-import { resultLabel } from "../../project/lib/record-scenarios";
+import { selectableScenarios } from "../../project/lib/record-scenarios";
+import type { Revision } from "../../project/lib/record-server/types";
+import { scenarioRuns, type ScenarioRun } from "../lib/run-source";
 import { useLoadResultCatalogue } from "../lib/use-result-data";
+import { useBackendRuns } from "../lib/use-runs";
+import { usePlaybookName } from "../../runs/playbook-name";
+import { formatRunStartedAt, formatRunSubmittedAt, shortRunId } from "../../runs/utils";
 import { startAnalyseWorkspaceTour } from "../lib/analyse-tours";
 import { useProjectStore } from "../../project/store/project-store";
 import { OverviewSectionHeader, OverviewTourButton } from "./workspace-overview-parts";
@@ -72,7 +85,7 @@ function HowAnalyseWorks() {
     <section className="border-surface-700 border-b">
       <OverviewSectionHeader title="How Analyse works">
         <div className="flex items-center gap-1">
-          <OverviewTourButton onClick={startAnalyseWorkspaceTour} />
+          <OverviewTourButton onClick={() => startAnalyseWorkspaceTour()} />
         </div>
       </OverviewSectionHeader>
       <div className="divide-surface-700 grid divide-y lg:grid-cols-[1fr_auto_1fr] lg:divide-x lg:divide-y-0">
@@ -116,21 +129,122 @@ function HowAnalyseWorks() {
   );
 }
 
+const Chevron = ({ isOpen }: { isOpen: boolean }) => (
+  <span className="text-surface-400 flex w-3 shrink-0 justify-center">
+    {isOpen ? <LuChevronDown size={12} /> : <LuChevronRight size={12} />}
+  </span>
+);
+
+const rowButtonClassName =
+  "hover:bg-surface-800 flex h-6 w-full cursor-pointer items-center gap-1.5 rounded px-1 text-left text-[12px] outline-none focus-visible:bg-surface-800";
+
+/**
+ * One run of a scenario: when it was submitted, its playbook and id, and under it, once
+ * opened, a line per result block. A result whose label names no run is a line of its own.
+ */
+function RunResults({
+  group,
+  run,
+  isOpen,
+  onToggle,
+}: ScenarioRun & { isOpen: boolean; onToggle: () => void }) {
+  const playbookNameOf = usePlaybookName();
+  return (
+    <li>
+      {group.run && (
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={isOpen}
+          title={run ? `Submitted ${formatRunSubmittedAt(run.created_at)}` : undefined}
+          className={`${rowButtonClassName} text-surface-300`}
+        >
+          <Chevron isOpen={isOpen} />
+          <LuPlay size={11} className="text-surface-400 shrink-0" />
+          <span className="shrink-0 tabular-nums">
+            {run ? formatRunStartedAt(run.created_at) : group.run}
+          </span>
+          <span className="text-surface-500 min-w-0 truncate text-[11px]">
+            {run ? `${playbookNameOf(run.playbook)} · ${shortRunId(run.uuid)}` : group.description}
+          </span>
+        </button>
+      )}
+      {(isOpen || !group.run) && (
+        <ul className={group.run ? "pl-9" : "pl-5"}>
+          {group.results.map(({ revision, label }) => (
+            <li
+              key={revision.name}
+              className="text-surface-200 flex h-6 items-center gap-1.5 text-[12px]"
+            >
+              <LuCircleCheck size={12} className="text-ok-500 shrink-0" />
+              <span className="truncate">{label}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+}
+
+/** A scenario and its runs, as the Inspect panel lists them: the scenario open, each run closed. */
+function ScenarioResults({ scenario, runs }: { scenario: Revision; runs: ScenarioRun[] }) {
+  const [isOpen, setIsOpen] = useState(true);
+  const [openRuns, setOpenRuns] = useState<Set<string>>(new Set());
+  const toggleRun = (key: string) =>
+    setOpenRuns((current) => {
+      const next = new Set(current);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
+  return (
+    <li className="px-4 py-2">
+      <button
+        type="button"
+        onClick={() => setIsOpen((current) => !current)}
+        aria-expanded={isOpen}
+        className={`${rowButtonClassName} text-surface-100 font-medium`}
+      >
+        <Chevron isOpen={isOpen} />
+        <LuGitCommitVertical size={13} className="text-accent-400 shrink-0" />
+        <span className="truncate">{scenario.label}</span>
+      </button>
+      {isOpen && (
+        <ul className="pl-4">
+          {runs.map((item) => (
+            <RunResults
+              key={item.group.key}
+              {...item}
+              isOpen={openRuns.has(item.group.key)}
+              onToggle={() => toggleRun(item.group.key)}
+            />
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+}
+
 function ResultsInRecord() {
   const info = useProjectStore((s) => s.record?.info ?? null);
-  const results = useMemo(() => (info ? recordResults(info) : []), [info]);
+  const runs = useBackendRuns();
+  const scenarios = useMemo(() => {
+    if (!info) return [];
+    return selectableScenarios(info)
+      .map((scenario) => ({ scenario, runs: scenarioRuns(info, scenario.name, runs ?? []) }))
+      .filter((item) => item.runs.length > 0);
+  }, [info, runs]);
   const catalogue = useLoadResultCatalogue();
   const periods = catalogue.status === "ready" ? catalogue.catalogue.periods : [];
   return (
     <section className="border-surface-700 border-b">
-      <OverviewSectionHeader title="Results in this record">
+      <OverviewSectionHeader title="Runs">
         {periods.length > 0 && (
           <span className="text-surface-400 text-[11px]">
             Investment periods {periods.join(" · ")}
           </span>
         )}
       </OverviewSectionHeader>
-      {results.length === 0 ? (
+      {scenarios.length === 0 ? (
         info ? (
           <div className="text-surface-400 px-5 py-4 text-[12px] leading-5">
             This record holds no solved results yet. Run a scenario on the Run tab to get one.
@@ -142,12 +256,8 @@ function ResultsInRecord() {
         )
       ) : (
         <ul className="divide-surface-700/70 divide-y">
-          {results.map((result) => (
-            <li key={result.id} className="flex items-center gap-3 px-5 py-2">
-              <span className="text-surface-100 min-w-0 flex-1 truncate font-mono text-[12px]">
-                {resultLabel(result)}
-              </span>
-            </li>
+          {scenarios.map((item) => (
+            <ScenarioResults key={item.scenario.name} {...item} />
           ))}
         </ul>
       )}

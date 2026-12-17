@@ -37,6 +37,7 @@ export function DialogShell({
   children,
   footer,
   notice,
+  tourId,
 }: {
   open: boolean;
   onClose: () => void;
@@ -45,12 +46,17 @@ export function DialogShell({
   children: ReactNode;
   footer: ReactNode;
   notice?: ReactNode;
+  /** The dialog's `data-tour` anchor, for a guided tour to point at. */
+  tourId?: string;
 }) {
   return (
     <Dialog.Root open={open} onOpenChange={(next) => !next && onClose()}>
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 z-40 bg-black/50" />
-        <Dialog.Popup className="border-surface-600 bg-surface-800 fixed top-1/2 left-1/2 z-40 flex max-h-[calc(100vh-64px)] w-[440px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-lg border shadow-2xl shadow-black/50 outline-none">
+        <Dialog.Popup
+          data-tour={tourId}
+          className="border-surface-600 bg-surface-800 fixed top-1/2 left-1/2 z-40 flex max-h-[calc(100vh-64px)] w-[440px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-lg border shadow-2xl shadow-black/50 outline-none"
+        >
           <div className="px-5 pt-5">
             <Dialog.Title className="text-surface-50 text-[14px] font-semibold">
               {title}
@@ -76,17 +82,27 @@ export function DialogShell({
 export function Field({
   label,
   hint,
+  error = false,
   children,
 }: {
   label: string;
   hint?: ReactNode;
+  /** The hint says what is wrong, so it shows in red. */
+  error?: boolean;
   children: ReactNode;
 }) {
   return (
     <label className="flex flex-col gap-1">
       <span className="text-surface-400 text-[11px] font-medium">{label}</span>
       {children}
-      {hint && <span className="text-surface-500 text-[11px] leading-4">{hint}</span>}
+      {hint && (
+        <span
+          role={error ? "alert" : undefined}
+          className={`text-[11px] leading-4 ${error ? "text-danger-400" : "text-surface-500"}`}
+        >
+          {hint}
+        </span>
+      )}
     </label>
   );
 }

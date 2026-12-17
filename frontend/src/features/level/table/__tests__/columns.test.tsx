@@ -15,6 +15,7 @@ import {
   type TableColumn,
 } from "../columns";
 import { formatCell } from "../format";
+import { columnVisibility } from "../use-hidden-columns";
 import {
   locationColumns,
   memberColumns,
@@ -24,7 +25,7 @@ import {
 } from "../level-columns";
 import { ALL_ENTITIES } from "../../level";
 import type { Manifest } from "../../../project/lib/record-server/types";
-import type { LocationRow, MixedRow } from "../table-queries";
+import { OUTPUT, type LocationRow, type MixedRow } from "../table-queries";
 import type { ColumnFilter } from "../../level-store";
 
 interface Row {
@@ -77,6 +78,19 @@ describe("filter", () => {
     expect(passes(filter, "wind")).toBe(true);
     expect(passes(filter, null)).toBe(true);
     expect(passes(filter, "solar")).toBe(false);
+  });
+
+  it.each([
+    ["offwind*2050", "offwind-dc-2050", true],
+    ["OFFWIND*2050", "DE0 0 offwind-ac-2050 new", true],
+    ["offwind*2050", "offwind-dc-2040", false],
+    ["2050*offwind", "offwind-dc-2050", false],
+    ["wind*wind", "offwind", false],
+    ["*2050", "solar-2050", true],
+    ["*", "solar", true],
+    ["a.c", "abc", false],
+  ])("matches the parts of %s in order in %s: %s", (text, value, expected) => {
+    expect(passes({ kind: "contains", text }, value)).toBe(expected);
   });
 
   it("matches a substring without regard to case", () => {
@@ -256,6 +270,20 @@ const mixed: MixedRow = {
   dispatch_rows: 8760,
 };
 
+describe("member output", () => {
+  it.each([
+    ["Generator", "m.sign * p.value"],
+    ["StorageUnit", "greatest(m.sign * p.value, 0)"],
+    ["Load", "-m.sign * p.value"],
+    ["Link", "p.value"],
+    ["Line", "abs(p.value)"],
+  ])("counts a %s's power at port 0 as %s", (ctype, output) => {
+    expect(OUTPUT[ctype], "one-ports apply their sign, a load's demand counts positive").toBe(
+      output,
+    );
+  });
+});
+
 describe("columns per level", () => {
   it("gives a mixed level its entity columns, capacity and profile; Inspect adds results", () => {
     const build = mixedColumns(context(false), [mixed]);
@@ -270,7 +298,63 @@ describe("columns per level", () => {
       "profile",
     ]);
     const inspect = mixedColumns(context(true), [mixed]);
-    expect(inspect.slice(-2).map((c) => c.key)).toEqual(["optimised", "dispatch"]);
+    expect(inspect.slice(0, 3).map((c) => c.key)).toEqual(["entity", "optimised", "dispatch"]);
+    expect(inspect.filter((c) => c.source === "result").map((c) => c.key)).toEqual([
+      "optimised",
+      "dispatch",
+    ]);
+    expect(columnVisibility(inspect, [], []).hidden).toEqual(
+      new Set(["Capacity", "p_max_pu / p_set"]),
+    );
+    expect(columnVisibility(build, [], []).hidden.size).toBe(0);
+  });
+
+  it("remembers restored Inspect inputs separately from Build and other levels", () => {
+    const inspect = mixedColumns(context(true), [{ ...mixed, status: "candidate" }]);
+    const saved = ["Carrier", "Capacity"];
+    const initial = columnVisibility(inspect, saved, ["Demand p_set"]);
+    expect(initial.hidden).toEqual(new Set([...saved, "Status", "p_max_pu / p_set"]));
+    const restored = initial.preferences(
+      [...initial.hidden].filter((header) => header !== "Capacity"),
+    );
+    expect(restored.saved).toEqual(saved);
+    expect(restored.visibleInputs).toEqual(["Demand p_set", "Capacity"]);
+    const reopened = columnVisibility(inspect, restored.saved, restored.visibleInputs);
+    expect(reopened.hidden.has("Capacity")).toBe(false);
+    expect(reopened.preferences([...reopened.hidden, "Capacity"]).visibleInputs).toEqual([
+      "Demand p_set",
+    ]);
+    const all = reopened.preferences([]);
+    expect(columnVisibility(inspect, all.saved, all.visibleInputs).hidden.size).toBe(0);
+    expect(
+      columnVisibility(mixedColumns(context(false), [mixed]), all.saved, all.visibleInputs).hidden,
+    ).toEqual(new Set(["Capacity"]));
+  });
+
+  it("shows a component's optimised values and dispatch ahead of its input attributes", () => {
+    const entry: MemberEntry = {
+      ...mixed,
+      energy: 100,
+      values: new Map(
+        ["p", "p_max_pu"].map((attribute) => [
+          attribute,
+          [{ entity: mixed.entity, attribute, bus: mixed.bus, constant: null, series_rows: 8760 }],
+        ]),
+      ),
+    };
+    const members = memberColumns(
+      { ...context(true), results: new Set(["p"]) },
+      [entry],
+      "Generator",
+    );
+    expect(members.filter((c) => c.source === "result").map((c) => c.key)).toEqual([
+      "optimised",
+      "energy",
+      "result:p",
+    ]);
+    expect(members.filter((c) => c.source === "input").map((c) => c.key)).toEqual(
+      expect.arrayContaining(["attr:p_nom", "attr:p_max_pu"]),
+    );
   });
 
   it("reads a load's capacity as its peak, and a series profile as a chip value", () => {
@@ -320,7 +404,7 @@ describe("columns per level", () => {
     expect(geo.value({ ...mixed, geometry: null })).toBeNull();
   });
 
-  it("makes a location table with a region, buses count and, on Inspect, the price series", () => {
+  it("makes a location table with a region, buses count and, on Inspect, the price and shed series", () => {
     const location: LocationRow = {
       location: "BE0 0",
       buses: [{ bus: "BE0 0", carrier: "AC" }],
@@ -332,6 +416,7 @@ describe("columns per level", () => {
       lines: 1,
       demand_load: "load 1",
       price_bus: "BE0 0",
+      shed_bus: "BE0 0",
     };
     const build = locationColumns(context(false));
     expect(build.map((c) => c.key)).not.toContain("marginal_price");
@@ -341,10 +426,27 @@ describe("columns per level", () => {
       attribute: "p_set",
     });
     const inspect = locationColumns(context(true));
+    expect(inspect.slice(0, 4).map((c) => [c.key, c.source])).toEqual([
+      ["location", undefined],
+      ["gen_capacity_opt", "result"],
+      ["marginal_price", "result"],
+      ["p_shed", "result"],
+    ]);
+    expect(columnVisibility(inspect, [], []).hidden).toEqual(
+      new Set(["Gen. capacity [MW]", "Peak demand [MW]", "Demand p_set"]),
+    );
     expect(inspect.find((c) => c.key === "marginal_price")!.series?.(location)).toMatchObject({
       ctype: "Bus",
       attribute: "marginal_price",
     });
+    const shed = inspect.find((c) => c.key === "p_shed")!;
+    expect(shed.header).toBe("p_shed [MW]");
+    expect(shed.series?.(location)).toMatchObject({
+      ctype: "Bus",
+      attribute: "p_shed",
+      unit: "MW",
+    });
+    expect(shed.series?.({ ...location, shed_bus: null })).toBeNull();
   });
 
   it("gives a members table's number columns a cell edit that names the entity and prefills its value", () => {

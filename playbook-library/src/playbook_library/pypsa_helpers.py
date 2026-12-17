@@ -35,12 +35,18 @@ from playbook_library.pypsa_configs import (
     PyPSAOptimizeBlockConfig,
     PyPSAOptimizeSchema,
 )
+from playbook_library.pypsa_load_shedding import P_SHED, without_shed_cost
 from playbook_library.pypsa_spatial_aggregation import (
     aggregate_network,
     dropped_assets,
     expand_network,
 )
-from playbook_library.pypsa_time_aggregation import PYPSA_LABELS, unnarrowed, write_expanded_results
+from playbook_library.pypsa_time_aggregation import (
+    PYPSA_LABELS,
+    network_record,
+    unnarrowed,
+    write_expanded_results,
+)
 from playbook_library.time_aggregation import carry_time_properties
 
 FRAMEWORK_LOG_LEVELS = {"pypsa": logging.INFO, "linopy": logging.INFO}
@@ -72,7 +78,7 @@ def nominal_attr(component_name: str) -> str:
 
 def _build(record: RecordLike) -> pypsa.Network:
     try:
-        return PyPSA.build(record)
+        return PyPSA.build(without_shed_cost(record))
     except UnsupportedRecordError as exc:
         raise DataRecordError(str(exc)) from exc
 
@@ -84,16 +90,6 @@ def to_network(rev: Revision, periods: list[int] | None = None) -> pypsa.Network
     its own and never has to copy one.
     """
     return _build(rev.record.select(period=periods) if periods else rev.record)
-
-
-def whole_network(rev: Revision) -> pypsa.Network:
-    """Build the network stored in `rev` with every investment period.
-
-    Where a step narrowed `rev` to one period, this is the network of the revision it
-    narrowed, which `write_network` writes whole, every period included. A step that
-    narrowed `rev` along another dimension is refused (`unnarrowed`).
-    """
-    return _build(unnarrowed(rev))
 
 
 def selected_labels(rev: Revision) -> Mapping[str, Any]:
@@ -125,13 +121,13 @@ def write_network(
 
     Over a network with investment periods, `n` may have one period of it, and its
     results are written to that period alone. The results of `n` built from a `parent`
-    that a step narrowed are written at the members it selected. Anything else is written whole, as
-    `whole_network` builds it. The child keeps the snapshot properties of `parent` that
-    `n` does not declare, such as time aggregations.
+    that a step narrowed are written at the members it selected. Anything else is written
+    whole, every investment period included. The child keeps the snapshot properties of
+    `parent` that `n` does not declare, such as time aggregations.
     """
     con = parent.store.workspace.con
     base = parent.record if results_only else unnarrowed(parent)
-    source = PyPSA.to_datarecord(n, con, results_only=results_only, base=base)
+    source = network_record(n, parent, base, results_only)
     source = carry_time_properties(source, base, con, PYPSA_LABELS)
     return parent.store.commit(source, parent=parent, meta=meta)
 
@@ -308,11 +304,14 @@ def prepare_network(
 ) -> pypsa.Network:
     """Return the network to solve: `n`, built from `rev`, merged by `config.aggregation`.
 
-    Then `clip_p_max_pu` clips it by `config.preparation.clip_p_max_pu`, if set, with or
-    without any aggregation. Results split back over merged assets are judged against their
-    unclipped values, so a dispatch may fall below an unclipped `p_min_pu` by up to the
-    threshold. `n` itself is never changed, and without either it is returned as it is.
+    First `n` drops the load shed `rev` holds, so a solve writes its own shed at its
+    snapshots, and none without load shedding. Then `clip_p_max_pu` clips it by
+    `config.preparation.clip_p_max_pu`, if set, with or without any aggregation. Results
+    split back over merged assets are judged against their unclipped values, so a dispatch
+    may fall below an unclipped `p_min_pu` by up to the threshold. `n` itself is otherwise
+    never changed, and without either it is returned as it is.
     """
+    n.c.buses.dynamic.pop(P_SHED, None)
     prepared = aggregate_network(n, rev, config.aggregation)
     if config.preparation.clip_p_max_pu is None:
         return prepared

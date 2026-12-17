@@ -131,13 +131,17 @@ describe("built-in queries with carrier markers", () => {
   it.each(marked.map((query) => [query.name]))(
     "%s compiles with the project's carriers",
     (name) => {
-      const sql = compileQuerySql(`SELECT * FROM ${name}`, "rec", undefined, true, {
+      const sql = compileQuerySql(`SELECT * FROM ${name}`, "rec", new Set(), true, {
         variable: ["wind"],
         shedding: "VOLL",
       });
       expect(sql).not.toContain("@");
       expect(sql, `${name} reads the project's carriers`).toMatch(/'wind'|'VOLL'/);
       expect(sql, `${name} keeps no PyPSA-Eur name of its own`).not.toMatch(/'onwind'|= 'load'/);
+      expect(
+        sql,
+        `${name} keeps carrier-less entities when leaving the shedding carrier out`,
+      ).not.toContain("<> 'VOLL'");
     },
   );
 });

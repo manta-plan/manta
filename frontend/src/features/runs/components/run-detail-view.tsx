@@ -2,7 +2,6 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { continueDraftTour } from "../../project/lib/workspace-tours";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { FiRefreshCw } from "react-icons/fi";
 import {
@@ -37,6 +36,7 @@ import { formatRunStartedAt } from "../utils";
 import { PlaybookInputsForm } from "./playbook-inputs-form";
 import { RecordHandle } from "../../project/lib/record-server/handle";
 import { RunFlowSnapshot } from "./run-flow-snapshot";
+import { RunId } from "./run-id";
 import type { RunFlowNodeStatus } from "./run-flow-node";
 import { RunLogsSection, runDetailsRefreshMs } from "./run-logs";
 import { RunNodeConfigForm } from "./run-node-config-form";
@@ -61,6 +61,18 @@ function InputRow({ label, value, mono }: { label: string; value: string; mono?:
         className={`text-surface-100 truncate text-right ${mono ? "font-mono" : ""}`}
         title={value}
       >
+        {value}
+      </dd>
+    </div>
+  );
+}
+
+/** One named text of a started run's top bar, cut to its column with the whole text on hover. */
+function TopBarText({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="min-w-0">
+      <dt className={cardLabelClassName}>{label}</dt>
+      <dd className="text-surface-50 mt-1 truncate text-[13px] font-semibold" title={value}>
         {value}
       </dd>
     </div>
@@ -205,9 +217,6 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
     playbookId === null ? false : s.missingPlaybooks[playbookId] === true,
   );
   const shownPlaybook = playbook?.name ?? playbookId ?? "";
-  useEffect(() => {
-    if (kind === "draft" && playbook) continueDraftTour();
-  }, [kind, playbook]);
   const isStartingThisDraft = startingDraftId === runId;
 
   // Another run's block settings do not belong next to this one.
@@ -378,10 +387,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
     ) : null;
 
   return (
-    <div
-      data-tour={draft !== null ? "run-draft" : undefined}
-      className="bg-surface-900 relative flex h-full w-full flex-col overflow-clip"
-    >
+    <div className="bg-surface-900 relative flex h-full w-full flex-col overflow-clip">
       <div className="border-surface-600 flex h-10 shrink-0 items-center gap-3 border-b px-3">
         <BackLink projectId={projectId} />
         <span className="text-surface-600" aria-hidden="true">
@@ -415,7 +421,6 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
         ) : null}
         {draft !== null ? (
           <button
-            data-tour="start-run"
             className="bg-accent-600 hover:bg-accent-500 focus-visible:outline-accent-400 ml-auto inline-flex h-7 shrink-0 items-center gap-1.5 rounded px-2.5 text-[12px] font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 disabled:pointer-events-none disabled:opacity-50"
             disabled={isStartDisabled}
             onClick={() => void handleStart()}
@@ -465,97 +470,96 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
                   size={16}
                   aria-hidden="true"
                 />
-                Not started yet — review the Planned Flow, then Start.
+                {draftPlanIssues?.length
+                  ? draftSkippedStepIds === undefined
+                    ? "The flow shows all steps until the inputs are valid."
+                    : "The flow shows the last valid plan. Fix the input errors to update it."
+                  : "Not started yet — review the Planned Flow, then Start."}
               </div>
             ) : selected.kind === "run" ? (
-              <dl className="border-surface-700 bg-surface-800 grid grid-cols-2 gap-3 rounded-lg border p-3 lg:grid-cols-4">
-                <div>
-                  <dt className={cardLabelClassName}>Status</dt>
-                  <dd className="mt-1">
-                    {runStatus === null ? null : <RunStatusBadge status={runStatus} />}
-                    {statusHint === null ? null : (
-                      <p className="text-surface-400 mt-1.5 text-[11px] leading-4">{statusHint}</p>
-                    )}
-                  </dd>
-                </div>
-                <div>
-                  <dt className={cardLabelClassName}>Started</dt>
-                  <dd className="text-surface-50 mt-1 text-[13px] font-semibold">
-                    {formatRunStartedAt(selected.detail?.created_at ?? selected.run.startedAt)}
-                  </dd>
-                </div>
-                <div className="min-w-0">
-                  <dt className={cardLabelClassName}>Run UUID</dt>
-                  <dd
-                    className="text-surface-50 mt-1 truncate font-mono text-[12px]"
-                    title={selected.run.id}
-                  >
-                    {selected.run.id}
-                  </dd>
-                </div>
-                <div className="min-w-0">
-                  <dt className={cardLabelClassName}>Playbook</dt>
-                  <dd className="text-surface-50 mt-1 truncate text-[13px] font-semibold">
-                    {shownPlaybook}
-                  </dd>
-                </div>
-              </dl>
+              <div
+                data-tour="run-input"
+                className="border-surface-700 bg-surface-800 rounded-lg border p-3"
+              >
+                <dl className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+                  <div>
+                    <dt className={cardLabelClassName}>Status</dt>
+                    <dd className="mt-1">
+                      {runStatus === null ? null : <RunStatusBadge status={runStatus} />}
+                      {statusHint === null ? null : (
+                        <p className="text-surface-400 mt-1.5 text-[11px] leading-4">
+                          {statusHint}
+                        </p>
+                      )}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className={cardLabelClassName}>Started</dt>
+                    <dd className="text-surface-50 mt-1 text-[13px] font-semibold">
+                      {formatRunStartedAt(selected.detail?.created_at ?? selected.run.startedAt)}
+                    </dd>
+                  </div>
+                  <TopBarText
+                    label="Scenario"
+                    value={scenarioText(selected.detail ?? selected.run) ?? "Not recorded"}
+                  />
+                  <TopBarText label="Playbook" value={shownPlaybook} />
+                  <div className="min-w-0">
+                    <dt className={cardLabelClassName}>Run ID</dt>
+                    <dd className="text-surface-300 mt-1 text-[12px]">
+                      <RunId uuid={selected.run.id} />
+                    </dd>
+                  </div>
+                </dl>
+                {playbook === undefined || playbook.description === "" ? null : (
+                  <p className="border-surface-700 text-surface-400 mt-3 border-t pt-2 text-[11px] leading-4">
+                    {playbook.description}
+                  </p>
+                )}
+              </div>
             ) : null}
           </div>
 
-          <div className="border-surface-600 shrink-0 border-b p-3">
-            <div className="border-surface-700 bg-surface-800 rounded-lg border p-3">
-              <h2 className={`${cardLabelClassName} mb-2`}>Input</h2>
-              <dl className="flex flex-col gap-1 text-[12px]">
-                {draft !== null ? (
+          {draft === null ? null : (
+            <div className="border-surface-600 shrink-0 border-b p-3">
+              <div className="border-surface-700 bg-surface-800 rounded-lg border p-3">
+                <h2 className={`${cardLabelClassName} mb-2`}>Input</h2>
+                <dl className="flex flex-col gap-1 text-[12px]">
+                  <InputRow label="Scenario" value={draft.scenarioLabel ?? "None (base model)"} />
+                  <InputRow label="Playbook" value={shownPlaybook} />
+                  <InputRow label="Data record" value={draft.dataRecord.name} />
+                </dl>
+                {playbook === undefined || playbook.description === "" ? null : (
+                  <p className="text-surface-400 mt-1 text-[11px]">{playbook.description}</p>
+                )}
+                {playbook !== undefined && inputIssues !== null ? (
                   <>
-                    <InputRow label="Scenario" value={draft.scenarioLabel ?? "None (base model)"} />
-                    <InputRow label="Playbook" value={shownPlaybook} />
-                    <InputRow label="Data record" value={draft.dataRecord.name} />
-                  </>
-                ) : selected.kind === "run" ? (
-                  <>
-                    <InputRow
-                      label="Scenario"
-                      value={scenarioText(selected.detail ?? selected.run) ?? "Not recorded"}
-                    />
-                    <InputRow label="Playbook" value={shownPlaybook} />
+                    {Object.keys(playbook.inputs).length === 0 ? null : (
+                      <div className="border-surface-700 mt-3 border-t pt-3">
+                        <PlaybookInputsForm
+                          className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"
+                          idPrefix="draft-input"
+                          issues={inputIssues.byInput}
+                          onChange={(next) => setDraftInputs(draft.id, next)}
+                          record={draftRecord(draft)}
+                          specs={playbook.inputs}
+                          value={draft.inputs}
+                        />
+                      </div>
+                    )}
+                    {selectedPeriods.length > 0 ? (
+                      <DraftPeriodWarning draft={draft} periods={selectedPeriods} />
+                    ) : null}
+                    {inputIssues.other.length === 0 ? null : (
+                      <div className="mt-3 grid gap-1 text-[12px] text-red-300" role="alert">
+                        <IssueList issues={inputIssues.other} />
+                      </div>
+                    )}
                   </>
                 ) : null}
-              </dl>
-              {playbook === undefined || playbook.description === "" ? null : (
-                <p className="text-surface-400 mt-1 text-[11px]">{playbook.description}</p>
-              )}
-              {draft !== null && playbook !== undefined && inputIssues !== null ? (
-                <>
-                  {Object.keys(playbook.inputs).length === 0 ? null : (
-                    <div className="border-surface-700 mt-3 border-t pt-3">
-                      <PlaybookInputsForm
-                        className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"
-                        idPrefix="draft-input"
-                        issues={inputIssues.byInput}
-                        onChange={(next) => setDraftInputs(draft.id, next)}
-                        record={draftRecord(draft)}
-                        specs={playbook.inputs}
-                        value={draft.inputs}
-                      />
-                    </div>
-                  )}
-                  {selectedPeriods.length > 0 ? (
-                    <DraftPeriodWarning draft={draft} periods={selectedPeriods} />
-                  ) : null}
-                  {inputIssues.other.length === 0 ? null : (
-                    <div className="mt-3 grid gap-1 text-[12px] text-red-300" role="alert">
-                      <p>
-                        Manta cannot tell which steps run with these inputs, so the flow shows all:
-                      </p>
-                      <IssueList issues={inputIssues.other} />
-                    </div>
-                  )}
-                </>
-              ) : null}
+              </div>
             </div>
-          </div>
+          )}
         </div>
 
         {selected.kind === "run" && isPlaybookMissing ? (
@@ -588,7 +592,10 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
             {playbook === undefined ? "Loading playbook..." : "Loading steps..."}
           </div>
         ) : (
-          <div className={draft !== null || settingsOpen ? "min-h-0 flex-1" : "h-64 shrink-0"}>
+          <div
+            data-tour="run-flow"
+            className={draft !== null || settingsOpen ? "min-h-0 flex-1" : "h-64 shrink-0"}
+          >
             <RunFlowSnapshot
               onSelectStep={openRunNodeConfigDrawer}
               selections={selections}

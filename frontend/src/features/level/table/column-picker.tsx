@@ -4,20 +4,30 @@
 
 import { Popover } from "@base-ui/react/popover";
 import { LuColumns3 } from "react-icons/lu";
+import type { TableColumn } from "./columns";
+
+export function ResultBadge() {
+  return (
+    <span className="bg-accent-600 shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium text-white">
+      Result
+    </span>
+  );
+}
 
 // Which columns show. Hidden columns are remembered by their header across
 // levels (a column hidden on Generator stays hidden on Solar), in this
 // browser only. Hiding every column shows them all.
 
 export function ColumnPicker({
-  headers,
+  columns,
   hidden,
   onChange,
 }: {
-  /** Every column's header at this level. */ headers: string[];
+  columns: Pick<TableColumn<unknown>, "header" | "source">[];
   hidden: Set<string>;
   onChange: (hidden: string[]) => void;
 }) {
+  const headers = columns.map((column) => column.header);
   const hiddenHere = headers.filter((header) => hidden.has(header));
   const shown =
     hiddenHere.length === headers.length ? headers.length : headers.length - hiddenHere.length;
@@ -48,7 +58,7 @@ export function ColumnPicker({
               Columns · {shown} of {headers.length} shown
             </div>
             <ul className="min-h-0 flex-1 overflow-auto py-1" aria-label="Columns">
-              {headers.map((header) => (
+              {columns.map(({ header, source }) => (
                 <li key={header}>
                   <label className="hover:bg-surface-700/60 flex cursor-pointer items-center gap-2 px-3 py-1">
                     <input
@@ -58,6 +68,7 @@ export function ColumnPicker({
                       className="accent-accent-600"
                     />
                     <span className="min-w-0 flex-1 truncate">{header}</span>
+                    {source === "result" && <ResultBadge />}
                   </label>
                 </li>
               ))}

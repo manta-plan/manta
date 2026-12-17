@@ -36,6 +36,9 @@ export interface Manifest {
   meta: Record<string, unknown>;
 }
 
+// A revision's schema: its manifest without the id the app gives it.
+export type RecordSchema = Omit<Manifest, "id">;
+
 // A store's named revision: a scenario (the base case, or edits to one) or a
 // run result (a solve of its parent).
 export interface Revision {

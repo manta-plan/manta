@@ -70,6 +70,8 @@ export function selectedSpan(periods: PeriodOption[], period: string | null) {
 
 export function usePeriods(): {
   periods: PeriodOption[];
+  /** The periods' names, in the record's order. */
+  names: string[];
   period: string | null;
   span: PeriodSpan | null;
   awaitingRun: boolean;
@@ -83,6 +85,7 @@ export function usePeriods(): {
   );
   const ready = data.status === "ready" ? data.data : null;
   const periods = useMemo(() => ready ?? [], [ready]);
+  const names = useMemo(() => periods.map((span) => span.period), [periods]);
   const period = useLevelStore((s) => s.period);
   const setPeriod = useLevelStore((s) => s.setPeriod);
   const span = selectedSpan(periods, period);
@@ -92,6 +95,7 @@ export function usePeriods(): {
   }, [period, setPeriod, shown]);
   return {
     periods,
+    names,
     period: shown,
     span,
     awaitingRun: mode === "unselected" && handle !== null,

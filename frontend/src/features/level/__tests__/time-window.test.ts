@@ -5,6 +5,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { ViewRegistration } from "../../project/lib/record-server/api";
 import { RecordHandle } from "../../project/lib/record-server/handle";
 import * as recordData from "../../project/lib/record-data";
 import { NO_PERIOD } from "../level-sql";
@@ -27,7 +28,7 @@ describe("investment period selection", () => {
       prefix: handle.prefix,
       views: { attributes },
       manifest: {},
-    });
+    } as unknown as ViewRegistration);
     return handle;
   }
 

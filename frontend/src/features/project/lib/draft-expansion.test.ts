@@ -9,7 +9,7 @@ import {
   storedKey,
   type DraftBase,
 } from "./draft-expansion";
-import type { DraftAttributeChange, DraftChange } from "./draft-scenarios";
+import type { DraftAttributeChange, DraftChange, DraftListTarget } from "./draft-scenarios";
 
 const filter = { kind: "filter", ctype: "Generator", carrier: null, location: null } as const;
 const entity = (name: string) =>
@@ -146,6 +146,116 @@ describe("expanding the changes of a draft", () => {
       { entity: "w1", period: 2040, timestep: ["2040-01-01T00:00:00"] },
     ]);
     expect(operations.map((operation) => operation.values)).toEqual([[2], [3]]);
+  });
+
+  it.each([
+    ["multiply", 10, [20]],
+    ["set", 0, [0]],
+  ] as const)(
+    "%s by %d active in 2040 rewrites only that period's snapshots of a series",
+    (op, value, values) => {
+      const active = { ...filter, periods: ["2040"], scope: "active" as const };
+      const { operations } = expandChanges(
+        [change("a", op, value, active, "p_max_pu")],
+        base(
+          { a: ["w1", "g1"] },
+          {
+            [storedKey("w1", "p_max_pu")]: {
+              series: [
+                { period: 2030, timesteps: ["2030-01-01T00:00:00"], values: [1] },
+                { period: 2040, timesteps: ["2040-01-01T00:00:00"], values: [2] },
+              ],
+            },
+            [storedKey("g1", "p_max_pu")]: { constant: 0.5 },
+          },
+        ),
+      );
+
+      expect(operations, "a constant changes whole; the series only in 2040").toEqual([
+        {
+          op: "set",
+          name: "p_max_pu",
+          at: { entity: ["g1"] },
+          values: [op === "set" ? 0 : 5],
+        },
+        {
+          op: "set",
+          name: "p_max_pu",
+          at: { entity: "w1", period: 2040, timestep: ["2040-01-01T00:00:00"] },
+          values,
+        },
+      ]);
+    },
+  );
+
+  it.each([
+    ["set", 0, [{ op: "set", name: "p_max_pu", at: { entity: ["w1", "g1"] }, value: 0 }]],
+    [
+      "multiply",
+      10,
+      [
+        { op: "set", name: "p_max_pu", at: { entity: ["g1"] }, values: [5] },
+        {
+          op: "set",
+          name: "p_max_pu",
+          at: { entity: "w1", period: 2030, timestep: ["2030-01-01T00:00:00"] },
+          values: [10],
+        },
+        {
+          op: "set",
+          name: "p_max_pu",
+          at: { entity: "w1", period: 2040, timestep: ["2040-01-01T00:00:00"] },
+          values: [20],
+        },
+      ],
+    ],
+  ] as const)(
+    "%s by %d for a list changes each entity whole, in every period",
+    (op, value, expected) => {
+      const list: DraftListTarget = {
+        kind: "entities",
+        entities: ["w1", "g1"],
+        ctype: "Generator",
+        period: "2040",
+      };
+      const { operations } = expandChanges(
+        [change("a", op, value, list, "p_max_pu")],
+        base(
+          { a: ["w1", "g1"] },
+          {
+            [storedKey("w1", "p_max_pu")]: {
+              series: [
+                { period: 2030, timesteps: ["2030-01-01T00:00:00"], values: [1] },
+                { period: 2040, timesteps: ["2040-01-01T00:00:00"], values: [2] },
+              ],
+            },
+            [storedKey("g1", "p_max_pu")]: { constant: 0.5 },
+          },
+        ),
+      );
+
+      expect(operations, "the period the table showed narrows nothing").toEqual(expected);
+    },
+  );
+
+  it("starts a later change from the whole series an earlier period-only change left", () => {
+    const active = { ...filter, periods: ["2040"], scope: "active" as const };
+    const { operations } = expandChanges(
+      [change("a", "multiply", 10, active, "p_max_pu"), change("b", "add", 1, filter, "p_max_pu")],
+      base(
+        { a: ["w1"], b: ["w1"] },
+        {
+          [storedKey("w1", "p_max_pu")]: {
+            series: [
+              { period: 2030, timesteps: ["2030-01-01T00:00:00"], values: [1] },
+              { period: 2040, timesteps: ["2040-01-01T00:00:00"], values: [2] },
+            ],
+          },
+        },
+      ),
+    );
+
+    expect(operations.map((operation) => operation.values)).toEqual([[20], [2], [21]]);
   });
 
   it("splits a change into operations of at most the limit, keeping values aligned", () => {

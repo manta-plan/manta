@@ -5,7 +5,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { ALL_ENTITIES, ALL_LOCATIONS, type Level } from "../../level";
 import { levelTiles, type Source, type TileContext } from "../tiles-by-level";
-import type { Group, TileInputs, TileResults } from "../tile-queries";
+import type { EntityRow, Group, TileInputs, TileResults } from "../tile-queries";
 
 const group = (over: Partial<Group>): Group => ({
   ctype: "Generator",
@@ -84,6 +84,54 @@ describe("tiles by level", () => {
     ).find((t) => t.key === "capacity-factor")!;
     expect(inspect.label).toBe("Actual mean capacity factor");
   });
+
+  it.each(["Generator", "StorageUnit"])(
+    "divides a kW-rated %s's power by its capacity in the same unit",
+    (ctype) => {
+      const entity: EntityRow = {
+        entity: "e1",
+        ctype,
+        sign: 1e-3,
+        carrier: null,
+        name: null,
+        color: null,
+        bus: "b",
+        location: "B",
+        location1: null,
+        cap_attribute: "p_nom",
+        capacity: 1000,
+        capacity_opt: 1000,
+        status: null,
+        max_hours: null,
+        length: null,
+      };
+      const results: TileResults = {
+        hours: { span_hours: 100, period_hours: 8760 },
+        flows: [{ ctype, net: 50, out: 50, in: 0, both_ways: 50 }],
+        generators: null,
+        stores: null,
+      };
+      const tiles = levelTiles(
+        ctx(
+          { kind: "entity", entity: "e1" },
+          {
+            results: true,
+            stage: "inspect",
+            inputs: ready(inputs({ entity })),
+            runResults: ready(results),
+          },
+        ),
+      );
+      expect(
+        tiles.find((t) => t.key === "energy")!.detail,
+        "50 MWh from 1000 kW over 100 h",
+      ).toContain("capacity factor 50.0%");
+      expect(
+        tiles.find((t) => t.key === "optimised")!.detail,
+        "one component's capacity keeps its attribute name",
+      ).toBe("p_nom_opt");
+    },
+  );
 
   it("marks result tiles unavailable on Build", () => {
     const tile = levelTiles(ctx(generators)).find((t) => t.key === "curtailment")!;

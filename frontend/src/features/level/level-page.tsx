@@ -13,6 +13,8 @@ import {
 } from "react";
 import { LuChevronRight, LuCircleDot, LuLayers, LuMapPin } from "react-icons/lu";
 import { AggregationMark } from "../analyse/components/aggregation-mark";
+import { runShortName } from "../analyse/lib/run-refs";
+import { useRuns } from "../analyse/lib/use-runs";
 import { useShownData } from "../project/lib/record-data";
 import { getEntityListItem } from "../project/lib/record-server/queries";
 import type { InspectResult } from "../project/lib/record-results";
@@ -25,6 +27,7 @@ import { ALL_ENTITIES, ALL_LOCATIONS, levelPageId, type Level } from "./level";
 import { LevelPageContext, useLevelPage, type LevelPageValue } from "./level-page-context";
 import { pickLevel } from "./level-pick";
 import { NO_PERIOD, levelCtes, scopeKey } from "./level-sql";
+import { useLevelData } from "./use-level-data";
 import {
   SPLIT_HEIGHT_MAX,
   SPLIT_HEIGHT_MIN,
@@ -376,16 +379,12 @@ function CountPill() {
   const { level, scope } = useLevelPage();
   const locations = useProjectStore((s) => s.record?.locations.length ?? 0);
   const isAllLocations = level.kind === "all-locations";
-  const data = useShownData(
-    "level-count",
-    scope && !isAllLocations ? [scopeKey(scope)] : null,
-    async (handle) => {
-      const rows = await handle.serverQuery<{ n: number }>(
-        `WITH ${levelCtes({ handle, scope: scope! })} SELECT count(*)::INTEGER AS n FROM members`,
-      );
-      return rows[0]?.n ?? 0;
-    },
-  );
+  const data = useLevelData("level-count", scope, isAllLocations ? null : [], async (context) => {
+    const rows = await context.handle.serverQuery<{ n: number }>(
+      `WITH ${levelCtes(context)} SELECT count(*)::INTEGER AS n FROM members`,
+    );
+    return rows[0]?.n ?? 0;
+  });
   const text = isAllLocations
     ? `${locations.toLocaleString()} locations`
     : data.status === "ready"
@@ -401,6 +400,21 @@ function CountPill() {
   );
 }
 
+/** A value of the note, cut off where the page is narrow and given in full on hover. */
+function SourceValue({ value }: { value: string }) {
+  return (
+    <span className="text-surface-300 truncate" title={value}>
+      {value}
+    </span>
+  );
+}
+
+/** A result by its run's name within its scenario, which the note gives beside it; it reads the project's runs to do so. */
+function ResultRunName({ result }: { result: InspectResult }) {
+  const run = useRuns().find((item) => item.id === result.id);
+  return <SourceValue value={run ? runShortName(run) : result.label} />;
+}
+
 function SourceNote() {
   const { stage, result } = useLevelPage();
   const record = useProjectStore((s) => s.record);
@@ -409,13 +423,14 @@ function SourceNote() {
   const inputs = result ? result.scenarioLabel : (shown?.label ?? record.info.label);
   return (
     <span
-      className={`text-surface-500 min-w-0 truncate text-[11px] ${shown?.aggregation ? "flex-1" : ""}`}
+      className={`text-surface-500 grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-1.5 text-[11px] leading-tight ${shown?.aggregation ? "flex-1" : ""}`}
     >
-      Inputs from <span className="text-surface-300">{inputs}</span>
+      <span className="whitespace-nowrap">Inputs from:</span>
+      <SourceValue value={inputs} />
       {stage === "inspect" && result && (
         <>
-          {" "}
-          · Results of: <span className="text-surface-300">{result.label}</span>
+          <span className="whitespace-nowrap">Results of:</span>
+          <ResultRunName result={result} />
         </>
       )}
     </span>

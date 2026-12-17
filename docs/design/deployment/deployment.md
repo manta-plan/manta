@@ -96,8 +96,8 @@ The backend and the workers can therefore each restart without the other noticin
 
 - On a laptop, Compose builds Manta's own images from the checkout.
 - For a hosted instance, `.github/workflows/deploy.yml` runs by hand.
-  `.github/workflows/deploy-staging.yml` also runs it on every push to the release branch `release/mvp-beta`, which deploys to `staging.manta-plan.org`.
-  The release instance, `app.manta-plan.org`, takes only commits of that branch, and only from a run started by hand.
+  `.github/workflows/deploy-staging.yml` also runs it on every push to a release branch, which is a branch named `release/mvp-beta-*`, and deploys to `staging.manta-plan.org`, each time with the data and the accounts of that instance deleted first.
+  The release instance, `app.manta-plan.org`, takes only commits of a release branch, and only from a run started by hand.
   [Test deployment](../../contributing/test-deployment.md#the-release-instance) describes both instances.
 - `.github/workflows/publish-images.yml` builds five images for the commit: the backend, the frontend, the runner, the block image of `pypsa`, and the datarecord session.
   It skips an image that exists already for the commit.

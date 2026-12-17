@@ -80,9 +80,10 @@ export function WelcomeDialog() {
             Welcome to {projectName ?? "your project"}
           </Dialog.Title>
           <Dialog.Description className="text-surface-400 mt-1.5 text-[12px] leading-5">
-            A project has four workspaces, one per tab. Each has a short tour, under the tour button{" "}
+            A project has four workspaces, one per tab, and each has a short tour. If you ever lose
+            it, the tour button{" "}
             <FaFly aria-hidden="true" size={13} className="text-surface-200 inline align-[-2px]" />{" "}
-            in the header.
+            in the header restarts it.
           </Dialog.Description>
 
           <ol className="mt-4 flex flex-col gap-3">
