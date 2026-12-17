@@ -13,9 +13,12 @@ import {
 } from "react";
 import { LuChevronRight, LuCircleDot, LuLayers, LuMapPin } from "react-icons/lu";
 import { AggregationMark } from "../analyse/components/aggregation-mark";
+import { runShortName } from "../analyse/lib/run-refs";
+import { useRuns } from "../analyse/lib/use-runs";
 import { useShownData } from "../project/lib/record-data";
 import { getEntityListItem } from "../project/lib/record-server/queries";
 import type { InspectResult } from "../project/lib/record-results";
+import { isRunResult } from "../project/lib/record-scenarios";
 import { Segmented } from "../../components/segmented";
 import { useElementSize } from "../project/lib/use-element-size";
 import { useOpenRecordPage } from "../project/lib/use-record-page";
@@ -24,6 +27,7 @@ import { ALL_ENTITIES, ALL_LOCATIONS, levelPageId, type Level } from "./level";
 import { LevelPageContext, useLevelPage, type LevelPageValue } from "./level-page-context";
 import { pickLevel } from "./level-pick";
 import { NO_PERIOD, levelCtes, scopeKey } from "./level-sql";
+import { useLevelData } from "./use-level-data";
 import {
   SPLIT_HEIGHT_MAX,
   SPLIT_HEIGHT_MIN,
@@ -97,7 +101,7 @@ export function LevelPage({
 // ------------------------------------------------------------ Page head
 
 function PageHead() {
-  const { result } = useLevelPage();
+  const { stage, result } = useLevelPage();
   return (
     <header className="border-surface-700 bg-surface-800 flex shrink-0 flex-col gap-1.5 border-b px-4 pt-2.5 pb-3">
       <Breadcrumb />
@@ -107,7 +111,7 @@ function PageHead() {
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <div className="flex min-w-0 flex-[1_1_20rem] items-center gap-3">
           <Title />
-          <CountPill />
+          {(stage === "build" || result) && <CountPill />}
           <SourceNote />
           {result && <AggregationMark result={result.id} labelled />}
         </div>
@@ -142,14 +146,18 @@ function LevelBlocks() {
 
 function PeriodContent() {
   const { error, periods, period } = usePeriods();
-  const { result } = useLevelPage();
+  const { stage, result } = useLevelPage();
+  const hasResults = useProjectStore((s) => s.record?.info.revisions.some(isRunResult));
   if (!error) {
-    if (periods.length === 0 || period !== null) return <LevelBlocks />;
+    const awaitingRun = stage === "inspect" && !result;
+    if (!awaitingRun && (periods.length === 0 || period !== null)) return <LevelBlocks />;
     return (
       <div role="status" className="text-surface-300 m-auto text-center text-[13px]">
         {result
           ? "This run has no results for any investment period."
-          : "Select a run result in the left panel to inspect its investment periods."}
+          : hasResults
+            ? "Select a run in the left panel to inspect its results."
+            : "No results yet. Start a run in the Run tab."}
       </div>
     );
   }
@@ -371,16 +379,12 @@ function CountPill() {
   const { level, scope } = useLevelPage();
   const locations = useProjectStore((s) => s.record?.locations.length ?? 0);
   const isAllLocations = level.kind === "all-locations";
-  const data = useShownData(
-    "level-count",
-    scope && !isAllLocations ? [scopeKey(scope)] : null,
-    async (handle) => {
-      const rows = await handle.serverQuery<{ n: number }>(
-        `WITH ${levelCtes({ handle, scope: scope! })} SELECT count(*)::INTEGER AS n FROM members`,
-      );
-      return rows[0]?.n ?? 0;
-    },
-  );
+  const data = useLevelData("level-count", scope, isAllLocations ? null : [], async (context) => {
+    const rows = await context.handle.serverQuery<{ n: number }>(
+      `WITH ${levelCtes(context)} SELECT count(*)::INTEGER AS n FROM members`,
+    );
+    return rows[0]?.n ?? 0;
+  });
   const text = isAllLocations
     ? `${locations.toLocaleString()} locations`
     : data.status === "ready"
@@ -396,21 +400,37 @@ function CountPill() {
   );
 }
 
+/** A value of the note, cut off where the page is narrow and given in full on hover. */
+function SourceValue({ value }: { value: string }) {
+  return (
+    <span className="text-surface-300 truncate" title={value}>
+      {value}
+    </span>
+  );
+}
+
+/** A result by its run's name within its scenario, which the note gives beside it; it reads the project's runs to do so. */
+function ResultRunName({ result }: { result: InspectResult }) {
+  const run = useRuns().find((item) => item.id === result.id);
+  return <SourceValue value={run ? runShortName(run) : result.label} />;
+}
+
 function SourceNote() {
   const { stage, result } = useLevelPage();
   const record = useProjectStore((s) => s.record);
-  if (!record) return null;
+  if (!record || (stage === "inspect" && !result)) return null;
   const shown = record.info.revisions.find((revision) => revision.name === record.scenario);
   const inputs = result ? result.scenarioLabel : (shown?.label ?? record.info.label);
   return (
     <span
-      className={`text-surface-500 min-w-0 truncate text-[11px] ${shown?.aggregation ? "flex-1" : ""}`}
+      className={`text-surface-500 grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-1.5 text-[11px] leading-tight ${shown?.aggregation ? "flex-1" : ""}`}
     >
-      Inputs from <span className="text-surface-300">{inputs}</span>
+      <span className="whitespace-nowrap">Inputs from:</span>
+      <SourceValue value={inputs} />
       {stage === "inspect" && result && (
         <>
-          {" "}
-          · Results of: <span className="text-surface-300">{result.label}</span>
+          <span className="whitespace-nowrap">Results of:</span>
+          <ResultRunName result={result} />
         </>
       )}
     </span>

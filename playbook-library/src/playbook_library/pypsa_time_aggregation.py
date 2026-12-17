@@ -27,6 +27,7 @@ from playbook.blocks.core import DataRecordError
 from playbook.blocks.run import NarrowedRevision
 
 from playbook_library.pypsa_load_shedding import (
+    MARGINAL_COST_SHED,
     P_SHED,
     load_buses,
     with_load_shed,
@@ -200,6 +201,33 @@ def _shed_frame(n: pypsa.Network, labelled: RecordLike, whole: RecordLike) -> pd
     return grid.merge(shed, on=["snapshot", "bus"], how="left").fillna({"value": 0.0})
 
 
+def _shed_cost_frame(n: pypsa.Network, labelled: RecordLike, whole: RecordLike) -> pd.DataFrame:
+    """Return the cost of shedding load at each bus and investment period of `whole`.
+
+    `labelled` is the record `n` was built from. In the periods of `n` it is the cost of
+    `n`, if `n` has one, and elsewhere the cost `whole` holds. A row `whole` holds for every
+    period is repeated at each, so that no cost stands beside another for the same period.
+    Without investment periods, `period` is None.
+    """
+    columns = ["period", "bus", "value"]
+    every, solved = [None], [None]
+    if has_periods(whole.schema):
+        every = snapshot_frame(whole)["period"].unique()
+        solved = _held_frame(n, labelled)["period"].unique()
+    costs = pd.DataFrame(columns=columns)
+    if MARGINAL_COST_SHED in whole.schema.attributes:
+        stored = series_frame(whole, MARGINAL_COST_SHED)[columns]
+        shared = stored["period"].isna()
+        spread = stored[shared].drop(columns="period")
+        spread = pd.DataFrame({"period": every}).merge(spread, how="cross")
+        costs = pd.concat([spread, stored[~shared]])
+    if MARGINAL_COST_SHED in n.c.buses.static:
+        own = n.c.buses.static.loc[load_buses(n), MARGINAL_COST_SHED]
+        own = own.rename("value").rename_axis("bus").reset_index()
+        costs = pd.concat([costs, pd.DataFrame({"period": solved}).merge(own, how="cross")])
+    return costs.drop_duplicates(["period", "bus"], keep="last")
+
+
 def network_record(
     n: pypsa.Network, parent: Revision | NarrowedRevision, base: RecordLike, results_only: bool
 ) -> RecordLike:
@@ -209,7 +237,8 @@ def network_record(
     attribute `p_shed`, at every bus with a load and snapshot of the record `unnarrowed`
     gives, if `n` has the bus series of it or `base` declares it. Like the results of `n`,
     it replaces that of `parent` only at the snapshots of `n`, so a step narrowed along
-    another dimension than `period` cannot write it.
+    another dimension than `period` cannot write it. Its cost is the attribute
+    `marginal_cost_shed`, as `_shed_cost_frame` gives it, if `n` or that record has one.
     """
     con = parent.store.workspace.con
     shedding = P_SHED in n.c.buses.dynamic or P_SHED in base.schema.attributes
@@ -218,8 +247,13 @@ def network_record(
     if not shedding:
         return source
     labelled = _with_period(parent) if results_only else whole
-    rows = snapshot_rows(source.schema, con, _shed_frame(n, labelled, whole), ["snapshot"])
-    return with_load_shed(source, rows)
+    shed = _shed_frame(n, labelled, whole)
+    added = {P_SHED: snapshot_rows(source.schema, con, shed, ["snapshot"])}
+    if MARGINAL_COST_SHED in n.c.buses.static or MARGINAL_COST_SHED in whole.schema.attributes:
+        period = source.schema.duck_type(source.schema.dimensions["period"])
+        costs = _shed_cost_frame(n, labelled, whole)
+        added[MARGINAL_COST_SHED] = _typed(con, costs, {"period": period})
+    return with_load_shed(source, added)
 
 
 def _network_snapshots(n: pypsa.Network, frame: pd.DataFrame) -> pd.Index:

@@ -72,10 +72,10 @@ A registration of a revision contains these views:
 | View | Content |
 | --- | --- |
 | `<prefix>.dimensions.<d>`, `<prefix>.properties.<subject>`, `<prefix>.attributes.<A>`, `<prefix>.owner_map` | The views datarecord registers. |
-| `<prefix>.attribute_summary` | `(attribute, dim, label, bus, constant, series_rows)`: per attribute and subject, its constant value and how many rows vary by snapshot. A table, built when the revision is registered. |
+| `<prefix>.attribute_summary` | `(attribute, dim, label, bus, constant, is_series)`: per attribute and subject, its constant value and whether it varies by snapshot. A table, built when the revision is registered. |
 | `<prefix>.ctype_attributes` | `(ctype, attribute, entities)`: the attributes with a stored value for some entity of each ctype. |
 | `<prefix>.static_float`, `static_int`, `static_bool`, `static_str` | Every constant value of an attribute over `entity` or `connection`, as `(entity, bus, attribute, value)`; `bus` is the bus a connection's port attaches to. |
-| `<prefix>."pypsa-eur".<view>` | The map and topology views of PyPSA-Eur, when `packs` lists `pypsa-eur`. |
+| `<prefix>."pypsa-eur".<view>` | The map and topology views of PyPSA-Eur, when `packs` lists `pypsa-eur`. Its `snapshot` is a table `(id, snapshot, period, duration, objective_weight)`, built when the revision is registered: each snapshot with a number to join on, its investment period as text, the hours it stands for (`snapshot_weighting_generators`), and its weight in costs and revenue (`snapshot_weighting_objective`). Its `entity_site` is a table `(id, site, connection, entity, ctype, sign, carrier, bus, bus_carrier, bus_id)`, built at the same time: each entity with a number to join on, the location and carrier of the bus at its port 0, and a `site` number per location, bus carrier, and carrier. It leaves out entities at virtual locations. Its `connection_site` is a table `(connection, entity, port, ctype, sign, carrier, bus, country, bus_carrier, virtual, bus_id)`, also built then: every port of every entity, with the location, country, and carrier of its bus. |
 
 A registration of the kind `diff` holds the table `<prefix>.changes(attribute, dim, label, bus, before, after, series_rows, ratio)`: one row per attribute and subject whose value differs between the revisions `before` and `after`.
 A subject is an entity, a bus, a carrier or another dimension, and an attribute over `connection` is reported per entity and the bus the port attaches to.

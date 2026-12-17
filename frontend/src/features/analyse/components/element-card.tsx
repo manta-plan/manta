@@ -25,7 +25,7 @@ const SIZE_CLASS_NAMES = { compact: "h-44", regular: "h-[26rem]", tall: "h-[34re
 
 // Card holding one element of a dashboard; its cell on the grid sets its width.
 // `filteredBy` lists the shared filters the element applies to its data, and
-// `data` is the table behind it, for the data drawer. `sidePanel` sits left
+// `data` is the table behind it, for the data drawer (null while it loads). `sidePanel` sits left
 // of the content, for the custom element's editor; `size` is the card height.
 export function ElementCard({
   title,
@@ -43,7 +43,7 @@ export function ElementCard({
   subtitle: string;
   action?: ReactNode;
   filteredBy?: FilterDimension[];
-  data: ElementData;
+  data: ElementData | null;
   /** Where `data` comes from, for the data drawer's header and Query tab. */
   dataSource?: Omit<ElementDataSource, "filteredBy">;
   sidePanel?: ReactNode;

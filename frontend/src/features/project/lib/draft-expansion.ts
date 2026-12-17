@@ -5,7 +5,6 @@
 import type { CommitLabel, SetOperation } from "./record-server/api";
 import {
   applyChanges,
-  filterScope,
   type DraftAttributeChange,
   type DraftChange,
   type DraftChangeTarget,
@@ -37,11 +36,13 @@ export type StoredAttribute = { constant: number | null } | { series: SeriesBloc
 export interface DraftBase {
   /**
    * Per filter or list change id: the entities it matches (a list, those of its names the parent
-   * has).
+   * has; a filter, those in the periods it holds).
    */
   matches: Record<string, string[]>;
   /** Per `storedKey`: the value the parent stores; an entity that stores none has no key. */
   stored: Record<string, StoredAttribute>;
+  /** The record's investment periods (see `seriesPeriods`). */
+  periods: readonly string[];
 }
 
 export const storedKey = (entity: string, attribute: string) => `${entity}\n${attribute}`;
@@ -64,15 +65,18 @@ export function matchedEntities(
 }
 
 /**
- * The periods whose snapshots a change rewrites in a series: those of a filter active in them.
- * Null, for every other change (a list among them), rewrites the whole series. A constant always
- * changes whole.
+ * The periods whose snapshots a change rewrites in a series: those of a filter stored as active
+ * in some, but not all, of the record's `periods`. Null, for every other change (a list among
+ * them), rewrites the whole series: a filter stored without a scope (made before it was kept)
+ * changed the whole series then. A constant always changes whole.
  */
-export function seriesPeriods(change: Pick<DraftAttributeChange, "target">): Set<string> | null {
-  const { target } = change;
-  return target.kind === "filter" && filterScope(target) === "active" && target.periods
-    ? new Set(target.periods)
-    : null;
+export function seriesPeriods(
+  target: DraftChangeTarget,
+  periods: readonly string[],
+): Set<string> | null {
+  if (target.kind !== "filter" || target.scope !== "active" || !target.periods) return null;
+  const chosen = new Set(target.periods);
+  return periods.every((period) => chosen.has(period)) ? null : chosen;
 }
 
 function chunked<T>(items: readonly T[], size: number): T[][] {
@@ -152,9 +156,10 @@ function changedSeries(
  * left, so a `multiply` after a `set` multiplies the set value. Within one
  * `multiply` or `add`, the constants come first, as one operation, then each
  * series. A list change rewrites each entity's whole series. A filter change
- * active in some periods rewrites only their snapshots of a series, so even
- * its `set` reads the series first (see `seriesPeriods`). New-entity changes
- * are not expanded: a draft that has one cannot be saved.
+ * active in some, but not all, of the record's periods rewrites only their
+ * snapshots of a series, so even its `set` reads the series first (see
+ * `seriesPeriods`). New-entity changes are not expanded: a draft that has one
+ * cannot be saved.
  */
 export function expandChanges(changes: DraftChange[], base: DraftBase): Expansion {
   const current = new Map<string, StoredAttribute | undefined>();
@@ -169,7 +174,7 @@ export function expandChanges(changes: DraftChange[], base: DraftBase): Expansio
     if (change.kind !== "attribute") continue;
     const { attribute, op, value } = change;
     const entities = matchedEntities(change, base);
-    const periods = seriesPeriods(change);
+    const periods = seriesPeriods(change.target, base.periods);
 
     if (op === "set" && periods === null) {
       for (const entity of entities) current.set(storedKey(entity, attribute), { constant: value });

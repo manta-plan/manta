@@ -42,7 +42,7 @@ export function loadDrafts(): RunDraft[] {
   }
 }
 
-export function saveDrafts(drafts: RunDraft[]): void {
+export function saveDrafts(drafts: RunDraft[]): boolean {
   const byProject: Record<string, RunDraft[]> = {};
 
   for (const draft of drafts) {
@@ -51,7 +51,8 @@ export function saveDrafts(drafts: RunDraft[]): void {
 
   try {
     window.localStorage.setItem(DRAFTS_STORAGE_KEY, JSON.stringify(byProject));
+    return true;
   } catch {
-    // A full or blocked store: the drafts stay in memory for this page.
+    return false;
   }
 }

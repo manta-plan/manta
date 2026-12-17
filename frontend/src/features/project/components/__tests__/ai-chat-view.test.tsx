@@ -4,7 +4,7 @@
 
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { DOCUMENTATION_URL } from "../../../../components/documentation-link";
+import { COMMUNITY_URL, DOCUMENTATION_URL } from "../../../../components/documentation-link";
 import {
   chatReducer,
   initialChatState,
@@ -341,6 +341,19 @@ describe("AiChatPanel", () => {
     ].reduce(chatReducer, failed);
 
     expect(render({ chat })).not.toContain("Retry");
+  });
+
+  it("invites to the community forum in the greeting only when chat is ready", () => {
+    const html = render();
+    const link = html.match(/<a [^>]*>on our Discourse community<\/a>/)?.[0] ?? "";
+
+    expect(html).toContain("You can also ask questions or start a discussion,");
+    expect(link, "the greeting links the forum").toContain(`href="${COMMUNITY_URL}"`);
+    expect(link).toContain('target="_blank"');
+    expect(link).toContain('rel="noopener noreferrer"');
+    expect(render({ availability: "disabled" }), "no invitation when chat is off").not.toContain(
+      COMMUNITY_URL,
+    );
   });
 
   it("names the model in the greeting only when the status has one", () => {

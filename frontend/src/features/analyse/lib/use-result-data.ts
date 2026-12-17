@@ -8,14 +8,8 @@ import { useCarrierRoles } from "./carrier-roles";
 import { useInspectFilters, type InspectFilters } from "./inspect-filters";
 import { resultSource, type QueryRequest, type ResultCatalogue } from "./result-source";
 import type { InspectResult } from "../../project/lib/record-results";
-import {
-  loadColumnValues,
-  loadBusCarriers,
-  loadCountries,
-  queryTableInfo,
-  queryWeight,
-  reproducingSql,
-} from "./record-result-source";
+import { loadColumnValues, loadBusCarriers, loadCountries } from "./column-values";
+import { queryTableInfo, queryWeight, reproducingSql } from "./record-result-source";
 import { BUILT_IN_QUERIES } from "./result-queries";
 import { useRecordData } from "../../project/lib/record-data";
 import type { RecordHandle } from "../../project/lib/record-server/handle";
@@ -164,19 +158,26 @@ function followedFilters(request: QueryRequest): Partial<InspectFilters> {
  * The answer to one query of one result, under the page's filters. Pass null
  * for either to skip it, e.g. when nothing is being compared. The previous
  * answer stays on screen while a changed query loads. An element that is not
- * near the screen yet (see element-visibility.ts) waits, and shows as loading.
+ * near the screen yet (see element-visibility.ts) waits, and shows as loading. `thinnedFor` asks for
+ * fewer hours (see QueryRequest).
  */
-export function useResultQuery(query: CustomQuery | null, resultId: string | null): QueryState {
+export function useResultQuery(
+  query: CustomQuery | null,
+  resultId: string | null,
+  thinnedFor?: QueryRequest["thinnedFor"],
+): QueryState {
   const { filters } = useInspectFilters();
   const result = useCatalogueResult(resultId);
   const roles = useCarrierRoles(useProjectStore((s) => s.record?.handle.project ?? null));
   const isNear = useIsElementNear();
-  const request: QueryRequest | null = query && isNear ? { query, filters, roles } : null;
+  const request: QueryRequest | null =
+    query && isNear ? { query, filters, roles, thinnedFor } : null;
   const args = request
     ? [
         JSON.stringify(request.query),
         JSON.stringify(followedFilters(request)),
         JSON.stringify(roles),
+        ...(thinnedFor ? [`thinned ${thinnedFor}`] : []),
       ]
     : null;
   const { data, error, isLoading, mutate } = useResultRead(
@@ -225,10 +226,15 @@ export function useColumnValues(
   const catalogue = useContext(ResultCatalogueContext);
   const result =
     catalogue?.results.find((item) => item.id === resultId) ?? catalogue?.results[0] ?? null;
-  const { data } = useResultRead("values", result, column ? [queryName, column] : null, (handle) =>
-    loadColumnValues(handle, queryName, column!),
+  const roles = useCarrierRoles(useProjectStore((s) => s.record?.handle.project ?? null));
+  const isPeriod = column === "period";
+  const { data } = useResultRead(
+    "values",
+    result,
+    column && !isPeriod ? [queryName, column, JSON.stringify(roles)] : null,
+    (handle) => loadColumnValues(handle, queryName, column!, roles),
   );
-  return data ?? null;
+  return (isPeriod ? catalogue?.periods : data) ?? null;
 }
 
 // Both results' queries as one state: loading until both answer, failing if either does.

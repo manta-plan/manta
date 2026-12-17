@@ -25,6 +25,7 @@ import {
   referenceName,
   saveDraft,
   SaveFailure,
+  SaveMayHaveLanded,
   SaveNeedsConfirmation,
 } from "./draft-save";
 
@@ -57,6 +58,7 @@ const request = (overrides: Partial<Parameters<typeof saveDraft>[0]> = {}) => ({
   read: async () => ({
     matches: { c1: ["g1"] },
     stored: { [storedKey("g1", "capital_cost")]: { constant: 10 } },
+    periods: [],
   }),
   ...overrides,
 });
@@ -144,6 +146,7 @@ describe("saving a draft as a scenario", () => {
         read: async () => ({
           matches: { c1: ["g1", "g2", "g3"] },
           stored: { [storedKey("g1", "capital_cost")]: { constant: 1 } },
+          periods: [],
         }),
       }),
     );
@@ -171,7 +174,9 @@ describe("saving a draft as a scenario", () => {
 
   it("makes nothing when no entity has a value to change", async () => {
     await expect(
-      saveDraft(request({ read: async () => ({ matches: { c1: ["g1"] }, stored: {} }) })),
+      saveDraft(
+        request({ read: async () => ({ matches: { c1: ["g1"] }, stored: {}, periods: [] }) }),
+      ),
     ).rejects.toThrow(/nothing to save/);
     expect(calls).toEqual([]);
   });
@@ -272,6 +277,7 @@ describe("the commits of a save", () => {
   const bigRead = async () => ({
     matches: { c1: ["a".repeat(MAX_COMMIT_BYTES * 0.6)], c2: ["b".repeat(MAX_COMMIT_BYTES * 0.6)] },
     stored: {},
+    periods: [],
   });
 
   it("commits each run on the revision the one before made", async () => {
@@ -307,7 +313,7 @@ describe("the commits of a save", () => {
 describe("the size of a save", () => {
   const sized = (bytes: number) => ({
     draft: draft([{ ...change, op: "set" as const, value: 3 }]),
-    read: async () => ({ matches: { c1: ["e".repeat(bytes)] }, stored: {} }),
+    read: async () => ({ matches: { c1: ["e".repeat(bytes)] }, stored: {}, periods: [] }),
   });
 
   it("asks first above the confirm size, and makes nothing until it is confirmed", async () => {
@@ -336,5 +342,103 @@ describe("the size of a save", () => {
   it("saves a small change with no question", async () => {
     await saveDraft(request(sized(1000)));
     expect(calls).toEqual(["create", "commit"]);
+  });
+});
+
+describe("adding the changes of a draft to its scenario", () => {
+  const amending = (overrides: Partial<Parameters<typeof saveDraft>[0]> = {}) =>
+    request({
+      draft: { ...draft(), parent: "wind", amend: true },
+      parent: { name: "wind", id: "rev-wind" },
+      ...overrides,
+    });
+
+  it("commits once to the scenario's own reference and makes none", async () => {
+    const saved = await saveDraft(amending());
+
+    expect(calls, "no reference is made").toEqual(["commit"]);
+    expect(api.commitRevision).toHaveBeenCalledWith("p", "store", {
+      reference: "wind",
+      expected_revision: "rev-wind",
+      changeset: {
+        format: 1,
+        operations: [{ op: "set", name: "capital_cost", at: { entity: ["g1"] }, values: [20] }],
+      },
+    });
+    expect(saved.reference.revision).toBe("rev-new");
+  });
+
+  it("refuses changes that need more than one commit before anything is sent", async () => {
+    const half = Math.floor(MAX_COMMIT_BYTES * 0.8);
+    const two = draft([
+      { ...change, id: "a", op: "set", value: 3 },
+      { ...change, id: "b", attribute: "marginal_cost", op: "set", value: 3 },
+    ]);
+    const failure = (await saveDraft(
+      amending({
+        draft: { ...two, parent: "wind", amend: true },
+        read: async () => ({
+          matches: { a: ["e".repeat(half)], b: ["f".repeat(half)] },
+          stored: {},
+          periods: [],
+        }),
+      }),
+    ).catch((error: unknown) => error)) as SaveFailure;
+
+    expect(failure).toBeInstanceOf(SaveFailure);
+    expect(failure.message).toMatch(/separate drafts/);
+    expect(calls, "nothing was sent").toEqual([]);
+  });
+
+  it("refuses a stale scenario with the project-changed text and keeps nothing", async () => {
+    refuseCommit(new ApiError(409, "reference moved"));
+
+    const failure = (await saveDraft(amending()).catch((error: unknown) => error)) as SaveFailure;
+
+    expect(failure.message).toMatch(/project changed while saving.*reference moved/);
+    expect(api.listRevisions, "a refusal is not checked").not.toHaveBeenCalled();
+    expect(api.deleteReference, "the user's scenario is never deleted").not.toHaveBeenCalled();
+  });
+
+  it("asks before saving again when its answer failed after the reference moved, whoever moved it", async () => {
+    refuseCommit(new Error("connection lost"));
+    api.listRevisions.mockResolvedValue(store([reference("wind", "rev-new")]));
+
+    const failure = await saveDraft(amending()).catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(SaveMayHaveLanded);
+    expect((failure as Error).message).toMatch(
+      /connection lost.*may already hold these changes.*a second time/,
+    );
+    expect(api.deleteReference).not.toHaveBeenCalled();
+  });
+
+  it("refuses one operation above the commit size, not only several", async () => {
+    const failure = (await saveDraft(
+      amending({
+        draft: { ...draft([{ ...change, op: "set", value: 3 }]), parent: "wind", amend: true },
+        read: async () => ({
+          matches: { c1: ["e".repeat(MAX_COMMIT_BYTES + 1000)] },
+          stored: {},
+          periods: [],
+        }),
+      }),
+    ).catch((error: unknown) => error)) as SaveFailure;
+
+    expect(failure).toBeInstanceOf(SaveFailure);
+    expect(failure.message).toMatch(/separate drafts/);
+    expect(calls, "nothing was sent").toEqual([]);
+  });
+
+  it("fails and leaves the scenario alone when its answer failed and the reference did not move", async () => {
+    refuseCommit(new Error("connection lost"));
+    api.listRevisions.mockResolvedValue(store([reference("wind", "rev-wind")]));
+
+    const failure = (await saveDraft(amending()).catch((error: unknown) => error)) as SaveFailure;
+
+    expect(failure).toBeInstanceOf(SaveFailure);
+    expect(failure.message).toBe("connection lost");
+    expect(failure.kept).toBeNull();
+    expect(api.deleteReference).not.toHaveBeenCalled();
   });
 });
