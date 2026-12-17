@@ -22,6 +22,25 @@ import { matchesSql } from "./change-sql";
 // parent has), and the values to multiply or add to. Read in the handle of the
 // draft's parent.
 
+/**
+ * The periods whose series values the changes to one attribute read: the union of what each
+ * rewrites (see `seriesPeriods`), or null, all of them, when any change rewrites whole series.
+ * A later change starts from the values the earlier ones left, so the union is what a draft
+ * needs, and a period outside it is neither read nor written.
+ */
+export function periodsRead(
+  changes: DraftAttributeChange[],
+  periods: readonly string[],
+): ReadonlySet<string> | null {
+  const read = new Set<string>();
+  for (const change of changes) {
+    const chosen = seriesPeriods(change.target, periods);
+    if (chosen === null) return null;
+    for (const period of chosen) read.add(period);
+  }
+  return read;
+}
+
 const attributeChanges = (changes: DraftChange[]): DraftAttributeChange[] =>
   changes.filter((change) => change.kind === "attribute");
 
@@ -75,14 +94,16 @@ export const SERIES_READ_ENTITIES = 25;
 
 /**
  * The series of the entities in the attribute's view, as runs per entity and
- * period, read SERIES_READ_ENTITIES entities at a time. Timesteps are ISO text
- * without an offset, as a commit takes them.
+ * period, read SERIES_READ_ENTITIES entities at a time, and only the periods
+ * of `only` unless it is null. Timesteps are ISO text without an offset, as a
+ * commit takes them.
  */
 async function loadSeries(
   handle: RecordHandle,
   period: string,
   attribute: string,
   entities: string[],
+  only: ReadonlySet<string> | null,
 ): Promise<Map<string, SeriesBlock[]>> {
   const series = new Map<string, SeriesBlock[]>();
   for (let start = 0; start < entities.length; start += SERIES_READ_ENTITIES)
@@ -91,6 +112,7 @@ async function loadSeries(
       period,
       attribute,
       entities.slice(start, start + SERIES_READ_ENTITIES),
+      only,
       series,
     );
   return series;
@@ -101,6 +123,7 @@ async function loadSeriesOf(
   period: string,
   attribute: string,
   entities: string[],
+  only: ReadonlySet<string> | null,
   series: Map<string, SeriesBlock[]>,
 ): Promise<void> {
   const view = handle.name(`attributes.${sqlName(attribute)}`);
@@ -113,7 +136,11 @@ async function loadSeriesOf(
     SELECT a.entity, ${period === NO_PERIOD ? "NULL" : "a.snapshot.period"} AS period,
            strftime(a.snapshot.timestep, '%Y-%m-%dT%H:%M:%S') AS timestep, a.value
     FROM ${view} a
-    WHERE a.snapshot.timestep IS NOT NULL AND a.entity IN (${entities.map(sqlString).join(", ")})
+    WHERE a.snapshot.timestep IS NOT NULL AND a.entity IN (${entities.map(sqlString).join(", ")})${
+      only
+        ? ` AND CAST(a.snapshot.period AS VARCHAR) IN (${[...only].map(sqlString).join(", ")})`
+        : ""
+    }
     ORDER BY a.entity, a.snapshot`);
   for (const row of rows) {
     const blocks = series.get(row.entity) ?? [];
@@ -148,8 +175,10 @@ export async function loadDraftBase(
   );
   if (reading.length === 0) return base;
 
+  const readBy = new Map<string, DraftAttributeChange[]>();
   const entitiesOf = new Map<string, Set<string>>();
   for (const change of reading) {
+    readBy.set(change.attribute, [...(readBy.get(change.attribute) ?? []), change]);
     const entities = entitiesOf.get(change.attribute) ?? new Set<string>();
     for (const entity of matchedEntities(change, base)) entities.add(entity);
     entitiesOf.set(change.attribute, entities);
@@ -167,7 +196,13 @@ export async function loadDraftBase(
           base.stored[key] = { constant: summary.constant } satisfies StoredAttribute;
       }
       if (withSeries.length === 0) return;
-      const series = await loadSeries(handle, shown, attribute, withSeries);
+      const series = await loadSeries(
+        handle,
+        shown,
+        attribute,
+        withSeries,
+        periodsRead(readBy.get(attribute) ?? [], periods),
+      );
       for (const [entity, blocks] of series)
         base.stored[storedKey(entity, attribute)] = { series: blocks };
     }),
