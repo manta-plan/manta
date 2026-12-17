@@ -347,7 +347,7 @@ export function AiChatPanel({
                     rel="noopener noreferrer"
                     className="text-accent-200 hover:text-surface-50 underline underline-offset-2"
                   >
-                    join our community
+                    on our Discourse community
                   </a>
                   .
                 </p>
