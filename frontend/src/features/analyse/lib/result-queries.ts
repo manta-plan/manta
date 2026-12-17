@@ -517,11 +517,9 @@ JOIN (SELECT DISTINCT site, bus, bus_carrier, carrier FROM generators) s ON s.si
 
 const VARIABLE_AVAILABILITY = availability("carrier IN @variable_carriers");
 
-/** The CTEs t, a, l, v and b: per period, snapshot, bus and bus carrier, the load and what the variable carriers could have produced (GW), with the hours a snapshot stands for. */
+/** The CTEs t, l, v and b: per period, snapshot, bus and bus carrier, the load and what the variable carriers could have produced (GW), with the hours a snapshot stands for. */
 const LOAD_AND_AVAILABLE = `t AS (
     ${SNAPSHOTS}
-), a AS (
-    ${ACTIVE}
 ), l AS (
     SELECT t.period, g.snapshot, g.bus, g.bus_carrier, sum(-g.p) / 1e3 AS gw, any_value(t.duration) AS duration
     FROM (
@@ -1531,7 +1529,9 @@ WHERE l.value > 0`,
       LOCATION,
     ],
     sql: `
-WITH ${LOAD_AND_AVAILABLE}, f AS (
+WITH ${LOAD_AND_AVAILABLE}, a AS (
+    ${ACTIVE}
+), f AS (
     SELECT a.period, l.bus, l.bus_carrier, sum(n.capacity_mw) / 1e3 AS gw
     FROM (${POWER_CAPACITY}) n
     JOIN properties.entity e ON e.entity = n.entity
@@ -1635,10 +1635,12 @@ FROM (
       PER_YEAR,
     ],
     sql: `
-SELECT period, snapshot, bus, carrier, 100 * curtailed_mw / nullif(avail_mw, 0) AS value, avail_mw * duration AS weight
+SELECT period, snapshot, bus, carrier, 100 * sum(curtailed_mw) / nullif(sum(avail_mw), 0) AS value,
+    sum(avail_mw) * any_value(duration) AS weight
 FROM (
     ${VARIABLE_AVAILABILITY}
-)`,
+)
+GROUP BY ALL`,
   }),
   builtIn({
     name: "energy_flow",
