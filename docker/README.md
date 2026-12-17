@@ -33,6 +33,7 @@ docker compose --env-file ../backend/.env -f compose-dev-fullstack.yaml up --bui
 ```
 
 To run the backend on the host instead (`uv run manta`), stop its container first: they share port 8000.
+A backend on the host serves the API but cannot open a datarecord session, as [Services](#services) explains, so the app shows a project's data only with the backend container.
 The frontend container is on port 80 and `pnpm dev` on 5173, so the two can run side by side.
 
 The app is then at <http://localhost> (port 80, `FRONTEND_PORT`).
@@ -98,7 +99,7 @@ Set `QUACK_PROXY_URL` if the frontend is published on another port.
 - **keycloak** - identity provider, you can access it with bootstrap credentials via [localhost:8080](http://localhost:8080)
 - **datarecord-session-image-builder** (in `compose-dev-backend.yaml`) builds the image `${DATARECORD_SESSION_IMAGE}` of the [datarecord session](../datarecord-session/README.md) and exits.
   From that image the backend container starts a session per user and project on `${DATARECORD_SESSION_NETWORK}`, through the Docker socket.
-  A backend on the host cannot reach those containers by name.
+  A backend on the host cannot reach those containers by name, so its attempt to open a session ends with `The datarecord session did not become healthy`.
   The backend stops a session that has not been used for `${DATARECORD_SESSION_MAX_IDLE_MINUTES}` (`10`) and removes session containers on `${DATARECORD_SESSION_NETWORK}` that no active session points to (`DATARECORD_SESSION_SWEEP=false` turns both off).
   Each session container can have a memory limit, `${DATARECORD_SESSION_MEMORY_LIMIT_MB}` in MiB, and a CPU limit, `${DATARECORD_SESSION_CPU_LIMIT}` in CPUs (`0` is no limit).
   `backend/.env` sets 1536 MiB and 1 CPU.
