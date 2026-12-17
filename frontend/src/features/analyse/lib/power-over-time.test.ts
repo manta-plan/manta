@@ -12,6 +12,7 @@ import {
   canThin,
   recordResultSource,
   reproducingSql,
+  runResultSql,
   THINNED_LABELS,
 } from "./record-result-source";
 
@@ -67,7 +68,10 @@ beforeAll(async () => {
       UPDATE attributes.p_nom_opt SET value = 4 WHERE entity = 'idle';
       DELETE FROM attributes.p_max_pu WHERE entity = 'idle';
       INSERT INTO attributes.build_year VALUES ('idle', 2040);
-      INSERT INTO attributes.lifetime VALUES ('idle', 40);`,
+      INSERT INTO attributes.lifetime VALUES ('idle', 40);
+      UPDATE properties.entity SET carrier = 'onwind' WHERE entity = 'roof';
+      UPDATE "pypsa-eur".entity_site SET carrier = 'onwind', bus = 'L1', bus_carrier = 'H2', site = 99
+        WHERE entity = 'roof';`,
       expanding,
     ),
   );
@@ -232,6 +236,21 @@ describe("a query over time read from the browser's hourly series", () => {
       expect(values["OCGT|Generated"], "2 of 4 MW from 2040, and no capacity in 2030").toBeCloseTo(
         50,
       );
+  });
+
+  it("has one curtailed share for a carrier on buses of two carriers at a location", async () => {
+    const rows = (table: string) =>
+      runResultSql<{ sources: number }>(
+        expanding,
+        `SELECT count(*)::INT AS sources FROM ${table}
+          WHERE bus = 'L1' AND carrier = 'onwind' AND period = '2030' GROUP BY snapshot`,
+        roles,
+      );
+
+    expect(await rows("variable_curtailment"), "from each of the two").toContainEqual({
+      sources: 2,
+    });
+    for (const { sources } of await rows("variable_curtailment_share")) expect(sources).toBe(1);
   });
 
   it("fills again only what depends on a carrier role that changed", async () => {
