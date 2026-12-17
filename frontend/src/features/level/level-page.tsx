@@ -26,6 +26,7 @@ import { ALL_ENTITIES, ALL_LOCATIONS, levelPageId, type Level } from "./level";
 import { LevelPageContext, useLevelPage, type LevelPageValue } from "./level-page-context";
 import { pickLevel } from "./level-pick";
 import { NO_PERIOD, levelCtes, scopeKey } from "./level-sql";
+import { useLevelData } from "./use-level-data";
 import {
   SPLIT_HEIGHT_MAX,
   SPLIT_HEIGHT_MIN,
@@ -373,16 +374,12 @@ function CountPill() {
   const { level, scope } = useLevelPage();
   const locations = useProjectStore((s) => s.record?.locations.length ?? 0);
   const isAllLocations = level.kind === "all-locations";
-  const data = useShownData(
-    "level-count",
-    scope && !isAllLocations ? [scopeKey(scope)] : null,
-    async (handle) => {
-      const rows = await handle.serverQuery<{ n: number }>(
-        `WITH ${levelCtes({ handle, scope: scope! })} SELECT count(*)::INTEGER AS n FROM members`,
-      );
-      return rows[0]?.n ?? 0;
-    },
-  );
+  const data = useLevelData("level-count", scope, isAllLocations ? null : [], async (context) => {
+    const rows = await context.handle.serverQuery<{ n: number }>(
+      `WITH ${levelCtes(context)} SELECT count(*)::INTEGER AS n FROM members`,
+    );
+    return rows[0]?.n ?? 0;
+  });
   const text = isAllLocations
     ? `${locations.toLocaleString()} locations`
     : data.status === "ready"

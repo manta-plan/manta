@@ -113,8 +113,8 @@ Three rules apply to every page in `docs/design/`:
 - A page keeps to what changes slowly: the parts, their interfaces, and the reasons.
   A detail that a reference page or the code already has, such as a route's arguments, is a link.
 
-The docs home page, `docs/index.md`, has a reading path for each reader: an ordered list of links across the folders of `docs/`.
-A new page adds its line to the path of its reader.
+The docs home page, `docs/index.md`, has a short reading path for each role.
+Add a new page only if a reader in that role should start with it.
 
 ## Architecture decision records
 

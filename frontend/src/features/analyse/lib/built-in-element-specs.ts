@@ -399,7 +399,7 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
   ),
   "unserved-energy": spec(
     "Unserved energy",
-    "Energy supplied by generators of the carrier load, the shedding of PyPSA-Eur models (GWh)",
+    "Load shed by the dispatch or supplied by shedding generators (GWh)",
     {
       table: "unserved_energy",
       aggregate: "sum",
@@ -410,7 +410,7 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
   ),
   "unserved-share-of-demand": spec(
     "Unserved share of demand",
-    "Energy supplied by the shedding carrier as a share of the energy demanded (%)",
+    "Load shed as a share of the energy demanded (%)",
     {
       table: "unserved_share",
       aggregate: "avg",

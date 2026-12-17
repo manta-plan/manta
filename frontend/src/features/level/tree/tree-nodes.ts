@@ -6,6 +6,7 @@ import { busLabel, countryName, entityLabel } from "../../project/lib/record-for
 import type { RecordHandle } from "../../project/lib/record-server/handle";
 import type { LoadedRecord } from "../../project/store/types";
 import { ALL_ENTITIES, ALL_LOCATIONS, type Level } from "../level";
+import type { Selection } from "../level-store";
 import {
   treeBuses,
   treeLeaves,
@@ -61,6 +62,7 @@ export interface TreeNode {
   children?: TreeNode[];
   /** The level a click opens. */
   level?: Level;
+  selection?: Selection;
   /** Fetches this node's children on first open. */
   lazy?: LazyChildren;
   /** A placeholder standing in for children still loading: its place among them. */
@@ -161,6 +163,8 @@ function byCountry(
       name: name ?? "(no country)",
       title: code ?? undefined,
       kind: "country",
+      level: ALL_LOCATIONS,
+      selection: { locations: items.map((item) => item.location), lines: [] },
       detail: count(items.reduce((sum, item) => sum + item.entities, 0)),
       children: items.map(locationNode),
     }));

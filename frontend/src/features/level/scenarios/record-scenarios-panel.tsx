@@ -95,6 +95,7 @@ export function RecordScenariosPanel({
   const shownChange = useProjectStore((s) => s.scenarioChange);
   const openScenarioChange = useProjectStore((s) => s.openScenarioChange);
   const showScenario = useProjectStore((s) => s.showScenario);
+  const amendScenario = useProjectStore((s) => s.amendScenario);
   const switchingScenario = useProjectStore((s) => s.switchingScenario);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const recordStatus = useProjectStore((s) => s.recordStatus);
@@ -224,6 +225,20 @@ export function RecordScenariosPanel({
                 >
                   {meta}
                 </span>
+                {isBuild && parent && (
+                  <button
+                    type="button"
+                    aria-label="Add changes to this scenario"
+                    title="Add changes to this scenario"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      amendScenario(scenario.name);
+                    }}
+                    className="text-surface-400 hover:bg-surface-600 hover:text-surface-50 focus-visible:text-surface-50 shrink-0 rounded p-0.5 opacity-0 outline-none group-focus-within:opacity-100 group-hover:opacity-100 focus-visible:opacity-100"
+                  >
+                    <LuPlus size={12} />
+                  </button>
+                )}
               </div>
               {isOpen &&
                 activeTab === "changes" &&
@@ -400,15 +415,17 @@ function ScenarioResults({
 function SaveNote() {
   const note = useProjectStore((s) => s.draftSaveNote);
   const dismiss = useProjectStore((s) => s.dismissDraftSaveNote);
-  if (!note || note.leftOut === 0) return null;
+  if (!note || (note.leftOut === 0 && !note.warning)) return null;
   return (
     <div
       role="status"
       className="border-surface-700 text-surface-300 flex shrink-0 items-start gap-2 border-t px-3 py-2 text-[11px] leading-4"
     >
       <span className="min-w-0 flex-1">
-        Saved “{note.label}”. {plural(note.leftOut, "entity had", "entities had")} no value to
-        change and {note.leftOut === 1 ? "was" : "were"} left out.
+        Saved “{note.label}”.
+        {note.leftOut > 0 &&
+          ` ${plural(note.leftOut, "entity had", "entities had")} no value to change and ${note.leftOut === 1 ? "was" : "were"} left out.`}
+        {note.warning && ` ${note.warning}`}
       </span>
       <button
         type="button"
@@ -473,7 +490,13 @@ function DraftRows({
       <div
         data-tour={isShown ? "shown-draft" : undefined}
         onClick={() => showDraft(draft.id)}
-        title={[draft.description, "A draft, kept in this browser", !isShown && "Click to show it"]
+        title={[
+          draft.description,
+          draft.amend
+            ? `More changes for ${draft.parent}, kept in this browser until saved`
+            : "A draft, kept in this browser",
+          !isShown && "Click to show it",
+        ]
           .filter(Boolean)
           .join("\n")}
         className={`group flex h-[26px] cursor-pointer items-center gap-1.5 pr-2 pl-5 text-[12px] ${isShown ? "bg-accent-600/25 text-surface-50" : "text-surface-200 hover:bg-surface-700/60"}`}
@@ -499,13 +522,23 @@ function DraftRows({
           {saving ? "Saving…" : plural(count, "change", "changes")}
         </span>
         <span className="ml-auto hidden shrink-0 items-center gap-0.5 group-focus-within:flex group-hover:flex">
-          {action("Add a change", LuPlus, () => openChangeDialog({ draftId: draft.id }))}
-          {action("Add an entity", LuPackagePlus)}
-          {action("Rename or describe", LuPencil, () =>
-            openScenarioDialog({ mode: "edit", draftId: draft.id }),
-          )}
           {action(
-            saving ? "Saving to the project…" : "Save to the project",
+            "Add a change",
+            LuPlus,
+            saving ? undefined : () => openChangeDialog({ draftId: draft.id }),
+            "saving",
+          )}
+          {action("Add an entity", LuPackagePlus)}
+          {!draft.amend &&
+            action("Rename or describe", LuPencil, () =>
+              openScenarioDialog({ mode: "edit", draftId: draft.id }),
+            )}
+          {action(
+            saving
+              ? "Saving to the project…"
+              : draft.amend
+                ? "Save to the scenario"
+                : "Save to the project",
             LuSave,
             unsavable || saving || period === null || count === 0
               ? undefined
@@ -682,16 +715,18 @@ function DraftChangeRow({
     );
   }
 
+  const saving = useProjectStore((s) => s.draftSaves[draft.id]?.saving === true);
   const action = (label: string, Icon: typeof LuX, onClick: () => void) => (
     <button
       type="button"
       aria-label={label}
-      title={label}
+      title={saving ? `${label} (saving)` : label}
+      disabled={saving}
       onClick={(event) => {
         event.stopPropagation();
         onClick();
       }}
-      className="text-surface-500 hover:bg-surface-600 hover:text-surface-50 focus-visible:text-surface-50 shrink-0 rounded p-0.5 outline-none"
+      className="text-surface-500 hover:bg-surface-600 hover:text-surface-50 focus-visible:text-surface-50 shrink-0 rounded p-0.5 outline-none disabled:cursor-not-allowed disabled:opacity-40"
     >
       <Icon size={11} />
     </button>

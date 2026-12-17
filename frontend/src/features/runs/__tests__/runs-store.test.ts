@@ -421,7 +421,7 @@ describe("planDraft", () => {
     });
   });
 
-  it("drops the last plan when the answer has issues, and keeps the issues about the draft", async () => {
+  it("keeps the last flow but clears stale settings and selections when the inputs are invalid", async () => {
     const draft = newDraft();
     const resolved = { dispatch: { optimize_config: { solver_name: "highs" } } };
     vi.mocked(playbooksApi.validatePlaybookConfig).mockResolvedValue({
@@ -432,6 +432,7 @@ describe("planDraft", () => {
     expect(useRunsStore.getState().resolvedSettings[draft.id]).toEqual(resolved);
 
     const ofInput = { ...noPlanIssue, kind: "inputs", input_path: ["expansion_mode"] };
+    useRunsStore.getState().setDraftInputs(draft.id, { expansion_mode: "invalid" });
     const ofStep = { ...noPlanIssue, kind: "dims", step_path: ["expansion_myopic"] };
     const ofDefaults = { ...noPlanIssue, kind: "config", step_path: ["cluster"] };
     vi.mocked(playbooksApi.validatePlaybookConfig).mockResolvedValue({
@@ -444,13 +445,35 @@ describe("planDraft", () => {
     await useRunsStore.getState().planDraft(draft.id);
 
     const state = useRunsStore.getState();
-    expect(state.draftSkippedSteps[draft.id], "no step is known to be skipped").toEqual([]);
+    expect(state.draftSkippedSteps[draft.id]).toEqual(["expansion_myopic"]);
     expect(state.draftSelections[draft.id]).toBeNull();
     expect(state.resolvedSettings[draft.id], "no setting is known to be resolved").toEqual({});
     expect(
       state.draftPlanIssues[draft.id],
       "a config issue is about the settings the check leaves out",
     ).toEqual([ofInput, ofStep]);
+  });
+
+  it("keeps skipped steps separate for drafts without a plan and plans with no skips", async () => {
+    const draft = newDraft();
+    const other = newDraft();
+    const { planDraft, setDraftInputs } = useRunsStore.getState();
+    vi.mocked(playbooksApi.validatePlaybookConfig)
+      .mockResolvedValueOnce(validPlan)
+      .mockResolvedValueOnce({
+        valid: false,
+        skipped_steps: null,
+        issues: [noPlanIssue],
+        resolved_settings: null,
+        resolved_select: null,
+      })
+      .mockResolvedValueOnce({ ...validPlan, skipped_steps: [] });
+    await planDraft(other.id);
+    await planDraft(draft.id);
+    expect(useRunsStore.getState().draftSkippedSteps).toEqual({ [other.id]: ["expansion_myopic"] });
+    setDraftInputs(other.id, { expansion_mode: "perfect" });
+    await planDraft(other.id);
+    expect(useRunsStore.getState().draftSkippedSteps[other.id]).toEqual([]);
   });
 
   it("clears the issues once the inputs give a plan", async () => {

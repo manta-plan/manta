@@ -20,11 +20,14 @@ from playbook_library.perfect_capacity_expansion import PerfectCapacityExpansion
 from playbook_library.pypsa_configs import Aggregation
 from playbook_library.pypsa_helpers import to_network, write_network
 from playbook_library.pypsa_load_shedding import (
+    MARGINAL_COST_SHED,
+    MARGINAL_COST_SHED_SPEC,
     P_SHED,
     P_SHED_SPEC,
     bus_demand,
     shed_load,
     split_shed,
+    with_load_shed,
 )
 from playbook_library.pypsa_spatial_aggregation import SpatialMaps, aggregate_network
 from playbook_library.pypsa_time_aggregation import series_frame, snapshot_frame
@@ -242,6 +245,54 @@ def test_dispatch_writes_load_shed_only_at_buses_with_a_load(short_zoned, aggreg
     rows = series_frame(block.run(short_zoned).record, P_SHED)
 
     assert rows.groupby("bus").size().to_dict() == {"a": 6, "b": 6, "d": 6}
+
+
+def _dispatch_at(marginal_cost: float, *, on: bool = True, **config) -> RollingHorizonDispatch:
+    """Return a dispatch that sheds load at `marginal_cost` per MWh, if load shedding is `on`."""
+    preparation = {"add_load_shedding": on, "load_shedding": {"marginal_cost": marginal_cost}}
+    return RollingHorizonDispatch({**WINDOW, "preparation": preparation, **config})
+
+
+@pytest.mark.parametrize("aggregation", [{}, {"bus": "zone"}])
+def test_dispatch_writes_the_shedding_cost_at_buses_with_a_load(short_zoned, aggregation):
+    window = {"optimize_config": {"horizon_hours": 3, "overlap_hours": 0}}
+    written = _dispatch_at(5000.0, aggregation=aggregation, **window).run(short_zoned)
+    again = write_network(to_network(written), written, results_only=True)
+
+    for record in (written.record, again.record):
+        assert record.schema.attributes[MARGINAL_COST_SHED] == MARGINAL_COST_SHED_SPEC
+        rows = series_frame(record, MARGINAL_COST_SHED)
+        assert rows["period"].isna().all(), "the cost holds without investment periods"
+        assert dict(zip(rows["bus"], rows["value"], strict=True)) == dict.fromkeys("abd", 5000.0)
+
+
+def test_a_dispatch_with_shedding_switched_off_keeps_the_stored_cost(multi_period):
+    expanded = PerfectCapacityExpansion({}).run(multi_period)
+    priced = run_block(_dispatch_at(5000.0), expanded, {"period": 2050})
+
+    result = run_block(_dispatch_at(42.0, on=False), priced, {"period": 2050})
+
+    assert set(series_frame(result.record, MARGINAL_COST_SHED)["value"]) == {5000.0}
+
+
+@pytest.mark.parametrize("shared", [False, True])
+def test_a_dispatch_sets_the_shedding_cost_of_its_own_periods_only(multi_period, shared):
+    base = PerfectCapacityExpansion({}).run(multi_period)
+    if shared:
+        bus = to_network(base).loads["bus"].iloc[0]
+        row = pd.DataFrame({"period": [None], "bus": [bus], "value": [5000.0]})
+        added = {MARGINAL_COST_SHED: base.store.workspace.con.from_df(row)}
+        base = base.store.commit(with_load_shed(base.record, added), parent=base)
+    else:
+        base = run_block(_dispatch_at(5000.0), base, {"period": 2040})
+
+    result = run_block(_dispatch_at(1e5), base, {"period": 2050})
+
+    rows = series_frame(result.record, MARGINAL_COST_SHED)
+    assert not rows.duplicated(["period", "bus"]).any(), "shed load is charged once"
+    kept = {2030: 5000.0, 2040: 5000.0} if shared else {2040: 5000.0}
+    assert rows.groupby("period")["value"].first().to_dict() == {**kept, 2050: 1e5}
+    assert MARGINAL_COST_SHED not in to_network(result).buses, "networks are built without it"
 
 
 @pytest.mark.parametrize("aggregation", [{}, {"bus": "zone"}])

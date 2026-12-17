@@ -470,7 +470,11 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
                   size={16}
                   aria-hidden="true"
                 />
-                Not started yet — review the Planned Flow, then Start.
+                {draftPlanIssues?.length
+                  ? draftSkippedStepIds === undefined
+                    ? "The flow shows all steps until the inputs are valid."
+                    : "The flow shows the last valid plan. Fix the input errors to update it."
+                  : "Not started yet — review the Planned Flow, then Start."}
               </div>
             ) : selected.kind === "run" ? (
               <div
@@ -548,10 +552,6 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
                     ) : null}
                     {inputIssues.other.length === 0 ? null : (
                       <div className="mt-3 grid gap-1 text-[12px] text-red-300" role="alert">
-                        <p>
-                          Manta cannot tell which steps run with these inputs, so the flow shows
-                          all:
-                        </p>
                         <IssueList issues={inputIssues.other} />
                       </div>
                     )}

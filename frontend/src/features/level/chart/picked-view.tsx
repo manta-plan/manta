@@ -4,11 +4,10 @@
 
 import { useMemo, useState, type ReactNode } from "react";
 import { LuChartLine, LuDownload, LuTable, LuX } from "react-icons/lu";
-import { useShownData } from "../../project/lib/record-data";
 import { useProjectStore } from "../../project/store/project-store";
 import { useLevelPage } from "../level-page-context";
-import { scopeKey } from "../level-sql";
 import { useLevelStore } from "../level-store";
+import { useLevelData } from "../use-level-data";
 import { pickInfos, type PickInfo } from "./attributes";
 import { loadAxis, loadPicked } from "./chart-sql";
 import { ChartEmpty, ChartLoading, IconButton } from "./controls";
@@ -40,14 +39,15 @@ export function PickedView({
   // Results aren't in a scenario's registration: in Build only inputs are read.
   const readable = useMemo(() => infos.filter((info) => inspect || !info.result), [infos, inspect]);
 
-  const data = useShownData(
+  const data = useLevelData(
     "level-chart-picked",
-    scope ? [scopeKey(scope), JSON.stringify(readable.map((info) => info.query))] : null,
-    async (handle) => {
+    scope,
+    [JSON.stringify(readable.map((info) => info.query))],
+    async (context) => {
       const [axis, values] = await Promise.all([
-        loadAxis({ handle, scope: scope! }),
+        loadAxis(context),
         loadPicked(
-          { handle, scope: scope! },
+          context,
           readable.map((info) => info.query),
         ),
       ]);
