@@ -290,7 +290,6 @@ def test_login_does_not_recreate_existing_user(mock_db_class, mock_kc_client) ->
 
     # Then
     mock_db.add.assert_not_called()
-    mock_db.commit.assert_not_called()
     example_data.create_project.assert_not_called()
 
 
@@ -389,7 +388,7 @@ def test_refresh_updates_username_renamed_in_the_idp(mock_db_class, mock_kc_clie
     mock_db.add.assert_not_called()
 
 
-def test_refresh_leaves_an_unchanged_user_alone(mock_db_class, mock_kc_client) -> None:
+def test_refresh_keeps_the_username_of_an_unchanged_user(mock_db_class, mock_kc_client) -> None:
     # Given
     existing_user = User(username="alice", idp_subject="abc-123", idp_source=ISSUER)
     mock_db = mock_db_class(query_results={User: existing_user})
@@ -399,7 +398,7 @@ def test_refresh_leaves_an_unchanged_user_alone(mock_db_class, mock_kc_client) -
     service.refresh("old-refresh")
 
     # Then
-    mock_db.commit.assert_not_called()
+    assert existing_user.username == "alice"
     mock_db.add.assert_not_called()
 
 
@@ -618,3 +617,53 @@ def test_login_as_guest_counts_a_guest_login(mock_db, mock_kc_client, caplog) ->
 
     # Then
     assert _usage_lines(caplog) == ["usage event=login kind=guest"], "no guest name in the line"
+
+
+def test_login_stores_when_the_user_signed_in(mock_db_class, mock_kc_client) -> None:
+    # Given
+    existing_user = User(username="alice", idp_subject="abc-123", idp_source=ISSUER)
+    mock_db = mock_db_class(query_results={User: existing_user})
+
+    # When
+    _login_service(mock_db, mock_kc_client).login("alice", "pw")
+
+    # Then
+    assert existing_user.last_login_at is not None, "a login sets last_login_at"
+    assert existing_user.last_seen_at == existing_user.last_login_at, "a login counts as seen"
+    mock_db.commit.assert_called()
+
+
+def test_login_as_guest_stores_when_the_guest_signed_in(mock_db, mock_kc_client) -> None:
+    # When
+    _guest_service(mock_db, mock_kc_client).login_as_guest()
+
+    # Then
+    (user,) = [call.args[0] for call in mock_db.add.call_args_list]
+    assert user.last_login_at is not None, "a guest login sets last_login_at"
+    assert user.last_seen_at == user.last_login_at, "a guest login counts as seen"
+
+
+def test_refresh_stores_that_the_user_was_seen_but_not_a_login(
+    mock_db_class, mock_kc_client
+) -> None:
+    # Given
+    existing_user = User(username="alice", idp_subject="abc-123", idp_source=ISSUER)
+    mock_db = mock_db_class(query_results={User: existing_user})
+    mock_kc_client.refresh_token.return_value = mock_kc_client.token.return_value = {
+        "access_token": "new-access",
+        "expires_in": 300,
+        "refresh_token": "new-refresh",
+        "refresh_expires_in": 1800,
+    }
+    mock_kc_client.decode_token.return_value = {
+        "sub": "abc-123",
+        "iss": ISSUER,
+        "preferred_username": "alice",
+    }
+
+    # When
+    AuthService(db=mock_db, kc_client=mock_kc_client).refresh("old-refresh")
+
+    # Then
+    assert existing_user.last_seen_at is not None, "a refresh sets last_seen_at"
+    assert existing_user.last_login_at is None, "a refresh is not a login"

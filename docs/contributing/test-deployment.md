@@ -399,7 +399,6 @@ The table below lists the events.
 | `login_page_view` | each load of the login page, which only a signed-out visitor sees    |                                       |
 | `login`           | each successful login                                                | `kind`: `user` or `guest`             |
 | `login_failed`    | each login that Keycloak refused for a wrong username or password    |                                       |
-| `project_created` | each project that a user creates                                     |                                       |
 | `run_created`     | each run that starts                                                 | `playbook`: the ID of the playbook    |
 | `chat_message`    | each message to the AI chat that the backend accepts                 |                                       |
 | `feedback`        | each feedback message that is stored                                 | `category`: the category the user set |
@@ -414,6 +413,22 @@ journalctl CONTAINER_NAME=manta-backend-1 --since "2026-12-16 16:00" -o cat | gr
 ```
 
 In Logs Explorer, the query `jsonPayload.MESSAGE:"usage event="` finds the same lines.
+
+The number of users is counted from the database and not from the log.
+The `users` table has the time of each user's last sign-in (`last_login_at`), and the time they last signed in or their open session last got new tokens (`last_seen_at`).
+On the VM, this command counts the users who signed in and the users who were active since a given time, guests apart from the others:
+
+```bash
+docker exec manta-postgres-1 psql -U dev -d manta -c "
+SELECT username LIKE 'guest-%' AS guest,
+       count(*) FILTER (WHERE last_login_at >= t) AS signed_in,
+       count(*) FILTER (WHERE last_seen_at >= t) AS active
+FROM users, (SELECT timestamptz '2026-12-16 16:00+01' AS t) since
+GROUP BY 1;"
+```
+
+Each user has one row with their latest times, so the count for a period that has ended cannot be read later: note it down when the period ends.
+The app asks for new tokens when a request finds its access token about to expire, so `last_seen_at` is at most one access token lifetime, an hour in our realm, behind the user's last request.
 
 A new event is one call of `record_usage` in `backend/src/manta/usage.py`, and a row in the table above.
 Its fields must stay free of anything that identifies a user, because the privacy notice (`frontend/src/features/legal/privacy-policy.md`) says that these counts do not.

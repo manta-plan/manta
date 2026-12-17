@@ -2,8 +2,10 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-from sqlalchemy import UniqueConstraint
-from sqlalchemy.orm import Mapped
+from datetime import datetime
+
+from sqlalchemy import DateTime, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column
 
 from manta.entities.base import Base
 
@@ -22,3 +24,11 @@ class User(Base):
     idp_subject: Mapped[str]
     # the openid connect source that authenticates to this user
     idp_source: Mapped[str]
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    """When the user last signed in, as a guest or with a password. None for a user who
+    never did, such as the admin that owns the example project."""
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    """When the user last signed in or their session last got new tokens, which the app
+    asks for when a request finds its access token about to expire. So it is at most one
+    access token lifetime behind the user's last request, and it counts the users who
+    were active since a given time, including those whose session was open all along."""

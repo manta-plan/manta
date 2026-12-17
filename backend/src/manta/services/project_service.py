@@ -18,7 +18,6 @@ from manta.services.results.project_result import ListProjectsResult, ProjectRes
 from manta.services.run_service import RunService
 from manta.services.s3_file_storage_service import S3FileStorageService
 from manta.services.user_service import UserService
-from manta.usage import record_usage
 
 logger = logging.getLogger(__name__)
 
@@ -57,7 +56,6 @@ class ProjectService:
         self.db.commit()
 
         logger.info("Created project %r (uuid=%s)", project.name, project.uuid)
-        record_usage("project_created")
 
         return _to_result(project)
 

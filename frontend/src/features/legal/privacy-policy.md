@@ -17,6 +17,7 @@ We collect and process:
 
 - Your projects and models, including results and your notes and analysis;
 - Your username and account information including your email address if you have shared it with us;
+- The time of your last sign-in and of your last use of Manta;
 - Your feedback that you provide to us through the “Feedback” button;
 - Your IP address, browser information, and your specific request when specific features including the maps and AI features, are received and processed by our technical partners;
 - Your questions to the AI chat, the earlier messages of the conversation, and information about your own runs that the chat looks up;
@@ -34,7 +35,7 @@ We use your contact details to provide account access, administer the service an
 
 We process your feedback and technical information to investigate and address problems, respond to your questions, and to improve the service. The legal basis is Article 6(1)(f) GDPR, our legitimate interests are maintaining a secure, reliable and functional service.
 
-We count how often Manta and its features are used, such as visits to the sign-in page, sign-ins, runs and AI chat messages, to understand and improve the service. These counts do not identify individual users. The legal basis is Article 6(1)(f) GDPR, our legitimate interest in understanding how the service is used.
+We count how often Manta and its features are used, such as visits to the sign-in page, sign-ins, runs and AI chat messages, and how many accounts were recently active, to understand and improve the service. These counts do not identify individual users. The legal basis is Article 6(1)(f) GDPR, our legitimate interest in understanding how the service is used.
 
 We process your forum account, posts and messages to run the Manta community forum, where you can discuss Manta in public with our team and other users. The legal basis is Article 6(1)(b) GDPR. We use your IP address in the forum to protect it against spam and misuse, based on our legitimate interests (Article 6(1)(f) GDPR).
 

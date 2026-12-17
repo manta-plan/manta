@@ -9,6 +9,7 @@ import threading
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import Depends
@@ -194,6 +195,7 @@ class AuthService:
             claims.get("preferred_username", username), claims["sub"], claims["iss"]
         )
         self._sync_user_data_with_idp(user, claims)
+        self._mark_seen(user, signed_in=True)
         record_usage("login", kind="user")
         return LoginResult(
             access_token=token["access_token"],
@@ -214,6 +216,7 @@ class AuthService:
             user = _find_user_by_credentials(self.db, claims["sub"], claims["iss"])
             if user is not None:
                 self._sync_user_data_with_idp(user, claims)
+                self._mark_seen(user, signed_in=False)
         except SQLAlchemyError:
             # Keycloak has already issued the new tokens, and may have revoked the
             # old refresh token, so they must reach the caller: losing them would
@@ -269,7 +272,8 @@ class AuthService:
             with _translate_keycloak_errors():
                 token = self.kc_client.token(username, password)
                 idp_source = well_known(self.kc_client)["issuer"]
-            self._create_user(username, idp_subject, idp_source)
+            user = self._create_user(username, idp_subject, idp_source)
+            self._mark_seen(user, signed_in=True)
         except Exception:
             # Don't leave behind a Keycloak account nobody can use.
             self._delete_keycloak_user(idp_subject)
@@ -292,14 +296,21 @@ class AuthService:
         return user
 
     def _sync_user_data_with_idp(self, user: User, claims: dict[str, Any]) -> None:
-        changed = False
+        """Copies the claims the user caches onto `user`. `_mark_seen`, which every caller
+        runs next, commits them."""
         for field, claim in _SYNCED_CLAIMS.items():
             value = claims.get(claim)
             if value is not None and getattr(user, field) != value:
                 setattr(user, field, value)
-                changed = True
-        if changed:
-            self.db.commit()
+
+    def _mark_seen(self, user: User, *, signed_in: bool) -> None:
+        """Stores that `user` is using the app now, and that they signed in now when
+        `signed_in`. The two times are what the active users are counted from."""
+        now = datetime.now(UTC)
+        user.last_seen_at = now
+        if signed_in:
+            user.last_login_at = now
+        self.db.commit()
 
     def _create_user(self, username: str, idp_subject: str, idp_source: str) -> User:
         user = self._add_user(username, idp_subject, idp_source)
