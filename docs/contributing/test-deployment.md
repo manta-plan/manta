@@ -396,14 +396,15 @@ The table below lists the events.
 
 | Event             | Counts                                                               | Field                                 |
 | ----------------- | -------------------------------------------------------------------- | ------------------------------------- |
-| `login_page_view` | each load of the login page, which only a signed-out visitor sees    |                                       |
+| `login_page_view` | each time the login page, which only a signed-out visitor sees, asks the backend for its configuration |                                       |
 | `login`           | each successful login                                                | `kind`: `user` or `guest`             |
 | `login_failed`    | each login that Keycloak refused for a wrong username or password    |                                       |
 | `run_created`     | each run that starts                                                 | `playbook`: the ID of the playbook    |
 | `chat_message`    | each message to the AI chat that the backend accepts                 |                                       |
 | `feedback`        | each feedback message that is stored                                 | `category`: the category the user set |
 
-`login_page_view` counts page loads, not people: a reload counts again, and so does a bot that loads the page.
+The login page asks for its configuration when it loads, and again when the browser comes back online while the page is open.
+So `login_page_view` counts requests, not people: a reload counts again, and so does a bot that loads the page.
 A user whose session is still open does not load the login page, so their visit is not counted there.
 
 On the VM, this command counts each event since a given time, in the time zone of the VM:

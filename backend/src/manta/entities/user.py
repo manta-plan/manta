@@ -24,6 +24,8 @@ class User(Base):
     idp_subject: Mapped[str]
     # the openid connect source that authenticates to this user
     idp_source: Mapped[str]
+    # TODO: consider moving the two activity times to the IdP, which should be the source
+    # of truth for authentication data, and keeping only a cached copy here if needed.
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     """When the user last signed in, as a guest or with a password. None for a user who
     never did, such as the admin that owns the example project."""

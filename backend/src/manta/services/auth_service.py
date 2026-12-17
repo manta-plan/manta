@@ -194,8 +194,7 @@ class AuthService:
         user = self._find_or_create_user(
             claims.get("preferred_username", username), claims["sub"], claims["iss"]
         )
-        self._sync_user_data_with_idp(user, claims)
-        self._mark_seen(user, signed_in=True)
+        self._sync_with_idp_and_mark_seen(user, claims, signed_in=True)
         record_usage("login", kind="user")
         return LoginResult(
             access_token=token["access_token"],
@@ -215,8 +214,7 @@ class AuthService:
         try:
             user = _find_user_by_credentials(self.db, claims["sub"], claims["iss"])
             if user is not None:
-                self._sync_user_data_with_idp(user, claims)
-                self._mark_seen(user, signed_in=False)
+                self._sync_with_idp_and_mark_seen(user, claims, signed_in=False)
         except SQLAlchemyError:
             # Keycloak has already issued the new tokens, and may have revoked the
             # old refresh token, so they must reach the caller: losing them would
@@ -295,13 +293,17 @@ class AuthService:
             user = self._create_user(username, idp_subject, idp_source)
         return user
 
-    def _sync_user_data_with_idp(self, user: User, claims: dict[str, Any]) -> None:
-        """Copies the claims the user caches onto `user`. `_mark_seen`, which every caller
-        runs next, commits them."""
+    def _sync_with_idp_and_mark_seen(
+        self, user: User, claims: dict[str, Any], *, signed_in: bool
+    ) -> None:
+        """Copies the claims the user caches onto `user` and stores them together with
+        the times `_mark_seen` sets. The copy has no method of its own, so that no caller
+        can make it without the commit that saves it."""
         for field, claim in _SYNCED_CLAIMS.items():
             value = claims.get(claim)
             if value is not None and getattr(user, field) != value:
                 setattr(user, field, value)
+        self._mark_seen(user, signed_in=signed_in)
 
     def _mark_seen(self, user: User, *, signed_in: bool) -> None:
         """Stores that `user` is using the app now, and that they signed in now when
