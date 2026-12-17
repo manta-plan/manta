@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
+import { DEFAULT_CARRIER_ROLES } from "../../analyse/lib/carrier-roles";
 import { RecordHandle } from "../../project/lib/record-server/handle";
 import {
   activeInSql,
@@ -147,7 +148,7 @@ describe("level SQL", () => {
 
   it("qualifies every relation with the handle's prefix", () => {
     const scope = { level: ALL_ENTITIES, period: "2030", timeWindow: null };
-    const sql = levelCtes({ handle, scope });
+    const sql = levelCtes({ handle, scope, roles: DEFAULT_CARRIER_ROLES });
     expect(sql).toContain(`${handle.prefix}.properties.entity`);
     expect(sql).toContain(`${handle.prefix}.attribute_summary`);
     expect(sql).toContain(`${handle.prefix}."pypsa-eur".branches`);
@@ -203,6 +204,10 @@ describe("level SQL", () => {
       expect(builtInSql(periods, selected)).toBe("true");
     },
   );
+
+  it("matches every entity active in a record without periods", () => {
+    expect(activeInSql([NO_PERIOD], [NO_PERIOD])).toBe("true");
+  });
 
   it.each(["built", "active"] as const)(
     "matches what is active in the one period of a record with one, for %s",

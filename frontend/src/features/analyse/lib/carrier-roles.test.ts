@@ -131,7 +131,7 @@ describe("built-in queries with carrier markers", () => {
   it.each(marked.map((query) => [query.name]))(
     "%s compiles with the project's carriers",
     (name) => {
-      const sql = compileQuerySql(`SELECT * FROM ${name}`, "rec", undefined, true, {
+      const sql = compileQuerySql(`SELECT * FROM ${name}`, "rec", new Set(), true, {
         variable: ["wind"],
         shedding: "VOLL",
       });

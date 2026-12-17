@@ -52,7 +52,10 @@ It assumes you have a Manta account and have prepared the scenario you want to r
 
 ## Follow a run
 
-The **Recent runs** table lists each run with its scenario and its number among that scenario's runs, such as **Base case #2**, its status, the time you created it, and its duration.
+The **Recent runs** table lists each run by the name of its playbook, with its status, the time you created it, and its duration.
+Below the name, the table shows the short form of the run's unique ID, such as `1a2b3c4d`, and the run's scenario.
+Manta names the results of a run on the **Inspect** and **Analyse** tabs by the same scenario, time, playbook, and short ID, so you can match a result to its run.
+To copy the whole ID, select the copy button next to the short form.
 The duration counts from when the run started, not from when you created it or queued it.
 For a run that is still running, the duration is the time it has taken so far.
 The counters above the table show the project's **Total Runs** and how many runs **Succeeded**, are **In Progress**, or **Failed**.

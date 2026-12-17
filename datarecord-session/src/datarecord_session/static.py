@@ -63,27 +63,41 @@ def create_static_views(con: duckdb.DuckDBPyConnection, prefix: str, schema: Sch
     return names
 
 
+def _per_subject(prefix: str, schema: Schema, attribute: str, subject: str) -> str:
+    """`(subject, constant, is_series)` of an attribute. The owner map knows which subjects vary by
+    snapshot, so that the values of a series, most of a result's rows, are not read. A value that
+    differs only by period varies by snapshot too. The filter on the snapshot's `timestep` is
+    implied by the one on the snapshot, and reaches the Parquet scan."""
+    table = f"{prefix}.attributes.{quote(attribute)} a"
+    constants = f"SELECT a.{quote(subject)} AS subject, any_value(a.value) AS constant FROM {table}"
+    if "snapshot" not in schema.attributes[attribute].dims or subject == "snapshot":
+        return f"SELECT subject, constant, false AS is_series FROM ({constants} GROUP BY ALL)"
+    return (
+        "SELECT coalesce(k.subject, v.subject) AS subject, k.constant, "
+        "v.subject IS NOT NULL AS is_series "
+        f"FROM ({constants} WHERE a.{_without_snapshot(schema)} AND a.snapshot IS NULL "
+        "GROUP BY ALL) k "
+        f"FULL JOIN (SELECT DISTINCT {quote(subject)} AS subject FROM {prefix}.owner_map "
+        f"WHERE attribute = {literal(attribute)} AND varies.snapshot) v ON v.subject = k.subject"
+    )
+
+
 def _summary_select(prefix: str, schema: Schema, attribute: str) -> str:
     dims = schema.attributes[attribute].dims
     subject = next(dim for dim in SUBJECTS if dim in dims)
-    table = f"{prefix}.attributes.{quote(attribute)} a"
+    per_subject = _per_subject(prefix, schema, attribute, subject)
     if subject == "connection":
         entity = field_of(schema, "connection", "entity")
-        dim, label, bus = "entity", f"a.connection.{entity}", "c.bus"
-        table += f" JOIN {prefix}.properties.connection c ON c.connection = a.connection"
-    else:
-        dim, label, bus = subject, f"a.{quote(subject)}", "NULL"
-    series = "snapshot" in dims and subject != "snapshot"
-    constant = (
-        "any_value(a.value::VARCHAR) FILTER (WHERE a.snapshot IS NULL)"
-        if series
-        else "any_value(a.value::VARCHAR)"
-    )
-    rows = "count(*) FILTER (WHERE a.snapshot IS NOT NULL)" if series else "0::BIGINT"
+        return (
+            f"SELECT {literal(attribute)} AS attribute, 'entity' AS dim, "
+            f"s.subject.{entity}::VARCHAR AS label, c.bus::VARCHAR AS bus, "
+            "any_value(s.constant)::VARCHAR AS constant, bool_or(s.is_series) AS is_series "
+            f"FROM ({per_subject}) s "
+            f"JOIN {prefix}.properties.connection c ON c.connection = s.subject GROUP BY ALL"
+        )
     return (
-        f"SELECT {literal(attribute)} AS attribute, '{dim}' AS dim, {label}::VARCHAR AS label, "
-        f"{bus}::VARCHAR AS bus, {constant} AS constant, {rows} AS series_rows FROM {table} "
-        "GROUP BY ALL"
+        f"SELECT {literal(attribute)} AS attribute, '{subject}' AS dim, subject::VARCHAR AS label, "
+        f"NULL::VARCHAR AS bus, constant::VARCHAR AS constant, is_series FROM ({per_subject})"
     )
 
 
@@ -93,11 +107,11 @@ def create_summary(
     schema: Schema,
     progress: Callable[[int, int], None] | None = None,
 ) -> list[str]:
-    """`<prefix>.attribute_summary(attribute, dim, label, bus, constant, series_rows)` and
+    """`<prefix>.attribute_summary(attribute, dim, label, bus, constant, is_series)` and
     `<prefix>.ctype_attributes(ctype, attribute, entities)`.
 
     The summary has one row per attribute with stored rows and per subject (an entity, or a bus,
-    carrier and so on): its constant value, and how many rows vary by snapshot. A row without a
+    carrier and so on): its constant value, and whether it varies by snapshot. A row without a
     snapshot holds for every snapshot, so whether a value is constant or a series is a property
     of the rows. It is built once, as a table, since a registered revision does not change, and
     an entity page would otherwise scan every attribute. `bus` is set for an attribute over
@@ -116,7 +130,7 @@ def create_summary(
     ]
     empty = (
         "SELECT NULL::VARCHAR AS attribute, NULL::VARCHAR AS dim, NULL::VARCHAR AS label, "
-        "NULL::VARCHAR AS bus, NULL::VARCHAR AS constant, 0::BIGINT AS series_rows WHERE false"
+        "NULL::VARCHAR AS bus, NULL::VARCHAR AS constant, false AS is_series WHERE false"
     )
     total = len(selects)
     if progress is not None:

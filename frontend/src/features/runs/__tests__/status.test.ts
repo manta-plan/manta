@@ -42,9 +42,10 @@ describe("getRunStatusHint", () => {
     expect(getRunStatusHint("SCHEDULED")).toMatch(/free slot/);
   });
 
-  it("says a timed-out run took too long, without calling it cancelled", () => {
-    expect(getRunStatusHint("TIMED_OUT")).toMatch(/longer than allowed/);
-    expect(getRunStatusHint("TIMED_OUT"), "only the user cancels a run").not.toMatch(/cancel/i);
+  it("says a timed-out run took too long, so Manta cancelled it", () => {
+    expect(getRunStatusHint("TIMED_OUT")).toBe(
+      "The run took longer than allowed, so Manta cancelled it.",
+    );
   });
 
   it("says a cancelling run is cancelling and still counts toward the limit", () => {

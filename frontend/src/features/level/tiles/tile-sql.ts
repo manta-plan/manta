@@ -5,6 +5,7 @@
 import { injection } from "../../project/lib/record-server/power-sql";
 import type { Level } from "../level";
 import {
+  isPlant,
   levelConditions,
   levelCtes,
   spanCondition,
@@ -101,7 +102,7 @@ const RATED = `SELECT * REPLACE (
         abs(coalesce(sign, 1)) * capacity_opt AS capacity_opt
       ) FROM members`;
 
-/** The inputs query: counts, capacity by type and carrier, and the parts `parts` asks for. */
+/** The inputs query: counts, capacity by type and carrier, and the parts `parts` asks for. Capacity leaves out the shedding generators. */
 export function inputsSql(context: QueryContext, parts: InputParts): string {
   const summary = context.handle.name("manta.attribute_summary");
   const span = (column: string) =>
@@ -137,6 +138,7 @@ export function inputsSql(context: QueryContext, parts: InputParts): string {
         FROM rated m
         LEFT JOIN status s USING (entity)
         LEFT JOIN ${context.handle.name("properties.carrier")} c ON c.carrier = m.carrier
+        WHERE ${isPlant(context, "m")}
         GROUP BY m.ctype, m.carrier
       ) g) AS groups`,
   ];
@@ -224,7 +226,7 @@ export function inputsSql(context: QueryContext, parts: InputParts): string {
   if (parts.capacityFactor) {
     const pMaxPu = context.handle.name("attributes.p_max_pu");
     ctes.push(`
-      gens AS (SELECT entity, capacity FROM rated WHERE ctype = 'Generator'),
+      gens AS (SELECT entity, capacity FROM rated WHERE ctype = 'Generator' AND ${isPlant(context, "rated")}),
       pu_mean AS (
         SELECT entity, any_value(mean_pu) AS mean_pu FROM (
           SELECT a.entity, sum(a.value * w.w) / nullif(sum(w.w), 0) AS mean_pu
@@ -306,7 +308,8 @@ export function resultParts(level: Level): ResultParts | null {
 /**
  * The run result query: per type, the flow at each member's first bus summed
  * over the window's weighted hours (out, in and both ways), and the parts
- * `parts` asks for.
+ * `parts` asks for, all without the shedding generators, as
+ * the capacity they are divided by.
  */
 export function resultsSql(context: QueryContext, parts: ResultParts): string {
   const span = (column: string) =>
@@ -321,7 +324,7 @@ export function resultsSql(context: QueryContext, parts: ResultParts): string {
       JOIN ${context.handle.name("properties.connection")} c ON c.connection = a.connection
       JOIN members m ON m.entity = c.connection.entity AND m.bus = c.bus
       JOIN weights w ON w.snapshot = a.snapshot
-      WHERE m.ctype <> 'Load' AND ${span("a.snapshot")}
+      WHERE m.ctype <> 'Load' AND ${isPlant(context, "m")} AND ${span("a.snapshot")}
     )`,
   ];
   const columns = [
@@ -334,7 +337,7 @@ export function resultsSql(context: QueryContext, parts: ResultParts): string {
   if (parts.generators) {
     const pMaxPu = context.handle.name("attributes.p_max_pu");
     ctes.push(`
-      g AS (SELECT entity, bus, sign, sign * coalesce(capacity_opt, capacity) AS cap FROM members WHERE ctype = 'Generator'),
+      g AS (SELECT entity, bus, sign, sign * coalesce(capacity_opt, capacity) AS cap FROM members WHERE ctype = 'Generator' AND ${isPlant(context, "members")}),
       gp AS (
         SELECT a.connection.entity AS entity, a.snapshot, g.sign * a.value AS value FROM ${p} a JOIN g ON g.entity = a.connection.entity
         WHERE ${span("a.snapshot")}

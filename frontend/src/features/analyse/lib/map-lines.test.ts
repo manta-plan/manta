@@ -14,6 +14,7 @@ import {
   isConnectionResult,
   lineFeatures,
   locationPoints,
+  mapLayerStyle,
   scaleDomain,
   type Position,
 } from "./map-lines";
@@ -34,6 +35,22 @@ const points = new globalThis.Map<string, Position>([
   ["B", [10, 0]],
   ["C", [0, 10]],
 ]);
+
+describe("map legends", () => {
+  it.each([true, false])(
+    "distinguishes overlapping layers with the same metric (diverging %s)",
+    (diverging) => {
+      const areas = mapLayerStyle("Energy", diverging, "Locations");
+      const lines = mapLayerStyle("Energy", diverging, "Lines");
+      expect(areas.label).toBe("Locations · Energy");
+      expect(lines.label).toBe("Lines · Energy");
+      expect(lines.ramp.some((colour) => areas.ramp.includes(colour))).toBe(false);
+      const single = mapLayerStyle("Energy", diverging, null);
+      expect(single.label).toBe("Energy");
+      expect(single.ramp).toEqual(areas.ramp);
+    },
+  );
+});
 
 describe("connections", () => {
   it("reads an X axis and a series as the two ends", () => {

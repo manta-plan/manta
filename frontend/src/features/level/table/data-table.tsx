@@ -10,7 +10,7 @@ import { plural } from "../scenarios/change-wording";
 import type { OpenAttributeChange } from "../scenarios/use-attribute-change";
 import { useLevelStore } from "../level-store";
 import { ColumnMenu } from "./column-menu";
-import { ColumnPicker } from "./column-picker";
+import { ColumnPicker, ResultBadge } from "./column-picker";
 import { useHiddenColumns } from "./use-hidden-columns";
 import { columnSeries, filterAndSort, type TableColumn } from "./columns";
 import { TableBar } from "./table-bar";
@@ -69,8 +69,7 @@ export function DataTable<R>({
 }) {
   const filters = useLevelStore((s) => s.columnFilters);
   const sort = useLevelStore((s) => s.columnSort);
-  const { hidden, setHidden } = useHiddenColumns();
-  const headers = useMemo(() => columns.map((column) => column.header), [columns]);
+  const { hidden, setHidden } = useHiddenColumns(columns);
   const visible = useMemo(() => {
     const shown = columns.filter((column) => !hidden.has(column.header));
     return shown.length > 0 ? shown : columns;
@@ -98,7 +97,7 @@ export function DataTable<R>({
       <TableBar
         title={title}
         rowCountLabel={status === undefined ? rowCountLabel : undefined}
-        picker={<ColumnPicker headers={headers} hidden={hidden} onChange={setHidden} />}
+        picker={<ColumnPicker columns={columns} hidden={hidden} onChange={setHidden} />}
         filterCount={filterCount}
       />
       <div
@@ -272,6 +271,7 @@ function HeaderCell<R>({
     >
       <span className={`flex items-center gap-1 ${column.kind === "number" ? "justify-end" : ""}`}>
         <span className="truncate">{column.header}</span>
+        {column.source === "result" && <ResultBadge />}
         {column.headerHelp && <InfoTooltip name={column.header} text={column.headerHelp} />}
         {column.edit && onChange && (
           <ChangeColumn column={column} rows={filteredRows} onChange={onChange} />

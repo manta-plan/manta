@@ -30,7 +30,7 @@ from playbook_library.pypsa_helpers import (
     to_network,
     unscope_global_constraints,
 )
-from playbook_library.pypsa_load_shedding import shed_load
+from playbook_library.pypsa_load_shedding import price_shed_load, shed_load
 from playbook_library.pypsa_rolling_horizon import optimize_rolling_horizon
 from playbook_library.pypsa_time_aggregation import STATES
 
@@ -46,6 +46,13 @@ class DispatchPreparation(Preparation):
     )
     """Let each bus with a load shed it at this cost, as the result `p_shed`, in MW. None sheds
     no load."""
+
+    @property
+    def shedding_cost(self) -> float | None:
+        """The cost to shed load at. None where it is not set or `add_load_shedding` is off."""
+        if not self.add_load_shedding or self.load_shedding is None:
+            return None
+        return self.load_shedding.marginal_cost
 
 
 class RollingHorizonDispatchConfig(PyPSAOptimizeBlockConfig):
@@ -185,14 +192,9 @@ class RollingHorizonDispatch(PyPSABlock[RollingHorizonDispatchConfig]):
         return length
 
     def extra_functionality(self) -> Callable[[pypsa.Network, pd.Index], None] | None:
-        """Return the extra functionality that sheds load as `load_shedding` sets.
-
-        Returns None where it is not set or `add_load_shedding` is off.
-        """
-        preparation = self.config.preparation
-        if not preparation.add_load_shedding or preparation.load_shedding is None:
-            return None
-        return shed_load(preparation.load_shedding.marginal_cost)
+        """Return the extra functionality that sheds load, or None if the dispatch sheds none."""
+        cost = self.config.preparation.shedding_cost
+        return None if cost is None else shed_load(cost)
 
     def optimize(self, n: pypsa.Network) -> pypsa.Network:
         """Solve `n` one window at a time without the limits a window would split, and return it.
@@ -211,6 +213,8 @@ class RollingHorizonDispatch(PyPSABlock[RollingHorizonDispatchConfig]):
         n_new = to_network(base)
         self.fix_capacities(n_new, base, periods)
         unscope_global_constraints(n_new)
+        if (cost := self.config.preparation.shedding_cost) is not None:
+            price_shed_load(n_new, cost)
         if self.config.aggregation.snapshot is not None:
             self.refuse_restarting_storage(n_new)
         return solve_and_write(

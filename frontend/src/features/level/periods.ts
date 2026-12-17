@@ -33,6 +33,7 @@ export async function loadPeriods(
 ): Promise<PeriodOption[]> {
   const snapshots = handle.name("dimensions.snapshot");
   const [shape] = await handle.serverQuery<{ periods: boolean }>(hasPeriodsSql(snapshots));
+  if (shape && !shape.periods && mode === "unselected") return [];
   if (shape && !shape.periods)
     return handle.serverQuery<PeriodSpan>(`
       SELECT ${sqlString(NO_PERIOD)} AS period,
@@ -73,6 +74,7 @@ export function usePeriods(): {
   names: string[];
   period: string | null;
   span: PeriodSpan | null;
+  awaitingRun: boolean;
   isLoading: boolean;
   error: string | null;
 } {
@@ -96,6 +98,7 @@ export function usePeriods(): {
     names,
     period: shown,
     span,
+    awaitingRun: mode === "unselected" && handle !== null,
     isLoading: data.status === "loading",
     error: data.status === "error" ? data.error : null,
   };

@@ -5,6 +5,7 @@
 import type { Dashboard, DashboardTab } from "../data/dashboards";
 import { plural } from "../../level/tiles/format";
 import { resultLabel } from "../../project/lib/record-scenarios";
+import { formatRunStartedAt } from "../../runs/utils";
 import type { Run, RunRefs } from "./run-source";
 import type { ElementSetItem } from "./element-sets";
 
@@ -80,26 +81,37 @@ export function newerRun(runs: Run[], ref: string | null): Run | null {
 }
 
 /**
- * A run's name: "Base #14 (Long-term planning, run 1a2b3c4d)". When no Manta run wrote its result,
- * it is the result's label with the scenario's label in front.
+ * A run's name: "Base, Nov 27, 10:00 (Long-term planning, Rolling horizon dispatch, 1a2b3c4d)".
+ * When no Manta run wrote its result, it is the result's label with the scenario's label in front.
  */
 export function runName(run: Run): string {
   const short = mantaRunName(run);
-  return short === null ? resultLabel(run) : `${run.scenarioLabel} ${short}`;
+  return short === null ? resultLabel(run) : `${run.scenarioLabel}, ${short}`;
 }
 
 /**
- * A run's name within its scenario: "#14 (Long-term planning, run 1a2b3c4d)", or what its
- * result is called when no Manta run wrote it.
+ * A run's name within its scenario: when it was submitted, in the viewer's time zone, then its
+ * playbook, the block that wrote the result and the start of its uuid, as in "Nov 27, 10:00
+ * (Long-term planning, Rolling horizon dispatch, 1a2b3c4d)". It is what the result is called
+ * when no Manta run wrote it.
  */
 export function runShortName(run: Run): string {
   return mantaRunName(run) ?? run.label;
 }
 
-function mantaRunName({ number, shortId, playbookName }: Run): string | null {
-  if (number === null || shortId === null) return null;
-  const tag = `run ${shortId}`;
-  return `#${number} (${playbookName === null ? tag : `${playbookName}, ${tag}`})`;
+/** A result's name: its run's (`runName`), or its own label when the runs do not list it. */
+export function resultName(
+  runs: Run[],
+  result: { id: string; label: string; scenarioLabel: string },
+): string {
+  const run = runs.find((item) => item.id === result.id);
+  return run ? runName(run) : resultLabel(result);
+}
+
+function mantaRunName({ submittedAt, shortId, playbookName, block }: Run): string | null {
+  if (submittedAt === null || shortId === null) return null;
+  const detail = [playbookName, block, shortId].filter((part) => part !== null);
+  return `${formatRunStartedAt(submittedAt)} (${detail.join(", ")})`;
 }
 
 const DATE_FORMAT = new Intl.DateTimeFormat("en-GB", {
@@ -125,7 +137,7 @@ function scenarioLabelOf(runs: Run[], scenario: string): string {
 
 /**
  * A reference as the summary line reads it:
- * "Latest Base run, now Base #14 (Long-term planning, run 1a2b3c4d), finished 27 Nov 2026".
+ * "Latest Base run, now Base, Nov 27, 10:00 (Long-term planning, 1a2b3c4d), finished 27 Nov 2026".
  */
 export function describeRef(runs: Run[], ref: string | null): string {
   if (ref === null) return "nothing";

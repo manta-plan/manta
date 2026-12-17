@@ -11,19 +11,15 @@ const scenarios = [
 ];
 
 describe("runScenarioText", () => {
-  it("names the scenario of a run and its number", () => {
-    expect(runScenarioText(scenarios, { scenario: "high", number: 3 })).toBe("High cost #3");
-  });
-
-  it("names the scenario alone when the run has no number", () => {
-    expect(runScenarioText(scenarios, { scenario: "base", number: null })).toBe("Base case");
+  it("names the scenario of a run by its label", () => {
+    expect(runScenarioText(scenarios, { scenario: "high" })).toBe("High cost");
   });
 
   it("falls back to the scenario's name when the record does not list it", () => {
-    expect(runScenarioText(scenarios, { scenario: "gone", number: 1 })).toBe("gone #1");
+    expect(runScenarioText(scenarios, { scenario: "gone" })).toBe("gone");
   });
 
   it("names nothing for a run whose store has no such scenario", () => {
-    expect(runScenarioText(scenarios, { scenario: null, number: null })).toBeNull();
+    expect(runScenarioText(scenarios, { scenario: null })).toBeNull();
   });
 });
