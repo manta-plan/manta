@@ -388,6 +388,36 @@ The kernel reports a container it killed for running out of memory in the same j
 
 Anyone who may read logs in the project can read the output of every container, which includes the backend's and Keycloak's.
 
+### Count how the instance is used
+
+The backend writes one log line for each use of the app that we count, e.g. `usage event=login kind=guest`.
+A line contains the event and at most one field, but no username, user ID, IP address, or ID or name of a project or a run.
+The table below lists the events.
+
+| Event             | Counts                                                               | Field                                 |
+| ----------------- | -------------------------------------------------------------------- | ------------------------------------- |
+| `login_page_view` | each load of the login page, which only a signed-out visitor sees    |                                       |
+| `login`           | each successful login                                                | `kind`: `user` or `guest`             |
+| `login_failed`    | each login that Keycloak refused for a wrong username or password    |                                       |
+| `project_created` | each project that a user creates                                     |                                       |
+| `run_created`     | each run that starts                                                 | `playbook`: the ID of the playbook    |
+| `chat_message`    | each message to the AI chat that the backend accepts                 |                                       |
+| `feedback`        | each feedback message that is stored                                 | `category`: the category the user set |
+
+`login_page_view` counts page loads, not people: a reload counts again, and so does a bot that loads the page.
+A user whose session is still open does not load the login page, so their visit is not counted there.
+
+On the VM, this command counts each event since a given time, in the time zone of the VM:
+
+```bash
+journalctl CONTAINER_NAME=manta-backend-1 --since "2026-12-16 16:00" -o cat | grep -o 'usage event=.*' | sort | uniq -c
+```
+
+In Logs Explorer, the query `jsonPayload.MESSAGE:"usage event="` finds the same lines.
+
+A new event is one call of `record_usage` in `backend/src/manta/usage.py`, and a row in the table above.
+Its fields must stay free of anything that identifies a user, because the privacy notice (`frontend/src/features/legal/privacy-policy.md`) says that these counts do not.
+
 ### Add monitoring to an existing VM
 
 A VM created before the monitoring setup has no service account, so a deployment sets up no monitoring on it, and the workflow shows a warning.

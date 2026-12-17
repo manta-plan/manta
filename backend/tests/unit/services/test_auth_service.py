@@ -2,6 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+import logging
 from unittest.mock import MagicMock
 from uuid import uuid4
 
@@ -573,3 +574,47 @@ def test_login_as_guest_deletes_keycloak_user_when_login_fails(mock_db, mock_kc_
         service.login_as_guest()
     kc_admin.delete_user.assert_called_once_with("kc-guest-id")
     mock_db.add.assert_not_called()
+
+
+def _usage_lines(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [record.getMessage() for record in caplog.records if record.name == "manta.usage"]
+
+
+def test_login_counts_a_login_without_naming_the_user(mock_db, mock_kc_client, caplog) -> None:
+    # Given
+    service = _login_service(mock_db, mock_kc_client)
+
+    # When
+    with caplog.at_level(logging.INFO, logger="manta.usage"):
+        service.login("Alice", "pw")
+
+    # Then
+    assert _usage_lines(caplog) == ["usage event=login kind=user"], "no username in the line"
+
+
+def test_login_counts_a_failed_login(mock_db, mock_kc_client, caplog) -> None:
+    # Given - Keycloak's response to a wrong username or password
+    mock_kc_client.token.side_effect = KeycloakPostError(
+        error_message="invalid_grant",
+        response_code=400,
+        response_body=b'{"error":"invalid_grant","error_description":"Invalid user credentials"}',
+    )
+
+    # When
+    with caplog.at_level(logging.INFO, logger="manta.usage"), pytest.raises(AuthenticationError):
+        AuthService(db=mock_db, kc_client=mock_kc_client).login("manta-admin", "pw")
+
+    # Then
+    assert _usage_lines(caplog) == ["usage event=login_failed"], "no username in the line"
+
+
+def test_login_as_guest_counts_a_guest_login(mock_db, mock_kc_client, caplog) -> None:
+    # Given
+    service = _guest_service(mock_db, mock_kc_client)
+
+    # When
+    with caplog.at_level(logging.INFO, logger="manta.usage"):
+        service.login_as_guest()
+
+    # Then
+    assert _usage_lines(caplog) == ["usage event=login kind=guest"], "no guest name in the line"

@@ -35,6 +35,7 @@ from manta.services.errors import AuthenticationError, BackendError
 from manta.services.example_data_service import ExampleDataService
 from manta.services.results.authenticated_user_result import AuthenticatedUserResult
 from manta.services.results.login_result import LoginResult
+from manta.usage import record_usage
 
 logger = logging.getLogger(__name__)
 
@@ -181,14 +182,19 @@ class AuthService:
         self.kc_admin = kc_admin
 
     def login(self, username: str, password: str) -> LoginResult:
-        with _translate_keycloak_errors():
-            token = self.kc_client.token(username, password)
-            # Keycloak issued this token to us directly, so its claims need no validation.
-            claims = self.kc_client.decode_token(token["access_token"], validate=False)
+        try:
+            with _translate_keycloak_errors():
+                token = self.kc_client.token(username, password)
+                # Keycloak issued this token to us directly, so its claims need no validation.
+                claims = self.kc_client.decode_token(token["access_token"], validate=False)
+        except AuthenticationError:
+            record_usage("login_failed")
+            raise
         user = self._find_or_create_user(
             claims.get("preferred_username", username), claims["sub"], claims["iss"]
         )
         self._sync_user_data_with_idp(user, claims)
+        record_usage("login", kind="user")
         return LoginResult(
             access_token=token["access_token"],
             expires_in=token["expires_in"],
@@ -269,6 +275,7 @@ class AuthService:
             self._delete_keycloak_user(idp_subject)
             raise
 
+        record_usage("login", kind="guest")
         return LoginResult(
             access_token=token["access_token"],
             expires_in=token["expires_in"],

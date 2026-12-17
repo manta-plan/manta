@@ -16,6 +16,7 @@ from manta.routes.v1.requests.feedback_request import FeedbackRequest
 from manta.services.errors import BackendError
 from manta.services.results.authenticated_user_result import AuthenticatedUserResult
 from manta.services.results.feedback_result import SubmitFeedbackResult
+from manta.usage import record_usage
 
 logger = logging.getLogger(__name__)
 
@@ -79,6 +80,7 @@ class FeedbackService:
             raise BackendError(
                 status_code=status.HTTP_502_BAD_GATEWAY, detail="Could not store the feedback"
             )
+        record_usage("feedback", category=request.category.value)
         return SubmitFeedbackResult(screenshot_id=screenshot_id)
 
     def _check_screenshot(self, screenshot: str | None) -> UUID | None:
