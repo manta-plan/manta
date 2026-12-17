@@ -340,14 +340,14 @@ export function AiChatPanel({
               </p>
               {availability === "ready" && (
                 <p className="mt-1.5">
-                  If you have more questions or want to start a discussion,{" "}
+                  You can also ask questions or start a discussion,{" "}
                   <a
                     href={COMMUNITY_URL}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="text-accent-200 hover:text-surface-50 underline underline-offset-2"
                   >
-                    join our community
+                    on our Discourse community
                   </a>
                   .
                 </p>
