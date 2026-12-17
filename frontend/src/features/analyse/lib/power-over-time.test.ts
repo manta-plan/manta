@@ -266,13 +266,13 @@ describe("a thinned chart", () => {
     const every = await recordResultSource.runQuery(hourly, requestOf(query));
     const thinned = await recordResultSource.runQuery(hourly, {
       ...requestOf(query),
-      isThinned: true,
+      thinnedFor: "area",
     });
     const kept = thinned.xLabels.map((label) => every.xLabels.indexOf(label));
 
-    expect(every.xLabels.length).toBeGreaterThan(5 * THINNED_LABELS);
-    expect(kept.length).toBeGreaterThanOrEqual(THINNED_LABELS);
-    expect(kept.length).toBeLessThanOrEqual(THINNED_LABELS + 4);
+    expect(every.xLabels.length).toBeGreaterThan(5 * THINNED_LABELS.area);
+    expect(kept.length).toBeGreaterThanOrEqual(THINNED_LABELS.area);
+    expect(kept.length).toBeLessThanOrEqual(THINNED_LABELS.area + 6);
     expect(kept, "in time order").toEqual([...kept].sort((a, b) => a - b));
     expect(
       Math.max(...kept.slice(1).map((hour, index) => hour - kept[index])),
@@ -287,6 +287,27 @@ describe("a thinned chart", () => {
     const ends = [height, supply, demand].map((values) => values.indexOf(Math.max(...values)));
     for (const hour of [...ends, height.indexOf(Math.min(...height))])
       expect(kept, `hour ${hour} has the highest or lowest value`).toContain(hour);
+  });
+
+  it("keeps the same hours for all of its lines, with the ends of each", async () => {
+    const query = power(OVER_TIME);
+    const every = await recordResultSource.runQuery(hourly, requestOf(query));
+    const thinned = await recordResultSource.runQuery(hourly, {
+      ...requestOf(query),
+      thinnedFor: "line",
+    });
+    const kept = thinned.xLabels.map((label) => every.xLabels.indexOf(label));
+
+    expect(kept.length).toBeGreaterThanOrEqual(THINNED_LABELS.line);
+    expect(kept.length).toBeLessThanOrEqual(THINNED_LABELS.line + 2 * every.series.length);
+    expect(thinned.series, "the true values of every line at the same hours").toEqual(
+      every.series.map(({ name, values }) => ({ name, values: kept.map((hour) => values[hour]) })),
+    );
+    for (const [index, { name, values }] of every.series.entries())
+      for (const end of [Math.max, Math.min]) {
+        const held = (line: (number | null)[]) => end(...line.filter((value) => value !== null));
+        expect(held(thinned.series[index].values), name).toBe(held(values));
+      }
   });
 
   it.each<[string, Partial<CustomQuery>, boolean]>([

@@ -164,26 +164,26 @@ function followedFilters(request: QueryRequest): Partial<InspectFilters> {
  * The answer to one query of one result, under the page's filters. Pass null
  * for either to skip it, e.g. when nothing is being compared. The previous
  * answer stays on screen while a changed query loads. An element that is not
- * near the screen yet (see element-visibility.ts) waits, and shows as loading. `isThinned` asks for
+ * near the screen yet (see element-visibility.ts) waits, and shows as loading. `thinnedFor` asks for
  * fewer hours (see QueryRequest).
  */
 export function useResultQuery(
   query: CustomQuery | null,
   resultId: string | null,
-  isThinned = false,
+  thinnedFor?: QueryRequest["thinnedFor"],
 ): QueryState {
   const { filters } = useInspectFilters();
   const result = useCatalogueResult(resultId);
   const roles = useCarrierRoles(useProjectStore((s) => s.record?.handle.project ?? null));
   const isNear = useIsElementNear();
   const request: QueryRequest | null =
-    query && isNear ? { query, filters, roles, isThinned } : null;
+    query && isNear ? { query, filters, roles, thinnedFor } : null;
   const args = request
     ? [
         JSON.stringify(request.query),
         JSON.stringify(followedFilters(request)),
         JSON.stringify(roles),
-        ...(isThinned ? ["thinned"] : []),
+        ...(thinnedFor ? [`thinned ${thinnedFor}`] : []),
       ]
     : null;
   const { data, error, isLoading, mutate } = useResultRead(

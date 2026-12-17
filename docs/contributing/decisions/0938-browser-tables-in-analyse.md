@@ -149,7 +149,10 @@ Those are the filters that a dashboard opens with, because a reload drops what a
 
 A chart with stacked areas shows about 1,000 snapshots of a year.
 DuckDB's `lttb` function picks them from the height of the whole stack, because all series of a stack need the same snapshots, and the query adds the highest and lowest ones.
-The charting library thins single lines, where each line can keep snapshots of its own.
+A chart with lines shows about 2,000 snapshots, which `lttb` picks from the sum of all lines, each scaled by its range.
+All lines keep the same snapshots, because a tooltip lists only the lines that have a value at the snapshot it points at.
+The charting library can thin lines too, but it picks other snapshots for each line.
+A comparison of two results, a chart that the session answers, and a chart with marks for load shedding or for its highest and lowest values show every snapshot.
 A duration curve keeps its 100 highest and lowest values, both sides of a sudden drop, and every tenth value between them.
 The data view and the averages use every snapshot.
 An average of a percentage, such as a capacity factor, leaves out the snapshots in which a carrier has no capacity.

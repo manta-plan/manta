@@ -774,31 +774,63 @@ function sumsSql(
     SELECT snapshot, period, day, hour, duration, ${columns.join(", ")}
     FROM ${[table, ...others.map((name) => `FULL JOIN ${name} USING (id)`)].join(" ")}
     JOIN time_step USING (id)${where.length > 0 ? ` WHERE ${where.join(" AND ")}` : ""}
-)${request.isThinned ? thinnedSql(select, groups.length) : select}`;
+)${request.thinnedFor ? thinnedSql(select, groups.length, request.thinnedFor) : select}`;
 }
 
-/** How many of its time labels a thinned chart keeps, about. */
-export const THINNED_LABELS = 1000;
+/** How many of its time labels a thinned chart keeps, about: lines need more than the outline of a stack. */
+export const THINNED_LABELS = { area: 1000, line: 2000 };
+
+/** What decides which time labels a thinned chart keeps, as SQL over the values at one label. */
+interface Shape {
+  /** The one curve whose shape is kept. */
+  height: string;
+  /** The values whose highest and lowest labels are kept too, as lttb can miss them. */
+  ends: string[];
+}
+
+/** The shape of a stack: its height above and below zero, added up, as supply and demand cancel in a balance. */
+function stackShape(values: string[]): Shape {
+  const side = (sign: "<" | ">") =>
+    `coalesce(list_sum(list_filter([${values.join(", ")}], lambda v: v ${sign} 0)), 0)`;
+  const height = `${side(">")} - ${side("<")}`;
+  return { height, ends: [height, side(">"), side("<")] };
+}
+
+/**
+ * The shape of several lines: their sum, each scaled by its range so that a small line counts too.
+ * A line counts up to twice as much as the first, so that one that falls as another rises does not
+ * cancel it.
+ */
+function linesShape(values: string[]): Shape {
+  const scaled = values.map(
+    (v, index) =>
+      `${1 + index / values.length} * coalesce((${v} - avg(${v}) OVER ()) / nullif(max(${v}) OVER () - min(${v}) OVER (), 0), 0)`,
+  );
+  return { height: scaled.join(" + "), ends: values };
+}
 
 /**
  * The rows of `select`, which adds up `count` groups, at the time labels that keep the shape of
- * their stack: those that DuckDB's lttb picks from its height, and its highest and lowest, which
- * lttb can miss. The height adds up what is above and below zero, as supply and demand cancel in a
- * balance. Without its ORDER BY, lttb reads the labels in the order they come.
+ * their chart, as DuckDB's lttb picks them. All series keep the same labels: a stack needs that, and
+ * a tooltip lists only the lines that have a value at its label. Without its ORDER BY, lttb reads
+ * the labels in the order they come.
  */
-function thinnedSql(select: string, count: number): string {
-  const values = Array.from({ length: count }, (_, index) => `v${index}`).join(", ");
-  const side = (sign: "<" | ">") =>
-    `coalesce(list_sum(list_filter([${values}], lambda v: v ${sign} 0)), 0)`;
+function thinnedSql(select: string, count: number, chart: "area" | "line"): string {
+  const values = Array.from({ length: count }, (_, index) => `v${index}`);
+  const { height, ends } = chart === "area" ? stackShape(values) : linesShape(values);
+  const extremes = ends.flatMap((_, index) => [
+    `arg_max(moment, end${index})`,
+    `arg_min(moment, end${index})`,
+  ]);
   return `, shown AS MATERIALIZED (
 ${select}
 ), label AS (
-    SELECT o AS moment, above, below, above - below AS height
-    FROM (SELECT o, ${side(">")} AS above, ${side("<")} AS below FROM shown WHERE coalesce(${values}) IS NOT NULL)
+    SELECT o AS moment, ${height} AS height, ${ends.map((end, index) => `${end} AS end${index}`).join(", ")}
+    FROM shown WHERE coalesce(${values.join(", ")}) IS NOT NULL
 ), kept AS (
-    SELECT unnest(lttb(moment, height, ${THINNED_LABELS} ORDER BY moment)).x AS moment FROM label
+    SELECT unnest(lttb(moment, height, ${THINNED_LABELS[chart]} ORDER BY moment)).x AS moment FROM label
     UNION ALL
-    SELECT unnest([arg_max(moment, height), arg_min(moment, height), arg_max(moment, above), arg_min(moment, below)]) FROM label
+    SELECT unnest([${extremes.join(", ")}]) FROM label
 )
 FROM shown WHERE o IN (FROM kept)`;
 }
@@ -1020,7 +1052,7 @@ async function runQuery(handle: RecordHandle, request: QueryRequest): Promise<Qu
     seriesColumn,
     xLabels: xColumn ? shown.map((index) => xLabels[index]) : [""],
     series,
-    isThinned: request.isThinned,
+    isThinned: request.thinnedFor !== undefined,
   };
 }
 

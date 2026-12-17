@@ -110,6 +110,14 @@ function lineKind(name: string): "threshold" | "marks" | "line" {
   return "line";
 }
 
+/** The chart to thin the hours of an element for; undefined where one of its marks can be at any hour. A comparison is not thinned either, as it needs the same hours from both results. */
+function thinnedChart({ chart, query, options }: CustomItem): "area" | "line" | undefined {
+  if (chart === "area") return chart;
+  return chart === "line" && query.table !== "shedding_balance" && !options?.extremes
+    ? chart
+    : undefined;
+}
+
 /** The title an element falls back to: "Supply by carrier". */
 function customElementTitle(
   state: Pick<CustomElementState, "title" | "query">,
@@ -270,7 +278,6 @@ function useChartOption(
                 name,
                 data: item.values,
                 symbol: "none",
-                sampling: "lttb" as const,
                 lineStyle: { width: 1.5, color, type: "dashed" as const },
                 itemStyle: { color },
               },
@@ -406,7 +413,6 @@ function useChartOption(
                     ? item.values.map((value) => (value !== null && value > 0 ? value : null))
                     : item.values,
                 stack: isStacked ? "total" : undefined,
-                sampling: isStacked || kind === "marks" ? undefined : ("lttb" as const),
                 symbol: kind === "marks" || xLabels.length <= 1 ? "circle" : "none",
                 symbolSize: kind === "marks" ? 8 : 6,
                 showAllSymbol: kind === "marks" ? true : ("auto" as const),
@@ -1347,12 +1353,11 @@ export function CustomElement({
       : `This result has no "${item.query.table}" table. Pick another in the editor.`;
   // Nothing to ask while the query can't be drawn.
   const query = problem ? null : item.query;
-  // A comparison needs the same hours from both results.
-  const isThinned =
-    item.chart === "area" && !comparisonRun && canThin({ query: item.query, filters });
+  const thinnedFor =
+    !comparisonRun && canThin({ query: item.query, filters }) ? thinnedChart(item) : undefined;
   const isDataOpen = useElementDataDrawer()?.isOpen ?? false;
-  const primaryState = useResultQuery(query, selectedRun.id, isThinned);
-  const everyHourState = useResultQuery(isThinned && isDataOpen ? query : null, selectedRun.id);
+  const primaryState = useResultQuery(query, selectedRun.id, thinnedFor);
+  const everyHourState = useResultQuery(thinnedFor && isDataOpen ? query : null, selectedRun.id);
   const comparedState = useResultQuery(query, comparisonRun?.id ?? null);
   const overlayQuery = query && item.chart === "map" ? (item.overlay ?? null) : null;
   const overlayState = useResultQuery(overlayQuery, selectedRun.id);

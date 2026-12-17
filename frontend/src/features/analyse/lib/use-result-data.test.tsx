@@ -39,8 +39,8 @@ const QUERY: CustomQuery = {
   limit: null,
 };
 
-function Probe({ isThinned = false }) {
-  return <p>{useResultQuery(QUERY, "run", isThinned).status}</p>;
+function Probe({ thinnedFor }: { thinnedFor?: "area" }) {
+  return <p>{useResultQuery(QUERY, "run", thinnedFor).status}</p>;
 }
 
 function render(isNear: boolean | null) {
@@ -78,7 +78,7 @@ describe("useResultQuery", () => {
 
   it("keeps the fewer hours of a chart apart from every hour of its table", () => {
     renderToStaticMarkup(<Probe />);
-    renderToStaticMarkup(<Probe isThinned />);
+    renderToStaticMarkup(<Probe thinnedFor="area" />);
     const [every, thinned] = read.args.slice(-2);
     expect(thinned).not.toEqual(every);
   });
