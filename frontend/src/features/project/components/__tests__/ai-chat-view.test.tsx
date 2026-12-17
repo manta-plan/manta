@@ -345,9 +345,9 @@ describe("AiChatPanel", () => {
 
   it("invites to the community forum in the greeting only when chat is ready", () => {
     const html = render();
-    const link = html.match(/<a [^>]*>join our community<\/a>/)?.[0] ?? "";
+    const link = html.match(/<a [^>]*>on our Discourse community<\/a>/)?.[0] ?? "";
 
-    expect(html).toContain("If you have more questions or want to start a discussion,");
+    expect(html).toContain("You can also ask questions or start a discussion,");
     expect(link, "the greeting links the forum").toContain(`href="${COMMUNITY_URL}"`);
     expect(link).toContain('target="_blank"');
     expect(link).toContain('rel="noopener noreferrer"');
