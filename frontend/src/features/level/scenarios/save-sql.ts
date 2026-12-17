@@ -48,20 +48,20 @@ async function loadMatches(
 async function loadSummaries(
   handle: RecordHandle,
   attributes: string[],
-): Promise<Map<string, { constant: number | null; seriesRows: number }>> {
+): Promise<Map<string, { constant: number | null; isSeries: boolean }>> {
   const rows = await handle.serverQuery<{
     entity: string;
     attribute: string;
     constant: number | null;
-    seriesRows: number;
+    isSeries: boolean;
   }>(`
-    SELECT s.label AS entity, s.attribute, TRY_CAST(s.constant AS DOUBLE) AS constant, s.series_rows::INTEGER AS "seriesRows"
+    SELECT s.label AS entity, s.attribute, TRY_CAST(s.constant AS DOUBLE) AS constant, s.is_series AS "isSeries"
     FROM ${handle.name("manta.attribute_summary")} s
     WHERE s.dim = 'entity' AND s.bus IS NULL AND s.attribute IN (${attributes.map(sqlString).join(", ")})`);
   return new Map(
     rows.map((row) => [
       storedKey(row.entity, row.attribute),
-      { constant: row.constant, seriesRows: row.seriesRows },
+      { constant: row.constant, isSeries: row.isSeries },
     ]),
   );
 }
@@ -137,7 +137,7 @@ export async function loadDraftBase(
         const key = storedKey(entity, attribute);
         const summary = summaries.get(key);
         if (!summary) continue;
-        if (summary.seriesRows > 0) withSeries.push(entity);
+        if (summary.isSeries) withSeries.push(entity);
         else if (summary.constant !== null)
           base.stored[key] = { constant: summary.constant } satisfies StoredAttribute;
       }

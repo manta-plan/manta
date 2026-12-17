@@ -41,7 +41,7 @@ export function beforeAfter(
 ): { before: string; after: string } | null {
   if (change.target.kind !== "entity" || !figures) return null;
   const stored = figures.values[valueKey(change.target.entity, change.attribute)];
-  if (stored && stored.seriesRows > 0)
+  if (stored && stored.isSeries)
     return change.op === "set"
       ? { before: "series", after: formatValue(change.value) }
       : { before: "series", after: `series ${opText}` };

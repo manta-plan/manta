@@ -11,7 +11,7 @@ import {
   type DraftListTarget,
   type PeriodScope,
 } from "../../project/lib/draft-scenarios";
-import { sqlString } from "../../project/lib/record-server/client";
+import { sqlName, sqlString } from "../../project/lib/record-server/client";
 import type { RecordHandle } from "../../project/lib/record-server/handle";
 import { entitiesSql, NO_PERIOD, periodEntries, periodScopeSql } from "../level-sql";
 
@@ -154,10 +154,10 @@ export async function loadMatches(
     members AS (SELECT e.entity, e.locations FROM entities e WHERE ${matchCondition(target, periods, NO_PERIOD)}),
     attrs AS (
       SELECT s.attribute, count(DISTINCT s.label)::INTEGER AS entities,
-             (count(DISTINCT s.label) FILTER (WHERE s.series_rows > 0))::INTEGER AS "withSeries"
+             (count(DISTINCT s.label) FILTER (WHERE s.is_series))::INTEGER AS "withSeries"
       FROM members m
       JOIN ${handle.name("manta.attribute_summary")} s ON s.dim = 'entity' AND s.label = m.entity AND s.bus IS NULL
-      WHERE TRY_CAST(s.constant AS DOUBLE) IS NOT NULL OR s.series_rows > 0
+      WHERE TRY_CAST(s.constant AS DOUBLE) IS NOT NULL OR s.is_series
       GROUP BY s.attribute
     )
     SELECT (SELECT count(*) FROM members)::INTEGER AS matching,
@@ -178,10 +178,22 @@ export async function loadMatches(
   };
 }
 
-/** One entity's stored value of an attribute: a constant, or a series' row count. */
+/** How many values an entity's series of an attribute has. */
+export async function loadSeriesLength(
+  handle: RecordHandle,
+  entity: string,
+  attribute: string,
+): Promise<number> {
+  const [{ n }] = await handle.serverQuery<{ n: number }>(`
+    SELECT count(*)::INTEGER AS n FROM ${handle.name(`attributes.${sqlName(attribute)}`)}
+    WHERE entity = ${sqlString(entity)} AND snapshot IS NOT NULL`);
+  return n;
+}
+
+/** One entity's stored value of an attribute: a constant, or whether it is a series. */
 export interface StoredValue {
   value: number | null;
-  seriesRows: number;
+  isSeries: boolean;
 }
 
 export interface DraftFigures {
@@ -249,10 +261,10 @@ export async function loadDraftFigures(
           entity: string;
           attribute: string;
           value: number | null;
-          seriesRows: number;
+          isSeries: boolean;
         }>(`
           WITH t(entity, attribute) AS (VALUES ${singles.map((item) => `(${sqlString(item.entity)}, ${sqlString(item.attribute)})`).join(", ")})
-          SELECT s.label AS entity, s.attribute, TRY_CAST(s.constant AS DOUBLE) AS value, s.series_rows::INTEGER AS "seriesRows"
+          SELECT s.label AS entity, s.attribute, TRY_CAST(s.constant AS DOUBLE) AS value, s.is_series AS "isSeries"
           FROM ${handle.name("manta.attribute_summary")} s
           JOIN t ON s.label = t.entity AND s.attribute = t.attribute
           WHERE s.dim = 'entity' AND s.bus IS NULL`),
@@ -262,7 +274,7 @@ export async function loadDraftFigures(
     values: Object.fromEntries(
       stored.map((row) => [
         valueKey(row.entity, row.attribute),
-        { value: row.value, seriesRows: row.seriesRows },
+        { value: row.value, isSeries: row.isSeries },
       ]),
     ),
   };

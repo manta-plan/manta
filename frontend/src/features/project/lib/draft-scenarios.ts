@@ -227,9 +227,9 @@ export function applyChanges(
 
 /** An attribute's constant value, as a number; null for a series or a non-number. */
 export function numericValue(
-  attribute: Pick<EntityAttribute, "value" | "seriesRows"> | undefined,
+  attribute: Pick<EntityAttribute, "value" | "isSeries"> | undefined,
 ): number | null {
-  if (!attribute || attribute.seriesRows > 0 || attribute.value === null) return null;
+  if (!attribute || attribute.isSeries || attribute.value === null) return null;
   const number = Number(attribute.value);
   return Number.isFinite(number) ? number : null;
 }

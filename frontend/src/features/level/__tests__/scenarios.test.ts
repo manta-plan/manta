@@ -280,7 +280,7 @@ describe("draft logic", () => {
       const figures = {
         matches: { c0: matched.length },
         matchedSingles: { c0: matched },
-        values: { [valueKey("g1", "p_nom")]: { value: 10, seriesRows: 0 } },
+        values: { [valueKey("g1", "p_nom")]: { value: 10, isSeries: false } },
       };
 
       expect(beforeAfter(withFilter, single, figures, "+ 1")).toEqual({ before, after });

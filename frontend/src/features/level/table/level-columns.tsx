@@ -290,7 +290,7 @@ export function mixedColumns(
       row.cap_attribute ? changedTitle(ctx, capacityChange(row), row.cap_attribute) : undefined,
   });
   const profileSeries = (row: MixedRow): PickedSeries | null =>
-    row.profile && row.profile_rows > 0
+    row.profile && row.profile_is_series
       ? {
           entity: row.entity,
           ctype: row.ctype,
@@ -332,7 +332,7 @@ export function mixedColumns(
       render: (row) => formatCell(row.capacity_opt),
     });
     const dispatch = (row: MixedRow): PickedSeries | null =>
-      row.dispatch_rows > 0 && row.bus
+      row.has_dispatch && row.bus
         ? { entity: row.entity, ctype: row.ctype, attribute: "p", bus: row.bus, unit: "MW" }
         : null;
     columns.push({
@@ -416,7 +416,7 @@ export function memberColumns(
     for (const [attribute, values] of entry.values) {
       const seen = stored.get(attribute) ?? { count: 0, series: false, numeric: true };
       seen.count += 1;
-      seen.series ||= values.some((value) => value.series_rows > 0);
+      seen.series ||= values.some((value) => value.is_series);
       seen.numeric &&= values.every((value) => isNumeric(value.constant));
       stored.set(attribute, seen);
     }
@@ -444,7 +444,7 @@ export function memberColumns(
     };
     const series = (entry: MemberEntry): PickedSeries | null => {
       const value = ownValue(entry, attribute);
-      return value && value.series_rows > 0
+      return value && value.is_series
         ? { entity: entry.entity, ctype: entry.ctype, attribute, bus: value.bus, unit: spec.unit }
         : null;
     };
@@ -533,7 +533,7 @@ export function memberColumns(
     for (const attribute of resultSeries) {
       const unit = unitOf(manifest, attribute) ?? (attribute === "p" ? "MW" : null);
       const series = (entry: MemberEntry): PickedSeries | null => {
-        const values = entry.values.get(attribute)?.filter((value) => value.series_rows > 0) ?? [];
+        const values = entry.values.get(attribute)?.filter((value) => value.is_series) ?? [];
         const value = values.find((item) => item.bus === entry.bus) ?? values[0];
         return value
           ? { entity: entry.entity, ctype: entry.ctype, attribute, bus: value.bus, unit }

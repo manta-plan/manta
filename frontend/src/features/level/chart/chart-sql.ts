@@ -172,7 +172,7 @@ export async function loadAttributeOptions(
       SELECT m.ctype, s.attribute, count(DISTINCT m.entity)::INTEGER AS n
       FROM members m JOIN ${summary} s ON s.dim = 'entity' AND s.label = m.entity
       GROUP BY ALL
-      HAVING bool_or(s.series_rows > 0)
+      HAVING bool_or(s.is_series)
       ORDER BY 1, 2`,
     ),
     withBuses
@@ -182,7 +182,7 @@ export async function loadAttributeOptions(
           SELECT 'Bus' AS ctype, s.attribute, count(DISTINCT s.label)::INTEGER AS n
           FROM ${summary} s WHERE s.dim = 'bus' AND s.label IN (${levelBusesSql(context, false)})
           GROUP BY ALL
-          HAVING bool_or(s.series_rows > 0)
+          HAVING bool_or(s.is_series)
           ORDER BY 2`,
         )
       : Promise.resolve([]),
@@ -335,7 +335,7 @@ export async function loadTotalLoad(context: QueryContext): Promise<(number | nu
 
 /** Generators with a p_max_pu series: wind and solar (and run of river), whose output the weather sets. */
 const vre = (handle: RecordHandle) =>
-  `entity IN (SELECT label FROM ${handle.name("manta.attribute_summary")} WHERE dim = 'entity' AND attribute = 'p_max_pu' AND series_rows > 0)`;
+  `entity IN (SELECT label FROM ${handle.name("manta.attribute_summary")} WHERE dim = 'entity' AND attribute = 'p_max_pu' AND is_series)`;
 
 /**
  * Available generation (MW per snapshot): sign × capacity × p_max_pu (1 where

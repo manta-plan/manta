@@ -95,8 +95,8 @@ describe("reading a draft's parent for a save", () => {
         ];
       if (sql.includes("attribute_summary"))
         return [
-          { entity: "w1", attribute: "p_max_pu", constant: null, seriesRows: 2 },
-          { entity: "w2", attribute: "p_max_pu", constant: 0.4, seriesRows: 0 },
+          { entity: "w1", attribute: "p_max_pu", constant: null, isSeries: true },
+          { entity: "w2", attribute: "p_max_pu", constant: 0.4, isSeries: false },
         ];
       return [
         { entity: "w1", period: 2030, timestep: "2030-01-01T00:00:00", value: 0.1 },
@@ -130,7 +130,7 @@ describe("reading a draft's parent for a save", () => {
   it("reads the timestep of a snapshot without period", async () => {
     const { handle, sqls } = handleAnswering((sql) => {
       if (sql.includes("attribute_summary"))
-        return [{ entity: "w1", attribute: "p_max_pu", constant: null, seriesRows: 1 }];
+        return [{ entity: "w1", attribute: "p_max_pu", constant: null, isSeries: true }];
       return [];
     });
 
