@@ -43,8 +43,8 @@ vi.mock("../../project/lib/record-server/api", () => ({
  * countries, the gas bus is at a virtual location, and the link `plant` has outputs at two
  * locations. Only a store is at the H2 bus, beside links, so H2 is storage. Every port has power
  * of both signs. A snapshot counts by other weights in hours and in the objective. The marginal
- * cost and the efficiency of `wind` vary over time, the first with a constant where it has no
- * value; from 2040 on, `dam` has an infinite capacity.
+ * cost and the efficiency of `wind` vary over time, with a constant where they have no value, and
+ * `voll` emits without an efficiency; from 2040 on, `dam` has an infinite capacity.
  */
 const RECORD = `
 CREATE TABLE dimensions.snapshot AS
@@ -110,8 +110,8 @@ CREATE TABLE attributes.marginal_price AS
   FROM "pypsa-eur".snapshot, properties.bus;
 CREATE TABLE attributes.efficiency AS
   SELECT {'entity': 'wind', 'port': 0} AS connection, snapshot, 0.1 * id AS value
-  FROM "pypsa-eur".snapshot
-  UNION ALL SELECT {'entity': 'voll', 'port': 0}, NULL, 0.5;
+  FROM "pypsa-eur".snapshot WHERE id <> 3
+  UNION ALL SELECT {'entity': 'wind', 'port': 0}, NULL, 0.8;
 CREATE TABLE attributes.co2_emissions AS
   FROM (VALUES ('onwind', 0.2), ('VOLL', 0.3), ('hydro', 0.4)) v(carrier, value);
 CREATE TABLE attributes.period_weighting_years AS
@@ -337,15 +337,54 @@ describe("a yearly total of costs, sales or emissions read from the browser's ta
     expect((await ask(cost, { buses: ["L1"] })).series[0].values[0]).toBeLessThan(Infinity);
   });
 
-  it("is filled once for costs and emissions, and once for sales", async () => {
-    const roles = { variable: [], shedding: "another carrier of this test only" };
-    await Promise.all(
-      YEARLY.map((query) =>
-        recordResultSource.runQuery(result, { query, filters: EMPTY_FILTERS, roles }),
-      ),
-    );
+  it("is filled again for another shedding carrier, except the emissions", async () => {
+    const askAll = (shedding: string) =>
+      Promise.all(
+        YEARLY.map((query) =>
+          recordResultSource.runQuery(result, {
+            query,
+            filters: EMPTY_FILTERS,
+            roles: { variable: [], shedding },
+          }),
+        ),
+      );
+    await askAll("VOLL");
+    duckdb.filled.length = 0;
+    await askAll("another carrier of this test only");
 
-    expect(duckdb.filled).toHaveLength(2);
+    expect(duckdb.filled, "once for costs and once for sales").toHaveLength(2);
+  });
+
+  /**
+   * In 2030 the tank has a power of -25 and 26 MW, at an objective weight of 1.6e6 and 2.2e6: at
+   * 2 €/MWh it costs 34.4 M€. Its 60 MWh cost 4e5 € each.
+   */
+  it("charges the dispatch by the weights of the objective, and the capacity once", async () => {
+    const tank = { column: "carrier", values: ["H2 store"] };
+    const query = {
+      ...totalOf("carrier_costs", ["cost_type"]),
+      where: [...follow("period"), tank],
+    };
+    const { xLabels, series } = await ask(query, { period: "2030" });
+    const costs = Object.fromEntries(xLabels.map((label, i) => [label, series[0].values[i]]));
+
+    expect(costs, "in billion € a year").toEqual({ Capex: 0.024, Opex: 0.0344 });
+  });
+
+  /**
+   * `wind` (0.2 t/MWh) runs at an efficiency of 0.1 and 0.2 in 2030, and at its constant of 0.8 in
+   * 2040; `voll` (0.3 t/MWh, half its power) has none. Their power × hours in 2030 are -40 × 1e6 and
+   * 41 × 7e6, and -34 × 1e6 and 35 × 7e6; in 2040 they are -42 × 7e6 and -36 × 7e6.
+   */
+  it("divides the power by the efficiency of the snapshot, else the constant, else 1", async () => {
+    const { xLabels, series } = await ask(totalOf("emissions", ["period", "carrier"]));
+    const emitted = Object.fromEntries(series.map(({ name, values }) => [name, values]));
+
+    expect(xLabels).toEqual(["2030", "2040"]);
+    expect(emitted, "in Mt, to three digits").toEqual({
+      onwind: [207, -73.5],
+      VOLL: [31.6, -37.8],
+    });
   });
 });
 
