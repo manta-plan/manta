@@ -46,10 +46,13 @@ export function RenameProjectDrawer() {
 
   return (
     <aside
-      className={`border-surface-600 bg-surface-800 absolute top-0 right-0 z-20 flex h-full w-80 flex-col border-l shadow-2xl shadow-black/30 transition-transform duration-200 ease-out ${
-        project ? "translate-x-0" : "pointer-events-none translate-x-full"
+      className={`border-surface-600 bg-surface-800 absolute top-0 right-0 z-20 flex h-full w-80 flex-col border-l transition-transform duration-200 ease-out ${
+        project
+          ? "translate-x-0 shadow-2xl shadow-black/30"
+          : "pointer-events-none translate-x-full"
       }`}
       aria-hidden={!project}
+      inert={!project}
     >
       <div className="border-surface-600 flex h-11 shrink-0 items-center justify-between border-b px-4">
         <div className="text-surface-100 flex items-center gap-2 text-[13px] font-medium">
