@@ -6,7 +6,8 @@ import { DialogSupportActions } from "../../../components/dialog-support-actions
 import { Dialog } from "@base-ui/react/dialog";
 import { useLocation, useParams } from "wouter";
 import { FaFly } from "react-icons/fa";
-import { LuBoxes, LuChartColumn, LuHistory, LuSearch } from "react-icons/lu";
+import { LuBoxes, LuChartColumn, LuHistory, LuMessageSquareText, LuSearch } from "react-icons/lu";
+import { COMMUNITY_URL } from "../../../components/documentation-link";
 import type { IconType } from "react-icons";
 import { useAppStore } from "../../home/store";
 import { markTourSeen, useTourUserId } from "../../tours/first-use";
@@ -83,7 +84,22 @@ export function WelcomeDialog() {
             A project has four workspaces, one per tab, and each has a short tour. If you ever lose
             it, the tour button{" "}
             <FaFly aria-hidden="true" size={13} className="text-surface-200 inline align-[-2px]" />{" "}
-            in the header restarts it.
+            in the header restarts it. Questions or ideas? Send them with the feedback button{" "}
+            <LuMessageSquareText
+              aria-hidden="true"
+              size={13}
+              className="text-surface-200 inline align-[-2px]"
+            />
+            , or start a discussion in our{" "}
+            <a
+              href={COMMUNITY_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-accent-200 hover:text-surface-50 underline underline-offset-2"
+            >
+              community forum
+            </a>
+            .
           </Dialog.Description>
 
           <ol className="mt-4 flex flex-col gap-3">

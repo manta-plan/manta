@@ -121,6 +121,9 @@ extra:
     - icon: fontawesome/brands/github
       link: https://github.com/manta-plan/manta
       name: Manta on GitHub
+    - icon: fontawesome/brands/discourse
+      link: https://community.manta-plan.org/
+      name: Manta community forum
 
 extra_javascript:
   - static/filter-table.js

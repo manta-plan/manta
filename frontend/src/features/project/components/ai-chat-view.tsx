@@ -17,7 +17,7 @@ import {
 import { chatRetentionMs } from "../../chat/storage";
 import type { ChatRun, ChatStatus } from "../../chat/types";
 import { RaiAnimated, RaiMascot } from "./rai-mascot";
-import { DOCUMENTATION_URL } from "../../../components/documentation-link";
+import { COMMUNITY_URL, DOCUMENTATION_URL } from "../../../components/documentation-link";
 
 const GREETING = `Hi, I'm Rai, Manta's AI assistant. Ask me about Manta, such as "What is a playbook?", and I'll answer from the documentation and list the pages I used. Or ask about your runs, such as "Why did my last run fail?", and I'll read the run's steps and log and explain them.
 
@@ -338,6 +338,20 @@ export function AiChatPanel({
                   text={availability === "ready" ? GREETING : DISABLED_GREETING}
                 />
               </p>
+              {availability === "ready" && (
+                <p className="mt-1.5">
+                  You can also ask questions or start a discussion,{" "}
+                  <a
+                    href={COMMUNITY_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-accent-200 hover:text-surface-50 underline underline-offset-2"
+                  >
+                    on our Discourse community
+                  </a>
+                  .
+                </p>
+              )}
               <p className="mt-1.5">
                 <a
                   href={`${DOCUMENTATION_URL}roadmap/ai/`}
