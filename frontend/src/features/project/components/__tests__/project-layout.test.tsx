@@ -3,8 +3,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { renderToString } from "react-dom/server";
-import { Router } from "wouter";
-import { describe, expect, it, vi } from "vitest";
+import { Route, Router } from "wouter";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { usePeriods, writeBuildPeriodToUrl } from "../../../level/periods";
 import { ProjectLayout } from "../project-layout";
 
 vi.mock("../header", () => ({ Header: () => null }));
@@ -16,6 +17,50 @@ vi.mock("../../../level/scenarios/scenario-change-drawer", () => ({
   ScenarioChangeDrawer: () => null,
 }));
 vi.mock("../../../level/scenarios/scenario-dialogs", () => ({ ScenarioDialogs: () => null }));
+vi.mock("../../lib/record-data", () => ({
+  useShownHandle: () => ({ handle: { project: "p", revision: "r" }, isResult: true }),
+  useShownData: () => ({ status: "ready", data: [{ period: "2030" }, { period: "2050" }] }),
+}));
+
+describe("Build period in the address", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  function Period() {
+    return usePeriods().period;
+  }
+
+  function shownPeriod(path: string) {
+    return renderToString(
+      <Router ssrPath={path}>
+        <Route path="/project/:projectId/:tab/:detailId?">
+          <Period />
+        </Route>
+      </Router>,
+    );
+  }
+
+  it("restores the chosen period on reload without changing the scenario or history entry", () => {
+    const location = new URL(
+      "https://manta.test/project/p/build/component:Generator?scenario=a%2Fb",
+    );
+    const history = {
+      state: { id: 1 },
+      replaceState: vi.fn<(state: unknown, title: string, url: URL) => void>(),
+    };
+    vi.stubGlobal("window", { location, history });
+    writeBuildPeriodToUrl("2050");
+    const [state, , url] = history.replaceState.mock.calls[0];
+    expect(state).toBe(history.state);
+    expect(url.searchParams.get("scenario")).toBe("a/b");
+    expect(shownPeriod(url.pathname + url.search)).toBe("2050");
+  });
+
+  it("uses only available Build periods from the current project's address", () => {
+    expect(shownPeriod("/project/p/build?period=2090")).toBe("2030");
+    expect(shownPeriod("/project/p/inspect?period=2050")).toBe("2030");
+    expect(shownPeriod("/project/other/build?period=2050")).toBe("");
+  });
+});
 
 describe("ProjectLayout", () => {
   it("clips the main area instead of hiding its overflow", () => {

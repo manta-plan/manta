@@ -11,9 +11,35 @@ import {
   projectRunHref,
   projectTabHref,
   projectTabSwitchHref,
+  rememberBuildPage,
 } from "./project-route";
 
 describe("project routes", () => {
+  it("returns from Run and Analyse to the project's last Build page", () => {
+    rememberBuildPage("a", "component:Generator");
+    expect(projectTabSwitchHref("a", "run", "build", "run-id")).toBe(
+      "/project/a/build/component:Generator",
+    );
+    expect(projectTabSwitchHref("b", "run", "build")).toBe("/project/b/build");
+    rememberBuildPage("b", "locations");
+    expect(projectTabSwitchHref("a", "analyse", "build", "dashboard-id")).toBe(
+      "/project/a/build/component:Generator",
+    );
+    rememberBuildPage("a");
+    expect(projectTabSwitchHref("a", "run", "build")).toBe("/project/a/build");
+    expect(projectTabSwitchHref("b", "analyse", "build")).toBe("/project/b/build/locations");
+  });
+
+  it("lets explicit Build links and the current Inspect page override the remembered page", () => {
+    rememberBuildPage("p", "component:Generator");
+    expect(projectRecordPageHref("p", "build")).toBe("/project/p/build");
+    expect(projectRecordPageHref("p", "build", "locations")).toBe("/project/p/build/locations");
+    expect(projectTabSwitchHref("p", "inspect", "build")).toBe("/project/p/build");
+    expect(projectTabSwitchHref("p", "inspect", "build", "entity:BE0%2Fwind")).toBe(
+      "/project/p/build/entity:BE0%2Fwind",
+    );
+  });
+
   it("keeps the current record page when switching between Build and Inspect", () => {
     expect(projectTabSwitchHref("p1", "build", "inspect", "component:Generator")).toBe(
       "/project/p1/inspect/component:Generator",

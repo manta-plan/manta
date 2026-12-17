@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useEffect, useMemo } from "react";
+import { useParams, useSearch } from "wouter";
 import { useShownData, useShownHandle } from "../project/lib/record-data";
 import { useRecordPageTab } from "../project/lib/use-record-page";
 import { sqlString } from "../project/lib/record-server/client";
@@ -67,26 +68,37 @@ export function selectedSpan(periods: PeriodOption[], period: string | null) {
   );
 }
 
+export function writeBuildPeriodToUrl(period: string) {
+  const url = new URL(window.location.href);
+  if (period === NO_PERIOD) url.searchParams.delete("period");
+  else url.searchParams.set("period", period);
+  if (url.href !== window.location.href) window.history.replaceState(window.history.state, "", url);
+}
+
 export function usePeriods(): {
   periods: PeriodOption[];
   /** The periods' names, in the record's order. */
   names: string[];
+  requestedPeriod: string | null;
   period: string | null;
   span: PeriodSpan | null;
   isLoading: boolean;
   error: string | null;
 } {
   const { handle, isResult } = useShownHandle();
+  const { projectId } = useParams<{ projectId: string }>();
+  const search = useSearch();
   const mode = useRecordPageTab() === "build" ? "build" : isResult ? "result" : "unselected";
   const data = useShownData("level-periods", handle && [mode, handle.revision], (shown) =>
     loadPeriods(shown, mode),
   );
-  const ready = data.status === "ready" ? data.data : null;
+  const ready = data.status === "ready" && handle?.project === projectId ? data.data : null;
   const periods = useMemo(() => ready ?? [], [ready]);
   const names = useMemo(() => periods.map((span) => span.period), [periods]);
   const period = useLevelStore((s) => s.period);
   const setPeriod = useLevelStore((s) => s.setPeriod);
-  const span = selectedSpan(periods, period);
+  const requestedPeriod = mode === "build" ? new URLSearchParams(search).get("period") : null;
+  const span = selectedSpan(periods, requestedPeriod ?? period);
   const shown = span?.period ?? null;
   useEffect(() => {
     if (shown !== null && shown !== period) setPeriod(shown);
@@ -94,6 +106,7 @@ export function usePeriods(): {
   return {
     periods,
     names,
+    requestedPeriod,
     period: shown,
     span,
     isLoading: data.status === "loading",
