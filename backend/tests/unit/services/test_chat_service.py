@@ -336,6 +336,11 @@ def test_start_turn_builds_the_system_message_itself_and_puts_it_first() -> None
     [
         ("in the language of the user's question", "a German question gets a German answer"),
         ("first say plainly that you cannot read it", "it says it cannot read result values"),
+        (
+            "look them up with get_run_status and get_config_schema",
+            "it reads settings and their defaults instead of calling them results",
+        ),
+        ("If the run's playbook has no such setting, say so", "it says a setting is absent"),
         ("only when a tool result or a passage you cite states it", "it sources every number"),
         ("Call a playbook by the name the tools give it", "it names playbooks as users see them"),
     ],
