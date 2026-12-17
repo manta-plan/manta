@@ -17,6 +17,7 @@ import {
 } from "react-icons/lu";
 import { computedPageId, computedReading, computedUses, dataPageOf } from "../lib/data-pages";
 import { useResultSelection, writeResultSelectionToUrl } from "../lib/inspect-result-selection";
+import { useResultName } from "../lib/use-runs";
 import { useShownResult } from "../lib/use-shown-result";
 import { projectAnalyseHref } from "../../project/lib/project-route";
 import { describeResultSql, loadAttributeTypes, runResultSql } from "../lib/record-result-source";
@@ -33,7 +34,6 @@ import {
 } from "../lib/use-result-data";
 import type { RecordHandle } from "../../project/lib/record-server/handle";
 import { useProjectStore } from "../../project/store/project-store";
-import { resultLabel } from "../../project/lib/record-scenarios";
 
 // A table registry page on Analyse: a computed table (what it computes, its SQL,
 // its assumptions, its columns, a preview for the shown result and what
@@ -396,6 +396,7 @@ function ComputedPage({
 }) {
   const { projectId } = useParams<{ projectId: string }>();
   const result = useShownResult();
+  const resultName = useResultName();
   const load = useShownRead(readTable(query.sql), `computed:${query.name}`);
   const dashboards = useProjectStore((s) => s.dashboards);
   const uses = computedUses(query.name, dashboards);
@@ -430,8 +431,8 @@ function ComputedPage({
               title="Preview"
               detail={
                 load.status === "done"
-                  ? `First ${load.data.rows.length} rows for ${resultLabel(result)} · ${load.seconds.toFixed(1)} s`
-                  : `For ${resultLabel(result)}`
+                  ? `First ${load.data.rows.length} rows for ${resultName(result)} · ${load.seconds.toFixed(1)} s`
+                  : `For ${resultName(result)}`
               }
             >
               <Preview load={load} />
@@ -523,6 +524,7 @@ function RawPage({
 }) {
   const { projectId } = useParams<{ projectId: string }>();
   const result = useShownResult();
+  const resultName = useResultName();
   const info = useProjectStore((s) => s.record?.info ?? null);
   const view = `attributes."${attribute.replaceAll('"', '""')}"`;
   const load = useShownRead(readTable(`SELECT * FROM ${view}`), `raw:${attribute}`);
@@ -560,8 +562,8 @@ function RawPage({
               title="Preview"
               detail={
                 load.status === "done"
-                  ? `First ${load.data.rows.length} rows for ${resultLabel(result)} · ${load.seconds.toFixed(1)} s`
-                  : `For ${resultLabel(result)}`
+                  ? `First ${load.data.rows.length} rows for ${resultName(result)} · ${load.seconds.toFixed(1)} s`
+                  : `For ${resultName(result)}`
               }
               action={<CopyButton text={`SELECT * FROM attributes.${attribute}`} />}
             >

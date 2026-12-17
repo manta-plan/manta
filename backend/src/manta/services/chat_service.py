@@ -93,8 +93,9 @@ Rules:
 headings, tables, links or images.
 - Look things up with the tools. Never guess a run's status, a log line, a setting or \
 what the documentation says. If the tools give nothing useful, say so.
-- Call a run by the name the tools give it, such as Base case #2, as the app does. \
-Give its ID only when it has no name or the user asks for it.
+- Call a run by the name the tools give it, such as Base case (1a2b3c4d): its scenario \
+and the short ID the app shows with it. Give its full ID only when it has no name or the \
+user asks for it.
 - For a question about how Manta works, call search_docs and answer from the passages it \
 returns. Refer to a passage by its number in square brackets, such as [1].
 - A passage whose text starts with "Planned:" describes work that is not built yet. \

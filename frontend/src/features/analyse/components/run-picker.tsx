@@ -7,7 +7,6 @@ import { Tooltip } from "@base-ui/react/tooltip";
 import { LuCheck, LuChevronDown, LuChevronRight, LuLock, LuLockOpen } from "react-icons/lu";
 import { refText, useRuns } from "../lib/use-runs";
 import {
-  formatRunDate,
   isLatestRef,
   latestRef,
   latestRun,
@@ -34,11 +33,6 @@ function scenariosOf(runs: Run[]): Scenario[] {
   return [...seen.values()];
 }
 
-function runDetail(run: Run): string {
-  const date = formatRunDate(run.finishedAt);
-  return date ? `${runName(run)} · ${date}` : runName(run);
-}
-
 function ScenarioRow({
   scenario,
   runs,
@@ -63,7 +57,7 @@ function ScenarioRow({
     <Menu.SubmenuRoot>
       <Menu.SubmenuTrigger className={itemClassName}>
         <span className="min-w-0 flex-1 truncate">{scenario.label}</span>
-        <span className="text-[11px] opacity-70">{runDetail(latest)}</span>
+        <span className="text-[11px] opacity-70">{runShortName(latest)}</span>
         <LuChevronRight size={12} aria-hidden />
       </Menu.SubmenuTrigger>
       <Menu.Portal>
@@ -82,9 +76,7 @@ function ScenarioRow({
                 className={itemClassName}
               >
                 <span className="min-w-0 flex-1 truncate">{runShortName(run)}</span>
-                <span className="text-[11px] opacity-70">
-                  {run.running ? "running…" : (formatRunDate(run.finishedAt) ?? "")}
-                </span>
+                {run.running && <span className="text-[11px] opacity-70">running…</span>}
                 {value === run.id && <LuCheck size={12} aria-hidden />}
               </Menu.Item>
             ))}

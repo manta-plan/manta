@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { resultLabel, revisionLabel } from "./record-scenarios";
+import { resultLabel, runResultGroups } from "./record-scenarios";
 import type { RecordInfo, Revision } from "./record-server/types";
 
 const revision = (name: string, extra: Partial<Revision> = {}): Revision => ({
@@ -25,8 +25,39 @@ const DISPATCH = revision("base/dispatch-1a2b3c4d", {
   label: "Run #4 (step: Rolling horizon dispatch)",
 });
 const ORPHAN = revision("gone/dispatch", { parent: "gone", kind: "result", label: "Dispatch" });
+const EXPANSION = revision("base/expansion-1a2b3c4d", {
+  parent: "base",
+  kind: "result",
+  label: "Run #4 (step: Myopic capacity expansion)",
+});
+const MYOPIC = revision("base/myopic", {
+  parent: "base",
+  kind: "result",
+  label: "Base case, myopic",
+});
+const RENUMBERED = revision("base/dispatch-9f8e7d6c", {
+  parent: "base",
+  kind: "result",
+  label: DISPATCH.label,
+});
+const SHIPPED = ["low-wind/overnight", "low-wind/dispatch2050"].map((name, index) =>
+  revision(name, {
+    parent: "low-wind",
+    kind: "result",
+    label: `Run #1 (step: ${["Overnight capacity expansion", "Rolling horizon dispatch"][index]})`,
+  }),
+);
 const INFO = {
-  revisions: [revision("base", { label: "Base case" }), DISPATCH, ORPHAN],
+  revisions: [
+    revision("base", { label: "Base case" }),
+    DISPATCH,
+    ORPHAN,
+    EXPANSION,
+    MYOPIC,
+    RENUMBERED,
+    revision("low-wind", { label: "Low wind" }),
+    ...SHIPPED,
+  ],
 } as RecordInfo;
 
 describe("resultLabel", () => {
@@ -39,12 +70,42 @@ describe("resultLabel", () => {
   });
 });
 
-describe("revisionLabel", () => {
-  it.each([
-    ["a run result by its scenario and label", DISPATCH, `Base case: ${DISPATCH.label}`],
-    ["a scenario by its own label", INFO.revisions[0], "Base case"],
-    ["a run result whose scenario is gone by its own label", ORPHAN, "Dispatch"],
-  ])("names %s", (_, item, expected) => {
-    expect(revisionLabel(INFO, item)).toBe(expected);
+describe("runResultGroups", () => {
+  const groupsOf = (scenario: string) =>
+    runResultGroups(INFO, scenario).map(({ run, number, runId, results }) => [
+      run,
+      number,
+      runId,
+      results.map(({ revision, label }) => [revision.name, label]),
+    ]);
+
+  it("lists each run's block results under the run, and other results on their own", () => {
+    expect(groupsOf("base")).toEqual([
+      [
+        "Run #4",
+        4,
+        "1a2b3c4d",
+        [
+          [DISPATCH.name, "Rolling horizon dispatch"],
+          [EXPANSION.name, "Myopic capacity expansion"],
+        ],
+      ],
+      [null, null, null, [[MYOPIC.name, "Myopic"]]],
+      ["Run #4", 4, "9f8e7d6c", [[RENUMBERED.name, "Rolling horizon dispatch"]]],
+    ]);
+  });
+
+  it("puts results whose names carry no run id under the run their labels name", () => {
+    expect(groupsOf("low-wind")).toEqual([
+      [
+        "Run #1",
+        1,
+        null,
+        [
+          [SHIPPED[0].name, "Overnight capacity expansion"],
+          [SHIPPED[1].name, "Rolling horizon dispatch"],
+        ],
+      ],
+    ]);
   });
 });

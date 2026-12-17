@@ -69,20 +69,21 @@ The scenario you create here changes only **Offshore Wind (DC)**, by a larger cu
    The dialog defaults to the investment period the page shows.
    You can choose to change this in the dialog.
    Whatever period chosen when you add the change will then be fixed; selecting another period on the main page later doesn't modify it.
-2. In **New scenario's name**, enter `Cheaper offshore wind`.
+2. In **New scenario's name**, enter `Cheaper Offshore Wind (DC)`.
 3. In **Attribute**, pick `capital_cost`.
 4. Under **Change**, select **Multiply** and enter `0.6`.
    The line below repeats that count: "capital_cost: multiply by 0.6 for 6 entities."
 
-   ![The dialog Add a change, with the scenario name Cheaper offshore wind, Investment periods on Built in 2050, the attribute capital_cost, and Multiply set to 0.6.](../static/first-analysis-change.webp)
+   ![The dialog Add a change, with the scenario name Cheaper Offshore Wind (DC), Investment periods on Built in 2050, the attribute capital_cost, and Multiply set to 0.6.](../static/first-analysis-change.webp)
 5. Select **Add change**.
-   The **Scenarios** panel lists **Cheaper offshore wind** with the badge **Draft** and one change.
+   The **Scenarios** panel lists **Cheaper Offshore Wind (DC)** with the badge **Draft** and one change.
    Manta keeps a draft only in your browser cache - you will need to actively save it if you want the scenario to be available in future sessions.
    Until it is saved, you also can't schedule a run from a scenario.
 6. Point at the draft in the **Scenarios** panel and select **Save to the project**.
    Manta saves the change for the entities built in 2050.
    The scenario is now locked in and shows "1 change".
    If you click on that change under the scenario name, it will open a table showing you the changed rows of data and their new values.
+   ![The Build tab with the saved scenario Cheaper Offshore Wind (DC) shown: the Scenarios panel lists its one change, capital_cost for 6 entities at ×0.6. The drawer at the bottom of the page lists each entity with its location, its carrier, its value before and after, and the ratio.](../static/first-analysis-saved-change.webp)
 
 !!! note
     An entity's `capital_cost` holds one value for every investment period, so a change for 2050 applies to the entities built in 2050.
@@ -114,17 +115,17 @@ Here, we will start one run on the base case and one on the newly created scenar
    The run opens as a draft, with its two steps under **Planned Flow**.
    Here, the initial inputs can be updated and, by clicking on each step, you can update block-level configuration.
    In this example, we will not update this configuration.
-   ![The draft of a capacity-expansion run on the base case, with its three inputs and the blocks cluster and expansion_overnight under Planned Flow.](../static/first-analysis-run.webp)
+   ![The draft of a Long-term planning run on the base case, with its three inputs and the blocks cluster and expansion_overnight under Planned Flow.](../static/first-analysis-run.webp)
 5. Select **Start run**, at the top right of the page.
-   The **Runs** panel lists this run as **Base case #2**, because the example project comes with one finished run of the base case already.
-6. Select **New run** again, pick **Cheaper offshore wind** in **Scenario** and **Long-term planning** in **Playbook**, then create and start the run in the same way.
+   The **Runs** panel lists this run as **Long-term planning**, with **Base case** and the time you started it below the name.
+6. Select **New run** again, pick **Cheaper Offshore Wind (DC)** in **Scenario** and **Long-term planning** in **Playbook**, then create and start the run in the same way.
    You do not need to wait for the first run, because two of your runs can be active at once.
 
 Each run moves from **Queued** to **Running** to **Completed**.
 To read the solver's log, open the run and scroll down to the **Logs** section in the bottom panel on the page, then select the `expansion_overnight` tab.
 The runs will take some minutes to complete.
 Once completed, you can view the results on the **Inspect** and **Analyse** tabs, as the next two sections describe.
-While you wait, you can already explore these pages with the finished runs **Base case #1** and **Low Cost Offshore Wind #1**.
+While you wait, you can already explore these pages with the two finished runs that the example project comes with, one of **Base case** and one of **Low Cost Offshore Wind**.
 These ran **Long term + short term planning**, which adds a rolling horizon dispatch of 2050 after the capacity expansion, so their results include a dispatch step that your runs will not have.
 
 !!! note "If Manta refuses the second run"
@@ -134,9 +135,10 @@ These ran **Long term + short term planning**, which adds a rolling horizon disp
 
 !!! rai "Ask Rai to check the runs"
 
-    When both runs have completed, Rai can check them by the names that the **Runs** panel shows.
+    When both runs have completed, Rai can check them.
+    Rai names a run by its scenario and the short form of its unique ID, such as "Base case (1a2b3c4d)", which the run page also shows.
     Ask "Did both runs use the same inputs?" to confirm that the scenario is the only difference between them.
-    Ask "Did the solver find an optimum in Base case #2?", and Rai reads the end of the log of `expansion_overnight`, where the solver reports it.
+    Ask "Did the solver find an optimum in my latest Base case run?", and Rai reads the end of the log of `expansion_overnight`, where the solver reports it.
 
 ## Inspect the results
 
@@ -144,20 +146,21 @@ The **Inspect** tab has the same pages as **Build**, with the results of a run a
 
 1. Select the **Inspect** tab.
    The **Scenarios** panel on the left now lists results in place of inputs.
-2. Under **Cheaper offshore wind**, select **Cheaper offshore wind: Overnight capacity expansion (run …)**.
-   The name ends with the first characters of the run's unique identifier.
+2. Under **Cheaper Offshore Wind (DC)**, select your run, then select **Overnight capacity expansion** below it.
+   Manta lists each run of a scenario by the date and time you started it, with its playbook and the short form of its unique ID.
+   A run lists one result for each of its blocks that wrote one.
 3. Select **Generator** under **Entities** in the directory tree on the left and **2050** as the **Investment period** on the top-right of the page.
    The tiles along the top showed starting conditions on the **Build** tab; now they show the headline results of the run.
    The table also now has columns for result attributes, such as `p_nom_opt [MW]`, the optimal capacity of each generator, and **Generation in 2050 [TWh]**, the sum of its optimal dispatch over the year.
 4. Select **Offshore Wind (DC)** under **Generator** in the directory tree on the left to update the tiles to show the overall installed capacity of this technology group.
 5. Back in the **Scenarios** panel, switch to the result of your run under **Base case** and read the same tiles, to compare the difference in installed capacity.
-   Your run will be the lowest one in the list, below the results of the finished run that the example project comes with.
+   Your run is the first one in the list, above the finished run that the example project comes with, because the newest run comes first.
 
 ![The Inspect tab with the Generator page of the scenario's result for 2050: tiles with the actual total capacity, Solar as the largest carrier, and the curtailment.](../static/first-analysis-inspect.webp)
 
 The table below compares the 2050 figures of the scenario's result with those of the base case.
 
-| Figure | Cheaper offshore wind, against the base case |
+| Figure | Cheaper Offshore Wind (DC), against the base case |
 | --- | --- |
 | Offshore Wind (DC), **Actual total capacity** | About five times as much |
 | Generator, **Actual total capacity** | About a quarter less |
@@ -187,7 +190,7 @@ The **Analyse** tab is useful for creating dashboards to communicate insights to
    These are generally annual balances but the **Electricity balance in one week** chart, along with the **Week** slider at the top, shows how the base case gets through winter: solar supplies most of the electricity each day, batteries charge around midday and discharge overnight.
    On the **Dispatch decisions** tab, **Curtailed share of available energy** shows how much of the available wind and solar generation the base case discards.
    This is the pattern that cheaper offshore wind could change.
-3. Open the **Result** dropdown at the top of the dashboard, which reads **Latest Base case**, and choose the latest result of **Cheaper offshore wind**.
+3. Open the **Result** dropdown at the top of the dashboard, which reads **Latest Base case**, and choose the latest result of **Cheaper Offshore Wind (DC)**.
    Manta keeps the built-in dashboard as it is and opens a copy of your own, **Energy system (copy)**.
 4. In your copy, open the **Compare with** dropdown, which reads **None**, and choose the latest result of **Base case**.
    Every element now shows the scenario run results, with its difference from the base case.
@@ -199,7 +202,8 @@ The **Analyse** tab is useful for creating dashboards to communicate insights to
    You can write your findings in it, in Markdown, and press Esc to finish.
 7. Select **Done** in the top-right corner of the page.
 8. Select **Freeze** and **Freeze** the dashboard in its current state from the opened dialog.
-   The dialog names the two runs that the frozen copy keeps: **Cheaper offshore wind #1** and **Base case #2**.
+   The dialog names the two runs that the frozen copy keeps.
+   Each name has the run's scenario, the time you started it, its playbook, the block that wrote the result, and its short ID, such as **Base case, Dec 16, 14:05 (Long-term planning, Overnight capacity expansion, 1a2b3c4d)**.
 
 ![The dashboard Offshore wind cost on the tab Investment decisions, with Result set to the scenario and Compare with set to the base case: total generation capacity about a quarter lower than in the base case.](../static/first-analysis-analyse.webp)
 
@@ -209,4 +213,4 @@ This means you can safely share this dashboard with stakeholders.
 To save it as a PDF, select **Export PDF** in the top-right corner of the page.
 
 You now have a scenario, the two runs that test it, and a frozen dashboard that states the result: at 60% of its assumed cost, offshore wind replaces about a third of the solar in the 2050 system and lowers the average price of generated electricity.
-To extend this, you could compare your result with the overnight capacity expansion result of **Low Cost Offshore Wind #1**, which cuts the cost of every kind of offshore wind by less, or try running with a different playbook, perhaps one that runs a perfect-foresight capacity expansion across all investment periods.
+To extend this, you could compare your result with the overnight capacity expansion result of the example project's **Low Cost Offshore Wind** run, which cuts the cost of every kind of offshore wind by less, or try running with a different playbook, perhaps one that runs a perfect-foresight capacity expansion across all investment periods.
