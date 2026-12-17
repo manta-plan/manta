@@ -209,6 +209,37 @@ describe("the record slice", () => {
     expect(result()?.results).toEqual(["p", "p_nom_opt"]);
   });
 
+  it("closes a scenario's change drawer when another scenario is picked, and keeps it for the same one", async () => {
+    const get = createStore();
+    get().loadRecord("p1", "s");
+    await until(() => get().recordStatus === "ready", "the record loaded");
+    get().showScenario("x");
+    await until(() => get().record?.scenario === "x", "x is shown");
+    const open = { scenario: "x", attribute: "capital_cost" };
+
+    Object.assign(get(), { scenarioChange: open });
+    get().showScenario("x");
+    expect(get().scenarioChange, "picking the scenario whose change is open keeps it").toEqual(
+      open,
+    );
+
+    get().showScenario("y");
+    expect(get().scenarioChange, "picking another scenario closes it").toBeNull();
+  });
+
+  it("keeps another scenario's change drawer when the shown scenario is read again", async () => {
+    const get = createStore();
+    get().loadRecord("p1", "s");
+    await until(() => get().recordStatus === "ready", "the record loaded");
+    get().showScenario("x");
+    await until(() => get().record?.scenario === "x", "x is shown");
+    const open = { scenario: "y", attribute: "capital_cost" };
+
+    Object.assign(get(), { scenarioChange: open });
+    get().showScenario("x", { reload: true });
+    expect(get().scenarioChange, "a reload is not a pick").toEqual(open);
+  });
+
   it("reads the shown scenario again when a refresh finds its reference moved", async () => {
     const get = createStore();
     get().loadRecord("p1", "s");
