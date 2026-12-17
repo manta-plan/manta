@@ -268,6 +268,10 @@ export async function loadBusCarriers(handle: RecordHandle): Promise<string[]> {
 
 const AGGREGATES: Record<Aggregate, string> = { sum: "sum", avg: "avg", max: "max", min: "min" };
 
+/** The SQL of an average of `value` by `weight`. A row without a value has no weight either, such as the capacity factor of a carrier before its first plant is built. */
+const weightedAverage = (value: string, weight: string) =>
+  `sum(${value} * ${weight}) / nullif(sum(${weight}) FILTER (WHERE ${value} IS NOT NULL), 0)`;
+
 /** How a timed query's values combine over places and labels at one snapshot, then over snapshots. */
 function timedAggregates(
   kind: ValueKind,
@@ -279,7 +283,7 @@ function timedAggregates(
   if (aggregate === "avg")
     return {
       space,
-      time: kind === "energy" ? `avg(${v})` : `sum(${v} * ${weight}) / nullif(sum(${weight}), 0)`,
+      time: kind === "energy" ? `avg(${v})` : weightedAverage(v, weight),
     };
   if (aggregate === "sum")
     return { space, time: kind === "energy" ? `sum(${v})` : `sum(${v} * ${weight})` };
@@ -529,7 +533,7 @@ function selectSql(source: ResultQuery, request: QueryRequest, lookups: RecordLo
     const selects = groups.map((name, index) => `${labelSql(name, true)} AS ${keys[index]}`);
     const combined =
       source.weighting && aggregate === "avg"
-        ? `sum(value * ${source.weighting}) / nullif(sum(${source.weighting}), 0)`
+        ? weightedAverage("value", source.weighting)
         : `${AGGREGATES[aggregate]}(value)${perPeriod}`;
     return `SELECT ${[...selects, `${combined} AS value`, `${order} AS o`].join(", ")} FROM ${from}${groups.length ? " GROUP BY ALL" : ""}`;
   }

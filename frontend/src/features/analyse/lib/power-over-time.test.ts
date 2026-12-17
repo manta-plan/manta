@@ -6,7 +6,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { RecordHandle } from "../../project/lib/record-server/handle";
 import { BUILT_IN_ELEMENT_SPECS, follow } from "./built-in-element-specs";
 import { LATEST_PERIOD, type CustomQuery, type QueryResult } from "./custom-query";
-import { createRecord, duckdb, FOUR_SNAPSHOTS, openDuckDb } from "./fake-record";
+import { atRecord, createRecord, duckdb, FOUR_SNAPSHOTS, openDuckDb } from "./fake-record";
 import { EMPTY_FILTERS, type InspectFilters } from "./inspect-filters";
 import {
   canThin,
@@ -24,6 +24,7 @@ vi.mock("../../project/lib/record-server/api", async () => (await import("./fake
 const record = new RecordHandle("project", "store", "base", new Map());
 const result = record.withRevision("solved");
 const hourly = record.withRevision("hourly");
+const expanding = record.withRevision("expanding");
 const roles = { variable: ["onwind", "solar"], shedding: "VOLL" };
 
 const HOURS = 6000;
@@ -53,7 +54,26 @@ beforeAll(async () => {
     missing:
       "CASE entity WHEN 'demand' THEN id < 500 WHEN 'wind' THEN id BETWEEN 2000 AND 2500 ELSE false END",
   });
-  await Promise.all([result, hourly].map((handle) => recordResultSource.loadPeriods(handle)));
+  createRecord(expanding, {
+    ...FOUR_SNAPSHOTS,
+    power: "CASE entity WHEN 'spare' THEN 0 WHEN 'idle' THEN 2 ELSE n END",
+    missing: "entity = 'idle' AND id < 3",
+  });
+  duckdb.run(
+    atRecord(
+      `UPDATE properties.entity SET carrier = 'OCGT' WHERE entity = 'idle';
+      UPDATE "pypsa-eur".connection_site SET carrier = 'OCGT' WHERE entity = 'idle';
+      UPDATE "pypsa-eur".entity_site SET carrier = 'OCGT' WHERE entity = 'idle';
+      UPDATE attributes.p_nom_opt SET value = 4 WHERE entity = 'idle';
+      DELETE FROM attributes.p_max_pu WHERE entity = 'idle';
+      INSERT INTO attributes.build_year VALUES ('idle', 2040);
+      INSERT INTO attributes.lifetime VALUES ('idle', 40);`,
+      expanding,
+    ),
+  );
+  await Promise.all(
+    [result, hourly, expanding].map((handle) => recordResultSource.loadPeriods(handle)),
+  );
 });
 
 beforeEach(() => {
@@ -81,6 +101,12 @@ const requestOf = (query: CustomQuery, filters: Partial<InspectFilters> = {}) =>
   roles,
 });
 
+interface Labelled {
+  x?: string;
+  s?: string;
+  value: number | null;
+}
+
 const OVER_TIME = ["snapshot", "carrier"];
 
 /** The values of an answer by their labels, without the labels that have none. */
@@ -100,11 +126,7 @@ async function expectSessionValues(
   asked = 0,
 ) {
   const request = requestOf(query, filters);
-  const rows = duckdb.run(await reproducingSql(result, request)) as {
-    x?: string;
-    s?: string;
-    value: number | null;
-  }[];
+  const rows = duckdb.run(await reproducingSql(result, request)) as Labelled[];
   duckdb.asked.length = 0;
   const answer = await recordResultSource.runQuery(result, request);
 
@@ -199,6 +221,17 @@ describe("a query over time read from the browser's hourly series", () => {
     expect(count, "there are some").toBeGreaterThan(0);
     expect(duckdb.filled, "no table is filled for it").toEqual([]);
     expect(canThin(requestOf(query, filters))).toBe(false);
+  });
+
+  it("averages a capacity factor over the hours in which the carrier has capacity", async () => {
+    const request = requestOf(BUILT_IN_ELEMENT_SPECS["average-capacity-factor"].query);
+    const rows = duckdb.run(await reproducingSql(expanding, request)) as Labelled[];
+    const session = Object.fromEntries(rows.map(({ x, s, value }) => [`${x}|${s}`, value]));
+    const browser = valuesOf(await recordResultSource.runQuery(expanding, request), true);
+    for (const values of [session, browser])
+      expect(values["OCGT|Generated"], "2 of 4 MW from 2040, and no capacity in 2030").toBeCloseTo(
+        50,
+      );
   });
 
   it("fills again only what depends on a carrier role that changed", async () => {

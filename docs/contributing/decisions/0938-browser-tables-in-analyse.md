@@ -152,6 +152,8 @@ DuckDB's `lttb` function picks them from the height of the whole stack, because 
 The charting library thins single lines, where each line can keep snapshots of its own.
 A duration curve keeps its 100 highest and lowest values, both sides of a sudden drop, and every tenth value between them.
 The data view and the averages use every snapshot.
+An average of a percentage, such as a capacity factor, leaves out the snapshots in which a carrier has no capacity.
+Before this decision they counted as 0 %, so a carrier first built in 2040 had a lower average when 2030 was shown too.
 
 The chart editor lists the values of a column, such as the carriers, to choose from.
 For power and energies, the session reads these lists from its small tables of labels.
