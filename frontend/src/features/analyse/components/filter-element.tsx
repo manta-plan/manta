@@ -234,8 +234,8 @@ function MultiSelect({
 
 /**
  * A slider's selection while it is being moved: it shows at once, and reaches `onChange` only when
- * the pointer or key is let go, because the charts ask the session again for each selection they
- * get. `releaseHandlers` go on an element around the slider.
+ * the pointer or key is let go, because each selection asks for new values of every chart, some of
+ * them from the session. `releaseHandlers` go on an element around the slider.
  */
 function useHeldSelection(
   selection: FilterSelection,

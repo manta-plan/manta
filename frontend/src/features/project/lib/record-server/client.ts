@@ -5,6 +5,7 @@
 import * as duckdb from "@duckdb/duckdb-wasm";
 import { getValidAccess } from "../../../auth/session";
 import { openSession } from "./api";
+import { columnsOf, plainRows } from "./arrow-columns";
 import { registrationMissing } from "./missing-registration";
 
 // The one place that knows how the browser reaches a project's datarecord
@@ -249,28 +250,6 @@ const isSessionGone = (error: unknown) => SESSION_GONE.test(messageOf(error));
 const isRetryable = (error: unknown) =>
   isSessionGone(error) || missingRegistration(error) !== undefined;
 
-// Arrow values as plain JSON-ish values: BIGINT counts become numbers, lists
-// and structs become arrays and objects.
-function toPlain(value: unknown): unknown {
-  if (typeof value === "bigint") return Number(value);
-  if (
-    value === null ||
-    typeof value !== "object" ||
-    value instanceof Date ||
-    ArrayBuffer.isView(value)
-  )
-    return value;
-  if (Array.isArray(value)) return value.map(toPlain);
-  if (typeof (value as { toJSON?: unknown }).toJSON === "function")
-    return toPlain((value as { toJSON: () => unknown }).toJSON());
-  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, toPlain(item)]));
-}
-
-type QueryTable = Awaited<ReturnType<duckdb.AsyncDuckDBConnection["query"]>>;
-
-const plainRows = <T>(table: QueryTable): T[] =>
-  table.toArray().map((row) => toPlain(row.toJSON()) as T);
-
 async function runOn(
   connection: duckdb.AsyncDuckDBConnection,
   project: string,
@@ -349,17 +328,17 @@ export async function fillBrowserTable(
   signal?: AbortSignal,
   prepare?: () => Promise<unknown>,
 ): Promise<void> {
-  await query(
-    project,
-    `CREATE OR REPLACE TABLE ${sqlName(name)} AS ${inSession(sql)}`,
-    signal,
-    prepare,
-  );
+  await query(project, `CREATE OR REPLACE TABLE ${name} AS ${inSession(sql)}`, signal, prepare);
 }
 
 /** Rows of `sql` over the browser's own tables: it needs no session, and waits for none. */
 export async function browserQuery<T>(sql: string): Promise<T[]> {
   return plainRows<T>(await (await connection()).query(sql));
+}
+
+/** Like browserQuery, by column: many numbers read faster from a few arrays than from an object per row. */
+export async function browserColumns(sql: string): Promise<Map<string, ArrayLike<unknown>>> {
+  return columnsOf(await (await connection()).query(sql));
 }
 
 // A SQL string literal.

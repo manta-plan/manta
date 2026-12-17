@@ -7,14 +7,9 @@ import { RecordHandle } from "../../project/lib/record-server/handle";
 import { viewRegistrationName } from "../../project/lib/record-server/registrations";
 import { BUILT_IN_ELEMENT_SPECS, follow } from "./built-in-element-specs";
 import { BUILT_IN_QUERIES } from "./result-queries";
-import {
-  conditions,
-  elementSql,
-  queryWeight,
-  recordResultSource,
-  reproducingSql,
-  runResultSql,
-} from "./record-result-source";
+import { conditions, elementSql } from "./element-sql";
+import { queryWeight, recordResultSource, reproducingSql } from "./record-result-source";
+import { runResultSql } from "./result-sql";
 import { EMPTY_FILTERS } from "./inspect-filters";
 
 const api = vi.hoisted(() => ({
@@ -91,13 +86,13 @@ describe("the weight of a query", () => {
 
   it("is least for a per-period table, and most for a time series", () => {
     expect(queryWeight(request("capacity", ["carrier"])), "no snapshots to read").toBe(0);
-    expect(queryWeight(request("supply", ["carrier"]))).toBe(1);
-    expect(queryWeight(request("supply", ["snapshot", "carrier"]))).toBe(2);
+    expect(queryWeight(request("supply", ["carrier"]))).toBe(2);
+    expect(queryWeight(request("supply", ["snapshot", "carrier"]))).toBe(3);
   });
 });
 
 describe("element queries", () => {
-  const query = BUILT_IN_ELEMENT_SPECS["weekly-power-balance"].query;
+  const query = BUILT_IN_ELEMENT_SPECS["average-price-per-period"].query;
   const roles = { variable: [], shedding: "VOLL" };
 
   it("asked in one turn by readers with handles of the same revision share one request", async () => {

@@ -48,6 +48,8 @@ export interface QueryRequest {
   filters: InspectFilters;
   /** The carrier roles the request was keyed and is compiled under; absent, the project's current ones. */
   roles?: CarrierRoles;
+  /** The chart to keep only the hours for that keep its shape. Read only where `canThin` says the query can be thinned. */
+  thinnedFor?: "area" | "line";
 }
 
 export interface ResultSource {
