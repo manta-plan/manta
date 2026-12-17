@@ -900,17 +900,22 @@ class RunService:
         )
         flow_runs = self._read_project_flow_runs(runs)
 
-        items = [
-            UserRunResult(
-                uuid=run.uuid,
-                project_uuid=projects[run.project_id].uuid,
-                project_name=projects[run.project_id].name,
-                playbook=run.playbook,
-                status=_run_status(run, flow_runs),
-                created_at=run.created_at,
+        items = []
+        for run in runs:
+            project = projects[run.project_id]
+            start_time, end_time = self._run_times(run, project.uuid, flow_runs)
+            items.append(
+                UserRunResult(
+                    uuid=run.uuid,
+                    project_uuid=project.uuid,
+                    project_name=project.name,
+                    playbook=run.playbook,
+                    status=_run_status(run, flow_runs),
+                    created_at=run.created_at,
+                    start_time=start_time,
+                    end_time=end_time,
+                )
             )
-            for run in runs
-        ]
         if normalized_status_filters is not None:
             items = [item for item in items if item.status.upper() in normalized_status_filters]
         items = items[:limit]
@@ -1093,6 +1098,16 @@ class RunService:
         store_url = f"s3://{self.storage.bucket}/{project_uuid}/{run.snapshot['store']}"
         return _Snapshot(run.snapshot, store_url)
 
+    def _run_times(
+        self, run: Run, project_uuid: UUID, flow_runs: dict[UUID, FlowRun]
+    ) -> tuple[datetime | None, datetime | None]:
+        """When a run started and ended: as its snapshot recorded, or else as Prefect
+        has it."""
+        snapshot = self._snapshot(run, project_uuid)
+        if snapshot is None:
+            return _flow_run_times(flow_runs[run.prefect_flow_run_id])
+        return snapshot.times()
+
     def _build_run_results(
         self, project_uuid: UUID, runs: list[Run], flow_runs: dict[UUID, FlowRun]
     ) -> list[GetRunResult]:
@@ -1105,10 +1120,9 @@ class RunService:
         if snapshot is None:
             flow_run = flow_runs[run.prefect_flow_run_id]
             data_record, status = _flow_run_data_record(flow_run), _flow_run_status(flow_run)
-            start_time, end_time = _flow_run_times(flow_run)
         else:
             data_record, status = snapshot.record(snapshot.data["revision"]), snapshot.status
-            start_time, end_time = snapshot.times()
+        start_time, end_time = self._run_times(run, project_uuid, flow_runs)
         return GetRunResult(
             uuid=run.uuid,
             project_uuid=project_uuid,

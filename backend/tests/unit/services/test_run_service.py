@@ -1930,10 +1930,36 @@ def test_list_user_runs_returns_the_users_runs_with_their_project_and_status(
         "playbook",
         "status",
         "created_at",
+        "start_time",
+        "end_time",
         "scenario",
         "scenario_label",
         "number",
     }
+
+
+def test_list_user_runs_gives_each_run_the_times_of_its_flow_run(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class
+) -> None:
+    # Given a finished run and one stopped while queued, which Prefect gives its end
+    # time as its start
+    _, completed_run, failed_run, db = _two_runs_of_one_project(monkeypatch, mock_db_class)
+    flow_runs = run_service_module._read_flow_runs.return_value
+    completed = flow_runs[completed_run.prefect_flow_run_id]
+    completed.start_time = datetime(2026, 12, 9, 8, 7, 40, tzinfo=UTC)
+    completed.end_time = datetime(2026, 12, 9, 8, 21, 30, tzinfo=UTC)
+    failed = flow_runs[failed_run.prefect_flow_run_id]
+    failed.start_time = failed.end_time = datetime(2026, 12, 9, 9, 0, tzinfo=UTC)
+    service = RunService(db=db, user_service=UserService(db))
+
+    # When
+    result = service.list_user_runs(user=_existing_user(), limit=5)
+
+    # Then
+    assert [(run.start_time, run.end_time) for run in result.items] == [
+        (completed.start_time, completed.end_time),
+        (None, failed.end_time),
+    ], "a listed run has the times get_run gives it"
 
 
 def test_list_user_runs_filters_by_status_within_the_newest_runs(
@@ -1974,7 +2000,7 @@ def test_list_user_runs_gives_a_snapshot_run_its_recorded_status_without_prefect
     run = _snapshot_run(project)
     db = mock_db_class(query_results={Project: [project], Run: [run]})
     _forbid_get_client(monkeypatch)
-    service = RunService(db=db, user_service=UserService(db))
+    service = RunService(db=db, storage=_FakeStorage(), user_service=UserService(db))
 
     # When
     result = service.list_user_runs(user=_existing_user(), limit=5)
@@ -1983,6 +2009,10 @@ def test_list_user_runs_gives_a_snapshot_run_its_recorded_status_without_prefect
     assert [(item.uuid, item.status) for item in result.items] == [
         (run.uuid, EXAMPLE_RUN_SNAPSHOT["status"])
     ], "a snapshot run has no flow run, so its status comes from the snapshot"
+    assert (result.items[0].start_time, result.items[0].end_time) == (
+        datetime.fromisoformat(EXAMPLE_RUN["steps"][0]["start_time"]),
+        datetime.fromisoformat(EXAMPLE_RUN["steps"][-1]["end_time"]),
+    ), "a snapshot run starts with its first step and ends with its last"
 
 
 def _newest_of_two_base_runs(monkeypatch: pytest.MonkeyPatch, mock_db_class):

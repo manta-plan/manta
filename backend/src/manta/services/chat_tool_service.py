@@ -18,6 +18,7 @@ from collections import deque
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
@@ -250,6 +251,13 @@ def _run_name(label: str | None, number: int | None) -> str | None:
     return label if number is None else f"{label} #{number}"
 
 
+def _seconds(start: datetime | None, end: datetime | None) -> int | None:
+    """How long something ran, or None when it has not both started and ended."""
+    if start is None or end is None:
+        return None
+    return round((end - start).total_seconds())
+
+
 def _dump(payload: object) -> str:
     # `</` is escaped so no text in a result can close the tag it is quoted in.
     return json.dumps(payload, ensure_ascii=False, default=str).replace("</", "<\\/")
@@ -321,11 +329,12 @@ class ChatToolService:
                 description=(
                     "Lists the runs the user has already started, newest first: ID, "
                     "name as the app shows it (scenario and number, e.g. 'Base case #2'), "
-                    "project, playbook, status and when it was created. Only for "
-                    "questions about the user's own existing runs."
+                    "project, playbook id and name, status, when it was created and how "
+                    "many seconds it ran. Only for questions about the user's own "
+                    "existing runs."
                 ),
                 arguments=_ListMyRunsArguments,
-                max_chars=4_000,
+                max_chars=8_000,
                 failure_message="Runs unavailable",
                 handler=self._list_my_runs,
             ),
@@ -334,8 +343,8 @@ class ChatToolService:
                 label="Checking run status",
                 description=(
                     "Gets one run's status, its name as the app shows it, its scenario, "
-                    "its playbook with the inputs and settings it was started with, its "
-                    "timings, the step it is at and the message of any failed step."
+                    "its playbook's id and name, the inputs and settings it was started "
+                    "with, its timings, the step it is at and the message of any failed step."
                 ),
                 arguments=_RunArguments,
                 max_chars=6_000,
@@ -486,6 +495,7 @@ class ChatToolService:
         if not result.items:
             # A bare empty list reads to a small model as "nothing came back".
             return _ToolOutput({"runs": [], "note": "The user has no runs that match."})
+        playbook_names = self._playbook_names()
         return _ToolOutput(
             {
                 "runs": [
@@ -494,8 +504,10 @@ class ChatToolService:
                         "name": _run_name(run.scenario_label, run.number),
                         "project": run.project_name,
                         "playbook": run.playbook,
+                        "playbook_name": playbook_names.get(run.playbook),
                         "status": run.status,
                         "created_at": run.created_at,
+                        "seconds": _seconds(run.start_time, run.end_time),
                     }
                     for run in result.items
                 ]
@@ -516,6 +528,7 @@ class ChatToolService:
                 "name": _run_name(scenario, run.number),
                 "scenario": scenario,
                 "playbook": run.playbook,
+                "playbook_name": self._playbook_names().get(run.playbook),
                 "inputs": run.inputs,
                 "settings": run.settings,
                 "status": run.status,
@@ -551,11 +564,7 @@ class ChatToolService:
                         ),
                         "started_at": step.start_time,
                         "ended_at": step.end_time,
-                        "seconds": (
-                            round((step.end_time - step.start_time).total_seconds())
-                            if step.start_time is not None and step.end_time is not None
-                            else None
-                        ),
+                        "seconds": _seconds(step.start_time, step.end_time),
                         "message": step.message,
                     }
                     for step in result.steps
@@ -649,6 +658,11 @@ class ChatToolService:
         file = self.stores.store_file(run.project_uuid, store)
         reference = file.references.get(run.scenario) if file is not None else None
         return reference.label if reference is not None else run.scenario
+
+    def _playbook_names(self) -> dict[str, str]:
+        """The name users see of each playbook, by id. A run of a playbook the library
+        no longer has is not in it."""
+        return {item.id: item.name for item in self.playbook_service.list_playbooks().items}
 
     def _list_playbooks(self, call: _ToolCall) -> _ToolOutput:
         ids = [item.id for item in self.playbook_service.list_playbooks().items]
