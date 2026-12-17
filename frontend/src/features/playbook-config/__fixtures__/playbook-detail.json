@@ -286,7 +286,7 @@
                   }
                 ],
                 "default": null,
-                "description": "Set time-varying availabilities (`p_max_pu`, `p_min_pu`) and storage inflows to zero\nwhen their absolute value is at or below this threshold. This removes tiny values that\nslow the solver. Choose None to leave these values unchanged.",
+                "description": "Clip `p_max_pu`, `p_min_pu` and storage inflows: set each time-varying value whose\nabsolute value is at or below this threshold to zero. This removes tiny values that slow\nthe solver. Choose None to leave these values unchanged.",
                 "title": "Clip `p_max_pu`"
               }
             },
@@ -522,7 +522,7 @@
                   }
                 ],
                 "default": null,
-                "description": "Set time-varying availabilities (`p_max_pu`, `p_min_pu`) and storage inflows to zero\nwhen their absolute value is at or below this threshold. This removes tiny values that\nslow the solver. Choose None to leave these values unchanged.",
+                "description": "Clip `p_max_pu`, `p_min_pu` and storage inflows: set each time-varying value whose\nabsolute value is at or below this threshold to zero. This removes tiny values that slow\nthe solver. Choose None to leave these values unchanged.",
                 "title": "Clip `p_max_pu`"
               }
             },
@@ -695,7 +695,7 @@
                   }
                 ],
                 "default": null,
-                "description": "Set time-varying availabilities (`p_max_pu`, `p_min_pu`) and storage inflows to zero\nwhen their absolute value is at or below this threshold. This removes tiny values that\nslow the solver. Choose None to leave these values unchanged.",
+                "description": "Clip `p_max_pu`, `p_min_pu` and storage inflows: set each time-varying value whose\nabsolute value is at or below this threshold to zero. This removes tiny values that slow\nthe solver. Choose None to leave these values unchanged.",
                 "title": "Clip `p_max_pu`"
               },
               "add_load_shedding": {

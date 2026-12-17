@@ -66,15 +66,37 @@ function InputRow({ label, value, mono }: { label: string; value: string; mono?:
   );
 }
 
-/** One named text of a started run's top bar, cut to its column with the whole text on hover. */
-function TopBarText({ label, value }: { label: string; value: string }) {
+/**
+ * One named text of a started run's top bar, cut to its column with the whole text on hover,
+ * and `note`, when given, under it to explain it.
+ */
+function TopBarText({ label, value, note }: { label: string; value: string; note?: string }) {
   return (
     <div className="min-w-0">
       <dt className={cardLabelClassName}>{label}</dt>
       <dd className="text-surface-50 mt-1 truncate text-[13px] font-semibold" title={value}>
         {value}
       </dd>
+      {note === undefined ? null : (
+        <p className="text-surface-400 mt-1.5 text-[11px] leading-4">{note}</p>
+      )}
     </div>
+  );
+}
+
+/**
+ * The scenario a started run came from. The backend names it only while the run's data record
+ * has a scenario it can match to the run, so null means the data record no longer has it.
+ */
+export function ScenarioRow({ scenario }: { scenario: string | null }) {
+  return scenario === null ? (
+    <TopBarText
+      label="Scenario"
+      note="Its data record no longer has the scenario this run started from."
+      value="Not found"
+    />
+  ) : (
+    <TopBarText label="Scenario" value={scenario} />
   );
 }
 
@@ -498,10 +520,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
                       {formatRunStartedAt(selected.detail?.created_at ?? selected.run.startedAt)}
                     </dd>
                   </div>
-                  <TopBarText
-                    label="Scenario"
-                    value={scenarioText(selected.detail ?? selected.run) ?? "Not recorded"}
-                  />
+                  <ScenarioRow scenario={scenarioText(selected.detail ?? selected.run)} />
                   <TopBarText label="Playbook" value={shownPlaybook} />
                   <div className="min-w-0">
                     <dt className={cardLabelClassName}>Run ID</dt>

@@ -9,6 +9,7 @@ import { humanize } from "../../../utils/jsonSchema";
 import type { InputSpec, RunInputs } from "../../../utils/playbookTypes";
 import { CoordinatePicker } from "../../playbook-config/coordinate-picker";
 import { boundProblem } from "../../playbook-config/inputs";
+import { formatValue } from "../../playbook-config/overrides";
 import type { RecordHandle } from "../../project/lib/record-server/handle";
 import { toSentence } from "../run-draft";
 
@@ -80,7 +81,7 @@ type InputFieldProps = {
 
 function InputField({ id, name, spec, value, onChange, record, issue }: InputFieldProps) {
   const label = humanize(name);
-  const placeholder = spec.default === null ? "" : String(spec.default);
+  const placeholder = spec.default === null ? "" : formatValue(spec.default);
   const mark = spec.required ? <span className="ml-2 font-normal">required</span> : null;
   const footer = (
     <>
@@ -125,7 +126,10 @@ function InputField({ id, name, spec, value, onChange, record, issue }: InputFie
       <FormSelect
         ariaLabel={label}
         onValueChange={(next) => onChange(spec.options.find((option) => String(option) === next))}
-        options={spec.options.map((option) => ({ label: String(option), value: String(option) }))}
+        options={spec.options.map((option) => ({
+          label: formatValue(option),
+          value: String(option),
+        }))}
         placeholder="Select a value"
         value={chosen === null || chosen === undefined ? null : String(chosen)}
       />
