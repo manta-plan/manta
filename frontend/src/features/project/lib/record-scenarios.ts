@@ -36,16 +36,6 @@ export function resultLabel({ label, scenarioLabel }: { label: string; scenarioL
   return scenarioLabel && !label.startsWith(prefix) ? prefix + label : label;
 }
 
-/** A revision's label, with its scenario's in front when it is a run result. */
-export function revisionLabel(info: RecordInfo, revision: Revision): string {
-  const parent = isRunResult(revision)
-    ? info.revisions.find((item) => item.name === revision.parent)
-    : undefined;
-  return parent
-    ? resultLabel({ label: revision.label, scenarioLabel: parent.label })
-    : revision.label;
-}
-
 // A run result's label without its scenario's ("Base case, myopic" under
 // "Base case" reads "Myopic").
 export function shortLabel(info: RecordInfo, revision: Revision): string {
@@ -56,6 +46,75 @@ export function shortLabel(info: RecordInfo, revision: Revision): string {
     return revision.label;
   const rest = revision.label.slice(prefix.length);
   return rest[0].toUpperCase() + rest.slice(1);
+}
+
+/** What a block result's label and name say of the run that wrote it. */
+export interface BlockResult {
+  /** "Run #4". */
+  run: string;
+  /** The run's number in its scenario. */
+  number: number;
+  /** The start of the run's uuid, from the end of the result's name; null when it has none. */
+  runId: string | null;
+  /** The title of the block that wrote the result: "Rolling horizon dispatch". */
+  block: string;
+}
+
+const BLOCK_RESULT_LABEL = /^(Run #(\d+)) \(step: (.+)\)$/;
+const RUN_ID_SUFFIX = /-([0-9a-f]{8})$/;
+
+/**
+ * A result read as the result of one block of a run, or null when its label names no run. The
+ * backend labels a block's result "Run #4 (step: Rolling horizon dispatch)" and ends its name
+ * with the start of the run's uuid (`base/dispatch-1a2b3c4d`), which tells two runs with the
+ * same number apart. The results an example record comes with have no such ending
+ * (`base/dispatch2050`).
+ */
+export function blockResultOf({
+  name,
+  label,
+}: Pick<Revision, "name" | "label">): BlockResult | null {
+  const [, run, number, block] = BLOCK_RESULT_LABEL.exec(label) ?? [];
+  if (!run) return null;
+  return { run, number: Number(number), runId: RUN_ID_SUFFIX.exec(name)?.[1] ?? null, block };
+}
+
+/** The results one run wrote for a scenario: one for each result block of its playbook. */
+export interface RunResultGroup {
+  key: string;
+  /** "Run #4"; null for a result whose label names no run, which is listed on its own. */
+  run: string | null;
+  /** The run's number in its scenario, as the label gives it. */
+  number: number | null;
+  /** The start of the run's uuid, from the end of its results' names; null when they have none. */
+  runId: string | null;
+  /** What the run's results are described as: "Long-term planning, run 1a2b3c4d". */
+  description: string;
+  /** Each result with what it is called under the run: the title of the block that wrote it. */
+  results: { revision: Revision; label: string }[];
+}
+
+/**
+ * A scenario's run results by the run that wrote them, in the record's order. Results whose
+ * names carry no run id go by their run's label alone.
+ */
+export function runResultGroups(info: RecordInfo, scenario: string): RunResultGroup[] {
+  const groups = new Map<string, RunResultGroup>();
+  for (const revision of runResultsOf(info, scenario)) {
+    const block = blockResultOf(revision);
+    const key = block ? `${block.run} ${block.runId ?? ""}` : revision.name;
+    const group = groups.get(key) ?? {
+      key,
+      run: block?.run ?? null,
+      number: block?.number ?? null,
+      runId: block?.runId ?? null,
+      description: revision.description,
+      results: [],
+    };
+    group.results.push({ revision, label: block?.block ?? shortLabel(info, revision) });
+    groups.set(key, group);
+  }
+  return [...groups.values()];
 }
 
 export function selectableScenarios(info: RecordInfo): Revision[] {

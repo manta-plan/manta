@@ -129,9 +129,8 @@ export type RunListItem = {
   playbook: string;
   status: RunStatus;
   startedAt: string;
-  /** The scenario the run started from, and its number among that scenario's runs. */
+  /** The scenario the run started from. */
   scenario: string | null;
-  number: number | null;
   /** How long the run took, or has taken so far when it was read; null before it starts. */
   durationSeconds: number | null;
   trigger: string;
