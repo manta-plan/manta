@@ -1,0 +1,242 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
+import { createRequire } from "node:module";
+import { createDuckDB, NODE_RUNTIME, VoidLogger } from "@duckdb/duckdb-wasm/blocking";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { RecordHandle } from "../../project/lib/record-server/handle";
+import { BUILT_IN_ELEMENT_SPECS, follow } from "./built-in-element-specs";
+import { LATEST_PERIOD, type CustomQuery } from "./custom-query";
+import { EMPTY_FILTERS, type InspectFilters } from "./inspect-filters";
+import { recordResultSource, reproducingSql } from "./record-result-source";
+
+const duckdb = vi.hoisted(() => ({
+  run: (_sql: string): unknown[] => [],
+  /** The SQL each request sent to the session, in order. */
+  asked: [] as string[],
+  /** The SQL of each table the session filled in the browser, in order. */
+  filled: [] as string[],
+}));
+
+vi.mock("../../project/lib/record-server/client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../project/lib/record-server/client")>()),
+  browserQuery: async (sql: string) => duckdb.run(sql),
+  serverQuery: async (_project: string, sql: string) => {
+    duckdb.asked.push(sql);
+    return duckdb.run(sql);
+  },
+  fillBrowserTable: async (_project: string, name: string, sql: string) => {
+    duckdb.filled.push(sql);
+    duckdb.run(`CREATE TABLE "${name}" AS ${sql}`);
+  },
+}));
+vi.mock("../../project/lib/record-server/api", () => ({
+  onSessionOpened: () => () => {},
+  putRegistration: async () => ({
+    manifest: { schema: { attributes: { p: {}, p_shed: {} } } },
+  }),
+}));
+
+/**
+ * A record of three periods, of which the result dispatched two. Location L1 has buses in two
+ * countries, the gas bus is at a virtual location, and the link has outputs at two locations.
+ */
+const RECORD = `
+CREATE TABLE dimensions.snapshot AS
+  SELECT {'period': period, 'timestep': timestep} AS snapshot
+  FROM (VALUES (2030, TIMESTAMP '2030-01-02'), (2030, TIMESTAMP '2030-07-02'),
+    (2040, TIMESTAMP '2040-07-02'), (2050, TIMESTAMP '2050-01-02')) v(period, timestep);
+CREATE TABLE "pypsa-eur".snapshot AS
+  SELECT row_number() OVER () AS id, snapshot, snapshot.period::VARCHAR AS period,
+    month(snapshot.timestep) * 1e6 AS duration, 1.0 AS objective_weight
+  FROM dimensions.snapshot;
+CREATE TABLE properties.bus AS
+  FROM (VALUES ('b1', 'DE'), ('b1 H2', 'FR'), ('b2', 'FR'), ('gas', NULL)) v(bus, country);
+CREATE TABLE "pypsa-eur".bus_location AS
+  FROM (VALUES ('b1', 'L1', 'AC', false), ('b1 H2', 'L1', 'H2', false), ('b2', 'L2', 'AC', false),
+    ('gas', 'EU', 'gas', true)) v(bus, location, carrier, virtual);
+CREATE TABLE "pypsa-eur".connection_site AS
+  SELECT {'entity': entity, 'port': port} AS connection, entity, port, ctype, sign, v.carrier,
+    location AS bus, country, b.carrier AS bus_carrier, virtual
+  FROM (VALUES ('wind', 0, 'Generator', NULL, 'onwind', 'b1'),
+    ('voll', 0, 'Generator', 0.5, 'VOLL', 'b1'),
+    ('demand', 0, 'Load', NULL, NULL, 'b2'),
+    ('well', 0, 'Generator', NULL, 'gas', 'gas'),
+    ('plant', 0, 'Link', NULL, 'H2 plant', 'b1'), ('plant', 1, 'Link', NULL, 'H2 plant', 'b1 H2'),
+    ('plant', 2, 'Link', NULL, 'H2 plant', 'b2')) v(entity, port, ctype, sign, carrier, bus)
+  JOIN properties.bus USING (bus) JOIN "pypsa-eur".bus_location b USING (bus);
+CREATE TABLE "pypsa-eur".branches AS
+  FROM (VALUES ('plant', 'L1', 'L1', 'within'), ('plant', 'L1', 'L2', 'between'))
+    v(entity, location0, location1, scope);
+CREATE TABLE attributes.p AS
+  SELECT snapshot, connection, (row_number() OVER (ORDER BY entity, port, snapshot))::DOUBLE AS value
+  FROM dimensions.snapshot, "pypsa-eur".connection_site
+  WHERE snapshot.period < 2050;
+CREATE TABLE attributes.p_shed AS
+  SELECT snapshot, 'b2' AS bus, 3.0 AS value FROM dimensions.snapshot;`;
+
+const result = new RecordHandle("project", "store", "base", new Map()).withRevision("solved");
+const roles = { variable: [], shedding: "VOLL" };
+
+beforeAll(async () => {
+  const module = createRequire(import.meta.url).resolve(
+    "@duckdb/duckdb-wasm/dist/duckdb-base.wasm",
+  );
+  const base = { mainModule: module, mainWorker: "" };
+  const database = await createDuckDB({ base }, new VoidLogger(), NODE_RUNTIME);
+  await database.instantiate(() => {});
+  const connection = database.connect();
+  duckdb.run = (sql) =>
+    connection
+      .query(sql)
+      .toArray()
+      .map((row) => row.toJSON());
+  duckdb.run("ATTACH ':memory:' AS manta");
+  duckdb.run(`CREATE SCHEMA ${result.prefix}`);
+  for (const schema of ["attributes", "dimensions", "properties", '"pypsa-eur"'])
+    duckdb.run(`CREATE SCHEMA ${result.prefix}.${schema}`);
+  duckdb.run(
+    RECORD.replace(/(attributes|dimensions|properties|"pypsa-eur")\./g, `${result.prefix}.$1.`),
+  );
+  await recordResultSource.loadPeriods(result);
+});
+
+beforeEach(() => {
+  duckdb.asked.length = 0;
+  duckdb.filled.length = 0;
+});
+
+const total = (
+  groupBy: string[],
+  where: CustomQuery["where"] = follow(
+    "period",
+    "time_range",
+    "week",
+    "month",
+    "buses",
+    "bus_carriers",
+    "carriers",
+  ),
+): CustomQuery => ({
+  table: "energy_balance",
+  aggregate: "sum",
+  groupBy,
+  where,
+  orderBy: null,
+  limit: null,
+});
+
+const ask = (query: CustomQuery, filters: Partial<InspectFilters> = {}) =>
+  recordResultSource.runQuery(result, {
+    query,
+    filters: { ...EMPTY_FILTERS, ...filters },
+    roles,
+  });
+
+const IN_LATEST = { column: "period", values: [LATEST_PERIOD] };
+
+describe("an energy total read from the browser's table", () => {
+  it.each<[string, CustomQuery, Partial<InspectFilters>]>([
+    [
+      "the average per period, over periods without rows too",
+      total(["bus_carrier", "carrier"]),
+      {},
+    ],
+    ["one number", total([]), {}],
+    ["a group per period", total(["period", "component"]), {}],
+    ["the period filter", total(["bus", "carrier"]), { period: "2030" }],
+    [
+      "a bus and a carrier of the buses",
+      total(["carrier"]),
+      { buses: ["L2"], busCarriers: ["AC"] },
+    ],
+    ["a carrier group", total(["bus"]), { carriers: ["wind"] }],
+    ["a country with one bus of a location", total(["bus", "country"]), { countries: ["DE"] }],
+    ["the rows' own country", total(["bus"], follow("countries")), { countries: ["FR"] }],
+    [
+      "two periods picked",
+      total(["carrier"], [{ column: "period", values: ["2030", "2040"] }]),
+      {},
+    ],
+    ["the record's latest period, which has no rows", total(["carrier"], [IN_LATEST]), {}],
+  ])("has the session's rows for %s", async (_name, query, filters) => {
+    const request = { query, filters: { ...EMPTY_FILTERS, ...filters }, roles };
+    const expected = duckdb.run(await reproducingSql(result, request)) as {
+      x?: string;
+      s?: string;
+      value: number | null;
+    }[];
+
+    const { xLabels, series } = await ask(query, filters);
+
+    const shown = series.flatMap(({ name, values }) =>
+      values.flatMap((value, index) =>
+        value === null
+          ? []
+          : [[xLabels[index], query.groupBy.length > 1 ? name : "", value.toPrecision(3)]],
+      ),
+    );
+    const computed = expected.flatMap(({ x, s, value }) =>
+      value === null ? [] : [[x ?? "", s ?? "", value.toPrecision(3)]],
+    );
+    expect(shown.sort()).toEqual(computed.sort());
+  });
+
+  it("asks the session only to fill the table, whatever the filters on it", async () => {
+    await ask(total(["carrier"]));
+    duckdb.asked.length = 0;
+    duckdb.filled.length = 0;
+
+    await ask(total(["bus"]), { period: "2030", buses: ["L1"], countries: ["DE"] });
+
+    expect([...duckdb.asked, ...duckdb.filled], "the table it filled before answers").toEqual([]);
+  });
+
+  it.each<[string, Partial<CustomQuery>, Partial<InspectFilters>]>([
+    ["a time series", { groupBy: ["snapshot", "carrier"] }, {}],
+    ["an average", { aggregate: "avg" }, {}],
+    ["an extreme", { aggregate: "max" }, {}],
+    ["power", { table: "power_balance" }, {}],
+    ["a time range", {}, { timeRange: [1, 31] }],
+    ["a week", {}, { week: 1 }],
+    ["a month", {}, { month: 7 }],
+  ])("is not used for %s", async (_name, change, filters) => {
+    await ask({ ...total(["carrier"]), ...change }, filters);
+
+    expect(duckdb.filled, "no table is filled for it").toEqual([]);
+    expect(duckdb.asked, "the session answers it").toHaveLength(1);
+  });
+});
+
+describe("the table of a result", () => {
+  it("is filled once for all charts of a tab that ask together", async () => {
+    const roles = { variable: [], shedding: "a carrier of this test only" };
+    await Promise.all(
+      [["bus"], ["carrier"], ["period"]].map((group) =>
+        recordResultSource.runQuery(result, { query: total(group), filters: EMPTY_FILTERS, roles }),
+      ),
+    );
+
+    expect(duckdb.filled).toHaveLength(1);
+  });
+
+  it("follows the project's load shedding carrier", async () => {
+    const asked = { query: total(["carrier"]), filters: EMPTY_FILTERS };
+    const label = async (shedding: string) =>
+      (await recordResultSource.runQuery(result, { ...asked, roles: { variable: [], shedding } }))
+        .xLabels;
+
+    expect(await label("VOLL")).not.toContain("VOLL");
+    expect(await label("load"), "VOLL is a carrier like others now").toContain("VOLL");
+  });
+
+  it("answers the built-in charts of the energy balance", async () => {
+    const charts = Object.values(BUILT_IN_ELEMENT_SPECS).filter(
+      ({ query }) => query.table === "energy_balance",
+    );
+    await Promise.all(charts.map(({ query }) => ask(query)));
+
+    expect(duckdb.asked, "none of them asks the session").toEqual([]);
+  });
+});

@@ -287,6 +287,10 @@ const COSTS = `WITH t AS (
   WHERE NOT bl.virtual
   GROUP BY ALL`;
 
+/** The component types whose power counts in the balance of a bus. */
+const BALANCED_TYPES =
+  "'Generator', 'StorageUnit', 'Store', 'Load', 'Link', 'Line', 'Transformer', 'Process'";
+
 /** What enters each bus at each snapshot, times `scale` (a hours factor, or a unit): the rows of the energy and power balance. */
 const balance = (scale: string) => `
 WITH t AS (
@@ -299,13 +303,63 @@ SELECT t.period, t.snapshot, e.bus, e.country, e.bus_carrier,
 FROM attributes.p p
 JOIN manta.connection_site e ON e.connection = p.connection
 JOIN t ON t.snapshot = p.snapshot
-WHERE e.ctype IN ('Generator', 'StorageUnit', 'Store', 'Load', 'Link', 'Line', 'Transformer', 'Process')
+WHERE e.ctype IN (${BALANCED_TYPES})
 UNION ALL
 SELECT t.period, t.snapshot, bl.location, b.country, bl.carrier, 'Bus', '${LOAD_SHEDDING}', s.value * ${scale}, t.duration
 FROM @p_shed s
 JOIN properties.bus b ON b.bus = s.bus
 JOIN manta.bus_location bl ON bl.bus = s.bus
 JOIN t ON t.snapshot = s.snapshot`;
+
+/**
+ * The rows of `energy_balance` added up per port of an entity and period: the table the browser answers energy totals from. The energies are added up before
+ * the labels are looked up, so `p` is read once and the rest runs on a few thousand rows.
+ *
+ * Beside the labels of a row it holds what its filters look up: the `countries` of all buses at its
+ * location, and the `latest_period` and `period_count` of the whole record, which can have more
+ * periods than the result has rows for. `far_buses` are the locations that a branch reaches from
+ * its port 0, one per branch between two locations. The load shed of @p_shed has no entity.
+ */
+export const ENERGY_PER_CONNECTION = `
+WITH t AS (
+    ${SNAPSHOTS}
+), added AS (
+    SELECT p.connection, t.period, sum(p.value * t.duration) / 1e6 AS twh
+    FROM attributes.p p
+    JOIN t ON t.snapshot = p.snapshot
+    GROUP BY ALL
+), energy AS (
+    SELECT e.entity, e.port, a.period, e.bus, e.virtual, e.country, e.bus_carrier,
+        e.ctype AS component, ${shownCarrier("e")} AS carrier, ${injection("e", "a.twh")} AS value
+    FROM added a
+    JOIN manta.connection_site e ON e.connection = a.connection
+    WHERE e.ctype IN (${BALANCED_TYPES})
+    UNION ALL
+    SELECT NULL, NULL, t.period, bl.location, bl.virtual, b.country, bl.carrier,
+        'Bus', '${LOAD_SHEDDING}', sum(s.value * t.duration) / 1e6
+    FROM @p_shed s
+    JOIN properties.bus b ON b.bus = s.bus
+    JOIN manta.bus_location bl ON bl.bus = s.bus
+    JOIN t ON t.snapshot = s.snapshot
+    GROUP BY ALL
+), places AS (
+    SELECT bl.location, list(DISTINCT b.country) AS countries
+    FROM manta.bus_location bl
+    JOIN properties.bus b ON b.bus = bl.bus
+    GROUP BY bl.location
+), branches AS (
+    SELECT entity, list(location1) AS far_buses
+    FROM manta.branches
+    WHERE scope = 'between'
+    GROUP BY entity
+), record AS (
+    SELECT max(period) AS latest_period, count(DISTINCT period) AS period_count FROM manta.snapshot
+)
+SELECT energy.*, places.countries, branches.far_buses, record.latest_period, record.period_count
+FROM energy
+CROSS JOIN record
+JOIN places ON places.location = energy.bus
+LEFT JOIN branches ON branches.entity = energy.entity AND energy.port = 0`;
 
 // ------------------------------------------------------------ Built-in queries
 

@@ -266,6 +266,11 @@ function toPlain(value: unknown): unknown {
   return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, toPlain(item)]));
 }
 
+type QueryTable = Awaited<ReturnType<duckdb.AsyncDuckDBConnection["query"]>>;
+
+const plainRows = <T>(table: QueryTable): T[] =>
+  table.toArray().map((row) => toPlain(row.toJSON()) as T);
+
 async function runOn(
   connection: duckdb.AsyncDuckDBConnection,
   project: string,
@@ -316,7 +321,13 @@ export async function query<T>(
     throw error;
   }
   setStatus("connected");
-  return table.toArray().map((row) => toPlain(row.toJSON()) as T);
+  return plainRows<T>(table);
+}
+
+/** A read of `sql` that runs entirely in the session. */
+function inSession(sql: string): string {
+  if (sql.includes("$$")) throw new Error("serverQuery: the SQL may not contain $$");
+  return `FROM quack_query_by_name('r', $$${sql}$$)`;
 }
 
 // Runs entirely in the session, next to the data: for joins and aggregations
@@ -327,8 +338,28 @@ export function serverQuery<T>(
   signal?: AbortSignal,
   prepare?: () => Promise<unknown>,
 ): Promise<T[]> {
-  if (sql.includes("$$")) throw new Error("serverQuery: the SQL may not contain $$");
-  return query<T>(project, `FROM quack_query_by_name('r', $$${sql}$$)`, signal, prepare);
+  return query<T>(project, inSession(sql), signal, prepare);
+}
+
+/** Stores the rows of `sql`, run entirely in the session, as the table `name` of the browser's DuckDB. */
+export async function fillBrowserTable(
+  project: string,
+  name: string,
+  sql: string,
+  signal?: AbortSignal,
+  prepare?: () => Promise<unknown>,
+): Promise<void> {
+  await query(
+    project,
+    `CREATE OR REPLACE TABLE ${sqlName(name)} AS ${inSession(sql)}`,
+    signal,
+    prepare,
+  );
+}
+
+/** Rows of `sql` over the browser's own tables: it needs no session, and waits for none. */
+export async function browserQuery<T>(sql: string): Promise<T[]> {
+  return plainRows<T>(await (await connection()).query(sql));
 }
 
 // A SQL string literal.
