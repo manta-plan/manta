@@ -331,6 +331,26 @@ def test_start_turn_builds_the_system_message_itself_and_puts_it_first() -> None
     assert 'starts with "Planned:"' in SYSTEM_PROMPT
 
 
+@pytest.mark.parametrize(
+    ("rule", "reason"),
+    [
+        ("in the language of the user's question", "a German question gets a German answer"),
+        ("first say plainly that you cannot read it", "it says it cannot read result values"),
+        ("only when a tool result or a passage you cite states it", "it sources every number"),
+        ("Call a playbook by the name the tools give it", "it names playbooks as users see them"),
+    ],
+)
+def test_system_prompt_has_the_rules_for_answering_about_runs(rule: str, reason: str) -> None:
+    # Given
+    prompt = " ".join(SYSTEM_PROMPT.split())
+
+    # When
+    found = " ".join(rule.split()) in prompt
+
+    # Then
+    assert found, reason
+
+
 def test_start_turn_names_the_users_own_run_in_the_system_message() -> None:
     # Given
     user = _user()
