@@ -13,13 +13,13 @@ import {
   isChangeable,
   loadCtypeAttributes,
   numericValue,
-  filterScope,
   type DraftChangeOp,
   type DraftChangeTarget,
   type DraftFilterTarget,
   type DraftListTarget,
   type PeriodScope,
 } from "../../project/lib/draft-scenarios";
+import { seriesPeriods } from "../../project/lib/draft-expansion";
 import { toLoaded, useRecordData, useShownData } from "../../project/lib/record-data";
 import { getEntity } from "../../project/lib/record-server/queries";
 import { useOpenRecordPageId } from "../../project/lib/use-record-page";
@@ -28,8 +28,22 @@ import { useProjectStore } from "../../project/store/project-store";
 import { levelOfPageId } from "../level";
 import { BEFORE_PERIODS, NO_PERIOD, periodEntries, periodsAreYears } from "../level-sql";
 import { usePeriods } from "../periods";
-import { loadEntityPeriods, loadFilterOptions, loadMatches, loadPeriodOptions } from "./change-sql";
-import { filterWords, listCount, listNoun, opWords, periodWords, plural } from "./change-wording";
+import {
+  loadEntityPeriods,
+  loadFilterOptions,
+  loadMatches,
+  loadPeriodOptions,
+  loadSeriesLength,
+} from "./change-sql";
+import {
+  filterWords,
+  listCount,
+  listNoun,
+  opWords,
+  periodWords,
+  plural,
+  snapshotWords,
+} from "./change-wording";
 import { ChangeDialogShell } from "./change-dialog-shell";
 import { DEFAULT_CTYPE, levelFilterTarget } from "./level-target";
 import { FormSelect } from "../../../components/form-select";
@@ -72,6 +86,10 @@ const OPS: { value: DraftChangeOp; label: string; hint: string }[] = [
     hint: "Adds to the value, negative to subtract. A time series value by value.",
   },
 ];
+const OP_HINTS = Object.fromEntries(OPS.map((item) => [item.value, item.hint])) as Record<
+  DraftChangeOp,
+  string
+>;
 
 export function DraftChangeDialog() {
   const seed = useProjectStore((s) => s.changeDialog);
@@ -145,7 +163,7 @@ export function DraftChangeDialog() {
     setPickedPeriods(
       (target?.kind === "filter" ? target.periods : undefined) ?? (period === null ? [] : [period]),
     );
-    setScopeChoice(seed.change && target?.kind === "filter" ? filterScope(target) : null);
+    setScopeChoice(seed.change && target?.kind === "filter" ? (target.scope ?? null) : null);
     setAttribute(seed.change?.attribute ?? seed.attribute ?? "");
     setOp(seed.change?.op ?? seed.op ?? (seed.attribute ? "set" : "multiply"));
     setValue(seed.change ? String(seed.change.value) : (seed.value ?? ""));
@@ -174,7 +192,10 @@ export function DraftChangeDialog() {
   }, [record]);
   const carrierLabel = (name: string) => record?.carriers[name]?.niceName || name;
 
-  const scope = scopeChoice ?? (attribute ? defaultScope(attribute) : "built");
+  const unscoped =
+    scopeChoice === null && seed?.change?.target.kind === "filter" && !seed.change.target.scope;
+  const scope =
+    scopeChoice ?? (unscoped ? "active" : attribute ? defaultScope(attribute) : "built");
   const lockedToEntity = Boolean(
     seedEntity &&
     hasPeriods &&
@@ -195,9 +216,35 @@ export function DraftChangeDialog() {
   useEffect(() => {
     if (lockedToEntity && entityKey) setPickedPeriods(entityKey.split(","));
   }, [lockedToEntity, entityKey]);
-  const chosenPeriods = (lockedToEntity ? entityPeriods : pickedPeriods).filter(
-    (item) => scope === "built" || item !== BEFORE_PERIODS,
+  const where: DraftFilterTarget | null = ctype
+    ? {
+        kind: "filter",
+        ctype,
+        carrier: carrier === ANY ? null : carrier,
+        location: location === ANY ? null : location,
+        ...(unscoped ? {} : { scope }),
+      }
+    : null;
+  const forEntity = mode === "entity" && seedEntity !== null;
+  const forList = mode === "entities" && listTarget !== null;
+
+  const periodOptions = useShownData(
+    "change-period-options",
+    seed && where && !forEntity && !forList && hasPeriods && !lockedToEntity
+      ? [where.ctype, where.carrier, where.location, scope, periods.join(",")]
+      : null,
+    (handle) => loadPeriodOptions(handle, where!, periods),
   );
+  const freshPeriods = periodOptions.status === "ready" ? periodOptions.data : null;
+  const chosenPeriods = (
+    lockedToEntity
+      ? entityPeriods
+      : hasPeriods
+        ? pickedPeriods.filter((item) => freshPeriods === null || freshPeriods.includes(item))
+        : period === null
+          ? []
+          : [period]
+  ).filter((item) => scope === "built" || item !== BEFORE_PERIODS);
   const firstPeriod = hasPeriods ? Math.min(...periods.map(Number)) : null;
   const periodLabel = (item: string) => (item === BEFORE_PERIODS ? `Before ${firstPeriod}` : item);
 
@@ -229,25 +276,14 @@ export function DraftChangeDialog() {
     };
   }, [offered, ctypes, carriers, locations, ctype, carrier, location]);
 
-  const filter: (DraftFilterTarget & { periods: string[] }) | null = ctype
-    ? {
-        kind: "filter",
-        ctype,
-        carrier: carrier === ANY ? null : carrier,
-        location: location === ANY ? null : location,
-        periods: chosenPeriods,
-        scope,
-      }
+  const filter: (DraftFilterTarget & { periods: string[] }) | null = where
+    ? { ...where, periods: chosenPeriods }
     : null;
-  const target: DraftChangeTarget | null =
-    mode === "entity" && seedEntity
-      ? seedEntity
-      : mode === "entities" && listTarget
-        ? listTarget
-        : filter;
+  const target: DraftChangeTarget | null = forEntity ? seedEntity : forList ? listTarget : filter;
   const isFilter = target?.kind === "filter";
   const isList = target?.kind === "entities";
   const isGroup = isFilter || isList;
+  const narrowed = isFilter ? seriesPeriods(target, periods) : null;
 
   // The filter's or list's matches, and the numeric or series attributes they store.
   const counted = isList
@@ -265,27 +301,12 @@ export function DraftChangeDialog() {
   const countError = noMatch || (!matchData && matches.status === "error");
   const shownMatch = useKept(matchData);
 
-  const periodOptions = useShownData(
-    "change-period-options",
-    seed && isFilter && filter && hasPeriods && !lockedToEntity
-      ? [filter.ctype, filter.carrier, filter.location, scope, periods.join(",")]
-      : null,
-    (handle) => loadPeriodOptions(handle, filter!, periods),
-  );
-  const periodsOffered = useKept(periodOptions.status === "ready" ? periodOptions.data : null);
+  const periodsOffered = useKept(freshPeriods);
   const offeredPeriods = lockedToEntity
     ? entityPeriods
     : periodEntries(scope, periods).filter(
         (item) => periodsOffered === null || periodsOffered.includes(item),
       );
-  const freshPeriods = periodOptions.status === "ready" ? periodOptions.data : null;
-  useEffect(() => {
-    if (lockedToEntity || freshPeriods === null) return;
-    setPickedPeriods((picked) => {
-      const kept = picked.filter((item) => freshPeriods.includes(item));
-      return kept.length === picked.length ? picked : kept;
-    });
-  }, [lockedToEntity, freshPeriods]);
 
   // One entity: the attributes its type stores, and its value before and after.
   const resultNames = useMemo(
@@ -330,6 +351,14 @@ export function DraftChangeDialog() {
     detail.status === "ready"
       ? detail.data?.attributes.find((item) => item.name === attribute && item.bus === null)
       : undefined;
+  const seriesLength = toLoaded(
+    useRecordData(
+      "series-length",
+      handle,
+      seedEntity && current?.isSeries ? [seedEntity.entity, current.name] : null,
+      (handle) => loadSeriesLength(handle, seedEntity!.entity, current!.name),
+    ),
+  );
   const number = value.trim() === "" ? NaN : Number(value);
   const valid = Number.isFinite(number);
 
@@ -339,16 +368,22 @@ export function DraftChangeDialog() {
       if (!shownMatch) return "Counting the matching entities…";
       const series =
         shownMatch.attributes.find((item) => item.attribute === attribute)?.withSeries ?? 0;
+      const seriesChange =
+        op !== "set" ? "changed value by value" : narrowed ? "set" : "replaced by a constant";
       const seriesNote =
         series > 0
-          ? ` (${series.toLocaleString()} with a time series, ${op === "set" ? "replaced by a constant" : "changed value by value"})`
+          ? ` (${series.toLocaleString()} with a time series, ${seriesChange}${snapshotWords(narrowed)})`
           : "";
       return `${attribute}: ${opWords(op, number, unit)} for ${plural(shownMatch.matching, "entity", "entities")}${seriesNote}.`;
     }
     const change = describeOp(op, number, unit);
     if (detail.status === "loading") return `${attribute}: ${change}`;
-    if (current && current.seriesRows > 0)
-      return `${attribute}: ${op === "set" ? `${change}, replacing its time series (${current.seriesRows.toLocaleString()} values)` : `${change}, each of its ${current.seriesRows.toLocaleString()} values over time`}`;
+    if (current?.isSeries) {
+      const count = seriesLength.status === "ready" ? seriesLength.data.toLocaleString() : null;
+      return op === "set"
+        ? `${attribute}: ${change}, replacing its time series${count ? ` (${count} values)` : ""}`
+        : `${attribute}: ${change}, each of its ${count ? `${count} ` : ""}values over time`;
+    }
     const before = numericValue(current);
     const after = applyChanges(before, [{ op, value: number }]);
     const show = (n: number | null) =>
@@ -598,76 +633,74 @@ export function DraftChangeDialog() {
           )}
         </Field>
 
-        <div data-tour="change-setting" className="flex flex-col gap-3">
-          <Field
-            label="Attribute"
-            error={!spec && noAttributes}
-            hint={
-              <span className="block min-h-8">
-                {spec
-                  ? `${spec.description}${unit ? ` (${unit})` : ""}`
-                  : (
-                        isGroup
-                          ? !shownMatch && matches.status === "loading"
-                          : ctypeStored.status === "loading"
-                      )
-                    ? "Loading the attributes…"
-                    : noAttributes
-                      ? "The matching entities store no numeric attribute."
-                      : undefined}
-              </span>
-            }
-          >
-            <FormSelect
-              value={attribute || null}
-              onValueChange={setAttribute}
-              placeholder="Choose an attribute"
-              ariaLabel="Attribute"
-              options={attributes.map((name) => ({ value: name, label: name }))}
-            />
-          </Field>
+        <Field
+          label="Attribute"
+          error={!spec && noAttributes}
+          hint={
+            <span className="block min-h-8">
+              {spec
+                ? `${spec.description}${unit ? ` (${unit})` : ""}`
+                : (
+                      isGroup
+                        ? !shownMatch && matches.status === "loading"
+                        : ctypeStored.status === "loading"
+                    )
+                  ? "Loading the attributes…"
+                  : noAttributes
+                    ? "The matching entities store no numeric attribute."
+                    : undefined}
+            </span>
+          }
+        >
+          <FormSelect
+            value={attribute || null}
+            onValueChange={setAttribute}
+            placeholder="Choose an attribute"
+            ariaLabel="Attribute"
+            options={attributes.map((name) => ({ value: name, label: name }))}
+          />
+        </Field>
 
-          <Field
-            label="Change"
-            hint={
-              <StackedHints
-                shown={op}
-                hints={
-                  Object.fromEntries(OPS.map((item) => [item.value, item.hint])) as Record<
-                    DraftChangeOp,
-                    string
-                  >
-                }
-              />
-            }
-          >
-            <div className="flex gap-1.5">
-              <Segmented
-                ariaLabel="Operation"
-                value={op}
-                onChange={setOp}
-                options={OPS.map((item) => ({
-                  value: item.value,
-                  label: item.label,
-                }))}
-                className="shrink-0"
-              />
-              <input
-                value={value}
-                onChange={(event) => setValue(event.target.value)}
-                inputMode="decimal"
-                placeholder={op === "multiply" ? "1.3" : "0"}
-                aria-label="Value"
-                className={clsx(INPUT_CLASS, value.trim() !== "" && !valid && "border-danger-500")}
-              />
-              {op !== "multiply" && unit && (
-                <span className="text-surface-400 self-center text-[12px] whitespace-nowrap">
-                  {unit}
-                </span>
-              )}
-            </div>
-          </Field>
-        </div>
+        <Field
+          label="Change"
+          hint={
+            <StackedHints
+              shown={op}
+              hints={{
+                ...OP_HINTS,
+                ...(narrowed && {
+                  set: `Replaces the value. A time series takes this value${snapshotWords(narrowed)}.`,
+                }),
+              }}
+            />
+          }
+        >
+          <div className="flex gap-1.5">
+            <Segmented
+              ariaLabel="Operation"
+              value={op}
+              onChange={setOp}
+              options={OPS.map((item) => ({
+                value: item.value,
+                label: item.label,
+              }))}
+              className="shrink-0"
+            />
+            <input
+              value={value}
+              onChange={(event) => setValue(event.target.value)}
+              inputMode="decimal"
+              placeholder={op === "multiply" ? "1.3" : "0"}
+              aria-label="Value"
+              className={clsx(INPUT_CLASS, value.trim() !== "" && !valid && "border-danger-500")}
+            />
+            {op !== "multiply" && unit && (
+              <span className="text-surface-400 self-center text-[12px] whitespace-nowrap">
+                {unit}
+              </span>
+            )}
+          </div>
+        </Field>
 
         <div
           aria-live="polite"

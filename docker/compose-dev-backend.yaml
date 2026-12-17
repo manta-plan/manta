@@ -51,6 +51,10 @@ services:
       # Set to false by scripts/deploy/vm-deploy.sh --no-guest-login. The
       # frontend asks the backend (GET /v1/auth/config), so it needs no setting.
       GUEST_LOGIN_ENABLED: ${GUEST_LOGIN_ENABLED:-true}
+      # From the shell when set there, else from backend/.env: to try a larger example store.
+      EXAMPLE_DATA_STORES: ${EXAMPLE_DATA_STORES?}
+      DATARECORD_SESSION_MEMORY_LIMIT_MB: ${DATARECORD_SESSION_MEMORY_LIMIT_MB?}
+      DATARECORD_SESSION_CPU_LIMIT: ${DATARECORD_SESSION_CPU_LIMIT?}
     networks:
       - default
       - sessions

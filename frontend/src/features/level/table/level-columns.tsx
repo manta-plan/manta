@@ -76,6 +76,15 @@ function changedTitle(
   return `Changed by this scenario; ${ctx.parentLabel} has ${was}`;
 }
 
+function resultsFirst<R>(columns: TableColumn<R>[]) {
+  const [identity, ...rest] = columns;
+  return [
+    identity,
+    ...rest.filter((column) => column.source === "result"),
+    ...rest.filter((column) => column.source !== "result"),
+  ];
+}
+
 /** Entity, Component, Carrier, Status, Location, Bus (or Connection) and Geolocated. */
 function entityColumns<R extends EntityRow>(
   ctx: ColumnContext,
@@ -142,6 +151,7 @@ function entityColumns<R extends EntityRow>(
   if (rows.some((row) => row.status))
     columns.push({
       key: "status",
+      source: ctx.inspect ? "input" : undefined,
       header: "Status",
       headerHelp:
         "Asset status comes from the input data and stays the same after a run.\n\n`existing` means an installed asset, `estimate` means its installed capacity is estimated, and `candidate` means the model can invest in it.\n\nA dash means no status was supplied. Loads represent demand and usually have no asset status.",
@@ -261,6 +271,7 @@ export function mixedColumns(
       : undefined;
   columns.push({
     key: "capacity",
+    source: ctx.inspect ? "input" : undefined,
     header: "Capacity",
     headerHelp:
       "Capacity in the input data (`p_nom`, `s_nom` or `e_nom`). For loads, this is peak demand (`p_set`) in the selected time window.",
@@ -279,7 +290,7 @@ export function mixedColumns(
       row.cap_attribute ? changedTitle(ctx, capacityChange(row), row.cap_attribute) : undefined,
   });
   const profileSeries = (row: MixedRow): PickedSeries | null =>
-    row.profile && row.profile_rows > 0
+    row.profile && row.profile_is_series
       ? {
           entity: row.entity,
           ctype: row.ctype,
@@ -290,6 +301,7 @@ export function mixedColumns(
       : null;
   columns.push({
     key: "profile",
+    source: ctx.inspect ? "input" : undefined,
     header: "p_max_pu / p_set",
     description:
       "A generator’s availability (p_max_pu) or a load’s demand (p_set): a series or a constant",
@@ -312,6 +324,7 @@ export function mixedColumns(
   if (ctx.inspect) {
     columns.push({
       key: "optimised",
+      source: "result",
       header: "Optimised capacity",
       headerHelp: OPTIMISED_CAPACITY_HELP,
       kind: "number",
@@ -319,11 +332,12 @@ export function mixedColumns(
       render: (row) => formatCell(row.capacity_opt),
     });
     const dispatch = (row: MixedRow): PickedSeries | null =>
-      row.dispatch_rows > 0 && row.bus
+      row.has_dispatch && row.bus
         ? { entity: row.entity, ctype: row.ctype, attribute: "p", bus: row.bus, unit: "MW" }
         : null;
     columns.push({
       key: "dispatch",
+      source: "result",
       header: "Dispatch",
       description: "Power at its bus (its input for a line or link), from the run result",
       kind: "series",
@@ -339,7 +353,7 @@ export function mixedColumns(
       },
     });
   }
-  return columns;
+  return ctx.inspect ? resultsFirst(columns) : columns;
 }
 
 // ------------------------------------------------------------ Component and carrier levels
@@ -402,7 +416,7 @@ export function memberColumns(
     for (const [attribute, values] of entry.values) {
       const seen = stored.get(attribute) ?? { count: 0, series: false, numeric: true };
       seen.count += 1;
-      seen.series ||= values.some((value) => value.series_rows > 0);
+      seen.series ||= values.some((value) => value.is_series);
       seen.numeric &&= values.every((value) => isNumeric(value.constant));
       stored.set(attribute, seen);
     }
@@ -430,7 +444,7 @@ export function memberColumns(
     };
     const series = (entry: MemberEntry): PickedSeries | null => {
       const value = ownValue(entry, attribute);
-      return value && value.series_rows > 0
+      return value && value.is_series
         ? { entity: entry.entity, ctype: entry.ctype, attribute, bus: value.bus, unit: spec.unit }
         : null;
     };
@@ -445,6 +459,7 @@ export function memberColumns(
     };
     columns.push({
       key: `attr:${attribute}`,
+      source: ctx.inspect ? "input" : undefined,
       header: withUnit(attribute, spec.unit),
       description: spec.description,
       kind: info.series ? "series" : numeric ? "number" : "text",
@@ -493,6 +508,7 @@ export function memberColumns(
       const unit = unitOf(manifest, kind.capacity);
       columns.push({
         key: "optimised",
+        source: "result",
         header: withUnit(kind.optimised, unit),
         headerHelp: OPTIMISED_CAPACITY_HELP,
         kind: "number",
@@ -503,6 +519,7 @@ export function memberColumns(
     if (kind.output)
       columns.push({
         key: "energy",
+        source: "result",
         header: `${kind.output}${inPeriod(ctx.period)} [TWh]`,
         description: `Energy${inPeriod(ctx.period)}, weighted by snapshot_weighting_generators, from the run result`,
         kind: "number",
@@ -516,7 +533,7 @@ export function memberColumns(
     for (const attribute of resultSeries) {
       const unit = unitOf(manifest, attribute) ?? (attribute === "p" ? "MW" : null);
       const series = (entry: MemberEntry): PickedSeries | null => {
-        const values = entry.values.get(attribute)?.filter((value) => value.series_rows > 0) ?? [];
+        const values = entry.values.get(attribute)?.filter((value) => value.is_series) ?? [];
         const value = values.find((item) => item.bus === entry.bus) ?? values[0];
         return value
           ? { entity: entry.entity, ctype: entry.ctype, attribute, bus: value.bus, unit }
@@ -524,6 +541,7 @@ export function memberColumns(
       };
       columns.push({
         key: `result:${attribute}`,
+        source: "result",
         header: withUnit(attribute, unit),
         description: manifest.attributes[attribute]?.description ?? "From the run result",
         kind: "series",
@@ -540,7 +558,7 @@ export function memberColumns(
       });
     }
   }
-  return columns;
+  return ctx.inspect ? resultsFirst(columns) : columns;
 }
 
 // ------------------------------------------------------------ All locations
@@ -615,6 +633,7 @@ export function locationColumns(ctx: ColumnContext): TableColumn<LocationRow>[] 
     },
     {
       key: "gen_capacity",
+      source: ctx.inspect ? "input" : undefined,
       header: "Gen. capacity [MW]",
       kind: "number",
       value: (row) => row.gen_capacity,
@@ -622,6 +641,7 @@ export function locationColumns(ctx: ColumnContext): TableColumn<LocationRow>[] 
     },
     {
       key: "peak_demand",
+      source: ctx.inspect ? "input" : undefined,
       header: "Peak demand [MW]",
       description: "Sum of the loads’ peak p_set in the time window",
       kind: "number",
@@ -642,6 +662,7 @@ export function locationColumns(ctx: ColumnContext): TableColumn<LocationRow>[] 
       : null;
   columns.push({
     key: "demand",
+    source: ctx.inspect ? "input" : undefined,
     header: "Demand p_set",
     kind: "series",
     series: demand,
@@ -658,6 +679,7 @@ export function locationColumns(ctx: ColumnContext): TableColumn<LocationRow>[] 
   if (ctx.inspect) {
     columns.push({
       key: "gen_capacity_opt",
+      source: "result",
       header: "Opt. gen. capacity [MW]",
       kind: "number",
       value: (row) => row.gen_capacity_opt,
@@ -680,7 +702,7 @@ export function locationColumns(ctx: ColumnContext): TableColumn<LocationRow>[] 
       ),
     );
   }
-  return columns;
+  return ctx.inspect ? resultsFirst(columns) : columns;
 }
 
 /** A series column of the location's own bus: a chip where `busOf` names one storing `attribute`. */
@@ -697,6 +719,7 @@ function busSeriesColumn(
   };
   return {
     key: attribute,
+    source: "result",
     header: withUnit(attribute, unit),
     description,
     kind: "series",

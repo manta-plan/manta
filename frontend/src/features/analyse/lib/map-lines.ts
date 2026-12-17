@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { QueryResult } from "./custom-query";
+import { VIRIDIS } from "../../../utils/palette";
+import { HIGHER_COLOR, LOWER_COLOR } from "./run-difference";
 
 // The connections a map element draws as lines between locations: each
 // connection coloured by its value, and with a diverging scale also given an
@@ -13,6 +15,26 @@ export interface MapScale {
   diverging: boolean;
   /** The colour scale's span, or null for the values' own. */
   domain: [number, number] | null;
+}
+
+const DIVERGING_RAMP = [LOWER_COLOR, "#d9dde2", HIGHER_COLOR];
+const LINE_DIVERGING_RAMP = ["#ae145a", "#566070", "#006348"];
+const LINE_SEQUENTIAL_RAMP = ["#fbbf77", "#ed7355", "#b72754", "#730c48"];
+
+export function mapLayerStyle(
+  label: string,
+  diverging: boolean,
+  layer: "Locations" | "Lines" | null,
+) {
+  const ramp =
+    layer === "Lines"
+      ? diverging
+        ? LINE_DIVERGING_RAMP
+        : LINE_SEQUENTIAL_RAMP
+      : diverging
+        ? DIVERGING_RAMP
+        : VIRIDIS;
+  return { label: layer ? `${layer} · ${label}` : label, ramp };
 }
 
 export type Position = [number, number];
@@ -150,7 +172,11 @@ export function arrowFeatures(
 }
 
 /** A maplibre `interpolate` expression of `property` along evenly spaced colours over the domain. */
-export function colourExpression(property: string, domain: [number, number], ramp: string[]) {
+export function colourExpression(
+  property: string,
+  domain: [number, number],
+  ramp: readonly string[],
+) {
   const [low, high] = domain;
   const span = high - low || 1;
   return [

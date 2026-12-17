@@ -217,15 +217,18 @@ A new instance needs no reset: set both secrets before its first deployment, as 
 ## The release instance
 
 The VM `app` is the release instance: the one that others rely on.
-The Deploy workflow treats it differently from every other VM in two ways:
+Its release branches are the branches named `release/mvp-beta-` and a name of your choice, such as `release/mvp-beta-A` for the first release and `release/mvp-beta-B` for the second.
+The Deploy workflow treats `app` differently from every other VM in two ways:
 
-- It deploys to `app` only commits of the branch `release/mvp-beta`.
-  The preflight stops the run, before anything is built, when the commit of `ref` is not on that branch, so a commit of `main` or of a feature branch cannot reach `app` through a wrong `ref` input.
+- It deploys to `app` only commits that are on a release branch.
+  The preflight stops the run, before anything is built, when the commit of `ref` is on none of them.
+  A commit of a feature branch therefore cannot reach `app` through a wrong `ref` input, and neither can a commit that `main` got after the newest release branch started.
   A run with `dry_run` ticked checks the same.
-- After a successful deployment, it tags the deployed commit with the branch name without `release/`, a dot, and the next free number: `mvp-beta.1`, `mvp-beta.2`, and so on.
+- After a successful deployment, it tags the deployed commit with `mvp-beta`, a dot, and the next free number: `mvp-beta.1`, `mvp-beta.2`, and so on.
+  The numbers continue from one release branch to the next, so `app` has one list of tags.
   A commit that already has such a tag gets no second one.
 
-To deploy, run the workflow with `vm_name` set to `app` and `ref` set to `release/mvp-beta`.
+To deploy, run the workflow with `vm_name` set to `app` and `ref` set to a release branch (in most cases, you'll also want to enable `reset_data`).
 To roll back, set `ref` to the tag of an earlier deployment, which you find in the list of tags:
 
 ```bash
@@ -233,63 +236,56 @@ git fetch origin --tags
 git tag --list 'mvp-beta.*' --sort=-version:refname
 ```
 
-The preflight looks at the commit and not at the name in `ref`, so a tag passes as long as its commit is on the release branch.
+The preflight looks at the commit and not at the name in `ref`, so a tag passes as long as its commit is on a release branch.
 
-The VM name and the branch are set in [`deploy.yml`](https://github.com/manta-plan/manta/blob/main/.github/workflows/deploy.yml), as `RELEASE_BRANCH`.
-A new release branch needs a change of that line, and of the same line in [`backport.yml`](https://github.com/manta-plan/manta/blob/main/.github/workflows/backport.yml).
+The VM name and the start of the branch names are set in [`deploy.yml`](https://github.com/manta-plan/manta/blob/main/.github/workflows/deploy.yml), as `RELEASE_BRANCH_PREFIX`.
 
-### Getting a fix onto the release branch
+### Getting a change onto the release instance
 
-The release branch holds only commits that are on `main` already, so a fix goes to `main` first:
-
-1. Put the label `beta` on the PR of the fix, before it is merged.
-2. Merge the PR into `main` as usual.
-   The Backport workflow then opens a second PR, which cherry-picks the commit onto the release branch.
-3. Wait for the checks of the second PR.
-   It merges by itself once they pass.
-
-The fix reaches `app` with the next deployment of the release branch.
-
-For a PR that got the label after its merge, start the workflow by hand: **Actions > Backport > Run workflow**, with the number of the PR.
-Do the same for a merged PR with the label that got no second PR.
-That can happen when GitHub does not yet list the PR for its merge, and the run of the workflow then shows a warning.
-
-When the commit does not apply to the release branch, the workflow fails and comments on the merged PR.
-It also fails for a fix that changes a file under `.github/workflows`, because the app may not push a change to a workflow.
-In both cases, cherry-pick the commit by hand, resolve the conflict if there is one, and open the PR into the release branch yourself:
+Every change goes into `main` as usual, and a release starts from `main`.
+To release the commits that `main` has, create a release branch from it, **test the tour and all main features on the staging environment**, then deploy that branch to `app`:
 
 ```bash
 git fetch origin
-git switch -c backport/<name> origin/release/mvp-beta
-git cherry-pick -x <commit on main>
-git push origin backport/<name>
+git push origin origin/main:refs/heads/release/mvp-beta-<name>
 ```
 
-The workflow depends on two things in the repository's settings:
+The name can be anything without a slash.
 
-- A GitHub App opens the second PR, because GitHub starts no checks on a PR that a workflow opens with its own token.
-  The app needs read and write access to the contents and the pull requests of the repository.
-  Its client ID is the repository variable `BACKPORT_APP_CLIENT_ID`, and its private key is the secret `BACKPORT_APP_PRIVATE_KEY`.
-- GitHub lets a PR merge by itself only into a branch that requires something of it, so the release branch needs a ruleset with a required check, such as `all-checks`.
-  The ruleset must not require an approval, because the app cannot approve its own PR.
-  With a required approval, every second PR waits until someone approves it by hand.
+A fix that cannot wait goes into `main` first too, and reaches `app` with a new release branch, together with everything else that `main` got since the last one.
+When `main` has changes that are not ready for `app`, cherry-pick the fix onto the newest release branch instead, and open a PR into that branch:
+
+```bash
+git fetch origin
+git switch -c <branch of the fix> origin/release/mvp-beta-<name>
+git cherry-pick -x <commit on main>
+git push origin <branch of the fix>
+```
 
 ## The staging instance
 
-The VM `staging` follows the release branch: [`deploy-staging.yml`](https://github.com/manta-plan/manta/blob/main/.github/workflows/deploy-staging.yml) runs the Deploy workflow on every push to `release/mvp-beta` and deploys the pushed commit to `staging.manta-plan.org`.
-A backport that merges into the release branch is such a push, so a fix reaches `staging` by itself, and reaches `app` only when someone deploys it there.
+The VM `staging` follows the release branches: [`deploy-staging.yml`](https://github.com/manta-plan/manta/blob/main/.github/workflows/deploy-staging.yml) runs the Deploy workflow on every push to a branch named `release/mvp-beta-*` and deploys the pushed commit to `staging.manta-plan.org`.
+Creating a release branch is such a push, so a new release branch reaches `staging` by itself, and reaches `app` only when someone deploys it there.
 
-The workflow file fixes three inputs, so `staging` does not follow the repository variables for them:
+The workflow file fixes five inputs:
 
-| Input          | Value            |
-| -------------- | ---------------- |
-| `gcp_project`  | `manta-mvp-beta` |
-| `gcp_zone`     | `us-central1-b`  |
-| `machine_type` | `c4-highmem-4`   |
+| Input            | Value            |
+| ---------------- | ---------------- |
+| `gcp_project`    | `manta-mvp-beta` |
+| `gcp_zone`       | `us-central1-b`  |
+| `machine_type`   | `c4-highmem-4`   |
+| `reset_data`     | ticked           |
+| `reset_accounts` | ticked           |
+
+`staging` therefore does not follow the repository variables for the project, the zone, and the machine type.
+Each of these deployments also deletes the data and the accounts of `staging` first, as [Resetting an instance](#resetting-an-instance) describes, so every release is tested on an instance that starts as a new one does.
+After such a deployment only the admin login can sign in.
+The accounts of the user sheet come back with the next hourly run of the [user sync](https://github.com/manta-plan/manta/blob/main/tools/user-sync/README.md) when `staging` is in `USER_SYNC_INSTANCES`, or when you run the user sync by hand.
+A deployment to `staging` that you start with the Deploy form resets only what you tick there.
 
 Every other input keeps its default.
-To change one of the three, or the branch, edit the file.
-A push runs the workflow file of the pushed branch, so a change of the file takes effect once it is on the release branch.
+To change one of the five, or the branches, edit the file.
+A push runs the workflow file of the pushed branch, so a change of the file takes effect on the release branches that start after it is on `main`.
 Deployments to the VM queue rather than overlap.
 
 ## Monitoring
@@ -391,6 +387,52 @@ Do not filter a container's entries by severity: Docker marks every line a conta
 The kernel reports a container it killed for running out of memory in the same journal, under `jsonPayload._TRANSPORT="kernel"`.
 
 Anyone who may read logs in the project can read the output of every container, which includes the backend's and Keycloak's.
+
+### Count how the instance is used
+
+The backend writes one log line for each use of the app that we count, e.g. `usage event=login kind=guest`.
+A line contains the event and at most one field, but no username, user ID, IP address, or ID or name of a project or a run.
+The table below lists the events.
+
+| Event             | Counts                                                               | Field                                 |
+| ----------------- | -------------------------------------------------------------------- | ------------------------------------- |
+| `login_page_view` | each time the login page, which only a signed-out visitor sees, asks the backend for its configuration |                                       |
+| `login`           | each successful login                                                | `kind`: `user` or `guest`             |
+| `login_failed`    | each login that Keycloak refused for a wrong username or password    |                                       |
+| `run_created`     | each run that starts                                                 | `playbook`: the ID of the playbook    |
+| `chat_message`    | each message to the AI chat that the backend accepts                 |                                       |
+| `feedback`        | each feedback message that is stored                                 | `category`: the category the user set |
+
+The login page asks for its configuration when it loads, and again when the browser comes back online while the page is open.
+So `login_page_view` counts requests, not people: a reload counts again, and so does a bot that loads the page.
+A user whose session is still open does not load the login page, so their visit is not counted there.
+
+On the VM, this command counts each event since a given time, in the time zone of the VM:
+
+```bash
+journalctl CONTAINER_NAME=manta-backend-1 --since "2026-12-16 16:00" -o cat | grep -o 'usage event=.*' | sort | uniq -c
+```
+
+In Logs Explorer, the query `jsonPayload.MESSAGE:"usage event="` finds the same lines.
+
+The number of users is counted from the database and not from the log.
+The `users` table has the time of each user's last sign-in (`last_login_at`), and the time they last signed in or their open session last got new tokens (`last_seen_at`).
+On the VM, this command counts the users who signed in and the users who were active since a given time, guests apart from the others:
+
+```bash
+docker exec manta-postgres-1 psql -U dev -d manta -c "
+SELECT username LIKE 'guest-%' AS guest,
+       count(*) FILTER (WHERE last_login_at >= t) AS signed_in,
+       count(*) FILTER (WHERE last_seen_at >= t) AS active
+FROM users, (SELECT timestamptz '2026-12-16 16:00+01' AS t) since
+GROUP BY 1;"
+```
+
+Each user has one row with their latest times, so the count for a period that has ended cannot be read later: note it down when the period ends.
+The app asks for new tokens when a request finds its access token about to expire, so `last_seen_at` is at most one access token lifetime, an hour in our realm, behind the user's last request.
+
+A new event is one call of `record_usage` in `backend/src/manta/usage.py`, and a row in the table above.
+Its fields must stay free of anything that identifies a user, because the privacy notice (`frontend/src/features/legal/privacy-policy.md`) says that these counts do not.
 
 ### Add monitoring to an existing VM
 

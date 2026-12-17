@@ -17,6 +17,7 @@ export interface TableColumn<R> {
   key: string;
   /** What the header says; hidden columns are remembered by it. */
   header: string;
+  source?: "input" | "result";
   /** The header's tooltip. */
   description?: string;
   headerHelp?: string;

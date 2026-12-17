@@ -48,20 +48,20 @@ async function loadMatches(
 async function loadSummaries(
   handle: RecordHandle,
   attributes: string[],
-): Promise<Map<string, { constant: number | null; seriesRows: number }>> {
+): Promise<Map<string, { constant: number | null; isSeries: boolean }>> {
   const rows = await handle.serverQuery<{
     entity: string;
     attribute: string;
     constant: number | null;
-    seriesRows: number;
+    isSeries: boolean;
   }>(`
-    SELECT s.label AS entity, s.attribute, TRY_CAST(s.constant AS DOUBLE) AS constant, s.series_rows::INTEGER AS "seriesRows"
+    SELECT s.label AS entity, s.attribute, TRY_CAST(s.constant AS DOUBLE) AS constant, s.is_series AS "isSeries"
     FROM ${handle.name("manta.attribute_summary")} s
     WHERE s.dim = 'entity' AND s.bus IS NULL AND s.attribute IN (${attributes.map(sqlString).join(", ")})`);
   return new Map(
     rows.map((row) => [
       storedKey(row.entity, row.attribute),
-      { constant: row.constant, seriesRows: row.seriesRows },
+      { constant: row.constant, isSeries: row.isSeries },
     ]),
   );
 }
@@ -107,7 +107,7 @@ async function loadSeries(
  * What the parent holds for the draft: the matched entities of each filter or list change, and
  * for each `multiply` or `add` the stored constant or series of those entities. A `set` reads no
  * value, unless it rewrites only some periods of a series (see `seriesPeriods`). `periods` are
- * the record's investment periods, `shown` the one shown.
+ * the record's investment periods, kept on the base, and `shown` the one shown.
  */
 export async function loadDraftBase(
   handle: RecordHandle,
@@ -117,8 +117,10 @@ export async function loadDraftBase(
 ): Promise<DraftBase> {
   const changes = attributeChanges(draftChanges);
   const matches = await loadMatches(handle, changes, periods, shown);
-  const base: DraftBase = { matches, stored: {} };
-  const reading = changes.filter((change) => change.op !== "set" || seriesPeriods(change) !== null);
+  const base: DraftBase = { matches, stored: {}, periods };
+  const reading = changes.filter(
+    (change) => change.op !== "set" || seriesPeriods(change.target, periods) !== null,
+  );
   if (reading.length === 0) return base;
 
   const entitiesOf = new Map<string, Set<string>>();
@@ -135,7 +137,7 @@ export async function loadDraftBase(
         const key = storedKey(entity, attribute);
         const summary = summaries.get(key);
         if (!summary) continue;
-        if (summary.seriesRows > 0) withSeries.push(entity);
+        if (summary.isSeries) withSeries.push(entity);
         else if (summary.constant !== null)
           base.stored[key] = { constant: summary.constant } satisfies StoredAttribute;
       }

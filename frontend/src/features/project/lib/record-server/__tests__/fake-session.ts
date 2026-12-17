@@ -79,6 +79,8 @@ export function stubBrowser() {
   vi.stubGlobal("window", {
     location: { protocol: "http:", host: "localhost:5173", search: "", href: "http://localhost/" },
     history: { state: null, replaceState: () => {} },
+    sessionStorage: { removeItem: () => {} },
+    localStorage: { removeItem: () => {} },
   });
 }
 
