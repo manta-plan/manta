@@ -13,7 +13,9 @@ describe("solveAggregation", () => {
     [
       "expansion",
       {
-        playbook: { aggregation: { snapshot: "seg_730", bus: "country", entity: "technology_group" } },
+        playbook: {
+          aggregation: { snapshot: "seg_730", bus: "country", entity: "technology_group" },
+        },
       },
     ],
     ["dispatch", { playbook: { aggregation: { bus: "country", entity: "technology_group" } } }],
@@ -59,7 +61,9 @@ describe("metaAggregation", () => {
   it("ignores aggregation metadata outside the playbook namespace", () => {
     const meta = { aggregation: { bus: "zone" } };
     expect(metaAggregation("r1", meta)).toBeNull();
-    expect(metaAggregation("r1", { ...meta, playbook: { aggregation: { bus: "country" } } })).toEqual({
+    expect(
+      metaAggregation("r1", { ...meta, playbook: { aggregation: { bus: "country" } } }),
+    ).toEqual({
       bus: "country",
     });
   });
