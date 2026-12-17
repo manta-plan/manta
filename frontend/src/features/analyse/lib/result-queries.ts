@@ -102,6 +102,8 @@ export interface BuiltInQuery extends ResultQuery {
 // and the attributes only some results declare, which read no rows elsewhere:
 //   @p_shed              the load the dispatch shed (snapshot, bus, value)
 //   @marginal_cost_shed  its cost per MWh (period, bus, value); a NULL period is every period
+// and, in a query that adds rows of several locations up to one value without a `bus`:
+//   @place_filter        whether the bus and country filters keep the `bus` of a row it adds up
 const SNAPSHOT_MARKER = /@(period_text|period_num|period_prefix|timestep)\(([^()]+)\)/g;
 
 /** `sql` with its snapshot markers written out for a snapshot with or without investment periods. */
@@ -314,8 +316,10 @@ JOIN manta.bus_location bl ON bl.bus = s.bus
 JOIN t ON t.snapshot = s.snapshot`;
 
 /**
- * The rows of `energy_balance` added up per port of an entity and period: the table the browser answers energy totals from. The energies are added up before
- * the labels are looked up, so `p` is read once and the rest runs on a few thousand rows.
+ * The rows of `energy_balance` added up per port of an entity and period: the table the browser
+ * answers energy totals from. The energies are added up before the labels are looked up, so `p` is
+ * read once and the rest runs on a few thousand rows. `delivered` adds up only the snapshots at
+ * which the port puts energy into its bus, so it is more than `value` where a port goes both ways.
  *
  * Beside the labels of a row it holds what its filters look up: the `countries` of all buses at its
  * location, and the `latest_period` and `period_count` of the whole record, which can have more
@@ -326,19 +330,23 @@ export const ENERGY_PER_CONNECTION = `
 WITH t AS (
     ${SNAPSHOTS}
 ), added AS (
-    SELECT p.connection, t.period, sum(p.value * t.duration) / 1e6 AS twh
+    SELECT p.connection, t.period, sum(greatest(p.value * t.duration, 0)) / 1e6 AS forward,
+        sum(least(p.value * t.duration, 0)) / 1e6 AS backward
     FROM attributes.p p
     JOIN t ON t.snapshot = p.snapshot
     GROUP BY ALL
 ), energy AS (
     SELECT e.entity, e.port, a.period, e.bus, e.virtual, e.country, e.bus_carrier,
-        e.ctype AS component, ${shownCarrier("e")} AS carrier, ${injection("e", "a.twh")} AS value
+        e.ctype AS component, ${shownCarrier("e")} AS carrier,
+        ${injection("e", "(a.forward + a.backward)")} AS value,
+        greatest(${injection("e", "a.forward")}, ${injection("e", "a.backward")}) AS delivered
     FROM added a
     JOIN manta.connection_site e ON e.connection = a.connection
     WHERE e.ctype IN (${BALANCED_TYPES})
     UNION ALL
     SELECT NULL, NULL, t.period, bl.location, bl.virtual, b.country, bl.carrier,
-        'Bus', '${LOAD_SHEDDING}', sum(s.value * t.duration) / 1e6
+        'Bus', '${LOAD_SHEDDING}', sum(s.value * t.duration) / 1e6,
+        sum(greatest(s.value * t.duration, 0)) / 1e6
     FROM @p_shed s
     JOIN properties.bus b ON b.bus = s.bus
     JOIN manta.bus_location bl ON bl.bus = s.bus
@@ -362,6 +370,36 @@ FROM energy
 CROSS JOIN record
 JOIN places ON places.location = energy.bus
 LEFT JOIN branches ON branches.entity = energy.entity AND energy.port = 0`;
+
+/**
+ * The renewable share and the storage reliance per period, from the energy `delivered` to each bus:
+ * rows of period, bus, bus_carrier, component, carrier and value. Which carriers are storage is
+ * read from all of them; the place filter keeps the rows the shares are of.
+ */
+const electricityShares = (delivered: string) => `WITH e AS (
+    ${delivered}
+), sb AS (
+    SELECT bus_carrier FROM e WHERE component <> 'Link'
+    GROUP BY bus_carrier HAVING bool_and(component = 'Store')
+), st AS (
+    SELECT DISTINCT carrier FROM e WHERE bus_carrier IN (SELECT bus_carrier FROM sb)
+), ac AS (
+    SELECT * FROM e WHERE bus_carrier = 'AC' AND value > 0 AND @place_filter
+)
+SELECT period, 'Renewable share' AS measure,
+    100 * coalesce(sum(value) FILTER (WHERE (carrier IN @variable_carriers OR carrier IN ('hydro', 'biomass'))), 0)
+        / nullif(sum(value), 0) AS value
+FROM ac
+WHERE component IN ('Generator', 'Bus')
+    OR (component = 'StorageUnit' AND carrier = 'hydro')
+    OR (component = 'Link' AND carrier <> 'DC' AND carrier NOT IN (SELECT carrier FROM st))
+GROUP BY period
+UNION ALL
+SELECT period, 'Storage reliance',
+    100 * coalesce(sum(value) FILTER (WHERE (component = 'StorageUnit' AND carrier <> 'hydro') OR carrier IN (SELECT carrier FROM st)), 0)
+        / nullif(sum(value) FILTER (WHERE component IN ('Generator', 'Bus')), 0)
+FROM ac
+GROUP BY period`;
 
 // ------------------------------------------------------------ Built-in queries
 
@@ -728,41 +766,21 @@ WHERE p.connection.port = 0 AND b.scope = 'between'`,
     columns: ["period", "measure"],
     weighting: null,
     assumptions: [
-      "Read from the energy balance of the AC buses, positive flows only, over the whole system: no bus, carrier or time filter narrows it.",
+      "Read from the energy balance of the AC buses, positive flows only.",
+      "The bus and country filters narrow both shares to what is generated and delivered at the locations they keep, so a country's share is of the electricity generated there, without imports. No carrier or time filter narrows them.",
       "Renewable share: generators, hydro reservoirs and conversion links, of which the variable carriers (a project setting: wind, solar and run of river by default), hydro and biomass are renewable. DC links and storage are left out.",
       "Storage reliance: electricity delivered by storage units (hydro reservoirs excepted) and by links with a port on a storage bus carrier, as a share of generator output.",
-      "A storage bus carrier is one where only Stores are attached, such as battery or H2 in an electricity-only model; the rule looks at every Store, before any carrier filter.",
+      "A storage bus carrier is one where only Stores are attached, such as battery or H2 in an electricity-only model; the rule looks at every Store of the whole system, before any filter.",
       `${SHED_AS_SUPPLY} It is generator output in both shares, and not renewable.`,
     ],
-    sql: `
-WITH e AS (
-    SELECT period, bus_carrier, component, carrier, sum(value) FILTER (WHERE value > 0) AS value
+    sql: electricityShares(`SELECT period, bus, bus_carrier, component, carrier, sum(value) FILTER (WHERE value > 0) AS value
     FROM (
         ${balance("t.duration / 1e6")}
     )
-    GROUP BY ALL
-), sb AS (
-    SELECT bus_carrier FROM e WHERE component <> 'Link'
-    GROUP BY bus_carrier HAVING bool_and(component = 'Store')
-), st AS (
-    SELECT DISTINCT carrier FROM e WHERE bus_carrier IN (SELECT bus_carrier FROM sb)
-)
-SELECT period, 'Renewable share' AS measure,
-    100 * coalesce(sum(value) FILTER (WHERE (carrier IN @variable_carriers OR carrier IN ('hydro', 'biomass'))), 0)
-        / nullif(sum(value), 0) AS value
-FROM e
-WHERE bus_carrier = 'AC' AND value > 0
-    AND (component IN ('Generator', 'Bus')
-        OR (component = 'StorageUnit' AND carrier = 'hydro')
-        OR (component = 'Link' AND carrier <> 'DC' AND carrier NOT IN (SELECT carrier FROM st)))
-GROUP BY period
-UNION ALL
-SELECT period, 'Storage reliance',
-    100 * coalesce(sum(value) FILTER (WHERE (component = 'StorageUnit' AND carrier <> 'hydro') OR carrier IN (SELECT carrier FROM st)), 0)
-        / nullif(sum(value) FILTER (WHERE component IN ('Generator', 'Bus')), 0)
-FROM e
-WHERE bus_carrier = 'AC' AND value > 0
-GROUP BY period`,
+    GROUP BY ALL`),
+    energySql: electricityShares(
+      "SELECT period, bus, bus_carrier, component, carrier, delivered AS value FROM energy",
+    ),
   }),
   builtIn({
     name: "capture_price",
@@ -1688,6 +1706,16 @@ WHERE abs(value) > 1e-9`,
   }),
 ];
 
+const PLACE_FILTER = "@place_filter";
+
+/** Whether the bus and country filters narrow the rows that `query` adds up, rather than its own. */
+export const followsPlacesInside = (query: ResultQuery): boolean =>
+  query.sql.includes(PLACE_FILTER);
+
+/** `sql` with the rows it adds up narrowed by `conditions` on their `bus`, or all of them kept. */
+export const withPlaceFilter = (sql: string, conditions: string[]): string =>
+  sql.replaceAll(PLACE_FILTER, () => (conditions.length > 0 ? conditions.join(" AND ") : "true"));
+
 export function builtInQuery(name: string): BuiltInQuery | undefined {
   return BUILT_IN_QUERIES.find((query) => query.name === name);
 }
@@ -1781,11 +1809,10 @@ export function compileQuerySql(
   hasPeriods = true,
   roles: CarrierRoles = DEFAULT_CARRIER_ROLES,
 ): string {
-  const resolve = (text: string) =>
-    resolveCarrierRoles(
-      resolveSnapshotParts(qualify(resolveOptionalAttributes(text, declared), prefix), hasPeriods),
-      roles,
-    );
+  const resolve = (text: string) => {
+    const record = resolveOptionalAttributes(withPlaceFilter(text, []), declared);
+    return resolveCarrierRoles(resolveSnapshotParts(qualify(record, prefix), hasPeriods), roles);
+  };
   const body = sql.trim().replace(/;\s*$/, "");
   const used = referencedQueries(body, BUILT_IN_QUERIES);
   if (used.length === 0) return resolve(body);

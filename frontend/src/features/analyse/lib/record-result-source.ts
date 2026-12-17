@@ -6,10 +6,11 @@ import {
   LATEST_PERIOD,
   isPlaceholderCondition,
   type Aggregate,
+  type QueryCondition,
   type QueryResult,
   type Resolution,
 } from "./custom-query";
-import { carrierRoles, type CarrierRoles } from "./carrier-roles";
+import { carrierRoles, resolveCarrierRoles, type CarrierRoles } from "./carrier-roles";
 import { CARRIER_GROUPS, type InspectFilters } from "./inspect-filters";
 import { sqlString } from "../../project/lib/record-server/client";
 import { coalescer, type Coalescer } from "../../project/lib/record-server/coalesce";
@@ -20,6 +21,8 @@ import {
   BUILT_IN_QUERIES,
   compileQuerySql,
   ENERGY_PER_CONNECTION,
+  followsPlacesInside,
+  withPlaceFilter,
   type OutputColumn,
   type ResultQuery,
   type ValueKind,
@@ -50,6 +53,7 @@ export function queryTableInfo(query: ResultQuery): ResultTableInfo {
     kind,
     builtIn: "builtIn" in query && query.builtIn === true,
     defaultAggregate: kind === "price" || kind === "power" ? "avg" : "sum",
+    followsPlacesInside: followsPlacesInside(query),
   };
 }
 
@@ -360,16 +364,43 @@ function labelSql(name: string, withPeriod: boolean, resolution?: Resolution): s
   return withPeriod ? `@period_prefix(snapshot) || ${time}` : time;
 }
 
-/** The element's query as SQL over its source query (which reads plain record names), `lookups` saying where it finds the rest. */
-export function elementSql(
-  source: ResultQuery,
-  request: QueryRequest,
-  lookups: RecordLookups = SESSION_LOOKUPS,
-): string {
+/** The element's query as SQL over its source query, which reads plain record names. */
+export function elementSql(source: ResultQuery, request: QueryRequest): string {
+  if (!followsPlacesInside(source)) return selectSql(source, request, SESSION_LOOKUPS);
+  return `WITH ${source.name} AS NOT MATERIALIZED (
+${atPlaces(source.sql, request, SESSION_LOOKUPS)}
+)
+${selectSql(source, request, SESSION_LOOKUPS)}`;
+}
+
+/** The element's query as SQL over `table`, the browser's table of the rows of ENERGY_PER_CONNECTION. */
+function energyTableSql(source: EnergyQuery, request: QueryRequest, table: string): string {
+  return `WITH energy AS (
+    FROM ${table}
+), ${source.name} AS (
+${atPlaces(source.energySql, request, ENERGY_TABLE_LOOKUPS)}
+)
+${selectSql(source, request, ENERGY_TABLE_LOOKUPS)}`;
+}
+
+const followsBuses = (condition: QueryCondition) =>
+  isPlaceholderCondition(condition) && condition.placeholder === "buses";
+
+/** A query's `sql` with its place filter written out, for a request that follows the buses. */
+function atPlaces(sql: string, request: QueryRequest, lookups: RecordLookups): string {
+  const isFollowing = request.query.where.some(followsBuses);
+  return withPlaceFilter(sql, isFollowing ? busConditions(request.filters, lookups) : []);
+}
+
+/** The select of the element's query from its source query, `lookups` saying where it finds the rest. */
+function selectSql(source: ResultQuery, request: QueryRequest, lookups: RecordLookups): string {
   const { query } = request;
   // A sum over time of a rate or a price isn't a quantity: they average instead (see effectiveAggregate).
   const aggregate = effectiveAggregate(source.kind, query.aggregate);
-  const where = conditions(request, lookups);
+  const outside = followsPlacesInside(source)
+    ? { ...request, query: { ...query, where: query.where.filter((one) => !followsBuses(one)) } }
+    : request;
+  const where = conditions(outside, lookups);
   const from = `${source.name}${where.length > 0 ? ` WHERE ${where.join(" AND ")}` : ""}`;
   const groups = query.groupBy;
   const keys = ["x", "s"].slice(0, groups.length);
@@ -445,16 +476,18 @@ interface ElementRow {
   o: number | null;
 }
 
+type EnergyQuery = ResultQuery & { energySql: string };
+
 /**
  * Whether the browser's table of the energy per connection answers a query of `source`: it adds up
  * the whole year, so a query whose filters keep only some snapshots runs in the session.
  */
-function isEnergyTotal(source: ResultQuery, request: QueryRequest): boolean {
+function isEnergyTotal(source: ResultQuery, request: QueryRequest): source is EnergyQuery {
   const { query } = request;
   const onTime = query.where.filter((condition) => condition.column === "snapshot");
   return (
     source.energySql !== undefined &&
-    isTotal(source.kind, query.aggregate, query.groupBy) &&
+    (source.kind === "static" || isTotal(source.kind, query.aggregate, query.groupBy)) &&
     conditions({ ...request, query: { ...query, where: onTime } }).length === 0
   );
 }
@@ -462,19 +495,14 @@ function isEnergyTotal(source: ResultQuery, request: QueryRequest): boolean {
 /** The rows of an energy total, from the browser's table of the energy per connection. */
 async function runEnergyTotal(
   handle: RecordHandle,
-  source: ResultQuery,
+  source: EnergyQuery,
   request: QueryRequest,
 ): Promise<ElementRow[]> {
   const roles = request.roles ?? carrierRoles(handle.project);
   return readBrowserTable<ElementRow>(
     handle,
     await compileResultSql(handle, ENERGY_PER_CONNECTION, roles),
-    (name) => `WITH energy AS (
-    FROM ${name}
-), ${source.name} AS (
-    ${source.energySql}
-)
-${elementSql(source, request, ENERGY_TABLE_LOOKUPS)}`,
+    (table) => resolveCarrierRoles(energyTableSql(source, request, table), roles),
   );
 }
 

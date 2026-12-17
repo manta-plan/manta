@@ -46,7 +46,8 @@ We considered these alternatives:
 - The same table in the session saves the passes too, but every filter change still costs a request, and the table takes memory that the session needs for its queries.
 - A second table for the current time filter would serve only charts that users build themselves, because no built-in energy total follows a time filter.
   Replacing it while charts still wait for it needs more code than that gain is worth.
-- A table per carrier and snapshot in the browser would also answer time series, but it has 4 million rows on open-tyndp, about 48 MB per result.
+- A table per carrier, bus carrier, and snapshot in the browser would also answer time series, but it has 4 million rows on open-tyndp, at least 16 MB per result.
+  The energy totals do not need it, so it is left to a decision of its own.
 
 ## Design
 
@@ -58,6 +59,9 @@ The session computes the table in this order:
 2. It adds the labels from `connection_site`: the entity, its type and carrier, and the location, country, and carrier of the bus.
 3. It applies the sign and the name for load shedding, and adds the load shed at each bus.
 
+Beside its net energy, a row has the energy that the port delivered to its bus.
+The renewable share and the storage reliance need it, because a storage that charges and discharges has a net energy near zero.
+
 These rules therefore stay in the SQL of the session, and the browser only filters and adds up.
 
 The browser loads a table when a chart first asks for an energy total.
@@ -67,8 +71,9 @@ It depends on the revision and the project's carrier for load shedding.
 
 The SQL that Analyse shows for a chart stays the query that runs in the session, so a user can reproduce the numbers without the browser's table.
 
-The energy balance moves to the table first.
-Supply, withdrawal, and the flows between locations follow.
+The table answers the energy balance, supply, withdrawal, the flows between locations, and both electricity shares.
+The shares follow the bus and country filters, so a country's share is of the electricity generated there, without imports.
+Which carriers count as storage is still read from the whole system.
 
 ## Consequences
 

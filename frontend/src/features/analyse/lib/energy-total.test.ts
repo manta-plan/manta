@@ -7,7 +7,7 @@ import { createDuckDB, NODE_RUNTIME, VoidLogger } from "@duckdb/duckdb-wasm/bloc
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { RecordHandle } from "../../project/lib/record-server/handle";
 import { BUILT_IN_ELEMENT_SPECS, follow } from "./built-in-element-specs";
-import { LATEST_PERIOD, type CustomQuery } from "./custom-query";
+import { LATEST_PERIOD, type Aggregate, type CustomQuery } from "./custom-query";
 import { EMPTY_FILTERS, type InspectFilters } from "./inspect-filters";
 import { recordResultSource, reproducingSql } from "./record-result-source";
 
@@ -40,7 +40,9 @@ vi.mock("../../project/lib/record-server/api", () => ({
 
 /**
  * A record of three periods, of which the result dispatched two. Location L1 has buses in two
- * countries, the gas bus is at a virtual location, and the link has outputs at two locations.
+ * countries, the gas bus is at a virtual location, and the link `plant` has outputs at two
+ * locations. Only a store is at the H2 bus, beside links, so H2 is storage. Every port has power
+ * of both signs.
  */
 const RECORD = `
 CREATE TABLE dimensions.snapshot AS
@@ -59,11 +61,15 @@ CREATE TABLE "pypsa-eur".bus_location AS
 CREATE TABLE properties.entity AS
   FROM (VALUES ('wind', 'Generator', NULL, 'onwind'), ('voll', 'Generator', 0.5, 'VOLL'),
     ('demand', 'Load', NULL, NULL), ('well', 'Generator', NULL, 'gas'),
-    ('plant', 'Link', NULL, 'H2 plant')) v(entity, ctype, sign, carrier);
+    ('plant', 'Link', NULL, 'H2 plant'), ('tank', 'Store', NULL, 'H2 store'),
+    ('battery', 'StorageUnit', NULL, 'battery'), ('dam', 'StorageUnit', NULL, 'hydro'),
+    ('turbine', 'Link', NULL, 'CCGT'), ('cable', 'Link', NULL, 'DC')) v(entity, ctype, sign, carrier);
 CREATE TABLE properties.connection AS
   SELECT {'entity': entity, 'port': port} AS connection, bus
   FROM (VALUES ('wind', 0, 'b1'), ('voll', 0, 'b1'), ('demand', 0, 'b2'), ('well', 0, 'gas'),
-    ('plant', 0, 'b1'), ('plant', 1, 'b1 H2'), ('plant', 2, 'b2')) v(entity, port, bus);
+    ('plant', 0, 'b1'), ('plant', 1, 'b1 H2'), ('plant', 2, 'b2'),
+    ('tank', 0, 'b1 H2'), ('battery', 0, 'b1'), ('dam', 0, 'b2'), ('turbine', 0, 'gas'),
+    ('turbine', 1, 'b2'), ('cable', 0, 'b1'), ('cable', 1, 'b2')) v(entity, port, bus);
 CREATE TABLE "pypsa-eur".connection_site AS
   SELECT connection, entity, connection.port AS port, ctype, sign, e.carrier, location AS bus,
     country, b.carrier AS bus_carrier, virtual
@@ -76,14 +82,15 @@ CREATE TABLE "pypsa-eur".branches AS
     v(entity, location0, location1, scope)
   JOIN properties.entity USING (entity);
 CREATE TABLE attributes.p AS
-  SELECT snapshot, connection, (row_number() OVER (ORDER BY entity, port, snapshot))::DOUBLE AS value
-  FROM dimensions.snapshot, "pypsa-eur".connection_site
-  WHERE snapshot.period < 2050;
+  SELECT t.snapshot, connection,
+    (row_number() OVER (ORDER BY entity, port, id) * (-1) ** id)::DOUBLE AS value
+  FROM "pypsa-eur".snapshot t, "pypsa-eur".connection_site
+  WHERE t.period < '2050';
 CREATE TABLE attributes.p_shed AS
   SELECT snapshot, 'b2' AS bus, 3.0 AS value FROM dimensions.snapshot;`;
 
 const result = new RecordHandle("project", "store", "base", new Map()).withRevision("solved");
-const roles = { variable: [], shedding: "VOLL" };
+const roles = { variable: ["onwind"], shedding: "VOLL" };
 
 beforeAll(async () => {
   const module = createRequire(import.meta.url).resolve(
@@ -140,6 +147,12 @@ const totalOf = (
   where = follow("period", "buses", "carriers"),
 ): CustomQuery => ({ ...total(groupBy, where), table });
 
+const sharesOf = (aggregate: Aggregate, groupBy: string[]): CustomQuery => ({
+  ...totalOf("electricity_shares", groupBy, follow("period", "buses")),
+  aggregate,
+});
+const IN_2040 = { period: "2040" };
+
 const ask = (query: CustomQuery, filters: Partial<InspectFilters> = {}) =>
   recordResultSource.runQuery(result, {
     query,
@@ -175,6 +188,15 @@ describe("an energy total read from the browser's table", () => {
     ["the record's latest period, which has no rows", total(["carrier"], [IN_LATEST]), {}],
     ["supply, without the gas well at no real place", totalOf("supply", ["bus", "carrier"]), {}],
     ["supply in a country", totalOf("supply", ["period", "carrier"]), { countries: ["DE"] }],
+    ["both shares per period", sharesOf("sum", ["period", "measure"]), {}],
+    ["the shares' average over periods", sharesOf("avg", ["measure"]), {}],
+    ["the largest share", sharesOf("max", []), {}],
+    ["the shares in a country", sharesOf("avg", ["period", "measure"]), { countries: ["DE"] }],
+    [
+      "the shares at a bus in a period",
+      sharesOf("avg", ["measure"]),
+      { buses: ["L2"], ...IN_2040 },
+    ],
     ["withdrawal", totalOf("withdrawal", ["bus", "carrier"]), { period: "2040" }],
     ["withdrawal at a bus without loads", totalOf("withdrawal", ["carrier"]), { buses: ["L1"] }],
     [
@@ -236,6 +258,26 @@ describe("an energy total read from the browser's table", () => {
   });
 });
 
+describe("the electricity shares", () => {
+  /**
+   * Delivered in 2030, power × hours: at L1 wind 287, VOLL 122.5, the battery 14 and the plant 16;
+   * at L2 the dam 77, the turbine 31, load shed 24 and the plant 22.
+   */
+  it.each<[string, Partial<InspectFilters>, number[]]>([
+    ["the whole system", {}, [67.2, 12]],
+    ["a country", { countries: ["DE"] }, [70.1, 7.33]],
+    ["a location", { buses: ["L2"] }, [58.3, 91.7]],
+  ])("of %s are of what is generated there", async (_place, filters, shares) => {
+    const { xLabels, series } = await ask(sharesOf("avg", ["measure"]), {
+      period: "2030",
+      ...filters,
+    });
+
+    expect(xLabels).toEqual(["Renewable share", "Storage reliance"]);
+    expect(series[0].values).toEqual(shares);
+  });
+});
+
 describe("the table of a result", () => {
   it("is filled once for all charts of a tab that ask together", async () => {
     const roles = { variable: [], shedding: "a carrier of this test only" };
@@ -258,7 +300,7 @@ describe("the table of a result", () => {
     expect(await label("load"), "VOLL is a carrier like others now").toContain("VOLL");
   });
 
-  it.each(["energy_balance", "supply", "withdrawal", "branch_flow"])(
+  it.each(["energy_balance", "supply", "withdrawal", "branch_flow", "electricity_shares"])(
     "answers the built-in totals of %s",
     async (table) => {
       const charts = Object.values(BUILT_IN_ELEMENT_SPECS)
