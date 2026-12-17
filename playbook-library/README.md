@@ -33,7 +33,7 @@ Both playbooks set their aggregation in the `with` of each step: buses merged by
 Both also aggregate each investment period into as many segments as their `time_segments` input gives, 730 by default.
 So they run on a model with investment periods and those two properties, such as `HRV-SVN-full-res`.
 
-When a PyPSA block expands grouped results back to the original resolution, it records the grouping in the result revision's `meta.manta.aggregation`.
+When a PyPSA block expands grouped results back to the original resolution, it records the grouping in the result revision's `meta.playbook.aggregation`.
 For example, `{"snapshot": "seg_730", "bus": "country", "entity": "technology_group"}` identifies the time partition and the properties used to group buses and assets.
 The block omits dimensions it kept at full resolution.
 

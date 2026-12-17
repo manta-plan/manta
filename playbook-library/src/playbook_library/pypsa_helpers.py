@@ -337,7 +337,7 @@ def write_aggregated_results(
     """
     expanded = expand_network(n_c, n, rev, aggregation)
     merged = aggregation.model_dump(include={"snapshot", "bus", "entity"}, exclude_none=True)
-    meta = {"manta": {"aggregation": merged}} if merged else {}
+    meta = {"playbook": {"aggregation": merged}} if merged else {}
     if aggregation.snapshot is None:
         return expanded, write_network(expanded, rev, results_only=True, meta=meta)
     left_out = dropped_assets(n, rev, aggregation)
