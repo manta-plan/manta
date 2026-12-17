@@ -80,6 +80,7 @@ from manta.services.results.run_result import (
 )
 from manta.services.s3_file_storage_service import S3FileStorageService
 from manta.services.user_service import UserService
+from manta.usage import record_usage
 
 if TYPE_CHECKING:
     from manta.services.datarecord_store_service import DatarecordStoreService
@@ -714,6 +715,7 @@ class RunService:
         logger.info(
             f"Created run {run.uuid} for project {project.uuid} (prefect_flow_run_id={flow_run.id})"
         )
+        record_usage("run_created", playbook=playbook)
 
         return CreateRunResult(
             uuid=run.uuid,
