@@ -170,9 +170,6 @@ function resolveOptionalAttributes(sql: string, declared: ReadonlySet<string>): 
   );
 }
 
-/** Each snapshot, its period (as text), the hours it stands for (`duration`), its weight in costs and revenue (`objective_weight`) and an `id` to join hourly tables on. The session stores it as a table, whose size DuckDB knows, where it misjudges the join behind it. */
-const SNAPSHOTS = "SELECT id, snapshot, period, duration, objective_weight FROM manta.snapshot";
-
 /** Power (MW) at an entity's own bus, or at a link's (or line's) input, with its type, carrier and location: `p` is what enters that bus (a load's demand is its negative), `p_raw` PyPSA's p. */
 const flows = (
   ctypes: string[],
@@ -223,10 +220,6 @@ const ACTIVE = `SELECT e.entity, coalesce(CAST(y.period AS VARCHAR), '') AS peri
             AND y.period < coalesce(b.value, 0) + coalesce(l.value, 'inf'::DOUBLE)))
       AND coalesce(a.value, true)`;
 
-/** Every entity at its own bus, or a link's input, with an `id` to join hourly tables on and a `site` per location (`bus`), bus carrier and carrier. The session stores it as a table, whose size DuckDB knows, where it misjudges the joins behind it. A CTE of it is NOT MATERIALIZED, so that DuckDB sees the table. */
-const ENTITIES =
-  "SELECT id, site, connection, entity, ctype, sign, carrier, bus, bus_carrier FROM manta.entity_site";
-
 /** An attribute's value per entity where it holds for every snapshot. Grouped, so that DuckDB expects one row per entity rather than one per stored value. */
 const CONSTANT = (attribute: string) => `SELECT entity, any_value(value) AS value
     FROM attributes.${attribute}
@@ -237,7 +230,7 @@ const CONSTANT = (attribute: string) => `SELECT entity, any_value(value) AS valu
 const NUMBERED_DISPATCH = `SELECT generators.id AS entity_id, t.id AS snapshot_id, t.period, p.value
     FROM attributes.p p
     JOIN generators ON generators.connection = p.connection
-    JOIN t ON t.snapshot = p.snapshot
+    JOIN manta.snapshot t ON t.snapshot = p.snapshot
     WHERE p.connection.port = 0`;
 
 /** Optimised capacity: p_nom_opt, s_nom_opt for lines, e_nom_opt for stores. */
@@ -257,7 +250,7 @@ const numberedSeries = (
 ) => `SELECT e.id AS entity_id, t.id AS snapshot_id, v.value
     FROM attributes.${attribute} v
     JOIN ${entities} e ON e.entity = v.entity
-    JOIN t ON t.snapshot = v.snapshot`;
+    JOIN manta.snapshot t ON t.snapshot = v.snapshot`;
 
 /** Annualised costs (€/a) per period, entity type, carrier and location, from the CTEs t and `charged`: the year's dispatch of each entity times the marginal cost series, and what the series does not cover. */
 const COST_ROWS = `-- Capex: capital_cost × optimised capacity, for what's active in the period; the shedding generators have no capacity to build (their p_nom can be infinite).
@@ -280,7 +273,7 @@ const COST_ROWS = `-- Capex: capital_cost × optimised capacity, for what's acti
   FROM @p_shed s
   JOIN @marginal_cost_shed c ON c.bus = s.bus AND (c.period IS NULL OR c.period = @period_num(s.snapshot))
   JOIN manta.bus_location bl ON bl.bus = s.bus
-  JOIN t ON t.snapshot = s.snapshot
+  JOIN manta.snapshot t ON t.snapshot = s.snapshot
   WHERE NOT bl.virtual
   GROUP BY ALL`;
 
@@ -290,19 +283,17 @@ const COST_ROWS = `-- Capex: capital_cost × optimised capacity, for what's acti
  * marginal cost series on integer ids, as a join of tens of millions of rows on the labels
  * themselves outgrows the session's memory.
  */
-const COSTS = `WITH t AS (
-    ${SNAPSHOTS}
-  ), dispatch AS (
+const COSTS = `WITH dispatch AS (
     SELECT entity_site.id AS entity_id, t.id AS snapshot_id, t.period, p.value * t.objective_weight AS mwh
     FROM attributes.p p
     JOIN manta.entity_site ON entity_site.connection = p.connection
-    JOIN t ON t.snapshot = p.snapshot
+    JOIN manta.snapshot t ON t.snapshot = p.snapshot
     WHERE p.connection.port = 0 AND entity_site.ctype IN ('Generator', 'Store', 'Link')
     UNION ALL
     SELECT entity_site.id, t.id, t.period, pd.value * t.objective_weight
     FROM attributes.p_dispatch pd
     JOIN manta.entity_site ON entity_site.entity = pd.entity
-    JOIN t ON t.snapshot = pd.snapshot
+    JOIN manta.snapshot t ON t.snapshot = pd.snapshot
   ), cost_series AS (
     ${numberedSeries("marginal_cost", "manta.entity_site")}
   ), charged AS (
@@ -319,23 +310,20 @@ const BALANCED_TYPES =
 
 /** What enters each bus at each snapshot, times `scale` (a hours factor, or a unit): the rows of the energy and power balance. */
 const balance = (scale: string) => `
-WITH t AS (
-    ${SNAPSHOTS}
-)
 SELECT t.period, t.snapshot, e.bus, e.country, e.bus_carrier,
     e.ctype AS component, ${shownCarrier("e")} AS carrier,
     ${injection("e", "p.value")} * ${scale} AS value,
     t.duration
 FROM attributes.p p
 JOIN manta.connection_site e ON e.connection = p.connection
-JOIN t ON t.snapshot = p.snapshot
+JOIN manta.snapshot t ON t.snapshot = p.snapshot
 WHERE e.ctype IN (${BALANCED_TYPES})
 UNION ALL
 SELECT t.period, t.snapshot, bl.location, b.country, bl.carrier, 'Bus', '${LOAD_SHEDDING}', s.value * ${scale}, t.duration
 FROM @p_shed s
 JOIN properties.bus b ON b.bus = s.bus
 JOIN manta.bus_location bl ON bl.bus = s.bus
-JOIN t ON t.snapshot = s.snapshot`;
+JOIN manta.snapshot t ON t.snapshot = s.snapshot`;
 
 /**
  * `rows` of a browser table with what its filters look up: the `countries` of all buses at a
@@ -372,13 +360,11 @@ const FAR_BUSES = `SELECT entity, list(location1) AS far_buses
  * The load shed of @p_shed has no entity.
  */
 const ENERGY_PER_CONNECTION = withLookups(`
-WITH t AS (
-    ${SNAPSHOTS}
-), added AS (
+WITH added AS (
     SELECT p.connection, t.period, sum(greatest(p.value * t.duration, 0)) / 1e6 AS forward,
         sum(least(p.value * t.duration, 0)) / 1e6 AS backward
     FROM attributes.p p
-    JOIN t ON t.snapshot = p.snapshot
+    JOIN manta.snapshot t ON t.snapshot = p.snapshot
     GROUP BY ALL
 ), energy AS (
     SELECT e.entity, e.port, a.period, e.bus, e.virtual, e.country, e.bus_carrier,
@@ -395,7 +381,7 @@ WITH t AS (
     FROM @p_shed s
     JOIN properties.bus b ON b.bus = s.bus
     JOIN manta.bus_location bl ON bl.bus = s.bus
-    JOIN t ON t.snapshot = s.snapshot
+    JOIN manta.snapshot t ON t.snapshot = s.snapshot
     GROUP BY ALL
 ), branches AS (
     ${FAR_BUSES}
@@ -408,14 +394,12 @@ LEFT JOIN branches ON branches.entity = energy.entity AND energy.port = 0`);
 const sales = (sums: string) => `
 WITH g AS (
     ${flows(["Generator", "StorageUnit"])}
-), t AS (
-    ${SNAPSHOTS}
 ), pr AS (
     SELECT bus AS bus_id, snapshot, value FROM attributes.marginal_price
 )
 SELECT t.period, g.bus, g.carrier,${sums}
 FROM g
-JOIN t ON t.snapshot = g.snapshot
+JOIN manta.snapshot t ON t.snapshot = g.snapshot
 JOIN pr ON pr.snapshot = g.snapshot AND pr.bus_id = g.bus_id
 WHERE g.p > 0 AND g.bus_carrier = 'AC' AND NOT ${isShedding("g")}
 GROUP BY t.period, g.bus, g.carrier`;
@@ -429,19 +413,17 @@ GROUP BY t.period, g.bus, g.carrier`;
  * A product of hourly values is added up per entity, in one pass over `p`.
  */
 const YEARLY_COSTS = withLookups(`
-WITH t AS (
-    ${SNAPSHOTS}
-), dispatch AS (
+WITH dispatch AS (
     SELECT s.id AS entity_id, t.id AS snapshot_id, t.period, p.value * t.objective_weight AS mwh, p.value * t.duration AS energy
     FROM attributes.p p
     JOIN manta.entity_site s ON s.connection = p.connection
-    JOIN t ON t.snapshot = p.snapshot
+    JOIN manta.snapshot t ON t.snapshot = p.snapshot
     WHERE p.connection.port = 0 AND s.ctype IN ('Generator', 'Store', 'Link', 'Load')
     UNION ALL
     SELECT s.id, t.id, t.period, pd.value * t.objective_weight, NULL
     FROM attributes.p_dispatch pd
     JOIN manta.entity_site s ON s.entity = pd.entity
-    JOIN t ON t.snapshot = pd.snapshot
+    JOIN manta.snapshot t ON t.snapshot = pd.snapshot
 ), cost_series AS (
     ${numberedSeries("marginal_cost", "manta.entity_site")}
 ), charged AS MATERIALIZED (
@@ -478,13 +460,11 @@ const YEARLY_SALES = withLookups(
 const EMISSIONS = `
 WITH g AS (
     ${flows(["Generator"])}
-), t AS (
-    ${SNAPSHOTS}
 )
 SELECT t.period, t.snapshot, g.bus, g.carrier, g.p / coalesce(es.value, ek.value, 1) * co.value * t.duration / 1e6 AS value, t.duration
 FROM g
 JOIN attributes.co2_emissions co ON co.carrier = g.carrier AND co.value <> 0
-JOIN t ON t.snapshot = g.snapshot
+JOIN manta.snapshot t ON t.snapshot = g.snapshot
 LEFT JOIN attributes.efficiency es ON es.connection = g.connection AND es.snapshot = g.snapshot
 LEFT JOIN attributes.efficiency ek ON ek.connection = g.connection AND ek.snapshot.timestep IS NULL`;
 
@@ -621,21 +601,19 @@ const LAND_USE_SHADOW_PRICE = GLOBAL_CONSTRAINTS(LAND_USE, PLACE, PRICE);
  * dispatched, so only the snapshots in `produced` are read.
  */
 const availability = (where = "true") => `
-WITH t AS (
-    ${SNAPSHOTS}
-), generators AS NOT MATERIALIZED (
-    ${ENTITIES} WHERE ctype = 'Generator' AND ${where}
+WITH generators AS NOT MATERIALIZED (
+    SELECT * FROM manta.entity_site WHERE ctype = 'Generator' AND ${where}
 ), produced AS MATERIALIZED (
     SELECT generators.id AS entity_id, t.id AS snapshot_id, t.period, ${injection("generators", "p.value")} AS mw
     FROM attributes.p p
     JOIN generators ON generators.connection = p.connection
-    JOIN t ON t.snapshot = p.snapshot
+    JOIN manta.snapshot t ON t.snapshot = p.snapshot
     WHERE p.connection.port = 0
 ), series AS (
     SELECT generators.id AS entity_id, d.id AS snapshot_id, pu.value
     FROM attributes.p_max_pu pu
     JOIN generators ON generators.entity = pu.entity
-    JOIN (SELECT id, snapshot FROM t WHERE id IN (SELECT snapshot_id FROM produced)) d ON d.snapshot = pu.snapshot
+    JOIN (SELECT id, snapshot FROM manta.snapshot WHERE id IN (SELECT snapshot_id FROM produced)) d ON d.snapshot = pu.snapshot
 ), sized AS (
     SELECT generators.id, generators.site, a.period, n.max_injection_mw
     FROM generators
@@ -653,20 +631,18 @@ WITH t AS (
 )
 SELECT t.id, t.period, t.snapshot, s.bus, s.bus_carrier, s.carrier, sums.avail_mw, sums.curtailed_mw, t.duration
 FROM sums
-JOIN t ON t.id = sums.snapshot_id
+JOIN manta.snapshot t ON t.id = sums.snapshot_id
 JOIN (SELECT DISTINCT site, bus, bus_carrier, carrier FROM generators) s ON s.site = sums.site`;
 
 const VARIABLE_AVAILABILITY = availability("carrier IN @variable_carriers");
 
 /** The CTEs t, l, v and b: per period, snapshot, bus and bus carrier, the load and what the variable carriers could have produced (GW), with the hours a snapshot stands for. */
-const LOAD_AND_AVAILABLE = `t AS (
-    ${SNAPSHOTS}
-), l AS (
+const LOAD_AND_AVAILABLE = `l AS (
     SELECT t.period, g.snapshot, g.bus, g.bus_carrier, sum(-g.p) / 1e3 AS gw, any_value(t.duration) AS duration
     FROM (
         ${flows(["Load"])}
     ) g
-    JOIN t ON t.snapshot = g.snapshot
+    JOIN manta.snapshot t ON t.snapshot = g.snapshot
     GROUP BY ALL
 ), v AS (
     SELECT period, snapshot, bus, bus_carrier, sum(avail_mw) / 1e3 AS gw, any_value(duration) AS duration
@@ -697,9 +673,7 @@ const FIRM_CAPACITY = `SELECT a.period, n.bus, n.bus_carrier, sum(n.capacity_mw)
 
 /** The energy stored per carrier and bus carrier in % of the energy capacity: what `storage_level` reads. */
 const STORAGE_LEVEL = `
-WITH t AS (
-    ${SNAPSHOTS}
-), a AS (
+WITH a AS (
     ${ACTIVE}
 ), cap AS (
     SELECT n.entity, n.value * h.value AS mwh
@@ -716,7 +690,7 @@ SELECT t.period, t.snapshot, e.carrier, e.bus_carrier,
     100 * sum(abs(${oneportSign("e")}) * s.value) / nullif(sum(abs(${oneportSign("e")}) * c.mwh), 0) AS value, any_value(t.duration) AS duration
 FROM soc s
 JOIN cap c ON c.entity = s.entity
-JOIN t ON t.snapshot = s.snapshot
+JOIN manta.snapshot t ON t.snapshot = s.snapshot
 JOIN a ON a.entity = s.entity AND a.period = t.period
 JOIN manta.connection_site e ON e.entity = s.entity AND e.port = 0
 GROUP BY ALL`;
@@ -749,9 +723,7 @@ GROUP BY ALL`;
 const HOURLY = {
   /** `power`: the rows of `power_balance` (GW). */
   power: `
-WITH t AS (
-    ${SNAPSHOTS}
-), ports AS (
+WITH ports AS (
     SELECT e.connection, e.ctype AS component, ${shownCarrier("e")} AS carrier, e.bus_carrier, e.virtual,
         ${injection("e", "1")} AS direction,
         dense_rank() OVER (ORDER BY e.ctype, ${shownCarrier("e")}, e.bus_carrier, e.virtual) AS series
@@ -761,13 +733,13 @@ WITH t AS (
     SELECT ports.series, t.id, sum(ports.direction * p.value) / 1e3 AS value
     FROM attributes.p p
     JOIN ports ON ports.connection = p.connection
-    JOIN t ON t.snapshot = p.snapshot
+    JOIN manta.snapshot t ON t.snapshot = p.snapshot
     GROUP BY ALL
 ), shed AS (
     SELECT bl.carrier AS bus_carrier, bl.virtual, t.id, sum(s.value) / 1e3 AS value
     FROM @p_shed s
     JOIN manta.bus_location bl ON bl.bus = s.bus
-    JOIN t ON t.snapshot = s.snapshot
+    JOIN manta.snapshot t ON t.snapshot = s.snapshot
     GROUP BY ALL
 )
 SELECT 'power' AS measure, component, carrier, bus_carrier, virtual, lists.* EXCLUDE (series)
@@ -814,9 +786,7 @@ ${asSeries(
    * they are (`assets`). As DOUBLE: over an unbuilt capacity a share can be too large for a FLOAT.
    */
   shares: `
-WITH t AS (
-    ${SNAPSHOTS}
-), a AS (
+WITH a AS (
     ${ACTIVE}
 ), cap AS (
     ${GENERATOR_CAPACITY}
@@ -854,7 +824,7 @@ WITH t AS (
     SELECT n.series, t.id, sum(n.per_mw * p.value + n.per_absolute_mw * abs(p.value)) AS value, count(*) AS assets
     FROM attributes.p p
     JOIN numbered n ON n.connection = p.connection
-    JOIN t ON t.snapshot = p.snapshot AND t.period = n.period
+    JOIN manta.snapshot t ON t.snapshot = p.snapshot AND t.period = n.period
     GROUP BY ALL
 ), named AS (
     SELECT DISTINCT series, measure, component, carrier, bus_carrier FROM numbered
@@ -880,9 +850,7 @@ WHERE measure = 'used'`,
    * At the rows of `shedding_balance`: the load `shed` and the `firm` capacity.
    */
   shedding: `
-WITH t AS (
-    ${SNAPSHOTS}
-), a AS (
+WITH a AS (
     ${ACTIVE}
 ), f AS (
     ${FIRM_CAPACITY}
@@ -898,7 +866,7 @@ WITH t AS (
         e.bus, e.bus_carrier, sum(${injection("e", "p.value")}) / 1e3 AS gw
     FROM attributes.p p
     JOIN manta.entity_site e ON e.connection = p.connection
-    JOIN t ON t.snapshot = p.snapshot
+    JOIN manta.snapshot t ON t.snapshot = p.snapshot
     LEFT JOIN weather w ON w.connection = p.connection AND w.period = t.period
     WHERE e.ctype = 'Load' OR ${isShedding("e")}
         OR (e.ctype = 'Generator' AND e.carrier IN @variable_carriers AND w.period IS NOT NULL)
@@ -911,7 +879,7 @@ WITH t AS (
         SELECT t.id, bl.location, bl.carrier, v.value / 1e3
         FROM @p_shed v
         JOIN manta.bus_location bl ON bl.bus = v.bus
-        JOIN t ON t.snapshot = v.snapshot
+        JOIN manta.snapshot t ON t.snapshot = v.snapshot
         WHERE NOT bl.virtual
     )
     GROUP BY ALL
@@ -974,11 +942,9 @@ export const BUILT_IN_QUERIES: BuiltInQuery[] = [
     sql: `
 WITH g AS (
     ${supplied(["Generator"])}
-), t AS (
-    ${SNAPSHOTS}
 )
 SELECT t.period, t.snapshot, g.bus, g.carrier, g.p * t.duration / 1e6 AS value, t.duration
-FROM g JOIN t ON t.snapshot = g.snapshot`,
+FROM g JOIN manta.snapshot t ON t.snapshot = g.snapshot`,
     total: {
       table: "energy",
       sql: "SELECT period, bus, carrier, value FROM energy WHERE component IN ('Generator', 'Bus') AND NOT virtual",
@@ -1001,11 +967,9 @@ FROM g JOIN t ON t.snapshot = g.snapshot`,
     sql: `
 WITH g AS (
     ${flows(["Load"])}
-), t AS (
-    ${SNAPSHOTS}
 )
 SELECT t.period, t.snapshot, g.bus, g.carrier, -g.p * t.duration / 1e6 AS value, t.duration
-FROM g JOIN t ON t.snapshot = g.snapshot`,
+FROM g JOIN manta.snapshot t ON t.snapshot = g.snapshot`,
     total: {
       table: "energy",
       sql: "SELECT period, bus, carrier, -value AS value FROM energy WHERE component = 'Load' AND NOT virtual",
@@ -1029,11 +993,9 @@ FROM g JOIN t ON t.snapshot = g.snapshot`,
     sql: `
 WITH g AS (
     ${supplied(["Generator", "StorageUnit"])}
-), t AS (
-    ${SNAPSHOTS}
 )
 SELECT t.period, t.snapshot, g.bus, g.carrier, g.bus_carrier, g.p / 1e3 AS value, t.duration
-FROM g JOIN t ON t.snapshot = g.snapshot`,
+FROM g JOIN manta.snapshot t ON t.snapshot = g.snapshot`,
     hourly: {
       tables: [HOURLY.power],
       labels: ["carrier", "bus_carrier"],
@@ -1058,11 +1020,9 @@ FROM g JOIN t ON t.snapshot = g.snapshot`,
     sql: `
 WITH g AS (
     ${flows(["Load"])}
-), t AS (
-    ${SNAPSHOTS}
 )
 SELECT t.period, t.snapshot, g.bus, g.carrier, g.bus_carrier, -g.p / 1e3 AS value, t.duration
-FROM g JOIN t ON t.snapshot = g.snapshot`,
+FROM g JOIN manta.snapshot t ON t.snapshot = g.snapshot`,
     hourly: {
       tables: [HOURLY.power],
       labels: ["carrier", "bus_carrier"],
@@ -1085,13 +1045,10 @@ FROM g JOIN t ON t.snapshot = g.snapshot`,
       LOCATION,
     ],
     sql: `
-WITH t AS (
-    ${SNAPSHOTS}
-)
 SELECT t.period, t.snapshot, bl.location AS bus, bl.carrier, bl.carrier AS bus_carrier, m.value, t.duration
 FROM attributes.marginal_price m
 JOIN manta.bus_location bl ON bl.bus = m.bus
-JOIN t ON t.snapshot = m.snapshot
+JOIN manta.snapshot t ON t.snapshot = m.snapshot
 WHERE NOT bl.virtual`,
   }),
   builtIn({
@@ -1112,8 +1069,6 @@ WHERE NOT bl.virtual`,
     sql: `
 WITH l AS (
     ${flows(["Load"])}
-), t AS (
-    ${SNAPSHOTS}
 ), pr AS (
     SELECT m.bus AS bus_id, m.snapshot, m.value
     FROM attributes.marginal_price m
@@ -1122,7 +1077,7 @@ SELECT t.period, l.bus, l.bus_carrier,
     sum(pr.value * -l.p * t.duration) / nullif(sum(-l.p * t.duration), 0) AS value,
     sum(-l.p * t.duration) AS weight
 FROM l
-JOIN t ON t.snapshot = l.snapshot
+JOIN manta.snapshot t ON t.snapshot = l.snapshot
 JOIN pr ON pr.snapshot = l.snapshot AND pr.bus_id = l.bus_id
 GROUP BY t.period, l.bus, l.bus_carrier`,
   }),
@@ -1167,14 +1122,11 @@ GROUP BY t.period, l.bus, l.bus_carrier`,
       PER_YEAR,
     ],
     sql: `
-WITH t AS (
-    ${SNAPSHOTS}
-)
 SELECT t.period, t.snapshot, b.location0 AS bus0, b.location1 AS bus1, b.ctype AS component, b.carrier,
     p.value * t.duration / 1e6 AS value, t.duration
 FROM attributes.p p
 JOIN manta.branches b ON b.entity = p.connection.entity
-JOIN t ON t.snapshot = p.snapshot
+JOIN manta.snapshot t ON t.snapshot = p.snapshot
 WHERE p.connection.port = 0 AND b.scope = 'between'`,
     total: {
       table: "energy",
@@ -1277,11 +1229,9 @@ WHERE p.connection.port = 0 AND b.scope = 'between'`,
     sql: `
 WITH g AS (
     ${flows(["Generator"])}
-), t AS (
-    ${SNAPSHOTS}
 ), out AS (
     SELECT t.period, g.carrier, sum(g.p * t.duration) AS mwh
-    FROM g JOIN t ON t.snapshot = g.snapshot
+    FROM g JOIN manta.snapshot t ON t.snapshot = g.snapshot
     WHERE NOT ${isShedding("g")}
     GROUP BY ALL
 ), c AS (
@@ -1330,10 +1280,8 @@ FROM c JOIN out ON out.period = c.period AND out.carrier = c.carrier`,
       LOCATION,
     ],
     sql: `
-WITH t AS (
-    ${SNAPSHOTS}
-), generators AS NOT MATERIALIZED (
-    ${ENTITIES} WHERE ctype = 'Generator' AND carrier IS DISTINCT FROM @shedding_carrier
+WITH generators AS NOT MATERIALIZED (
+    SELECT * FROM manta.entity_site WHERE ctype = 'Generator' AND carrier IS DISTINCT FROM @shedding_carrier
 ), c AS (
     SELECT generators.id, generators.ctype, generators.sign, generators.site, a.period, n.max_injection_mw, coalesce(pk.value, 1) AS pu, coalesce(mk.value, 0) AS cost
     FROM generators
@@ -1367,7 +1315,7 @@ WITH t AS (
 ), s AS (
     SELECT t.period, t.snapshot, l.bus, l.bus_carrier, l.carrier, sums.* EXCLUDE (site, snapshot_id), t.duration
     FROM sums
-    JOIN t ON t.id = sums.snapshot_id
+    JOIN manta.snapshot t ON t.id = sums.snapshot_id
     JOIN (SELECT DISTINCT site, bus, bus_carrier, carrier FROM generators) l ON l.site = sums.site
 ), cap AS (
     SELECT period, snapshot, max(price) AS price FROM s GROUP BY ALL
@@ -1377,7 +1325,7 @@ WITH t AS (
     FROM (
         ${flows(["Load"])}
     ) g
-    JOIN t ON t.snapshot = g.snapshot
+    JOIN manta.snapshot t ON t.snapshot = g.snapshot
     JOIN cap ON cap.period = t.period AND cap.snapshot = g.snapshot
     UNION ALL
     SELECT t.period, g.snapshot, g.bus, g.bus_carrier, g.carrier,
@@ -1385,7 +1333,7 @@ WITH t AS (
     FROM (
         ${flows(["Link"])}
     ) g
-    JOIN t ON t.snapshot = g.snapshot
+    JOIN manta.snapshot t ON t.snapshot = g.snapshot
     JOIN manta.connection_site o ON o.entity = g.entity AND o.port = 1
     JOIN attributes.marginal_price mp ON mp.bus = o.bus_id AND mp.snapshot = g.snapshot
     LEFT JOIN attributes.efficiency ef ON ef.connection = o.connection AND ef.snapshot.timestep IS NULL
@@ -1416,9 +1364,7 @@ FROM d CROSS JOIN (VALUES ('Demand'), ('Demand × price')) AS q(quantity)`,
       LOCATION,
     ],
     sql: `
-WITH t AS (
-    ${SNAPSHOTS}
-), l AS (
+WITH l AS (
     SELECT snapshot, bus FROM (
         ${flows(["Load"])}
     ) GROUP BY ALL
@@ -1429,7 +1375,7 @@ WITH t AS (
 )
 SELECT t.period, t.snapshot, l.bus, coalesce(s.mw, 0) * t.duration / 1e3 AS value, t.duration
 FROM l
-JOIN t ON t.snapshot = l.snapshot
+JOIN manta.snapshot t ON t.snapshot = l.snapshot
 LEFT JOIN s ON s.snapshot = l.snapshot AND s.bus = l.bus`,
     hourly: {
       tables: [HOURLY.shedding],
@@ -1465,9 +1411,7 @@ LEFT JOIN s ON s.snapshot = l.snapshot AND s.bus = l.bus`,
       ACTIVE_RULE,
     ],
     sql: `
-WITH t AS (
-    ${SNAPSHOTS}
-), a AS (
+WITH a AS (
     ${ACTIVE}
 ), cap AS (
     SELECT entity, value AS mw FROM attributes.p_nom_opt
@@ -1482,7 +1426,7 @@ WITH t AS (
     JOIN manta.branches b ON b.entity = p.connection.entity
     JOIN manta.bus_location bl ON bl.bus = b.bus0
     JOIN cap c ON c.entity = b.entity AND c.mw > 0
-    JOIN t ON t.snapshot = p.snapshot
+    JOIN manta.snapshot t ON t.snapshot = p.snapshot
     JOIN a ON a.entity = b.entity AND a.period = t.period
     WHERE p.connection.port = 0 AND b.ctype IN ('Line', 'Link')
 ), su AS (
@@ -1494,7 +1438,7 @@ WITH t AS (
     ) g
     CROSS JOIN (VALUES ('charging', -1), ('discharging', 1)) AS d(direction, sign)
     JOIN cap c ON c.entity = g.entity AND c.mw > 0
-    JOIN t ON t.snapshot = g.snapshot
+    JOIN manta.snapshot t ON t.snapshot = g.snapshot
     JOIN a ON a.entity = g.entity AND a.period = t.period
 )
 SELECT * FROM br
@@ -1552,10 +1496,8 @@ WHERE u.measure = 'used' AND n.measure = 'assets'`,
       ACTIVE_RULE,
     ],
     sql: `
-WITH t AS (
-    ${SNAPSHOTS}
-), generators AS NOT MATERIALIZED (
-    ${ENTITIES} WHERE ctype = 'Generator'
+WITH generators AS NOT MATERIALIZED (
+    SELECT * FROM manta.entity_site WHERE ctype = 'Generator'
 ), a AS (
     ${ACTIVE}
 ), cap AS (
@@ -1582,7 +1524,7 @@ WITH t AS (
 ), gen AS (
     SELECT t.period, t.snapshot, sums.carrier, sums.mw AS generated, coalesce(c.mw, 0) AS curtailed, cap.mw, t.duration
     FROM sums
-    JOIN t ON t.id = sums.snapshot_id
+    JOIN manta.snapshot t ON t.id = sums.snapshot_id
     JOIN cap ON cap.period = t.period AND cap.carrier = sums.carrier
     LEFT JOIN curtailed c ON c.period = t.period AND c.snapshot = t.snapshot AND c.carrier = sums.carrier
 )
@@ -1802,9 +1744,7 @@ WITH c AS (
     FROM (
         ${flows(["Load"])}
     ) g
-    JOIN (
-        ${SNAPSHOTS}
-    ) t ON t.snapshot = g.snapshot
+    JOIN manta.snapshot t ON t.snapshot = g.snapshot
     GROUP BY t.period
 )
 SELECT c.period, c.cost / nullif(d.mwh, 0) AS value
@@ -1999,7 +1939,7 @@ WITH ${LOAD_AND_AVAILABLE}, a AS (
     FROM (
         ${SHED}
     ) g
-    JOIN t ON t.snapshot = g.snapshot
+    JOIN manta.snapshot t ON t.snapshot = g.snapshot
     GROUP BY ALL
 )
 SELECT b.period, b.snapshot, b.bus, b.bus_carrier, q.quantity,
@@ -2038,9 +1978,7 @@ JOIN (VALUES ('power', '${SHEDDING_QUANTITIES.residual}', '-1'), ('available', '
       LOCATION,
     ],
     sql: `
-WITH t AS (
-    ${SNAPSHOTS}
-), l AS (
+WITH l AS (
     SELECT snapshot, bus, sum(-p) AS mw FROM (
         ${flows(["Load"])}
     ) GROUP BY ALL
@@ -2051,7 +1989,7 @@ WITH t AS (
 )
 SELECT t.period, t.snapshot, l.bus, 100 * coalesce(s.mw, 0) / nullif(l.mw, 0) AS value, l.mw * t.duration AS weight
 FROM l
-JOIN t ON t.snapshot = l.snapshot
+JOIN manta.snapshot t ON t.snapshot = l.snapshot
 LEFT JOIN s ON s.snapshot = l.snapshot AND s.bus = l.bus`,
     hourly: {
       tables: [HOURLY.shedding],
@@ -2142,9 +2080,7 @@ WHERE c.measure = 'curtailed' AND a.measure = 'available' AND c.carrier IN @vari
       LOCATION,
     ],
     sql: `
-WITH t AS (
-    ${SNAPSHOTS}
-), storage_bus AS (
+WITH storage_bus AS (
     SELECT bus_carrier FROM manta.connection_site
     WHERE ctype <> 'Link'
     GROUP BY bus_carrier
@@ -2162,14 +2098,14 @@ WITH t AS (
         sum(${injection("x", "p.value")} * t.duration) / 1e6 AS value
     FROM attributes.p p
     JOIN manta.connection_site x ON x.connection = p.connection
-    JOIN t ON t.snapshot = p.snapshot
+    JOIN manta.snapshot t ON t.snapshot = p.snapshot
     WHERE x.entity NOT IN (SELECT entity FROM left_out)
     GROUP BY ALL
     UNION ALL
     SELECT t.period, bl.location, bl.carrier, 'Bus', '${LOAD_SHEDDING}', sum(s.value * t.duration) / 1e6
     FROM @p_shed s
     JOIN manta.bus_location bl ON bl.bus = s.bus
-    JOIN t ON t.snapshot = s.snapshot
+    JOIN manta.snapshot t ON t.snapshot = s.snapshot
     GROUP BY ALL
 )
 SELECT period, bus, carrier,
