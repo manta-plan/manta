@@ -62,33 +62,31 @@ const storeNameOf = (storeUrl: string) => storeUrl.split("/").filter(Boolean).po
 
 /**
  * The run that wrote a group of a scenario's results, among the backend's runs on the record's
- * store: the one whose uuid starts with the id the results' names end with, and which ran that
- * scenario or has none recorded. The results an example record comes with carry no id. They go
- * by the run's number in the scenario, among the completed runs the backend links to no result,
- * which is how it serves the run an example record came with; a run of the user's own that
- * completed has a result linked to it.
+ * store, which ran that scenario or has none recorded: the one whose uuid starts with the id the
+ * results' names end with, else the one the backend links to one of the results' revisions. An
+ * example run copied into a project has an id of its own, so its results' names carry the id of
+ * the run that first wrote them, and only the link finds it. Results whose names carry no id
+ * have no run.
  */
 export function runOfResults(
-  group: Pick<RunResultGroup, "number" | "runId">,
+  group: Pick<RunResultGroup, "runId"> & { revisions: readonly string[] },
   scenario: string,
   store: string,
   runs: GetRunResponse[],
 ): GetRunResponse | undefined {
-  if (group.number === null) return undefined;
-  const ours = runs.filter((run) => storeNameOf(run.data_record.store_url) === store);
-  return group.runId === null
-    ? ours.find(
-        (run) =>
-          run.scenario === scenario &&
-          run.number === group.number &&
-          run.status === "COMPLETED" &&
-          run.result_revision_uuid === null,
-      )
-    : ours.find(
-        (run) =>
-          shortRunId(run.uuid) === group.runId &&
-          (run.scenario === null || run.scenario === scenario),
-      );
+  if (group.runId === null) return undefined;
+  const ran = runs.filter(
+    (run) =>
+      storeNameOf(run.data_record.store_url) === store &&
+      (run.scenario === null || run.scenario === scenario),
+  );
+  return (
+    ran.find((run) => shortRunId(run.uuid) === group.runId) ??
+    ran.find(
+      (run) =>
+        run.result_revision_uuid !== null && group.revisions.includes(run.result_revision_uuid),
+    )
+  );
 }
 
 /** The results one run wrote for a scenario, with the backend's run when it knows the run. */
@@ -110,15 +108,17 @@ export function scenarioRuns(
   runs: GetRunResponse[],
 ): ScenarioRun[] {
   return runResultGroups(info, scenario)
-    .map((group) => ({ group, run: runOfResults(group, scenario, info.id, runs) }))
+    .map((group) => {
+      const revisions = group.results.map(({ revision }) => revision.id);
+      return { group, run: runOfResults({ ...group, revisions }, scenario, info.id, runs) };
+    })
     .toSorted((a, b) => timeOf(b.run?.created_at) - timeOf(a.run?.created_at));
 }
 
 /**
  * The runs of the loaded record, oldest first. Every result is listed: one for each result block
  * of a run, in the record's order, with the run's playbook, id and times when the backend
- * knows the run that wrote it. That is the run whose id the result's name ends with, else the
- * run the backend links to its revision, else the run of its number (see `runOfResults`). The
+ * knows the run that wrote it (see `runOfResults`). The
  * result stays under its own scenario when the backend gives the run none. A result no run
  * wrote, such as one an older record came with, is listed first, with none of these, so the pickers
  * never lose a result. A run still going is listed with no result yet, and one that ended
@@ -127,24 +127,35 @@ export function scenarioRuns(
 export function runsOf({ results, scenarios, store, runs, playbooks }: RunSourceInput): Run[] {
   const labelOf = (name: string) => scenarios.find((item) => item.name === name)?.label ?? name;
   const ours = runs.filter((run) => storeNameOf(run.data_record.store_url) === store);
-  const byRevision = new Map(
-    ours.flatMap((run) =>
-      run.result_revision_uuid ? [[run.result_revision_uuid, run] as const] : [],
-    ),
-  );
   const ofRun = (run: GetRunResponse) => ({
     playbookName: playbookName(playbooks, run.playbook),
     shortId: shortRunId(run.uuid),
     submittedAt: run.created_at,
   });
   const written = new Set<string>();
+  const blocks = new Map(
+    results.map((result) => [result, blockResultOf({ name: result.id, label: result.label })]),
+  );
+  const revisionsOf = new Map<string, string[]>();
+  for (const result of results) {
+    const runId = blocks.get(result)?.runId;
+    if (runId) revisionsOf.set(runId, [...(revisionsOf.get(runId) ?? []), result.revision]);
+  }
 
   const finished = results.flatMap((result): Run[] => {
-    const block = blockResultOf({ name: result.id, label: result.label });
-    const linked = byRevision.get(result.revision);
-    const named =
-      block && result.scenario ? runOfResults(block, result.scenario, store, ours) : undefined;
-    const run = block?.runId ? (named ?? linked) : (linked ?? named);
+    const block = blocks.get(result) ?? null;
+    const run =
+      block?.runId && result.scenario
+        ? runOfResults(
+            {
+              runId: block.runId,
+              revisions: revisionsOf.get(block.runId)!,
+            },
+            result.scenario,
+            store,
+            ours,
+          )
+        : undefined;
     if (run) written.add(run.uuid);
     const scenario = run?.scenario ?? result.scenario;
     if (scenario === null) return [];

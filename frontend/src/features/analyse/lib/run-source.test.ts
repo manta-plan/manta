@@ -82,19 +82,18 @@ describe("runsOf", () => {
   it("takes the playbook, id and times of the run that wrote a result", () => {
     const runs = runsOf(
       input(
-        [result("high/overnight", "high", "rev-1")],
         [
-          backendRun("1a2b3c4d-0000-4000-8000-000000000000", {
-            scenario: "high",
-            number: 3,
-            result_revision_uuid: "rev-1",
-          }),
+          {
+            ...result("high/overnight-1a2b3c4d", "high", "rev-1"),
+            label: "Run #3 (step: Overnight capacity expansion)",
+          },
         ],
+        [backendRun("1a2b3c4d-0000-4000-8000-000000000000", { scenario: "high", number: 3 })],
       ),
     );
     expect(runs).toMatchObject([
       {
-        id: "high/overnight",
+        id: "high/overnight-1a2b3c4d",
         scenario: "high",
         playbookName: "Long-term planning",
         shortId: "1a2b3c4d",
@@ -102,12 +101,18 @@ describe("runsOf", () => {
         finishedAt: "2026-12-01T10:30:00Z",
       },
     ]);
-    expect(runName(runs[0])).toBe(`High cost, ${SUBMITTED} (Long-term planning, 1a2b3c4d)`);
+    expect(runName(runs[0])).toBe(
+      `High cost, ${SUBMITTED} (Long-term planning, Overnight capacity expansion, 1a2b3c4d)`,
+    );
   });
 
   it.each([
     ["the id their names end with", "-1a2b3c4d", "rev-dispatch"],
-    ["its number, as an example record's results do", "", null],
+    [
+      "the revision linked to one of them, as an example run copied into a project's",
+      "-4730654c",
+      "rev-dispatch",
+    ],
   ])("lists every block result of a run under the run, found by %s", (_, suffix, linked) => {
     const runs = runsOf(
       input(
@@ -206,8 +211,7 @@ describe("runsOf", () => {
 });
 
 describe("runOfResults", () => {
-  const ours = backendRun("1a2b3c4d-0000-0000-0000-000000000000", { number: 2 });
-  const first = backendRun("5e6f7a8b-0000-0000-0000-000000000000");
+  const ours = backendRun("1a2b3c4d-0000-0000-0000-000000000000");
   const elsewhere = backendRun("9c9c9c9c-0000-0000-0000-000000000000", {
     data_record: { store_url: "s3://manta/p/other", revision_uuid: "r0" },
   });
@@ -215,28 +219,32 @@ describe("runOfResults", () => {
     scenario: "high",
     result_revision_uuid: "rev-1",
   });
-  const runs = [elsewhere, first, ours, linked];
+  const runs = [elsewhere, ours, linked];
 
   it.each([
-    ["the run its results' names end with", { number: 7, runId: "1a2b3c4d" }, "base", ours],
+    ["the run its results' names end with", { runId: "1a2b3c4d" }, "base", ours],
     [
       "no run of another scenario, whatever id its results' names end with",
-      { number: 1, runId: "0d0d0d0d" },
+      { runId: "0d0d0d0d" },
       "base",
       undefined,
     ],
-    ["the scenario's run of its number, without an id", { number: 1, runId: null }, "base", first],
-    ["no run of another scenario", { number: 2, runId: null }, "high", undefined],
+    ["no run of another store", { runId: "9c9c9c9c" }, "base", undefined],
     [
-      "no run with a result of its own, without an id",
-      { number: 1, runId: null },
+      "the run linked to one of its results, when no run has the id their names end with",
+      { runId: "4730654c", revisions: ["rev-0", "rev-1"] },
       "high",
+      linked,
+    ],
+    [
+      "no run linked to a result of another scenario",
+      { runId: "4730654c", revisions: ["rev-1"] },
+      "base",
       undefined,
     ],
-    ["no run of another store", { number: 1, runId: "9c9c9c9c" }, "base", undefined],
-    ["no run for a result that names none", { number: null, runId: null }, "base", undefined],
+    ["no run for a result whose name carries no id", { runId: null }, "base", undefined],
   ])("finds %s", (_, group, scenario, expected) => {
-    expect(runOfResults(group, scenario, STORE, runs)).toBe(expected);
+    expect(runOfResults({ revisions: [], ...group }, scenario, STORE, runs)).toBe(expected);
   });
 });
 
@@ -279,5 +287,13 @@ describe("scenarioRuns", () => {
       [first.uuid, ["base/expansion-5e6f7a8b"]],
       [undefined, ["base/old"]],
     ]);
+  });
+
+  it("finds an example run copied into the project by the revision its last step wrote", () => {
+    const copied = backendRun("7f7f7f7f-0000-0000-0000-000000000000", {
+      result_revision_uuid: "id-base/dispatch-1a2b3c4d",
+    });
+    const [{ run }] = scenarioRuns(info, "base", [copied]);
+    expect(run, "the results' names end with the id of the run that first wrote them").toBe(copied);
   });
 });
