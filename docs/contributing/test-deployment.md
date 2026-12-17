@@ -453,6 +453,7 @@ The instance is down while the VM is stopped, and its address and data stay as t
 
 The AI chat is off on an instance unless its [instance setting](#instance-settings) `CHAT_ENABLED` is `true`.
 On a VM, the backend calls Vertex AI as the service account of the VM, so the chat needs no API key.
+The chat does not run on a local stack, so to try a change to the chat, deploy its branch with `ref` to a VM in a project that has Vertex AI access, such as `manta-dev`.
 To turn the chat on for an instance:
 
 1. Enable the Vertex AI API in the hosting project.
@@ -472,7 +473,7 @@ To turn the chat on for an instance:
     ```
 
 3. Set the chat settings as variables on the VM's environment, because none of them is a secret.
-   Set `CHAT_ENABLED` to `true` and `CHAT_AUTH_MODE` to `gcp_service_account`.
+   Set `CHAT_ENABLED` to `true`.
    For the values of `CHAT_BASE_URL`, `CHAT_MODEL`, `CHAT_EMBED_BASE_URL`, `CHAT_EMBED_MODEL`, and `CHAT_EMBED_API` on a GCP VM, see [AI chat](https://github.com/manta-plan/manta/blob/main/docker/README.md#ai-chat) in `docker/README.md`.
 4. Deploy.
    Every deployment of an instance that has the chat on also updates the docs index of the chat from the `docs/` folder of the deployed commit, and tries to update it from the PyPSA documentation, which the VM downloads from `https://docs.pypsa.org`.
