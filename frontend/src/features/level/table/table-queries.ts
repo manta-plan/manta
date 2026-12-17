@@ -4,7 +4,7 @@
 
 import { sqlString } from "../../project/lib/record-server/client";
 import type { RecordHandle } from "../../project/lib/record-server/handle";
-import { levelCtes, spanCondition, type QueryContext } from "../level-sql";
+import { entitiesAtSql, levelCtes, spanCondition, type QueryContext } from "../level-sql";
 
 // The table's reads, one per kind of level (SQL tab, "Entity table" 4.2 to
 // 4.4). Filtering, sorting and statistics run in the browser over the rows:
@@ -239,7 +239,7 @@ export function loadLocationRows(context: QueryContext, hasView: HasView): Promi
            any_value(sb.bus) AS shed_bus
     FROM ${context.handle.name("manta.locations")} l
     LEFT JOIN at_location b USING (location)
-    LEFT JOIN entities e ON e.in_period AND list_contains(e.locations, l.location)
+    LEFT JOIN ${entitiesAtSql("locations")} e ON e.place = l.location
     LEFT JOIN geo ON geo.entity = e.entity
     LEFT JOIN peaks w ON w.entity = e.entity
     LEFT JOIN demand d ON d.entity = e.entity
