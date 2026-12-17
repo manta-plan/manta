@@ -56,19 +56,25 @@ CREATE TABLE properties.bus AS
 CREATE TABLE "pypsa-eur".bus_location AS
   FROM (VALUES ('b1', 'L1', 'AC', false), ('b1 H2', 'L1', 'H2', false), ('b2', 'L2', 'AC', false),
     ('gas', 'EU', 'gas', true)) v(bus, location, carrier, virtual);
+CREATE TABLE properties.entity AS
+  FROM (VALUES ('wind', 'Generator', NULL, 'onwind'), ('voll', 'Generator', 0.5, 'VOLL'),
+    ('demand', 'Load', NULL, NULL), ('well', 'Generator', NULL, 'gas'),
+    ('plant', 'Link', NULL, 'H2 plant')) v(entity, ctype, sign, carrier);
+CREATE TABLE properties.connection AS
+  SELECT {'entity': entity, 'port': port} AS connection, bus
+  FROM (VALUES ('wind', 0, 'b1'), ('voll', 0, 'b1'), ('demand', 0, 'b2'), ('well', 0, 'gas'),
+    ('plant', 0, 'b1'), ('plant', 1, 'b1 H2'), ('plant', 2, 'b2')) v(entity, port, bus);
 CREATE TABLE "pypsa-eur".connection_site AS
-  SELECT {'entity': entity, 'port': port} AS connection, entity, port, ctype, sign, v.carrier,
-    location AS bus, country, b.carrier AS bus_carrier, virtual
-  FROM (VALUES ('wind', 0, 'Generator', NULL, 'onwind', 'b1'),
-    ('voll', 0, 'Generator', 0.5, 'VOLL', 'b1'),
-    ('demand', 0, 'Load', NULL, NULL, 'b2'),
-    ('well', 0, 'Generator', NULL, 'gas', 'gas'),
-    ('plant', 0, 'Link', NULL, 'H2 plant', 'b1'), ('plant', 1, 'Link', NULL, 'H2 plant', 'b1 H2'),
-    ('plant', 2, 'Link', NULL, 'H2 plant', 'b2')) v(entity, port, ctype, sign, carrier, bus)
+  SELECT connection, entity, connection.port AS port, ctype, sign, e.carrier, location AS bus,
+    country, b.carrier AS bus_carrier, virtual
+  FROM properties.connection c
+  JOIN properties.entity e ON e.entity = c.connection.entity
   JOIN properties.bus USING (bus) JOIN "pypsa-eur".bus_location b USING (bus);
 CREATE TABLE "pypsa-eur".branches AS
+  SELECT entity, ctype, carrier, location0, location1, scope
   FROM (VALUES ('plant', 'L1', 'L1', 'within'), ('plant', 'L1', 'L2', 'between'))
-    v(entity, location0, location1, scope);
+    v(entity, location0, location1, scope)
+  JOIN properties.entity USING (entity);
 CREATE TABLE attributes.p AS
   SELECT snapshot, connection, (row_number() OVER (ORDER BY entity, port, snapshot))::DOUBLE AS value
   FROM dimensions.snapshot, "pypsa-eur".connection_site
@@ -127,6 +133,13 @@ const total = (
   limit: null,
 });
 
+/** A total of one of the other tables of energies. */
+const totalOf = (
+  table: string,
+  groupBy: string[],
+  where = follow("period", "buses", "carriers"),
+): CustomQuery => ({ ...total(groupBy, where), table });
+
 const ask = (query: CustomQuery, filters: Partial<InspectFilters> = {}) =>
   recordResultSource.runQuery(result, {
     query,
@@ -160,6 +173,20 @@ describe("an energy total read from the browser's table", () => {
       {},
     ],
     ["the record's latest period, which has no rows", total(["carrier"], [IN_LATEST]), {}],
+    ["supply, without the gas well at no real place", totalOf("supply", ["bus", "carrier"]), {}],
+    ["supply in a country", totalOf("supply", ["period", "carrier"]), { countries: ["DE"] }],
+    ["withdrawal", totalOf("withdrawal", ["bus", "carrier"]), { period: "2040" }],
+    ["withdrawal at a bus without loads", totalOf("withdrawal", ["carrier"]), { buses: ["L1"] }],
+    [
+      "branch flow, from a link's input to its far output only",
+      totalOf("branch_flow", ["bus0", "bus1"], follow("period", "carriers")),
+      {},
+    ],
+    [
+      "branch flow in a period",
+      totalOf("branch_flow", ["component", "carrier"], follow("period")),
+      { period: "2030" },
+    ],
   ])("has the session's rows for %s", async (_name, query, filters) => {
     const request = { query, filters: { ...EMPTY_FILTERS, ...filters }, roles };
     const expected = duckdb.run(await reproducingSql(result, request)) as {
@@ -231,12 +258,16 @@ describe("the table of a result", () => {
     expect(await label("load"), "VOLL is a carrier like others now").toContain("VOLL");
   });
 
-  it("answers the built-in charts of the energy balance", async () => {
-    const charts = Object.values(BUILT_IN_ELEMENT_SPECS).filter(
-      ({ query }) => query.table === "energy_balance",
-    );
-    await Promise.all(charts.map(({ query }) => ask(query)));
+  it.each(["energy_balance", "supply", "withdrawal", "branch_flow"])(
+    "answers the built-in totals of %s",
+    async (table) => {
+      const charts = Object.values(BUILT_IN_ELEMENT_SPECS)
+        .flatMap(({ query, overlay }) => (overlay ? [query, overlay] : [query]))
+        .filter((query) => query.table === table && !query.groupBy.includes("snapshot"));
+      await Promise.all(charts.map((query) => ask(query)));
 
-    expect(duckdb.asked, "none of them asks the session").toEqual([]);
-  });
+      expect(charts.length, "there are some").toBeGreaterThan(0);
+      expect(duckdb.asked, "none of them asks the session").toEqual([]);
+    },
+  );
 });

@@ -29,8 +29,8 @@ import type { QueryRequest, ResultSource, ResultTableInfo } from "./result-sourc
 // Answers the Analyse page from the record: an element's query (one aggregate
 // of `value`, grouped by up to two columns, under the page filters) is
 // compiled to SQL over one of the queries (resultQueries.ts) and runs on the
-// server, next to the data. Only the grouped rows travel. A total of the energy
-// balance over the whole year runs in the browser instead, on a small table the server computes once.
+// server, next to the data. Only the grouped rows travel. A total of energies over
+// the whole year runs in the browser instead, on a small table the server computes once.
 
 /** Every table elements can read: the computed ones. */
 export function allQueries(): ResultQuery[] {
@@ -240,11 +240,12 @@ const SESSION_LOOKUPS: RecordLookups = {
     `bus IN (SELECT bl.location FROM manta.bus_location bl JOIN properties.bus b ON b.bus = bl.bus WHERE b.country IN (${sqlStrings(countries)}))`,
 };
 
-/** The lookups in the columns that ENERGY_PER_CONNECTION adds to each row. */
+/** The lookups in the columns that ENERGY_PER_CONNECTION adds to each row of `energy`. */
 const ENERGY_TABLE_LOOKUPS: RecordLookups = {
-  latestPeriod: "latest_period",
-  periodCount: "any_value(period_count)",
-  isInCountries: (countries) => `list_has_any(countries, [${sqlStrings(countries)}])`,
+  latestPeriod: "(SELECT any_value(latest_period) FROM energy)",
+  periodCount: "(SELECT any_value(period_count) FROM energy)",
+  isInCountries: (countries) =>
+    `bus IN (SELECT bus FROM energy WHERE list_has_any(countries, [${sqlStrings(countries)}]))`,
 };
 
 /** What the bus and country filters keep: both hold when both are set. */
@@ -452,7 +453,7 @@ function isEnergyTotal(source: ResultQuery, request: QueryRequest): boolean {
   const { query } = request;
   const onTime = query.where.filter((condition) => condition.column === "snapshot");
   return (
-    source.name === "energy_balance" &&
+    source.energySql !== undefined &&
     isTotal(source.kind, query.aggregate, query.groupBy) &&
     conditions({ ...request, query: { ...query, where: onTime } }).length === 0
   );
@@ -468,7 +469,12 @@ async function runEnergyTotal(
   return readBrowserTable<ElementRow>(
     handle,
     await compileResultSql(handle, ENERGY_PER_CONNECTION, roles),
-    (name) => elementSql({ ...source, name }, request, ENERGY_TABLE_LOOKUPS),
+    (name) => `WITH energy AS (
+    FROM ${name}
+), ${source.name} AS (
+    ${source.energySql}
+)
+${elementSql(source, request, ENERGY_TABLE_LOOKUPS)}`,
   );
 }
 

@@ -76,6 +76,8 @@ export interface ResultQuery {
   columns: string[];
   /** The output column that averages weight by, if any. */
   weighting: Weighting | null;
+  /** The rows of `sql` added up over the whole year, from `energy`: the rows of ENERGY_PER_CONNECTION. */
+  energySql?: string;
 }
 
 export interface BuiltInQuery extends ResultQuery {
@@ -534,6 +536,8 @@ WITH g AS (
 )
 SELECT t.period, t.snapshot, g.bus, g.carrier, g.p * t.duration / 1e6 AS value, t.duration
 FROM g JOIN t ON t.snapshot = g.snapshot`,
+    energySql:
+      "SELECT period, bus, carrier, value FROM energy WHERE component IN ('Generator', 'Bus') AND NOT virtual",
   }),
   builtIn({
     name: "withdrawal",
@@ -557,6 +561,8 @@ WITH g AS (
 )
 SELECT t.period, t.snapshot, g.bus, g.carrier, -g.p * t.duration / 1e6 AS value, t.duration
 FROM g JOIN t ON t.snapshot = g.snapshot`,
+    energySql:
+      "SELECT period, bus, carrier, -value AS value FROM energy WHERE component = 'Load' AND NOT virtual",
   }),
   builtIn({
     name: "dispatch",
@@ -681,6 +687,7 @@ GROUP BY t.period, l.bus, l.bus_carrier`,
       LOCATION,
     ],
     sql: balance("t.duration / 1e6"),
+    energySql: "SELECT period, bus, country, bus_carrier, component, carrier, value FROM energy",
   }),
   builtIn({
     name: "branch_flow",
@@ -707,6 +714,8 @@ FROM attributes.p p
 JOIN manta.branches b ON b.entity = p.connection.entity
 JOIN t ON t.snapshot = p.snapshot
 WHERE p.connection.port = 0 AND b.scope = 'between'`,
+    energySql:
+      "SELECT period, bus AS bus0, unnest(far_buses) AS bus1, component, carrier, -value AS value FROM energy",
   }),
   builtIn({
     name: "electricity_shares",
