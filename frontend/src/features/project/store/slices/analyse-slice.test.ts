@@ -139,6 +139,26 @@ describe("tabs", () => {
 });
 
 describe("elements", () => {
+  it("discards a pending scroll when leaving the tab or dashboard", () => {
+    const { dashboard, tabId } = created();
+    const { addTab, setActiveTab, setFreshItem, selectDashboard } = store.getState();
+    addTab(dashboard.id);
+    const item = { id: newNoteItem().id, scrollIntoView: true };
+    setFreshItem(item);
+    setActiveTab(dashboard.id, tabId);
+    expect(store.getState().freshItem).toBeNull();
+
+    setFreshItem(item);
+    selectDashboard(null);
+    expect(store.getState().freshItem).toBeNull();
+  });
+
+  it("forgets a pending scroll when loading dashboards again", async () => {
+    store.getState().setFreshItem({ id: newFilterItem().id, scrollIntoView: true });
+    await store.getState().loadProjectDashboards("project-1");
+    expect(store.getState().freshItem).toBeNull();
+  });
+
   it("are added at the end, or before another element", () => {
     const { dashboard, tabId } = created();
     const [a, b, c] = [presetItem("load"), presetItem("curtailment"), newNoteItem()];
