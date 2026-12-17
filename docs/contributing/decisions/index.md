@@ -66,3 +66,4 @@ This includes a decision made for the MVP and revisited after it.
 | [732](0732-identify-a-library-playbook-by-its-file-stem.md) | Identify a library playbook by its file stem, with a display name and a description | Proposed |
 | [755](0755-keep-the-scenario-a-run-was-created-from-on-the-run.md) | Keep the scenario a run was created from on the run | Accepted |
 | [766](0766-result-aggregation.md) | Record how each solve grouped its inputs | Implemented |
+| [938](0938-energy-totals-in-browser.md) | Answer energy totals from a small table in the browser | Proposed |
