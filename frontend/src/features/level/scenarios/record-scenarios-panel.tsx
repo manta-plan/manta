@@ -356,7 +356,7 @@ function ScenarioResults({
                 .filter(Boolean)
                 .join("\n") || undefined
             }
-            className={`flex h-[24px] w-full cursor-pointer items-center gap-1.5 pr-2 pl-5 text-left text-[12px] outline-none ${
+            className={`focus-visible:ring-accent-500 flex h-[24px] w-full cursor-pointer items-center gap-1.5 pr-2 pl-5 text-left text-[12px] outline-none focus-visible:ring-1 focus-visible:ring-inset ${
               hiddenBlock
                 ? "bg-accent-600/10 text-surface-100"
                 : "text-surface-300 hover:bg-surface-700/60"

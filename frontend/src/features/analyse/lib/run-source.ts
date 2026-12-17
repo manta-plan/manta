@@ -62,10 +62,11 @@ const storeNameOf = (storeUrl: string) => storeUrl.split("/").filter(Boolean).po
 
 /**
  * The run that wrote a group of a scenario's results, among the backend's runs on the record's
- * store: the one whose uuid starts with the id the results' names end with. The results an
- * example record comes with carry no id. They go by the run's number in the scenario, among the
- * completed runs the backend links to no result, which is how it serves the run an example
- * record came with; a run of the user's own that completed has a result linked to it.
+ * store: the one whose uuid starts with the id the results' names end with, and which ran that
+ * scenario or has none recorded. The results an example record comes with carry no id. They go
+ * by the run's number in the scenario, among the completed runs the backend links to no result,
+ * which is how it serves the run an example record came with; a run of the user's own that
+ * completed has a result linked to it.
  */
 export function runOfResults(
   group: Pick<RunResultGroup, "number" | "runId">,
@@ -83,7 +84,11 @@ export function runOfResults(
           run.status === "COMPLETED" &&
           run.result_revision_uuid === null,
       )
-    : ours.find((run) => shortRunId(run.uuid) === group.runId);
+    : ours.find(
+        (run) =>
+          shortRunId(run.uuid) === group.runId &&
+          (run.scenario === null || run.scenario === scenario),
+      );
 }
 
 /** The results one run wrote for a scenario, with the backend's run when it knows the run. */

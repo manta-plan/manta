@@ -219,6 +219,12 @@ describe("runOfResults", () => {
 
   it.each([
     ["the run its results' names end with", { number: 7, runId: "1a2b3c4d" }, "base", ours],
+    [
+      "no run of another scenario, whatever id its results' names end with",
+      { number: 1, runId: "0d0d0d0d" },
+      "base",
+      undefined,
+    ],
     ["the scenario's run of its number, without an id", { number: 1, runId: null }, "base", first],
     ["no run of another scenario", { number: 2, runId: null }, "high", undefined],
     [
