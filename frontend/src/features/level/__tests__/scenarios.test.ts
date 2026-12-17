@@ -16,7 +16,7 @@ import {
   type DraftScenario,
 } from "../../project/lib/draft-scenarios";
 import { RecordHandle } from "../../project/lib/record-server/handle";
-import type { Revision } from "../../project/lib/record-server/types";
+import type { Revision, ScenarioChangeSummary } from "../../project/lib/record-server/types";
 import {
   loadEntityPeriods,
   loadDraftFigures,
@@ -24,7 +24,14 @@ import {
   loadMatches,
   loadPeriodOptions,
 } from "../scenarios/change-sql";
-import { filterWords, listWords, opWords, periodWords, plural } from "../scenarios/change-wording";
+import {
+  filterWords,
+  listWords,
+  opWords,
+  periodWords,
+  plural,
+  savedChangeWords,
+} from "../scenarios/change-wording";
 import { draftParent } from "../scenarios/draft-parent";
 import { levelFilterTarget } from "../scenarios/level-target";
 
@@ -289,6 +296,82 @@ describe("change wording", () => {
       carrier: "x",
     });
     expect(levelFilterTarget({ kind: "entity", entity: "e" })).toBeNull();
+  });
+});
+
+describe("a saved change's wording", () => {
+  const summary = (overrides: Partial<ScenarioChangeSummary>): ScenarioChangeSummary => ({
+    scenario: "s",
+    attribute: "capital_cost",
+    dim: "entity",
+    subjects: 3,
+    seriesRows: 0,
+    ratio: 1.3,
+    onlyBefore: null,
+    onlyAfter: null,
+    afters: 3,
+    shiftMin: null,
+    shiftMax: null,
+    ratioMin: null,
+    ratioMax: null,
+    ...overrides,
+  });
+
+  it("says before and after for one entity, whatever made the value", () => {
+    const words = savedChangeWords(
+      summary({ subjects: 1, afters: 1, onlyBefore: "100", onlyAfter: "130", ratio: 1.3 }),
+      "EUR/MW",
+    );
+    expect(words.text).toBe("100 → 130");
+    expect(words.title).toBe("Was 100 EUR/MW, now 130 EUR/MW");
+  });
+
+  it("shortens long values in the row and keeps them whole in the title", () => {
+    const words = savedChangeWords(
+      summary({ subjects: 1, afters: 1, onlyBefore: "947758.9752", onlyAfter: "1421638.4628" }),
+    );
+    expect(words.text).toMatch(/^948[Kk] → 1\.42[Mm]$/);
+    expect(words.title).toContain("947,758.9752");
+  });
+
+  it("keeps small values whole in the title", () => {
+    const words = savedChangeWords(
+      summary({ subjects: 1, afters: 1, onlyBefore: "0.00001", onlyAfter: "0.00002" }),
+    );
+    expect(words.title).not.toMatch(/Was 0,/);
+    expect(words.title).toContain("0.00001");
+  });
+
+  it("says set when the entities end at one value", () => {
+    expect(savedChangeWords(summary({ afters: 1, onlyAfter: "130" })).text).toBe("= 130");
+  });
+
+  it("says add or subtract when every entity moved by the same amount", () => {
+    expect(savedChangeWords(summary({ shiftMin: 5, shiftMax: 5 })).text).toBe("+ 5");
+    expect(savedChangeWords(summary({ shiftMin: -2.5, shiftMax: -2.5 })).text).toBe("− 2.5");
+  });
+
+  it("says multiply when every entity moved by the same ratio", () => {
+    expect(
+      savedChangeWords(summary({ shiftMin: 10, shiftMax: 40, ratioMin: 1.3, ratioMax: 1.3 })).text,
+    ).toBe("×1.3");
+  });
+
+  it("falls back to the median ratio when the entities moved differently, and for a series", () => {
+    const mixed = savedChangeWords(
+      summary({ shiftMin: 1, shiftMax: 9, ratioMin: 1.1, ratioMax: 2, ratio: 1.5 }),
+    );
+    expect(mixed.text).toBe("×1.5");
+    expect(mixed.title).toMatch(/different amounts/);
+    expect(savedChangeWords(summary({ seriesRows: 8760, ratio: 0.8 })).text).toBe("×0.8");
+  });
+
+  it("shows a changed word or flag as before and after", () => {
+    expect(
+      savedChangeWords(
+        summary({ subjects: 1, afters: 1, onlyBefore: "false", onlyAfter: "true", ratio: null }),
+      ).text,
+    ).toBe("false → true");
   });
 });
 

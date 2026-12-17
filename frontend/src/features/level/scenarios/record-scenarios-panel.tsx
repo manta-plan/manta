@@ -18,7 +18,6 @@ import {
   LuX,
 } from "react-icons/lu";
 import { SidebarSkeletonBlock } from "../../../components/element-states";
-import { formatRatio } from "../../project/lib/record-format";
 import type { Revision } from "../../project/lib/record-server/types";
 import { isRunResult, runResultsOf, shortLabel } from "../../project/lib/record-scenarios";
 import { skeletonWidth } from "../../project/lib/skeleton";
@@ -35,7 +34,14 @@ import {
 } from "../../project/lib/draft-scenarios";
 import { levelPageId, type Level } from "../level";
 import type { DraftFigures } from "./change-sql";
-import { filterWords, listWords, opWords, periodWords, plural } from "./change-wording";
+import {
+  filterWords,
+  listWords,
+  opWords,
+  periodWords,
+  plural,
+  savedChangeWords,
+} from "./change-wording";
 import { usePeriods } from "../periods";
 import { COMING_SOON_HINT } from "./dialog-parts";
 import { loadDraftBase } from "./save-sql";
@@ -240,6 +246,7 @@ export function RecordScenariosPanel({
                   const isSelected =
                     shownChange?.scenario === scenario.name &&
                     shownChange.attribute === change.attribute;
+                  const words = savedChangeWords(change, spec?.unit);
                   const noun =
                     change.dim === "bus"
                       ? change.subjects === 1
@@ -252,7 +259,7 @@ export function RecordScenariosPanel({
                     <div
                       key={change.attribute}
                       onClick={() => openScenarioChange(scenario.name, change.attribute)}
-                      title={spec?.description}
+                      title={[spec?.description, words.title].filter(Boolean).join("\n")}
                       className={`flex h-[24px] cursor-pointer items-center gap-1.5 pr-2 pl-9 text-[11px] ${
                         isSelected
                           ? "bg-accent-600/25 text-surface-50"
@@ -264,8 +271,8 @@ export function RecordScenariosPanel({
                         {change.subjects} {noun}
                         {change.seriesRows > 0 && " · series"}
                       </span>
-                      <span className="text-accent-300 w-10 shrink-0 text-right tabular-nums">
-                        {formatRatio(change.ratio)}
+                      <span className="text-accent-300 min-w-10 shrink-0 text-right tabular-nums">
+                        {words.text}
                       </span>
                     </div>
                   );
