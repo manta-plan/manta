@@ -125,19 +125,32 @@ async function expectSessionValues(query: CustomQuery, filters: Partial<InspectF
 }
 
 describe("a query over time read from the browser's hourly series", () => {
-  it.each(["power-balance", "dispatch-stack", "load"])(
-    "has the session's values for %s under each filter",
-    async (id) => {
-      const { query } = BUILT_IN_ELEMENT_SPECS[id];
-      expect(await expectSessionValues(query), "there are some").toBeGreaterThan(0);
-      await expectSessionValues(query, { timeRange: [1, 31] });
-      await expectSessionValues(query, { timeRange: [150, 250] });
-      await expectSessionValues(query, { busCarriers: ["AC"] });
-      await expectSessionValues(query, { carriers: ["wind", "hydro"] });
-      await expectSessionValues(query, { period: "2030" });
-      await expectSessionValues(query, { period: "2040" });
-    },
-  );
+  it.each([
+    "power-balance",
+    "dispatch-stack",
+    "load",
+    "capacity-factor-over-time",
+    "average-capacity-factor",
+    "curtailed-energy",
+    "curtailed-share-of-available",
+    "storage-filling-level",
+    "average-storage-filling-level",
+    "residual-load-duration",
+    "residual-load-by-hour-and-day",
+    "load-shedding-over-time",
+    "unserved-energy",
+    "unserved-share-of-demand",
+    "capacity-factor-remaining-assets",
+  ])("has the session's values for %s under each filter", async (id) => {
+    const { query } = BUILT_IN_ELEMENT_SPECS[id];
+    expect(await expectSessionValues(query), "there are some").toBeGreaterThan(0);
+    await expectSessionValues(query, { timeRange: [1, 31] });
+    await expectSessionValues(query, { timeRange: [150, 250] });
+    await expectSessionValues(query, { busCarriers: ["AC"] });
+    await expectSessionValues(query, { carriers: ["wind", "hydro"] });
+    await expectSessionValues(query, { period: "2030" });
+    await expectSessionValues(query, { period: "2040" });
+  });
 
   it.each<[string, CustomQuery, Partial<InspectFilters>]>([
     ["a week", power(OVER_TIME), { week: 1 }],
@@ -151,6 +164,21 @@ describe("a query over time read from the browser's hourly series", () => {
     ["an average over time", power(["component", "bus_carrier"]), {}],
     ["the highest hour", power(["carrier"], { aggregate: "max" }), {}],
     ["carriers by period", power(["carrier", "period"]), {}],
+    [
+      "sectors of the load, some without one",
+      power(["bus_carrier", "quantity"], {}, "residual_load"),
+      {},
+    ],
+    [
+      "the energy unserved in an average hour",
+      power([], { aggregate: "avg" }, "unserved_energy"),
+      {},
+    ],
+    [
+      "the energy curtailed per carrier and period",
+      power(["carrier", "period"], {}, "variable_curtailment"),
+      {},
+    ],
   ])("has the session's values for %s", async (_name, query, filters) => {
     await expectSessionValues(query, filters);
   });
@@ -168,6 +196,26 @@ describe("a query over time read from the browser's hourly series", () => {
     expect(duckdb.filled, "no table is filled for it").toEqual([]);
     expect(duckdb.asked, "the session answers it").toHaveLength(1);
     expect(canThin(request)).toBe(false);
+  });
+
+  it("fills again only what depends on a carrier role that changed", async () => {
+    const ask = (variable: string[]) =>
+      Promise.all(
+        ["power-balance", "load-shedding-over-time", "storage-filling-level"].map((id) =>
+          recordResultSource.runQuery(result, {
+            ...requestOf(BUILT_IN_ELEMENT_SPECS[id].query),
+            roles: { variable, shedding: "VOLL" },
+          }),
+        ),
+      );
+    await ask(["onwind"]);
+    duckdb.filled.length = 0;
+    await ask(["onwind"]);
+    expect(duckdb.filled, "nothing, as no role changed").toEqual([]);
+    await ask(["solar"]);
+
+    expect(duckdb.filled, "the firm capacity and the load shed beside it").toHaveLength(1);
+    expect(duckdb.filled[0]).toContain("firm");
   });
 });
 

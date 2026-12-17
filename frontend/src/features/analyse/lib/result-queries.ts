@@ -640,7 +640,7 @@ WITH t AS (
     JOIN sized n ON n.id = p.entity_id AND n.period = p.period
     GROUP BY ALL
 )
-SELECT t.period, t.snapshot, s.bus, s.bus_carrier, s.carrier, sums.avail_mw, sums.curtailed_mw, t.duration
+SELECT t.id, t.period, t.snapshot, s.bus, s.bus_carrier, s.carrier, sums.avail_mw, sums.curtailed_mw, t.duration
 FROM sums
 JOIN t ON t.id = sums.snapshot_id
 JOIN (SELECT DISTINCT site, bus, bus_carrier, carrier FROM generators) s ON s.site = sums.site`;
@@ -670,6 +670,60 @@ const LOAD_AND_AVAILABLE = `t AS (
     FROM l FULL JOIN v ON v.period = l.period AND v.snapshot = l.snapshot AND v.bus = l.bus AND v.bus_carrier = l.bus_carrier
 )`;
 
+/** The capacity (MW) of each generator carrier in the periods of the CTE a, up to its GROUP BY. */
+const GENERATOR_CAPACITY = `SELECT a.period, e.carrier, sum(n.capacity_mw) AS mw
+    FROM (${POWER_CAPACITY}) n
+    JOIN properties.entity e ON e.entity = n.entity
+    JOIN a ON a.entity = n.entity
+    JOIN (
+        ${LOCATIONS}
+    ) l ON l.entity = n.entity
+    WHERE e.ctype = 'Generator'`;
+
+/** The capacity (GW) per period, location and bus carrier of what can run whatever the weather, in the periods of the CTE a. */
+const FIRM_CAPACITY = `SELECT a.period, l.bus, l.bus_carrier, sum(n.capacity_mw) / 1e3 AS gw
+    FROM (${POWER_CAPACITY}) n
+    JOIN properties.entity e ON e.entity = n.entity
+    JOIN a ON a.entity = n.entity
+    JOIN (
+        SELECT pc.connection.entity AS entity, any_value(bl.location) AS bus, any_value(bl.carrier) AS bus_carrier
+        FROM properties.connection pc
+        JOIN manta.bus_location bl ON bl.bus = pc.bus
+        WHERE pc.connection.port = 0 AND NOT bl.virtual
+        GROUP BY 1
+    ) l ON l.entity = n.entity
+    WHERE e.ctype IN ('Generator', 'StorageUnit')
+        AND e.carrier NOT IN @variable_carriers AND NOT ${isShedding("e")}
+    GROUP BY ALL`;
+
+/** The energy stored per carrier and bus carrier in % of the energy capacity: what `storage_level` reads. */
+const STORAGE_LEVEL = `
+WITH t AS (
+    ${SNAPSHOTS}
+), a AS (
+    ${ACTIVE}
+), cap AS (
+    SELECT n.entity, n.value * h.value AS mwh
+    FROM attributes.p_nom_opt n
+    JOIN attributes.max_hours h ON h.entity = n.entity
+    UNION ALL
+    SELECT entity, value FROM attributes.e_nom_opt
+), soc AS (
+    SELECT entity, snapshot, value FROM attributes.state_of_charge
+    UNION ALL
+    SELECT entity, snapshot, value FROM attributes.e
+)
+SELECT t.period, t.snapshot, e.carrier, bl.carrier AS bus_carrier,
+    100 * sum(abs(${oneportSign("e")}) * s.value) / nullif(sum(abs(${oneportSign("e")}) * c.mwh), 0) AS value, any_value(t.duration) AS duration
+FROM soc s
+JOIN cap c ON c.entity = s.entity
+JOIN t ON t.snapshot = s.snapshot
+JOIN a ON a.entity = s.entity AND a.period = t.period
+JOIN properties.entity e ON e.entity = s.entity
+JOIN properties.connection pc ON pc.connection.entity = s.entity AND pc.connection.port = 0
+JOIN manta.bus_location bl ON bl.bus = pc.bus
+GROUP BY ALL`;
+
 /** The time steps of the record, on the ids the hourly series name them by: the table the browser reads their times from. */
 export const TIME_STEPS = "SELECT id, snapshot, period, duration FROM manta.snapshot";
 
@@ -677,14 +731,23 @@ export const TIME_STEPS = "SELECT id, snapshot, period, duration FROM manta.snap
  * Rows of `id`, a time step, and `value` as one list in time order per group: the values start at
  * `first_step` and follow each other, unless `steps` names the step of each.
  */
-const asList = `min(id) AS first_step,
+const asList = (type: "FLOAT" | "DOUBLE" = "FLOAT", value = "value") => `min(id) AS first_step,
     CASE WHEN max(id) - min(id) + 1 <> count(*) THEN list(id ORDER BY id) END AS steps,
-    list(value::FLOAT ORDER BY id) AS hourly`;
+    list(${value}::${type} ORDER BY id) AS hourly`;
+
+/** The hourly series of `rows`, one per set of labels, as HOURLY describes them. */
+const asSeries = (rows: string, type?: "FLOAT" | "DOUBLE") => `
+SELECT measure, component, carrier, bus_carrier, virtual, ${asList(type)}
+FROM (
+    ${rows}
+)
+GROUP BY ALL`;
 
 /**
  * Hourly series added up over their places, the tables the browser answers queries over time from:
  * one row per series, with its labels and its values as a list, as a row per value takes twice the
- * bytes. Each table is one pass over an hourly attribute.
+ * bytes. Each table is one pass over an hourly attribute, and names the carrier roles only where
+ * its values depend on them, so that a changed role fills no other.
  */
 const HOURLY = {
   /** `power`: the rows of `power_balance` (GW). */
@@ -711,13 +774,182 @@ WITH t AS (
     GROUP BY ALL
 )
 SELECT 'power' AS measure, component, carrier, bus_carrier, virtual, lists.* EXCLUDE (series)
-FROM (SELECT series, ${asList} FROM added GROUP BY series) lists
+FROM (SELECT series, ${asList()} FROM added GROUP BY series) lists
 JOIN (SELECT DISTINCT series, component, carrier, bus_carrier, virtual FROM ports) USING (series)
 UNION ALL
-SELECT 'power', 'Bus', '${LOAD_SHEDDING}', bus_carrier, virtual, ${asList}
+SELECT 'power', 'Bus', '${LOAD_SHEDDING}', bus_carrier, virtual, ${asList()}
 FROM shed
 GROUP BY bus_carrier, virtual`,
+  /**
+   * What the generators with a p_max_pu could have produced (`available`) and did not
+   * (`curtailed`), in GW, and the latter in % of all the carrier's capacity (`curtailed_share`). As
+   * DOUBLE: an unbuilt capacity can be so small that a FLOAT of its power is 0.
+   */
+  weather: `
+WITH weather AS MATERIALIZED (
+    SELECT id, period, carrier, bus_carrier, sum(avail_mw) AS avail_mw, sum(curtailed_mw) AS curtailed_mw
+    FROM (
+        ${availability()}
+    )
+    GROUP BY ALL
+), a AS (
+    ${ACTIVE}
+), cap AS (
+    ${GENERATOR_CAPACITY}
+    GROUP BY ALL
+)
+${asSeries(
+  `SELECT 'available' AS measure, NULL AS component, carrier, bus_carrier, false AS virtual, id, avail_mw / 1e3 AS value
+    FROM weather
+    UNION ALL
+    SELECT 'curtailed', NULL, carrier, bus_carrier, false, id, curtailed_mw / 1e3
+    FROM weather
+    UNION ALL
+    SELECT 'curtailed_share', NULL, carrier, NULL, false, w.id, 100 * sum(w.curtailed_mw) / nullif(any_value(cap.mw), 0)
+    FROM weather w
+    JOIN cap USING (period, carrier)
+    GROUP BY ALL`,
+  "DOUBLE",
+)}`,
+  /**
+   * Power in % of capacity: the output of each generator carrier over all its capacity
+   * (`generated_share`), and the utilisation of a carrier's assets added up (`used`), with how many
+   * they are (`assets`). As DOUBLE: over an unbuilt capacity a share can be too large for a FLOAT.
+   */
+  shares: `
+WITH t AS (
+    ${SNAPSHOTS}
+), a AS (
+    ${ACTIVE}
+), cap AS (
+    ${GENERATOR_CAPACITY}
+    GROUP BY ALL
+), asset AS (
+    SELECT entity, value AS mw FROM attributes.p_nom_opt WHERE value > 0
+    UNION ALL
+    SELECT entity, value FROM attributes.s_nom_opt WHERE value > 0
+), ports AS (
+    SELECT e.connection, a.period, 'generated_share' AS measure, NULL AS component, e.carrier, NULL AS bus_carrier,
+        100 * ${oneportSign("e")} / nullif(cap.mw, 0) AS per_mw, 0 AS per_absolute_mw
+    FROM manta.entity_site e
+    JOIN a ON a.entity = e.entity
+    JOIN attributes.p_nom_opt n ON n.entity = e.entity
+    JOIN cap ON cap.period = a.period AND cap.carrier = e.carrier
+    WHERE e.ctype = 'Generator'
+    UNION ALL
+    SELECT e.connection, a.period, 'used', b.ctype, b.carrier, bl.carrier, 0, 100 / asset.mw
+    FROM manta.branches b
+    JOIN manta.connection_site e ON e.entity = b.entity AND e.port = 0
+    JOIN manta.bus_location bl ON bl.bus = b.bus0
+    JOIN asset ON asset.entity = b.entity
+    JOIN a ON a.entity = b.entity
+    WHERE b.ctype IN ('Line', 'Link')
+    UNION ALL
+    SELECT e.connection, a.period, 'used', 'StorageUnit', e.carrier || ' ' || d.direction, e.bus_carrier,
+        d.sign * 50 / asset.mw, 50 / asset.mw
+    FROM manta.entity_site e
+    CROSS JOIN (VALUES ('charging', -1), ('discharging', 1)) AS d(direction, sign)
+    JOIN asset ON asset.entity = e.entity
+    JOIN a ON a.entity = e.entity
+    WHERE e.ctype = 'StorageUnit'
+), numbered AS (
+    SELECT *, dense_rank() OVER (ORDER BY measure, component, carrier, bus_carrier) AS series FROM ports
+), added AS (
+    SELECT n.series, t.id, sum(n.per_mw * p.value + n.per_absolute_mw * abs(p.value)) AS value, count(*) AS assets
+    FROM attributes.p p
+    JOIN numbered n ON n.connection = p.connection
+    JOIN t ON t.snapshot = p.snapshot AND t.period = n.period
+    GROUP BY ALL
+), named AS (
+    SELECT DISTINCT series, measure, component, carrier, bus_carrier FROM numbered
+)
+SELECT measure, component, carrier, bus_carrier, false AS virtual, lists.* EXCLUDE (series)
+FROM (SELECT series, ${asList("DOUBLE")} FROM added GROUP BY series) lists
+JOIN named USING (series)
+UNION ALL
+SELECT 'assets', component, carrier, bus_carrier, false, lists.* EXCLUDE (series)
+FROM (SELECT series, ${asList("DOUBLE", "assets")} FROM added GROUP BY series) lists
+JOIN named USING (series)
+WHERE measure = 'used'`,
+  /** `stored`: the rows of `storage_level`. */
+  storage:
+    asSeries(`SELECT 'stored' AS measure, NULL AS component, s.carrier, s.bus_carrier, false AS virtual, t.id, s.value
+    FROM (
+        ${STORAGE_LEVEL}
+    ) s
+    JOIN manta.snapshot t ON t.snapshot = s.snapshot`),
+  /**
+   * The load shed (GW). At the locations with a load: all of it (`unserved`), and that of the
+   * locations which draw power at the time (`unserved_of_demand`), with what they draw (`demand`).
+   * At the rows of `shedding_balance`: the load `shed` and the `firm` capacity.
+   */
+  shedding: `
+WITH t AS (
+    ${SNAPSHOTS}
+), a AS (
+    ${ACTIVE}
+), f AS (
+    ${FIRM_CAPACITY}
+), weather AS (
+    SELECT DISTINCT e.connection, a.period
+    FROM manta.entity_site e
+    JOIN a ON a.entity = e.entity
+    JOIN attributes.p_nom_opt n ON n.entity = e.entity
+    WHERE e.ctype = 'Generator' AND e.carrier IN @variable_carriers
+        AND e.entity IN (SELECT DISTINCT entity FROM attributes.p_max_pu)
+), near AS MATERIALIZED (
+    SELECT t.id, t.period, CASE WHEN ${isShedding("e")} THEN 'Shedding' ELSE e.ctype END AS kind,
+        e.bus, e.bus_carrier, sum(${injection("e", "p.value")}) / 1e3 AS gw
+    FROM attributes.p p
+    JOIN manta.entity_site e ON e.connection = p.connection
+    JOIN t ON t.snapshot = p.snapshot
+    LEFT JOIN weather w ON w.connection = p.connection AND w.period = t.period
+    WHERE e.ctype = 'Load' OR ${isShedding("e")}
+        OR (e.ctype = 'Generator' AND e.carrier IN @variable_carriers AND w.period IS NOT NULL)
+    GROUP BY ALL
+), s AS (
+    SELECT id, bus, bus_carrier, sum(gw) AS gw
+    FROM (
+        SELECT id, bus, bus_carrier, gw FROM near WHERE kind = 'Shedding'
+        UNION ALL
+        SELECT t.id, bl.location, bl.carrier, v.value / 1e3
+        FROM @p_shed v
+        JOIN manta.bus_location bl ON bl.bus = v.bus
+        JOIN t ON t.snapshot = v.snapshot
+        WHERE NOT bl.virtual
+    )
+    GROUP BY ALL
+), d AS (
+    SELECT l.id, sum(l.gw) AS demand, sum(coalesce(s.gw, 0)) AS unserved,
+        sum(CASE WHEN l.gw = 0 THEN 0 ELSE coalesce(s.gw, 0) END) AS unserved_of_demand
+    FROM (SELECT id, bus, -sum(gw) AS gw FROM near WHERE kind = 'Load' GROUP BY ALL) l
+    LEFT JOIN (SELECT id, bus, sum(gw) AS gw FROM s GROUP BY ALL) s ON s.id = l.id AND s.bus = l.bus
+    GROUP BY l.id
+), b AS (
+    SELECT DISTINCT id, period, bus, bus_carrier FROM near WHERE kind <> 'Shedding'
+), balanced AS (
+    SELECT b.id, b.bus_carrier, sum(coalesce(f.gw, 0)) AS firm, sum(coalesce(s.gw, 0)) AS shed
+    FROM b
+    LEFT JOIN f ON f.period = b.period AND f.bus = b.bus AND f.bus_carrier = b.bus_carrier
+    LEFT JOIN s ON s.id = b.id AND s.bus = b.bus AND s.bus_carrier = b.bus_carrier
+    GROUP BY ALL
+)
+${asSeries(`SELECT 'demand' AS measure, NULL AS component, NULL AS carrier, NULL AS bus_carrier, false AS virtual, id, demand AS value
+    FROM d
+    UNION ALL
+    SELECT 'unserved', NULL, NULL, NULL, false, id, unserved FROM d
+    UNION ALL
+    SELECT 'unserved_of_demand', NULL, NULL, NULL, false, id, unserved_of_demand FROM d
+    UNION ALL
+    SELECT 'firm', NULL, NULL, bus_carrier, false, id, firm FROM balanced
+    UNION ALL
+    SELECT 'shed', NULL, NULL, bus_carrier, false, id, shed FROM balanced`)}`,
 };
+
+/** The series of the load and of what the variable carriers could have produced, with a WHERE that can go on. */
+const LOAD_AND_AVAILABLE_SERIES = `SELECT * FROM series
+    WHERE (measure = 'power' AND component = 'Load' AND NOT virtual)
+        OR (measure = 'available' AND carrier IN @variable_carriers)`;
 
 /** The `quantity` labels of the shedding_balance table; the chart draws the threshold and the shed marks by them. */
 export const SHEDDING_QUANTITIES = {
@@ -1210,6 +1442,11 @@ SELECT t.period, t.snapshot, l.bus, coalesce(s.mw, 0) * t.duration / 1e3 AS valu
 FROM l
 JOIN t ON t.snapshot = l.snapshot
 LEFT JOIN s ON s.snapshot = l.snapshot AND s.bus = l.bus`,
+    hourly: {
+      tables: [HOURLY.shedding],
+      labels: [],
+      terms: "SELECT name, 'duration' AS factor FROM series WHERE measure = 'unserved'",
+    },
   }),
   builtIn({
     name: "utilisation",
@@ -1274,6 +1511,15 @@ WITH t AS (
 SELECT * FROM br
 UNION ALL
 SELECT * FROM su`,
+    hourly: {
+      tables: [HOURLY.shares],
+      labels: ["component", "carrier", "bus_carrier"],
+      terms: `
+SELECT u.component, u.carrier, u.bus_carrier, u.name, '1' AS factor, n.name AS weight
+FROM series u JOIN series n ON n.component = u.component AND n.carrier IS NOT DISTINCT FROM u.carrier
+    AND n.bus_carrier IS NOT DISTINCT FROM u.bus_carrier
+WHERE u.measure = 'used' AND n.measure = 'assets'`,
+    },
   }),
   builtIn({
     name: "power_balance",
@@ -1324,14 +1570,7 @@ WITH t AS (
 ), a AS (
     ${ACTIVE}
 ), cap AS (
-    SELECT a.period, e.carrier, sum(n.capacity_mw) AS mw
-    FROM (${POWER_CAPACITY}) n
-    JOIN properties.entity e ON e.entity = n.entity
-    JOIN a ON a.entity = n.entity
-    JOIN (
-        ${LOCATIONS}
-    ) l ON l.entity = n.entity
-    WHERE e.ctype = 'Generator' AND e.carrier IS DISTINCT FROM @shedding_carrier
+    ${GENERATOR_CAPACITY} AND e.carrier IS DISTINCT FROM @shedding_carrier
     GROUP BY ALL
 ), curtailed AS (
     SELECT period, snapshot, carrier, sum(curtailed_mw) AS mw
@@ -1365,6 +1604,16 @@ FROM gen JOIN cap ON cap.period = gen.period AND cap.carrier = gen.carrier
 UNION ALL
 SELECT gen.period, gen.snapshot, gen.carrier, 'Curtailed', 100 * gen.curtailed_mw / nullif(cap.mw, 0), gen.duration
 FROM gen JOIN cap ON cap.period = gen.period AND cap.carrier = gen.carrier`,
+    hourly: {
+      tables: [HOURLY.shares, HOURLY.weather],
+      labels: ["carrier", "share"],
+      terms: `
+SELECT carrier, share, name, factor, weight
+FROM series
+JOIN (VALUES ('generated_share', 'Generated', '1', '1'), ('generated_share', 'Curtailed', '0', '1'),
+    ('curtailed_share', 'Curtailed', '1', '0')) q(measure, share, factor, weight) USING (measure)
+WHERE carrier <> @shedding_carrier`,
+    },
   }),
   builtIn({
     name: "storage_level",
@@ -1383,32 +1632,12 @@ FROM gen JOIN cap ON cap.period = gen.period AND cap.carrier = gen.carrier`,
       "Stores at virtual buses count, so a gas or H2 store at EU is kept.",
       ACTIVE_RULE,
     ],
-    sql: `
-WITH t AS (
-    ${SNAPSHOTS}
-), a AS (
-    ${ACTIVE}
-), cap AS (
-    SELECT n.entity, n.value * h.value AS mwh
-    FROM attributes.p_nom_opt n
-    JOIN attributes.max_hours h ON h.entity = n.entity
-    UNION ALL
-    SELECT entity, value FROM attributes.e_nom_opt
-), soc AS (
-    SELECT entity, snapshot, value FROM attributes.state_of_charge
-    UNION ALL
-    SELECT entity, snapshot, value FROM attributes.e
-)
-SELECT t.period, t.snapshot, e.carrier, bl.carrier AS bus_carrier,
-    100 * sum(abs(${oneportSign("e")}) * s.value) / nullif(sum(abs(${oneportSign("e")}) * c.mwh), 0) AS value, any_value(t.duration) AS duration
-FROM soc s
-JOIN cap c ON c.entity = s.entity
-JOIN t ON t.snapshot = s.snapshot
-JOIN a ON a.entity = s.entity AND a.period = t.period
-JOIN properties.entity e ON e.entity = s.entity
-JOIN properties.connection pc ON pc.connection.entity = s.entity AND pc.connection.port = 0
-JOIN manta.bus_location bl ON bl.bus = pc.bus
-GROUP BY ALL`,
+    sql: STORAGE_LEVEL,
+    hourly: {
+      tables: [HOURLY.storage],
+      labels: ["carrier", "bus_carrier"],
+      terms: "SELECT carrier, bus_carrier, name, '1' AS factor, '1' AS weight FROM series",
+    },
   }),
   builtIn({
     name: "residual_load",
@@ -1433,6 +1662,15 @@ SELECT period, snapshot, bus, bus_carrier,
     strftime(@timestep(b.snapshot), '%m-%d') AS day, strftime(@timestep(b.snapshot), '%H') AS hour,
     q.quantity, CASE q.quantity WHEN 'Load' THEN b.load ELSE b.load - b.available END AS value, b.duration
 FROM b CROSS JOIN (VALUES ('Load'), ('Residual')) AS q(quantity)`,
+    hourly: {
+      tables: [HOURLY.power, HOURLY.weather],
+      labels: ["bus_carrier", "quantity"],
+      terms: `
+SELECT bus_carrier, quantity, name, factor
+FROM (${LOAD_AND_AVAILABLE_SERIES})
+JOIN (VALUES ('power', 'Load', '-1'), ('available', 'Load', '0'),
+    ('power', 'Residual', '-1'), ('available', 'Residual', '-1')) q(measure, quantity, factor) USING (measure)`,
+    },
   }),
   builtIn({
     name: "capacity",
@@ -1773,20 +2011,7 @@ WHERE l.value > 0`,
 WITH ${LOAD_AND_AVAILABLE}, a AS (
     ${ACTIVE}
 ), f AS (
-    SELECT a.period, l.bus, l.bus_carrier, sum(n.capacity_mw) / 1e3 AS gw
-    FROM (${POWER_CAPACITY}) n
-    JOIN properties.entity e ON e.entity = n.entity
-    JOIN a ON a.entity = n.entity
-    JOIN (
-        SELECT pc.connection.entity AS entity, any_value(bl.location) AS bus, any_value(bl.carrier) AS bus_carrier
-        FROM properties.connection pc
-        JOIN manta.bus_location bl ON bl.bus = pc.bus
-        WHERE pc.connection.port = 0 AND NOT bl.virtual
-        GROUP BY 1
-    ) l ON l.entity = n.entity
-    WHERE e.ctype IN ('Generator', 'StorageUnit')
-        AND e.carrier NOT IN @variable_carriers AND NOT ${isShedding("e")}
-    GROUP BY ALL
+    ${FIRM_CAPACITY}
 ), s AS (
     SELECT t.period, g.snapshot, g.bus, g.bus_carrier, sum(g.p) / 1e3 AS gw
     FROM (
@@ -1805,6 +2030,15 @@ FROM b
 CROSS JOIN (VALUES ('${SHEDDING_QUANTITIES.residual}'), ('${SHEDDING_QUANTITIES.firm}'), ('${SHEDDING_QUANTITIES.shed}')) AS q(quantity)
 LEFT JOIN f ON f.period = b.period AND f.bus = b.bus AND f.bus_carrier = b.bus_carrier
 LEFT JOIN s ON s.period = b.period AND s.snapshot = b.snapshot AND s.bus = b.bus AND s.bus_carrier = b.bus_carrier`,
+    hourly: {
+      tables: [HOURLY.power, HOURLY.weather, HOURLY.shedding],
+      labels: ["bus_carrier", "quantity"],
+      terms: `
+SELECT bus_carrier, quantity, name, factor
+FROM (${LOAD_AND_AVAILABLE_SERIES} OR measure IN ('firm', 'shed'))
+JOIN (VALUES ('power', '${SHEDDING_QUANTITIES.residual}', '-1'), ('available', '${SHEDDING_QUANTITIES.residual}', '-1'),
+    ('firm', '${SHEDDING_QUANTITIES.firm}', '1'), ('shed', '${SHEDDING_QUANTITIES.shed}', '1')) q(measure, quantity, factor) USING (measure)`,
+    },
   }),
   builtIn({
     name: "unserved_share",
@@ -1837,6 +2071,14 @@ SELECT t.period, t.snapshot, l.bus, 100 * coalesce(s.mw, 0) / nullif(l.mw, 0) AS
 FROM l
 JOIN t ON t.snapshot = l.snapshot
 LEFT JOIN s ON s.snapshot = l.snapshot AND s.bus = l.bus`,
+    hourly: {
+      tables: [HOURLY.shedding],
+      labels: [],
+      terms: `
+SELECT s.name, '100' AS factor, d.name AS weight
+FROM series s JOIN series d ON d.measure = 'demand'
+WHERE s.measure = 'unserved_of_demand'`,
+    },
   }),
   builtIn({
     name: "variable_curtailment",
@@ -1858,6 +2100,12 @@ SELECT period, snapshot, bus, carrier, curtailed_mw * duration / 1e6 AS value, d
 FROM (
     ${VARIABLE_AVAILABILITY}
 )`,
+    hourly: {
+      tables: [HOURLY.weather],
+      labels: ["carrier"],
+      terms:
+        "SELECT carrier, name, 'duration / 1e3' AS factor FROM series WHERE measure = 'curtailed' AND carrier IN @variable_carriers",
+    },
   }),
   builtIn({
     name: "variable_curtailment_share",
@@ -1882,6 +2130,14 @@ FROM (
     ${VARIABLE_AVAILABILITY}
 )
 GROUP BY ALL`,
+    hourly: {
+      tables: [HOURLY.weather],
+      labels: ["carrier"],
+      terms: `
+SELECT c.carrier, c.name, '100' AS factor, a.name AS weight
+FROM series c JOIN series a ON a.carrier = c.carrier AND a.bus_carrier IS NOT DISTINCT FROM c.bus_carrier
+WHERE c.measure = 'curtailed' AND a.measure = 'available' AND c.carrier IN @variable_carriers`,
+    },
   }),
   builtIn({
     name: "energy_flow",
