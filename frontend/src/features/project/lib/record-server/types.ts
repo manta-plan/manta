@@ -156,8 +156,8 @@ export interface EntityAttribute {
   // The stored constant (as text), or the manifest default when isDefault.
   value: string | null;
   isDefault: boolean;
-  // Rows that vary by snapshot; 0 for a constant.
-  seriesRows: number;
+  // Whether it varies by snapshot.
+  isSeries: boolean;
 }
 
 export interface EntityDetail {

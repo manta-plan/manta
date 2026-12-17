@@ -108,6 +108,12 @@ def _schema(snapshots: Snapshots) -> Schema:
         attributes={
             "p_nom": AttributeSpec(dtype="float", dims={"entity"}, default=0.0),
             "p_max_pu": AttributeSpec(dtype="float", dims={"entity", "snapshot"}, default=1.0),
+            "snapshot_weighting_generators": AttributeSpec(
+                dtype="float", dims={"snapshot"}, default=1.0
+            ),
+            "snapshot_weighting_objective": AttributeSpec(
+                dtype="float", dims={"snapshot"}, default=1.0
+            ),
             "p_nom_extendable": AttributeSpec(dtype="bool", dims={"entity"}, default=False),
             "efficiency": AttributeSpec(dtype="float", dims={"connection"}, default=1.0),
             "busmap_1": AttributeSpec(dtype="str", dims={"bus"}, default=""),
@@ -164,6 +170,8 @@ def _base(root: Revision, snapshots: Snapshots) -> Revision:
         w.set("p_nom", [100.0, 50.0], entity=["wind", "line"])
         w.set("p_max_pu", [0.3, 0.8], entity="wind", **snapshots.at)
         w.set("p_max_pu", 0.9, entity="line")
+        w.set("snapshot_weighting_generators", 3.0, **_first(snapshots))
+        w.set("snapshot_weighting_objective", 2.0, **_first(snapshots))
         w.set("p_nom_extendable", True, entity="wind")
         w.set("efficiency", [0.98, 0.4], entity=["line", "chp"], port=1)
         w.set("busmap_1", ["Z1", "Z2"], bus=["DE0", "DE1"])

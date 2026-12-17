@@ -6,18 +6,23 @@ import {
   LATEST_PERIOD,
   isPlaceholderCondition,
   type Aggregate,
+  type QueryCondition,
   type QueryResult,
   type Resolution,
 } from "./custom-query";
-import { carrierRoles, type CarrierRoles } from "./carrier-roles";
+import { carrierRoles, resolveCarrierRoles, type CarrierRoles } from "./carrier-roles";
 import { CARRIER_GROUPS, type InspectFilters } from "./inspect-filters";
 import { sqlString } from "../../project/lib/record-server/client";
 import { coalescer, type Coalescer } from "../../project/lib/record-server/coalesce";
 import type { RecordHandle } from "../../project/lib/record-server/handle";
+import { readBrowserTable } from "../../project/lib/record-server/browser-tables";
 import { hasPeriodsSql } from "../../level/level-sql";
 import {
   BUILT_IN_QUERIES,
   compileQuerySql,
+  ENERGY_PER_CONNECTION,
+  followsPlacesInside,
+  withPlaceFilter,
   type OutputColumn,
   type ResultQuery,
   type ValueKind,
@@ -27,7 +32,8 @@ import type { QueryRequest, ResultSource, ResultTableInfo } from "./result-sourc
 // Answers the Analyse page from the record: an element's query (one aggregate
 // of `value`, grouped by up to two columns, under the page filters) is
 // compiled to SQL over one of the queries (resultQueries.ts) and runs on the
-// server, next to the data. Only the grouped rows travel.
+// server, next to the data. Only the grouped rows travel. A total of energies over
+// the whole year runs in the browser instead, on a small table the server computes once.
 
 /** Every table elements can read: the computed ones. */
 export function allQueries(): ResultQuery[] {
@@ -47,6 +53,7 @@ export function queryTableInfo(query: ResultQuery): ResultTableInfo {
     kind,
     builtIn: "builtIn" in query && query.builtIn === true,
     defaultAggregate: kind === "price" || kind === "power" ? "avg" : "sum",
+    followsPlacesInside: followsPlacesInside(query),
   };
 }
 
@@ -195,9 +202,17 @@ const AGGREGATES: Record<Aggregate, string> = { sum: "sum", avg: "avg", max: "ma
 function timedAggregates(kind: ValueKind, aggregate: Aggregate): { space: string; time: string } {
   const space = kind === "price" ? AGGREGATES[aggregate] : "sum";
   if (aggregate === "avg")
-    return { space, time: kind === "energy" ? "avg(v)" : "sum(v * w) / nullif(sum(w), 0)" };
-  if (aggregate === "sum") return { space, time: kind === "energy" ? "sum(v)" : "sum(v * w)" };
+    return {
+      space,
+      time: kind === "energy" ? "avg(v)" : "sum(v * weight) / nullif(sum(weight), 0)",
+    };
+  if (aggregate === "sum") return { space, time: kind === "energy" ? "sum(v)" : "sum(v * weight)" };
   return { space, time: `${AGGREGATES[aggregate]}(v)` };
+}
+
+/** Whether a query only adds energies up, hours included, so that adding them per snapshot first changes nothing but the cost. */
+function isTotal(kind: ValueKind, aggregate: Aggregate, groups: readonly string[]): boolean {
+  return kind === "energy" && aggregate === "sum" && !groups.includes("snapshot");
 }
 
 /** Whether a carrier label belongs to one of the groups the filter keeps: carrierGroupOf's matching, in SQL. */
@@ -210,16 +225,41 @@ function carrierCondition(groups: string[]): string {
     : `(${matches.map((match) => `starts_with(lower(carrier), ${sqlString(match)})`).join(" OR ")})`;
 }
 
-/** The locations of the buses in these countries, from the buses' own country property. */
-function countryCondition(countries: string[]): string {
-  return `bus IN (SELECT bl.location FROM manta.bus_location bl JOIN properties.bus b ON b.bus = bl.bus WHERE b.country IN (${countries.map(sqlString).join(", ")}))`;
+const sqlStrings = (values: string[]) => values.map(sqlString).join(", ");
+
+/** SQL for what an element's query looks up about the record, beyond the rows of its table. */
+interface RecordLookups {
+  /** The last of all the record's periods. */
+  latestPeriod: string;
+  /** How many periods the record has, in a query that aggregates. */
+  periodCount: string;
+  /** Whether a row's location has a bus in one of `countries`, by the buses' own country property. */
+  isInCountries: (countries: string[]) => string;
 }
 
+const SESSION_LOOKUPS: RecordLookups = {
+  latestPeriod: "(SELECT max(@period_text(snapshot)) FROM dimensions.snapshot)",
+  periodCount: "(SELECT count(DISTINCT @period_text(snapshot)) FROM dimensions.snapshot)",
+  isInCountries: (countries) =>
+    `bus IN (SELECT bl.location FROM manta.bus_location bl JOIN properties.bus b ON b.bus = bl.bus WHERE b.country IN (${sqlStrings(countries)}))`,
+};
+
+/** The lookups in the columns that ENERGY_PER_CONNECTION adds to each row of `energy`. */
+const ENERGY_TABLE_LOOKUPS: RecordLookups = {
+  latestPeriod: "(SELECT any_value(latest_period) FROM energy)",
+  periodCount: "(SELECT any_value(period_count) FROM energy)",
+  isInCountries: (countries) =>
+    `bus IN (SELECT bus FROM energy WHERE list_has_any(countries, [${sqlStrings(countries)}]))`,
+};
+
 /** What the bus and country filters keep: both hold when both are set. */
-export function busConditions(filters: Pick<InspectFilters, "buses" | "countries">): string[] {
+export function busConditions(
+  filters: Pick<InspectFilters, "buses" | "countries">,
+  lookups: RecordLookups = SESSION_LOOKUPS,
+): string[] {
   return [
-    ...(filters.buses.length > 0 ? [`bus IN (${filters.buses.map(sqlString).join(", ")})`] : []),
-    ...(filters.countries.length > 0 ? [countryCondition(filters.countries)] : []),
+    ...(filters.buses.length > 0 ? [`bus IN (${sqlStrings(filters.buses)})`] : []),
+    ...(filters.countries.length > 0 ? [lookups.isInCountries(filters.countries)] : []),
   ];
 }
 
@@ -232,14 +272,12 @@ const DAY_OF_YEAR =
 
 const column = (name: string) => `"${name.replaceAll('"', '""')}"`;
 
-/** A condition's value as SQL: the latest period reads the record's last one, in the same query. */
-function literalSql(value: string): string {
-  return value === LATEST_PERIOD ? LATEST_PERIOD_SQL : sqlString(value);
-}
-
-const LATEST_PERIOD_SQL = "(SELECT max(@period_text(snapshot)) FROM dimensions.snapshot)";
-
-export function conditions(request: QueryRequest): string[] {
+export function conditions(
+  request: QueryRequest,
+  lookups: RecordLookups = SESSION_LOOKUPS,
+): string[] {
+  const literalSql = (value: string) =>
+    value === LATEST_PERIOD ? lookups.latestPeriod : sqlString(value);
   const { query, filters } = request;
   return query.where.flatMap((condition): string[] => {
     // A condition with nothing picked yet keeps everything.
@@ -249,7 +287,7 @@ export function conditions(request: QueryRequest): string[] {
         : [
             `CAST(${column(condition.column)} AS VARCHAR) IN (${condition.values.map(literalSql).join(", ")})`,
           ];
-    if (condition.placeholder === "buses") return busConditions(filters);
+    if (condition.placeholder === "buses") return busConditions(filters, lookups);
     if (condition.placeholder === "bus_carriers")
       return filters.busCarriers.length > 0
         ? [`${column(condition.column)} IN (${filters.busCarriers.map(sqlString).join(", ")})`]
@@ -326,12 +364,43 @@ function labelSql(name: string, withPeriod: boolean, resolution?: Resolution): s
   return withPeriod ? `@period_prefix(snapshot) || ${time}` : time;
 }
 
-/** The element's query as SQL over its source query (which reads plain record names). */
+/** The element's query as SQL over its source query, which reads plain record names. */
 export function elementSql(source: ResultQuery, request: QueryRequest): string {
+  if (!followsPlacesInside(source)) return selectSql(source, request, SESSION_LOOKUPS);
+  return `WITH ${source.name} AS NOT MATERIALIZED (
+${atPlaces(source.sql, request, SESSION_LOOKUPS)}
+)
+${selectSql(source, request, SESSION_LOOKUPS)}`;
+}
+
+/** The element's query as SQL over `table`, the browser's table of the rows of ENERGY_PER_CONNECTION. */
+function energyTableSql(source: EnergyQuery, request: QueryRequest, table: string): string {
+  return `WITH energy AS (
+    FROM ${table}
+), ${source.name} AS (
+${atPlaces(source.energySql, request, ENERGY_TABLE_LOOKUPS)}
+)
+${selectSql(source, request, ENERGY_TABLE_LOOKUPS)}`;
+}
+
+const followsBuses = (condition: QueryCondition) =>
+  isPlaceholderCondition(condition) && condition.placeholder === "buses";
+
+/** A query's `sql` with its place filter written out, for a request that follows the buses. */
+function atPlaces(sql: string, request: QueryRequest, lookups: RecordLookups): string {
+  const isFollowing = request.query.where.some(followsBuses);
+  return withPlaceFilter(sql, isFollowing ? busConditions(request.filters, lookups) : []);
+}
+
+/** The select of the element's query from its source query, `lookups` saying where it finds the rest. */
+function selectSql(source: ResultQuery, request: QueryRequest, lookups: RecordLookups): string {
   const { query } = request;
   // A sum over time of a rate or a price isn't a quantity: they average instead (see effectiveAggregate).
   const aggregate = effectiveAggregate(source.kind, query.aggregate);
-  const where = conditions(request);
+  const outside = followsPlacesInside(source)
+    ? { ...request, query: { ...query, where: query.where.filter((one) => !followsBuses(one)) } }
+    : request;
+  const where = conditions(outside, lookups);
   const from = `${source.name}${where.length > 0 ? ` WHERE ${where.join(" AND ")}` : ""}`;
   const groups = query.groupBy;
   const keys = ["x", "s"].slice(0, groups.length);
@@ -346,7 +415,7 @@ export function elementSql(source: ResultQuery, request: QueryRequest): string {
     !groups.includes("snapshot") &&
     periods !== 1
       ? periods === null
-        ? " / (SELECT count(DISTINCT @period_text(snapshot)) FROM dimensions.snapshot)"
+        ? ` / ${lookups.periodCount}`
         : ` / ${periods}`
       : "";
   const resolution = groups[0] === "snapshot" ? query.resolution : undefined;
@@ -354,18 +423,18 @@ export function elementSql(source: ResultQuery, request: QueryRequest): string {
     groups[0] === "snapshot"
       ? `epoch(${resolution ? "min" : "any_value"}(@timestep(snapshot))) + 1e10 * coalesce(any_value(@period_num(snapshot)), 0)`
       : "NULL::DOUBLE";
-  if (source.kind === "static" || !timed) {
+  if (source.kind === "static" || !timed || isTotal(source.kind, aggregate, groups)) {
     const selects = groups.map((name, index) => `${labelSql(name, true)} AS ${keys[index]}`);
     const combined =
-      source.weighted && aggregate === "avg"
-        ? "sum(value * w) / nullif(sum(w), 0)"
+      source.weighting && aggregate === "avg"
+        ? `sum(value * ${source.weighting}) / nullif(sum(${source.weighting}), 0)`
         : `${AGGREGATES[aggregate]}(value)${perPeriod}`;
     return `SELECT ${[...selects, `${combined} AS value`, `${order} AS o`].join(", ")} FROM ${from}${groups.length ? " GROUP BY ALL" : ""}`;
   }
   // Per snapshot first (summing or averaging over places), then over snapshots.
   const { space, time } = timedAggregates(source.kind, aggregate);
-  const hours = source.weighted ? "any_value(w)" : "1";
-  const inner = `SELECT ${[...groups.filter((name) => name !== "snapshot").map(column), "snapshot", `${space}(value) AS v`, `${hours} AS w`].join(", ")} FROM ${from} GROUP BY ALL`;
+  const weight = source.weighting ? `any_value(${source.weighting})` : "1";
+  const inner = `SELECT ${[...groups.filter((name) => name !== "snapshot").map(column), "snapshot", `${space}(value) AS v`, `${weight} AS weight`].join(", ")} FROM ${from} GROUP BY ALL`;
   const selects = groups.map(
     (name, index) =>
       `${labelSql(name, request.filters.period === null, resolution)} AS ${keys[index]}`,
@@ -400,16 +469,50 @@ export function queryWeight(request: QueryRequest): number {
   return request.query.groupBy.includes("snapshot") ? 2 : 1;
 }
 
+interface ElementRow {
+  x?: string;
+  s?: string;
+  value: number | null;
+  o: number | null;
+}
+
+type EnergyQuery = ResultQuery & { energySql: string };
+
+/**
+ * Whether the browser's table of the energy per connection answers a query of `source`: it adds up
+ * the whole year, so a query whose filters keep only some snapshots runs in the session.
+ */
+function isEnergyTotal(source: ResultQuery, request: QueryRequest): source is EnergyQuery {
+  const { query } = request;
+  const onTime = query.where.filter((condition) => condition.column === "snapshot");
+  return (
+    source.energySql !== undefined &&
+    (source.kind === "static" || isTotal(source.kind, query.aggregate, query.groupBy)) &&
+    conditions({ ...request, query: { ...query, where: onTime } }).length === 0
+  );
+}
+
+/** The rows of an energy total, from the browser's table of the energy per connection. */
+async function runEnergyTotal(
+  handle: RecordHandle,
+  source: EnergyQuery,
+  request: QueryRequest,
+): Promise<ElementRow[]> {
+  const roles = request.roles ?? carrierRoles(handle.project);
+  return readBrowserTable<ElementRow>(
+    handle,
+    await compileResultSql(handle, ENERGY_PER_CONNECTION, roles),
+    (table) => resolveCarrierRoles(energyTableSql(source, request, table), roles),
+  );
+}
+
 async function runQuery(handle: RecordHandle, request: QueryRequest): Promise<QueryResult> {
   const source = allQueries().find((query) => query.name === request.query.table);
   if (!source)
     throw new Error(`There's no query named "${request.query.table}". Pick another in the editor.`);
-  const rows = await runElementSql<{
-    x?: string;
-    s?: string;
-    value: number | null;
-    o: number | null;
-  }>(handle, elementSql(source, request), request.roles);
+  const rows = isEnergyTotal(source, request)
+    ? await runEnergyTotal(handle, source, request)
+    : await runElementSql<ElementRow>(handle, elementSql(source, request), request.roles);
   const { query } = request;
   const [xColumn = null, seriesColumn = null] = query.groupBy;
 

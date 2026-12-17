@@ -168,6 +168,26 @@ describe("the SQL of a query over snapshots", () => {
   });
 });
 
+describe("the step per snapshot", () => {
+  it.each([
+    ["energy_balance", "sum", ["carrier"], false, "adding energies up needs no step between"],
+    ["energy_balance", "sum", ["snapshot", "carrier"], true, "a value per snapshot is asked for"],
+    ["energy_balance", "max", ["carrier"], true, "the largest snapshot needs each one's total"],
+    ["energy_balance", "avg", ["carrier"], true, "the average is over snapshots, not rows"],
+    ["power_balance", "sum", ["carrier"], true, "power averages over the hours"],
+  ] as const)("of %s by %s over %j: %s", (table, aggregate, groupBy, expected, reason) => {
+    const sql = elementSql(
+      BUILT_IN_QUERIES.find((query) => query.name === table)!,
+      {
+        query: { table, aggregate, groupBy: [...groupBy], where: [], orderBy: null, limit: null },
+        filters: EMPTY_FILTERS,
+      },
+    );
+
+    expect(sql.includes("sum(value) AS v"), reason).toBe(expected);
+  });
+});
+
 describe("the week and country conditions", () => {
   const query = BUILT_IN_ELEMENT_SPECS["weekly-power-balance"].query;
 

@@ -28,7 +28,13 @@ import { useProjectStore } from "../../project/store/project-store";
 import { levelOfPageId } from "../level";
 import { BEFORE_PERIODS, NO_PERIOD, periodEntries, periodsAreYears } from "../level-sql";
 import { usePeriods } from "../periods";
-import { loadEntityPeriods, loadFilterOptions, loadMatches, loadPeriodOptions } from "./change-sql";
+import {
+  loadEntityPeriods,
+  loadFilterOptions,
+  loadMatches,
+  loadPeriodOptions,
+  loadSeriesLength,
+} from "./change-sql";
 import {
   filterWords,
   listCount,
@@ -345,6 +351,14 @@ export function DraftChangeDialog() {
     detail.status === "ready"
       ? detail.data?.attributes.find((item) => item.name === attribute && item.bus === null)
       : undefined;
+  const seriesLength = toLoaded(
+    useRecordData(
+      "series-length",
+      handle,
+      seedEntity && current?.isSeries ? [seedEntity.entity, current.name] : null,
+      (handle) => loadSeriesLength(handle, seedEntity!.entity, current!.name),
+    ),
+  );
   const number = value.trim() === "" ? NaN : Number(value);
   const valid = Number.isFinite(number);
 
@@ -364,8 +378,12 @@ export function DraftChangeDialog() {
     }
     const change = describeOp(op, number, unit);
     if (detail.status === "loading") return `${attribute}: ${change}`;
-    if (current && current.seriesRows > 0)
-      return `${attribute}: ${op === "set" ? `${change}, replacing its time series (${current.seriesRows.toLocaleString()} values)` : `${change}, each of its ${current.seriesRows.toLocaleString()} values over time`}`;
+    if (current?.isSeries) {
+      const count = seriesLength.status === "ready" ? seriesLength.data.toLocaleString() : null;
+      return op === "set"
+        ? `${attribute}: ${change}, replacing its time series${count ? ` (${count} values)` : ""}`
+        : `${attribute}: ${change}, each of its ${count ? `${count} ` : ""}values over time`;
+    }
     const before = numericValue(current);
     const after = applyChanges(before, [{ op, value: number }]);
     const show = (n: number | null) =>

@@ -99,10 +99,12 @@ export function isPlaceholderCondition(
   return "placeholder" in condition;
 }
 
-/** The placeholders that apply to a table, one per page filter it has a column for. */
+/** The placeholders that apply to a table, one per page filter it has a column for or follows inside its SQL. */
 export function tablePlaceholders(table: ResultTableInfo): Placeholder[] {
-  return PLACEHOLDERS.filter((placeholder) =>
-    table.columns.includes(PLACEHOLDER_COLUMNS[placeholder]),
+  return PLACEHOLDERS.filter(
+    (placeholder) =>
+      table.columns.includes(PLACEHOLDER_COLUMNS[placeholder]) ||
+      (placeholder === "buses" && table.followsPlacesInside === true),
   );
 }
 
@@ -328,7 +330,12 @@ export function parseQuerySql(sql: string, tables: ResultTableInfo[]): ParseResu
         ok: false,
         error: `Can't read the condition "${clause}". Use column IN {{placeholder}}, column IN ('a', 'b') or column = 'a'.`,
       };
-    const error = checkColumn(column);
+    const isFollowed = tablePlaceholders(table).some(
+      (placeholder) =>
+        placeholder === placeholderMatch?.[2].toLowerCase() &&
+        PLACEHOLDER_COLUMNS[placeholder] === column,
+    );
+    const error = isFollowed ? null : checkColumn(column);
     if (error) return { ok: false, error };
     if (placeholderMatch) {
       const placeholder = placeholderMatch[2].toLowerCase() as Placeholder;

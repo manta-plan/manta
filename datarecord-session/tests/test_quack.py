@@ -65,6 +65,27 @@ def test_static_views_hold_the_constants(
             ],
         ),
         ("regions", []),
+        ("snapshot", [(1, {"timestep": 0}, "", 3.0, 2.0), (2, {"timestep": 1}, "", 1.0, 1.0)]),
+        (
+            "connection_site SELECT * EXCLUDE connection",
+            [
+                ("chp", 0, "Link", None, "gas", "EU", None, "gas", True),
+                ("chp", 1, "Link", None, "gas", "DE0", None, "AC", False),
+                ("chp", 2, "Link", None, "gas", "DE1", None, "AC", False),
+                ("line", 0, "Line", None, "AC", "DE0", None, "AC", False),
+                ("line", 1, "Line", None, "AC", "DE1", None, "AC", False),
+                ("load", 0, "Load", None, "AC", "DE1", None, "AC", False),
+                ("wind", 0, "Generator", None, "wind", "DE0", None, "AC", False),
+            ],
+        ),
+        (
+            "entity_site SELECT * REPLACE (connection.port AS connection)",
+            [
+                (1, 1, 0, "line", "Line", None, "AC", "DE0", "AC"),
+                (2, 3, 0, "load", "Load", None, "AC", "DE1", "AC"),
+                (3, 2, 0, "wind", "Generator", None, "wind", "DE0", "AC"),
+            ],
+        ),
         ("entity_geometry", []),
     ],
 )
@@ -72,6 +93,17 @@ def test_pypsa_eur_pack(
     quack: duckdb.DuckDBPyConnection, registered: str, view: str, expected: list[tuple]
 ) -> None:
     assert remote(quack, f'FROM {registered}."pypsa-eur".{view} ORDER BY ALL') == expected
+
+
+def test_the_snapshot_table_names_the_investment_period(
+    quack: duckdb.DuckDBPyConnection, register: Register, stores: dict[str, Revisions]
+) -> None:
+    response = register("periods", stores[PERIODS].base, store=PERIODS, packs=["pypsa-eur"])
+    table = f'{result(response)["prefix"]}."pypsa-eur".snapshot'
+
+    rows = remote(quack, f"SELECT id, period, duration, objective_weight FROM {table} ORDER BY id")
+
+    assert rows == [(1, "2030", 3.0, 2.0), (2, "2030", 1.0, 1.0)]
 
 
 @pytest.mark.parametrize(
