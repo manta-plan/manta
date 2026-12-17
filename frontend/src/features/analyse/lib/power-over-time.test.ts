@@ -6,7 +6,15 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { RecordHandle } from "../../project/lib/record-server/handle";
 import { BUILT_IN_ELEMENT_SPECS, follow } from "./built-in-element-specs";
 import { LATEST_PERIOD, type CustomQuery, type QueryResult } from "./custom-query";
-import { atRecord, createRecord, duckdb, FOUR_SNAPSHOTS, openDuckDb } from "./fake-record";
+import { expectSessionAnswer, valuesOf, type Labelled } from "./expect-session-answer";
+import {
+  atRecord,
+  changeEntity,
+  createRecord,
+  duckdb,
+  FOUR_SNAPSHOTS,
+  openDuckDb,
+} from "./fake-record";
 import { EMPTY_FILTERS, type InspectFilters } from "./inspect-filters";
 import {
   canThin,
@@ -62,15 +70,13 @@ beforeAll(async () => {
   });
   duckdb.run(
     atRecord(
-      `UPDATE properties.entity SET carrier = 'OCGT' WHERE entity = 'idle';
-      UPDATE "pypsa-eur".connection_site SET carrier = 'OCGT' WHERE entity = 'idle';
-      UPDATE "pypsa-eur".entity_site SET carrier = 'OCGT' WHERE entity = 'idle';
+      `${changeEntity("idle", "carrier = 'OCGT'")}
       UPDATE attributes.p_nom_opt SET value = 4 WHERE entity = 'idle';
       DELETE FROM attributes.p_max_pu WHERE entity = 'idle';
       INSERT INTO attributes.build_year VALUES ('idle', 2040);
       INSERT INTO attributes.lifetime VALUES ('idle', 40);
-      UPDATE properties.entity SET carrier = 'onwind' WHERE entity = 'roof';
-      UPDATE "pypsa-eur".entity_site SET carrier = 'onwind', bus = 'L1', bus_carrier = 'H2', site = 99
+      ${changeEntity("roof", "carrier = 'onwind'")}
+      UPDATE "pypsa-eur".entity_site SET bus = 'L1', bus_carrier = 'H2', site = 99
         WHERE entity = 'roof';`,
       expanding,
     ),
@@ -105,23 +111,7 @@ const requestOf = (query: CustomQuery, filters: Partial<InspectFilters> = {}) =>
   roles,
 });
 
-interface Labelled {
-  x?: string;
-  s?: string;
-  value: number | null;
-}
-
 const OVER_TIME = ["snapshot", "carrier"];
-
-/** The values of an answer by their labels, without the labels that have none. */
-const valuesOf = ({ xLabels, series }: QueryResult, hasSeries: boolean) =>
-  Object.fromEntries(
-    series.flatMap(({ name, values }) =>
-      values.flatMap((value, index) =>
-        value === null ? [] : [[`${xLabels[index]}|${hasSeries ? name : ""}`, value]],
-      ),
-    ),
-  );
 
 /** Expects the answer to `query` to have the values of the session's SQL, after `asked` requests to the session, and returns how many. */
 async function expectSessionValues(
@@ -129,29 +119,10 @@ async function expectSessionValues(
   filters: Partial<InspectFilters> = {},
   asked = 0,
 ) {
-  const request = requestOf(query, filters);
-  const rows = duckdb.run(await reproducingSql(result, request)) as Labelled[];
   duckdb.asked.length = 0;
-  const answer = await recordResultSource.runQuery(result, request);
-
-  const values = valuesOf(answer, query.groupBy.length > 1);
-  const expected = rows.flatMap(({ x, s, value }) =>
-    value === null ? [] : [[`${x ?? ""}|${s ?? ""}`, value] as const],
-  );
-  expect(Object.keys(values).sort(), JSON.stringify(filters)).toEqual(
-    expected.map(([label]) => label).sort(),
-  );
-  if (query.groupBy[0] !== "snapshot")
-    expect(answer.xLabels.toSorted(), "a group without a value keeps its place").toEqual(
-      [...new Set(rows.map(({ x }) => x ?? ""))].sort(),
-    );
-  for (const [label, value] of expected)
-    expect(
-      Math.abs(values[label] - value),
-      `${label} is ${value}, to the three digits an answer has, under ${JSON.stringify(filters)}`,
-    ).toBeLessThanOrEqual(0.00501 * Math.abs(value));
+  const count = await expectSessionAnswer(result, requestOf(query, filters));
   expect(duckdb.asked, "beside the tables the session fills").toHaveLength(asked);
-  return rows.length;
+  return count;
 }
 
 describe("a query over time read from the browser's hourly series", () => {

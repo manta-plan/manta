@@ -7,19 +7,16 @@ import { RecordHandle } from "../../project/lib/record-server/handle";
 import { BUILT_IN_ELEMENT_SPECS, follow } from "./built-in-element-specs";
 import { LATEST_PERIOD, type Aggregate, type CustomQuery } from "./custom-query";
 import { EMPTY_FILTERS, type InspectFilters } from "./inspect-filters";
+import { expectSessionAnswer } from "./expect-session-answer";
 import { atRecord, createRecord, duckdb, openDuckDb } from "./fake-record";
-import { recordResultSource, reproducingSql } from "./record-result-source";
+import { recordResultSource } from "./record-result-source";
+import { BUILT_IN_QUERIES } from "./result-queries";
 
 vi.mock("../../project/lib/record-server/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../project/lib/record-server/client")>()),
   ...(await import("./fake-record")).fakeClient,
 }));
-vi.mock("../../project/lib/record-server/api", async () => ({
-  ...(await import("./fake-record")).fakeApi,
-  putRegistration: async () => ({
-    manifest: { schema: { attributes: { p: {}, p_shed: {}, marginal_cost_shed: {} } } },
-  }),
-}));
+vi.mock("../../project/lib/record-server/api", async () => (await import("./fake-record")).fakeApi);
 
 const result = new RecordHandle("project", "store", "base", new Map()).withRevision("solved");
 const roles = { variable: ["onwind"], shedding: "VOLL" };
@@ -40,7 +37,7 @@ CREATE TABLE attributes.marginal_cost AS
   UNION ALL SELECT 'battery', snapshot, 5.0 * id FROM "pypsa-eur".snapshot
   UNION ALL SELECT entity, NULL, value
   FROM (VALUES ('wind', 7.0), ('voll', 900.0), ('plant', 3.0), ('tank', 2.0)) v(entity, value);
-CREATE TABLE attributes.marginal_cost_shed AS
+CREATE OR REPLACE TABLE attributes.marginal_cost_shed AS
   FROM (VALUES (2030, 'b2', 800.0), (2040, 'b2', 950.0)) v(period, bus, value);
 CREATE TABLE attributes.marginal_price AS
   SELECT bus, snapshot, 20.0 * id + ascii(bus[2]) AS value
@@ -118,28 +115,8 @@ const ask = (query: CustomQuery, filters: Partial<InspectFilters> = {}) =>
   });
 
 /** Expects the element of `query` to show what its session SQL returns. */
-async function expectSessionRows(query: CustomQuery, filters: Partial<InspectFilters>) {
-  const request = { query, filters: { ...EMPTY_FILTERS, ...filters }, roles };
-  const expected = duckdb.run(await reproducingSql(result, request)) as {
-    x?: string;
-    s?: string;
-    value: number | null;
-  }[];
-
-  const { xLabels, series } = await ask(query, filters);
-
-  const shown = series.flatMap(({ name, values }) =>
-    values.flatMap((value, index) =>
-      value === null
-        ? []
-        : [[xLabels[index], query.groupBy.length > 1 ? name : "", value.toPrecision(3)]],
-    ),
-  );
-  const computed = expected.flatMap(({ x, s, value }) =>
-    value === null ? [] : [[x ?? "", s ?? "", value.toPrecision(3)]],
-  );
-  expect(shown.sort()).toEqual(computed.sort());
-}
+const expectSessionRows = (query: CustomQuery, filters: Partial<InspectFilters>) =>
+  expectSessionAnswer(result, { query, filters: { ...EMPTY_FILTERS, ...filters }, roles });
 
 const IN_LATEST = { column: "period", values: [LATEST_PERIOD] };
 
@@ -347,27 +324,16 @@ describe("the table of a result", () => {
     expect(await label("load"), "VOLL is a carrier like others now").toContain("VOLL");
   });
 
-  it.each([
-    "energy_balance",
-    "supply",
-    "withdrawal",
-    "branch_flow",
-    "electricity_shares",
-    "component_costs",
-    "carrier_costs",
-    "cost_per_mwh",
-    "lcoe",
-    "revenue",
-    "capture_price",
-    "emissions",
-    "cumulative_emissions",
-  ])("answers the built-in totals of %s", async (table) => {
-    const charts = Object.values(BUILT_IN_ELEMENT_SPECS)
-      .flatMap(({ query, overlay }) => (overlay ? [query, overlay] : [query]))
-      .filter((query) => query.table === table && !query.groupBy.includes("snapshot"));
-    await Promise.all(charts.map((query) => ask(query)));
+  it.each(BUILT_IN_QUERIES.filter((query) => query.total).map((query) => query.name))(
+    "answers the built-in totals of %s",
+    async (table) => {
+      const charts = Object.values(BUILT_IN_ELEMENT_SPECS)
+        .flatMap(({ query, overlay }) => (overlay ? [query, overlay] : [query]))
+        .filter((query) => query.table === table && !query.groupBy.includes("snapshot"));
+      await Promise.all(charts.map((query) => ask(query)));
 
-    expect(charts.length, "there are some").toBeGreaterThan(0);
-    expect(duckdb.asked, "none of them asks the session").toEqual([]);
-  });
+      expect(charts.length, "there are some").toBeGreaterThan(0);
+      expect(duckdb.asked, "none of them asks the session").toEqual([]);
+    },
+  );
 });

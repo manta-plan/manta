@@ -43,7 +43,7 @@ export const fakeClient = {
 export const fakeApi = {
   onSessionOpened: () => () => {},
   putRegistration: async () => ({
-    manifest: { schema: { attributes: { p: {}, p_shed: {} } } },
+    manifest: { schema: { attributes: { p: {}, p_shed: {}, marginal_cost_shed: {} } } },
   }),
 };
 
@@ -108,7 +108,7 @@ CREATE TABLE properties.connection AS
     ('turbine', 1, 'b2'), ('cable', 0, 'b1'), ('cable', 1, 'b2')) v(entity, port, bus);
 CREATE TABLE "pypsa-eur".connection_site AS
   SELECT connection, entity, connection.port AS port, ctype, sign, e.carrier, location AS bus,
-    country, b.carrier AS bus_carrier, virtual
+    country, b.carrier AS bus_carrier, virtual, bus AS bus_id
   FROM properties.connection c
   JOIN properties.entity e ON e.entity = c.connection.entity
   JOIN properties.bus USING (bus) JOIN "pypsa-eur".bus_location b USING (bus);
@@ -119,7 +119,7 @@ CREATE TABLE "pypsa-eur".branches AS
   JOIN properties.entity USING (entity);
 CREATE TABLE "pypsa-eur".entity_site AS
   SELECT row_number() OVER (ORDER BY entity) AS id, dense_rank() OVER (ORDER BY bus, bus_carrier, carrier) AS site,
-    connection, entity, ctype, sign, carrier, bus, bus_carrier
+    connection, entity, ctype, sign, carrier, bus, bus_carrier, bus_id
   FROM "pypsa-eur".connection_site WHERE port = 0 AND NOT virtual;
 CREATE TABLE attributes.p_nom_opt AS
   FROM (VALUES ('wind', 4.0::DOUBLE), ('voll', 'inf'), ('roof', 6), ('idle', 1e-50), ('well', 9), ('spare', 0), ('plant', 20),
@@ -149,11 +149,19 @@ CREATE TABLE attributes.p AS
   )
   WHERE NOT (${missing});
 CREATE TABLE attributes.p_shed AS
-  SELECT snapshot, 'b2' AS bus, 3.0 AS value FROM dimensions.snapshot;`;
+  SELECT snapshot, 'b2' AS bus, 3.0 AS value FROM dimensions.snapshot;
+CREATE TABLE attributes.marginal_cost_shed AS
+  SELECT NULL::BIGINT AS period, NULL::VARCHAR AS bus, NULL::DOUBLE AS value WHERE false;`;
 
 /** `sql`, which names the tables of a record by their schema, for the record that `result` reads. */
 export const atRecord = (sql: string, result: RecordHandle) =>
   sql.replace(/(attributes|dimensions|properties|"pypsa-eur")\./g, `${result.prefix}.$1.`);
+
+/** SQL that changes the properties of an entity, as in `carrier = 'OCGT'`, in every table that has them. */
+export const changeEntity = (entity: string, change: string) =>
+  ["properties.entity", '"pypsa-eur".connection_site', '"pypsa-eur".entity_site']
+    .map((table) => `UPDATE ${table} SET ${change} WHERE entity = '${entity}';`)
+    .join("\n");
 
 /** Makes the record that `result` reads. */
 export function createRecord(result: RecordHandle, shape = FOUR_SNAPSHOTS) {
@@ -161,9 +169,11 @@ export function createRecord(result: RecordHandle, shape = FOUR_SNAPSHOTS) {
   for (const schema of ["attributes", "dimensions", "properties", '"pypsa-eur"'])
     duckdb.run(`CREATE SCHEMA ${result.prefix}.${schema}`);
   duckdb.run(atRecord(recordSql(shape), result));
-  duckdb.run(`CREATE TABLE ${result.prefix}.attribute_summary AS
-    SELECT DISTINCT 'p' AS attribute, 'entity' AS dim, connection.entity AS label, bus
+  duckdb.run(`CREATE VIEW ${result.prefix}.attribute_summary AS
+    SELECT DISTINCT 'p' AS attribute, 'entity' AS dim, connection.entity AS label, bus, true AS is_series
     FROM ${result.prefix}.attributes.p JOIN ${result.prefix}.properties.connection USING (connection)
     UNION ALL
-    SELECT DISTINCT 'p_shed', 'bus', bus, NULL FROM ${result.prefix}.attributes.p_shed`);
+    SELECT DISTINCT 'p_shed', 'bus', bus, NULL, true FROM ${result.prefix}.attributes.p_shed
+    UNION ALL
+    SELECT DISTINCT 'p_max_pu', 'entity', entity, NULL, true FROM ${result.prefix}.attributes.p_max_pu`);
 }
