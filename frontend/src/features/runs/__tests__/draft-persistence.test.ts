@@ -89,7 +89,7 @@ describe("draft storage", () => {
     expect(loadDrafts().map((item) => item.id)).toEqual(["new"]);
   });
 
-  it("does not throw when the storage refuses a write", () => {
+  it("reports failed writes until the drafts are saved again", () => {
     vi.stubGlobal("window", {
       localStorage: {
         ...storage,
@@ -99,7 +99,14 @@ describe("draft storage", () => {
       },
     });
 
-    expect(() => saveDrafts([draft("a")])).not.toThrow();
+    useRunsStore.setState({ drafts: [draft("a")] });
+    expect(useRunsStore.getState().draftsSaved).toBe(false);
+    expect(loadDrafts()).toEqual([]);
+
+    vi.stubGlobal("window", { localStorage: storage });
+    useRunsStore.setState({ drafts: [draft("a"), draft("b")] });
+    expect(useRunsStore.getState().draftsSaved).toBe(true);
+    expect(loadDrafts().map((item) => item.id)).toEqual(["a", "b"]);
   });
 });
 

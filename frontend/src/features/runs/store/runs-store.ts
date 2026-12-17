@@ -116,6 +116,7 @@ export type RunsState = {
   missingPlaybooks: Record<string, true>;
 
   drafts: RunDraft[];
+  draftsSaved: boolean;
   draftSkippedSteps: Record<string, string[]>;
   draftSelections: Record<string, StepSelections | null>;
   /** The issues that leave each draft without a plan, by draft id; [] when it has a plan. */
@@ -309,6 +310,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
     missingPlaybooks: {},
 
     drafts: loadDrafts(),
+    draftsSaved: true,
     draftSkippedSteps: {},
     draftSelections: {},
     draftPlanIssues: {},
@@ -872,7 +874,8 @@ export const useRunsStore = create<RunsState>((set, get) => {
 // Every change to the drafts (create, edit, delete, start) is saved, so a reload keeps them.
 useRunsStore.subscribe((state, previous) => {
   if (state.drafts !== previous.drafts) {
-    saveDrafts(state.drafts);
+    const draftsSaved = saveDrafts(state.drafts);
+    if (draftsSaved !== state.draftsSaved) useRunsStore.setState({ draftsSaved });
   }
 });
 
