@@ -18,11 +18,12 @@ import type { RecordHandle } from "../../project/lib/record-server/handle";
 import { readBrowserTable } from "../../project/lib/record-server/browser-tables";
 import { hasPeriodsSql } from "../../level/level-sql";
 import {
+  BROWSER_TABLES,
   BUILT_IN_QUERIES,
   compileQuerySql,
-  ENERGY_PER_CONNECTION,
   followsPlacesInside,
   withPlaceFilter,
+  type BrowserTotal,
   type OutputColumn,
   type ResultQuery,
   type ValueKind,
@@ -32,8 +33,8 @@ import type { QueryRequest, ResultSource, ResultTableInfo } from "./result-sourc
 // Answers the Analyse page from the record: an element's query (one aggregate
 // of `value`, grouped by up to two columns, under the page filters) is
 // compiled to SQL over one of the queries (resultQueries.ts) and runs on the
-// server, next to the data. Only the grouped rows travel. A total of energies over
-// the whole year runs in the browser instead, on a small table the server computes once.
+// server, next to the data. Only the grouped rows travel. A total over the whole year
+// runs in the browser instead, on a small table the server computes once.
 
 /** Every table elements can read: the computed ones. */
 export function allQueries(): ResultQuery[] {
@@ -244,13 +245,13 @@ const SESSION_LOOKUPS: RecordLookups = {
     `bus IN (SELECT bl.location FROM manta.bus_location bl JOIN properties.bus b ON b.bus = bl.bus WHERE b.country IN (${sqlStrings(countries)}))`,
 };
 
-/** The lookups in the columns that ENERGY_PER_CONNECTION adds to each row of `energy`. */
-const ENERGY_TABLE_LOOKUPS: RecordLookups = {
-  latestPeriod: "(SELECT any_value(latest_period) FROM energy)",
-  periodCount: "(SELECT any_value(period_count) FROM energy)",
+/** The lookups in the columns that each of BROWSER_TABLES has for them. */
+const tableLookups = (table: string): RecordLookups => ({
+  latestPeriod: `(SELECT any_value(latest_period) FROM ${table})`,
+  periodCount: `(SELECT any_value(period_count) FROM ${table})`,
   isInCountries: (countries) =>
-    `bus IN (SELECT bus FROM energy WHERE list_has_any(countries, [${sqlStrings(countries)}]))`,
-};
+    `bus IN (SELECT bus FROM ${table} WHERE list_has_any(countries, [${sqlStrings(countries)}]))`,
+});
 
 /** What the bus and country filters keep: both hold when both are set. */
 export function busConditions(
@@ -373,14 +374,16 @@ ${atPlaces(source.sql, request, SESSION_LOOKUPS)}
 ${selectSql(source, request, SESSION_LOOKUPS)}`;
 }
 
-/** The element's query as SQL over `table`, the browser's table of the rows of ENERGY_PER_CONNECTION. */
-function energyTableSql(source: EnergyQuery, request: QueryRequest, table: string): string {
-  return `WITH energy AS (
+/** The element's query as SQL over `table`, the browser's table that the source's total reads. */
+function browserTotalSql(source: TotalQuery, request: QueryRequest, table: string): string {
+  const { total } = source;
+  const lookups = tableLookups(total.table);
+  return `WITH ${total.table} AS (
     FROM ${table}
 ), ${source.name} AS (
-${atPlaces(source.energySql, request, ENERGY_TABLE_LOOKUPS)}
+${atPlaces(total.sql, request, lookups)}
 )
-${selectSql(source, request, ENERGY_TABLE_LOOKUPS)}`;
+${selectSql(source, request, lookups)}`;
 }
 
 const followsBuses = (condition: QueryCondition) =>
@@ -476,33 +479,34 @@ interface ElementRow {
   o: number | null;
 }
 
-type EnergyQuery = ResultQuery & { energySql: string };
+type TotalQuery = ResultQuery & { total: BrowserTotal };
 
 /**
- * Whether the browser's table of the energy per connection answers a query of `source`: it adds up
- * the whole year, so a query whose filters keep only some snapshots runs in the session.
+ * Whether one of the browser's tables answers a query of `source`: they add up the whole year, so
+ * a query that shows snapshots or keeps only some of them runs in the session.
  */
-function isEnergyTotal(source: ResultQuery, request: QueryRequest): source is EnergyQuery {
+function isBrowserTotal(source: ResultQuery, request: QueryRequest): source is TotalQuery {
   const { query } = request;
   const onTime = query.where.filter((condition) => condition.column === "snapshot");
   return (
-    source.energySql !== undefined &&
-    (source.kind === "static" || isTotal(source.kind, query.aggregate, query.groupBy)) &&
+    source.total !== undefined &&
+    (!source.columns.includes("snapshot") ||
+      isTotal(source.kind, query.aggregate, query.groupBy)) &&
     conditions({ ...request, query: { ...query, where: onTime } }).length === 0
   );
 }
 
-/** The rows of an energy total, from the browser's table of the energy per connection. */
-async function runEnergyTotal(
+/** The rows of a total over the year, from the browser's table that its source names. */
+async function runBrowserTotal(
   handle: RecordHandle,
-  source: EnergyQuery,
+  source: TotalQuery,
   request: QueryRequest,
 ): Promise<ElementRow[]> {
   const roles = request.roles ?? carrierRoles(handle.project);
   return readBrowserTable<ElementRow>(
     handle,
-    await compileResultSql(handle, ENERGY_PER_CONNECTION, roles),
-    (table) => resolveCarrierRoles(energyTableSql(source, request, table), roles),
+    await compileResultSql(handle, BROWSER_TABLES[source.total.table], roles),
+    (table) => resolveCarrierRoles(browserTotalSql(source, request, table), roles),
   );
 }
 
@@ -510,8 +514,8 @@ async function runQuery(handle: RecordHandle, request: QueryRequest): Promise<Qu
   const source = allQueries().find((query) => query.name === request.query.table);
   if (!source)
     throw new Error(`There's no query named "${request.query.table}". Pick another in the editor.`);
-  const rows = isEnergyTotal(source, request)
-    ? await runEnergyTotal(handle, source, request)
+  const rows = isBrowserTotal(source, request)
+    ? await runBrowserTotal(handle, source, request)
     : await runElementSql<ElementRow>(handle, elementSql(source, request), request.roles);
   const { query } = request;
   const [xColumn = null, seriesColumn = null] = query.groupBy;
