@@ -269,6 +269,7 @@ function useChartOption(
                 name,
                 data: item.values,
                 symbol: "none",
+                sampling: "lttb" as const,
                 lineStyle: { width: 1.5, color, type: "dashed" as const },
                 itemStyle: { color },
               },
@@ -404,6 +405,7 @@ function useChartOption(
                     ? item.values.map((value) => (value !== null && value > 0 ? value : null))
                     : item.values,
                 stack: isStacked ? "total" : undefined,
+                sampling: isStacked || kind === "marks" ? undefined : ("lttb" as const),
                 symbol: kind === "marks" || xLabels.length <= 1 ? "circle" : "none",
                 symbolSize: kind === "marks" ? 8 : 6,
                 showAllSymbol: kind === "marks" ? true : ("auto" as const),
