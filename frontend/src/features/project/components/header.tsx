@@ -2,7 +2,11 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { DOCUMENTATION_URL, DocumentationLink } from "../../../components/documentation-link";
+import {
+  COMMUNITY_URL,
+  DOCUMENTATION_URL,
+  DocumentationLink,
+} from "../../../components/documentation-link";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useParams } from "wouter";
 import { Menubar } from "@base-ui/react/menubar";
@@ -124,6 +128,10 @@ export function Header() {
           separatorAfter: true,
         },
         { label: "Send Feedback…", onSelect: () => setIsFeedbackDialogOpen(true) },
+        {
+          label: "Community Forum",
+          onSelect: () => window.open(COMMUNITY_URL, "_blank", "noopener,noreferrer"),
+        },
         { label: "About", onSelect: () => setIsAboutDialogOpen(true) },
         {
           label: "Privacy Policy",

@@ -6,6 +6,7 @@ import { Toolbar } from "@base-ui/react/toolbar";
 import { LuBookOpen } from "react-icons/lu";
 
 export const DOCUMENTATION_URL = "https://manta-plan.readthedocs.io/en/latest/";
+export const COMMUNITY_URL = "https://community.manta-plan.org/";
 
 export function DocumentationLink({ inToolbar = false }: { inToolbar?: boolean }) {
   const Link = inToolbar ? Toolbar.Link : "a";
