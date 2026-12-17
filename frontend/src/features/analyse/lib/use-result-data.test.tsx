@@ -4,17 +4,21 @@
 
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ElementBody } from "../../../components/element-states";
 import type { CustomQuery } from "./custom-query";
 import { ElementNearContext } from "./element-visibility";
 import { useResultQuery } from "./use-result-data";
 
-const read = vi.hoisted(() => ({ args: [] as (readonly unknown[] | null)[] }));
+const read = vi.hoisted(() => ({
+  args: [] as (readonly unknown[] | null)[],
+  error: undefined as Error | undefined,
+}));
 
 // useResultQuery is rendered to markup, so what it asks the record for is what these tests read.
 vi.mock("../../project/lib/record-data", () => ({
   useRecordData: (_key: string, _handle: unknown, args: readonly unknown[] | null) => {
     read.args.push(args);
-    return { data: undefined, error: undefined, isLoading: false, mutate: () => {} };
+    return { data: undefined, error: read.error, isLoading: false, mutate: () => {} };
   },
 }));
 vi.mock("../../project/store/project-store", () => ({
@@ -37,7 +41,8 @@ const QUERY: CustomQuery = {
 };
 
 function Probe() {
-  return <p>{useResultQuery(QUERY, "run").status}</p>;
+  const state = useResultQuery(QUERY, "run");
+  return <ElementBody state={state}>Query result</ElementBody>;
 }
 
 function render(isNear: boolean | null) {
@@ -56,10 +61,11 @@ function render(isNear: boolean | null) {
 describe("useResultQuery", () => {
   beforeEach(() => {
     read.args = [];
+    read.error = undefined;
   });
 
   it("asks for nothing while its element is not near the screen, and shows loading", () => {
-    expect(render(false)).toBe("<p>loading</p>");
+    expect(render(false)).toContain('aria-label="Loading"');
     expect(read.args.at(-1), "no query is asked for").toBeNull();
   });
 
@@ -71,5 +77,29 @@ describe("useResultQuery", () => {
   it("asks outside a grid that defers its cells", () => {
     render(null);
     expect(read.args.at(-1), "an element in an editor or a print is always near").not.toBeNull();
+  });
+
+  it.each(["Out of Memory Error", "IO Error: Out of Memory Error"])(
+    "offers a retry without showing tuning advice for %s",
+    (message) => {
+      read.error = new Error(`${message}: failed to pin block of size 256.0 KiB\nSET threads=X`);
+      const html = render(true);
+      expect(html).toContain('role="alert"');
+      expect(html).toContain("Not enough memory to load this element.");
+      expect(html).toMatch(/<button[^>]*>.*Try again<\/button>/);
+      expect(html).not.toContain("failed to pin block");
+      expect(html).not.toContain("SET threads");
+    },
+  );
+
+  it("keeps other query diagnostics readable inside the element", () => {
+    const detail = `Binder Error: Unknown column "Out of Memory Error: ${"x".repeat(300)}"`;
+    read.error = new Error(detail);
+    const html = render(true);
+    expect(html).toContain("Binder Error: Unknown column");
+    expect(html).toContain("x".repeat(300));
+    expect(html).toContain("wrap-anywhere");
+    expect(html).toContain("overflow-auto");
+    expect(html).toContain("Try again");
   });
 });
