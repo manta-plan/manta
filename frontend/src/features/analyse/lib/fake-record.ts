@@ -161,4 +161,9 @@ export function createRecord(result: RecordHandle, shape = FOUR_SNAPSHOTS) {
   for (const schema of ["attributes", "dimensions", "properties", '"pypsa-eur"'])
     duckdb.run(`CREATE SCHEMA ${result.prefix}.${schema}`);
   duckdb.run(atRecord(recordSql(shape), result));
+  duckdb.run(`CREATE TABLE ${result.prefix}.attribute_summary AS
+    SELECT DISTINCT 'p' AS attribute, 'entity' AS dim, connection.entity AS label, bus
+    FROM ${result.prefix}.attributes.p JOIN ${result.prefix}.properties.connection USING (connection)
+    UNION ALL
+    SELECT DISTINCT 'p_shed', 'bus', bus, NULL FROM ${result.prefix}.attributes.p_shed`);
 }

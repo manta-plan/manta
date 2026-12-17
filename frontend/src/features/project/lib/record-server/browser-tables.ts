@@ -99,6 +99,16 @@ function loadTable(
   return table;
 }
 
+/** The table of the rows of `sql` that the browser has or is loading, unless that load was aborted. */
+function heldTable(handle: RecordHandle, sql: string): BrowserTable | undefined {
+  const held = results.get(resultKey(handle))?.tables.get(sql);
+  return held?.signal?.aborted ? undefined : held;
+}
+
+/** Whether `browserTable` would answer without starting a load. */
+export const hasBrowserTable = (handle: RecordHandle, sql: string): boolean =>
+  heldTable(handle, sql) !== undefined;
+
 /**
  * The name of the browser's table of the rows of `sql` for the handle's revision, once it is filled
  * and `prepare`, the same for every reader of `sql`, has made of it what they read. The session
@@ -112,8 +122,7 @@ export async function browserTable(
   prepare: Prepare = async (name) => [name],
 ): Promise<string> {
   const result = latestResult(handle);
-  const held = result.tables.get(sql);
-  const table = held && !held.signal?.aborted ? held : loadTable(handle, result, sql, prepare);
+  const table = heldTable(handle, sql) ?? loadTable(handle, result, sql, prepare);
   await table.ready;
   return table.name;
 }

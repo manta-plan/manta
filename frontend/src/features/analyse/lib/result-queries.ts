@@ -516,6 +516,32 @@ export const BROWSER_TABLES = {
 };
 
 /**
+ * The labels of every port with power and of every bus with load shed, without a value or a period:
+ * rows that both the `total` of an energy and the `terms` of HOURLY.power can read for their
+ * labels alone. The session lists which subjects have an attribute when it opens the revision, so
+ * `p` is not read.
+ */
+export const POWER_LABELS = `
+SELECT e.bus, e.virtual, e.country, e.bus_carrier, e.ctype AS component, ${shownCarrier("e")} AS carrier,
+    branches.far_buses, NULL::DOUBLE AS value, NULL::VARCHAR AS name, NULL::VARCHAR AS period
+FROM manta.connection_site e
+JOIN properties.connection c ON c.connection = e.connection
+SEMI JOIN (FROM manta.attribute_summary WHERE attribute = 'p' AND dim = 'entity') p ON p.label = e.entity AND p.bus = c.bus
+LEFT JOIN (
+    SELECT entity, list(location1) AS far_buses
+    FROM manta.branches
+    WHERE scope = 'between'
+    GROUP BY entity
+) branches ON branches.entity = e.entity AND e.port = 0
+WHERE e.ctype IN (${BALANCED_TYPES})
+UNION ALL
+SELECT bl.location, bl.virtual, b.country, bl.carrier, 'Bus', '${LOAD_SHEDDING}', NULL, NULL, NULL, NULL
+FROM manta.attribute_summary s
+JOIN properties.bus b ON b.bus = s.label
+JOIN manta.bus_location bl ON bl.bus = s.label
+WHERE s.attribute = 'p_shed' AND s.dim = 'bus'`;
+
+/**
  * The renewable share and the storage reliance per period, from the energy `delivered` to each bus:
  * rows of period, bus, bus_carrier, component, carrier and value. Which carriers are storage is
  * read from all of them; the place filter keeps the rows the shares are of.

@@ -17,13 +17,19 @@ import { CARRIER_GROUPS, type InspectFilters } from "./inspect-filters";
 import { browserColumns, browserQuery, sqlString } from "../../project/lib/record-server/client";
 import { coalescer, type Coalescer } from "../../project/lib/record-server/coalesce";
 import type { RecordHandle } from "../../project/lib/record-server/handle";
-import { browserTable, readingTables } from "../../project/lib/record-server/browser-tables";
+import {
+  browserTable,
+  hasBrowserTable,
+  readingTables,
+} from "../../project/lib/record-server/browser-tables";
 import { hasPeriodsSql } from "../../level/level-sql";
 import {
   BROWSER_TABLES,
   BUILT_IN_QUERIES,
+  builtInQuery,
   compileQuerySql,
   followsPlacesInside,
+  POWER_LABELS,
   resolveSnapshotParts,
   TIME_STEPS,
   withPlaceFilter,
@@ -169,17 +175,74 @@ async function loadPeriods(handle: RecordHandle): Promise<string[]> {
   return rows.map((row) => row.period);
 }
 
+/** The CTE `series` that the terms of a query read (see HourlyTerms), from the browser's tables `series`. */
+const seriesCte = (series: string[]) => `series AS (
+    ${series.map((name) => `FROM ${name}`).join(" UNION ALL ")}
+)`;
+
+/**
+ * The SQL of rows with the labels that `column` has in a query that only adds power up, which the
+ * session has without reading the power; undefined for other queries and for a column of time.
+ */
+function powerLabelsSql({ kind, total, hourly }: ResultQuery, column: string): string | undefined {
+  if (isTime(column)) return undefined;
+  if (kind === "energy" && total?.table === "energy")
+    return `WITH energy AS (${POWER_LABELS}) ${total.sql}`;
+  return kind === "power" && hourly?.tables.length === 1 && hourly.labels.includes(column)
+    ? `WITH series AS (${POWER_LABELS}) ${hourly.terms}`
+    : undefined;
+}
+
+/**
+ * The SQL of rows with the labels that `column` has in a query, from tables that the browser has or
+ * is loading; undefined without them. Its caller reads it inside `readingTables`. A list starts no
+ * load, as filling a table takes the session longer than its own answer.
+ */
+async function browserLabelsSql(
+  handle: RecordHandle,
+  { total, hourly }: ResultQuery,
+  column: string,
+  roles: CarrierRoles,
+): Promise<string | undefined> {
+  const held = async (sqls: string[]) => {
+    const compiled = await Promise.all(sqls.map((sql) => compileResultSql(handle, sql, roles)));
+    return compiled.every((sql) => hasBrowserTable(handle, sql)) ? compiled : [];
+  };
+  if (hourly?.labels.includes(column)) {
+    const sqls = await held(hourly.tables);
+    const tables = await Promise.all(sqls.map((sql) => readHourlyTable(handle, sql)));
+    const series = tables.map((table) => table.series);
+    return series.length > 0 ? `WITH ${seriesCte(series)} ${hourly.terms}` : undefined;
+  }
+  if (total?.table !== "energy" || column === "snapshot") return undefined;
+  const [sql] = await held([BROWSER_TABLES.energy]);
+  return sql
+    ? `WITH energy AS (FROM ${await browserTable(handle, sql)}) FROM (${withPlaceFilter(total.sql, [])})`
+    : undefined;
+}
+
 /** A column's labels in one query, for the builder's value pickers (at most 500). */
 export async function loadColumnValues(
   handle: RecordHandle,
   queryName: string,
-  column: string,
+  name: string,
 ): Promise<string[]> {
-  const name = `"${column.replaceAll('"', '""')}"`;
-  const rows = await runResultSql<{ v: string }>(
-    handle,
-    `SELECT DISTINCT CAST(${name} AS VARCHAR) AS v FROM ${queryName} WHERE ${name} IS NOT NULL ORDER BY 1 LIMIT 500`,
-  );
+  const source = builtInQuery(queryName);
+  if (!source)
+    throw new Error(`There's no query named "${queryName}". Pick another in the editor.`);
+  const listSql = (from: string) =>
+    `SELECT DISTINCT CAST(${column(name)} AS VARCHAR) AS v FROM ${from} WHERE ${column(name)} IS NOT NULL ORDER BY 1 LIMIT 500`;
+  const roles = carrierRoles(handle.project);
+  const inSession = (from: string) => runResultSql<{ v: string }>(handle, listSql(from), roles);
+  const powerSql = powerLabelsSql(source, name);
+  const rows = powerSql
+    ? await inSession(`(${powerSql})`)
+    : await readingTables(handle, async () => {
+        const sql = await browserLabelsSql(handle, source, name, roles);
+        return sql
+          ? browserQuery<{ v: string }>(resolveCarrierRoles(listSql(`(${sql})`), roles))
+          : inSession(source.name);
+      });
   return rows.map((row) => row.v);
 }
 
@@ -631,9 +694,7 @@ function termsSql(
     name !== undefined && labels.includes(name) ? labelSql(name, false) : "NULL::VARCHAR";
   const [x, s] = request.query.groupBy;
   const weight = source.kind === "power" || source.kind === "energy" ? "NULL" : "weight";
-  return `WITH series AS (
-    ${series.map((name) => `FROM ${name}`).join(" UNION ALL ")}
-)
+  return `WITH ${seriesCte(series)}
 SELECT ${label(x)} AS x, ${label(s)} AS s, name, factor, ${weight} AS weight, has_gaps, is_empty
 FROM (${terms}) terms JOIN (SELECT name, has_gaps, is_empty FROM series) USING (name)${where.length > 0 ? ` WHERE ${where.join(" AND ")}` : ""}`;
 }
