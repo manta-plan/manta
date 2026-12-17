@@ -12,6 +12,7 @@ import { shortRunId } from "../utils";
  */
 export function RunId({ uuid }: { uuid: string }) {
   const { copied, copy } = useCopyToClipboard();
+  const label = copied ? "Copied the full run ID" : "Copy the full run ID";
   return (
     <span className="inline-flex items-center gap-1.5">
       <span className="font-mono" title={uuid}>
@@ -19,8 +20,8 @@ export function RunId({ uuid }: { uuid: string }) {
       </span>
       <button
         type="button"
-        title={copied ? "Copied" : "Copy the full run UUID"}
-        aria-label={`Copy the run UUID ${uuid}`}
+        title={label}
+        aria-label={label}
         onClick={() => copy(uuid)}
         className="text-surface-400 hover:text-surface-100 focus-visible:ring-accent-500 shrink-0 cursor-pointer rounded p-0.5 outline-none focus-visible:ring-1"
       >

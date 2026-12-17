@@ -12,7 +12,8 @@ describe("RunId", () => {
   it("shows the start of the uuid and offers the whole of it to copy", () => {
     const markup = renderToStaticMarkup(<RunId uuid={UUID} />);
     expect(markup).toContain(">1a2b3c4d</span>");
-    expect(markup).toContain(`aria-label="Copy the run UUID ${UUID}"`);
+    expect(markup).toContain(`title="${UUID}"`);
+    expect(markup).toContain('aria-label="Copy the full run ID"');
     expect(markup, "the whole uuid is not shown as text").not.toContain(`>${UUID}<`);
   });
 });
