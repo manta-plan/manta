@@ -262,22 +262,25 @@ function Breadcrumb() {
     <nav
       data-tour="breadcrumb"
       aria-label="Breadcrumb"
-      className="text-surface-400 flex h-4 min-w-0 items-center gap-1 text-[11px]"
+      className="text-surface-100 flex min-h-5 min-w-0 items-center gap-1 text-[13px] font-medium"
     >
       <span className="flex min-w-0 items-center gap-1">
-        <span className="text-surface-500 truncate px-0.5">{recordLabel}</span>
-        <LuChevronRight size={11} className="text-surface-600 shrink-0" />
+        <span className="text-surface-200 truncate px-0.5 font-normal" title={recordLabel}>
+          {recordLabel}
+        </span>
+        <LuChevronRight size={14} className="text-surface-300 shrink-0" />
       </span>
       {crumbs.map((crumb) => (
-        <span key={levelPageId(crumb.level) ?? "root"} className="flex items-center gap-1">
+        <span key={levelPageId(crumb.level) ?? "root"} className="flex min-w-0 items-center gap-1">
           <button
             type="button"
             onClick={() => openLevel(crumb.level)}
-            className="hover:text-surface-100 focus-visible:ring-accent-500 truncate rounded px-0.5 outline-none hover:underline focus-visible:ring-1"
+            title={crumb.label}
+            className="hover:text-surface-50 focus-visible:ring-accent-500 truncate rounded px-0.5 underline-offset-2 outline-none hover:underline focus-visible:ring-1"
           >
             {crumb.label}
           </button>
-          <LuChevronRight size={11} className="text-surface-600 shrink-0" />
+          <LuChevronRight size={14} className="text-surface-300 shrink-0" />
         </span>
       ))}
     </nav>
