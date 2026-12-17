@@ -5,8 +5,6 @@
 import { useMemo } from "react";
 import type { QueryResult } from "../lib/custom-query";
 import { useBuses } from "../../level/map-graph/map-graph-data";
-import { VIRIDIS } from "../../../utils/palette";
-import { HIGHER_COLOR, LOWER_COLOR } from "./run-difference";
 import {
   arrowFeatures,
   connectionsOf,
@@ -17,11 +15,6 @@ import {
 } from "./map-lines";
 
 export const LINE_LAYER_ID = "custom-lines";
-const DIVERGING_RAMP = [LOWER_COLOR, "#d9dde2", HIGHER_COLOR];
-
-export function lineRamp(scale: MapScale) {
-  return scale.diverging ? DIVERGING_RAMP : [...VIRIDIS];
-}
 
 /** What a result's connections draw as: lines, and the end locations they join. */
 export function useMapLines(result: QueryResult | null, scale: MapScale) {

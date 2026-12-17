@@ -159,6 +159,17 @@ describe("revealStep by country", () => {
     return null;
   };
 
+  it("marks only the country matching the full selection on Locations", () => {
+    const [, locations] = byCountry();
+    const [croatia, slovenia] = locations.children!;
+    const selected = { locations: ["BE0 0"], lines: [] };
+    expect(isMarkedRow(croatia, LOCATIONS_ID, selected)).toBe(true);
+    expect(isMarkedRow(slovenia, LOCATIONS_ID, selected)).toBe(false);
+    expect(isMarkedRow(croatia, LOCATIONS_ID, NO_SELECTION)).toBe(false);
+    expect(isMarkedRow(croatia, LOCATIONS_ID, { ...selected, lines: ["AC 1"] })).toBe(false);
+    expect(isMarkedRow(croatia, null, selected)).toBe(false);
+  });
+
   it("reveals a location through Locations and its country", () => {
     const location = locationNodeId("BE0 0");
     expect(revealStep({ kind: "location", location: "BE0 0" }, byCountry(), {}, null)).toEqual({

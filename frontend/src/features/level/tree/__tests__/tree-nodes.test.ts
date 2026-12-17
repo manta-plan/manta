@@ -153,11 +153,14 @@ describe("buildTree by country", () => {
     ]);
   });
 
-  it("makes countries plain folders with nothing to open or load", () => {
-    const croatia = locs.children![0];
-    expect(croatia.kind).toBe("country");
-    expect(croatia.level, "a country opens no level").toBeUndefined();
-    expect(croatia.lazy, "a country's locations are already in memory").toBeUndefined();
+  it("opens Locations with just the selected country's locations and no previous lines", () => {
+    const [croatia, slovenia, unknown] = locs.children!;
+    expect(croatia.level).toEqual({ kind: "all-locations" });
+    expect(croatia.selection).toEqual({ locations: ["BE1 0", "BE2 0"], lines: [] });
+    expect(slovenia.selection).toEqual({ locations: ["BE0 0"], lines: [] });
+    expect(unknown.selection).toEqual({ locations: ["XX 0"], lines: [] });
+    expect(croatia.lazy).toBeUndefined();
+    expect(locs.selection).toBeUndefined();
   });
 
   it("leaves the tree unchanged with one country, with or without locations lacking one", () => {

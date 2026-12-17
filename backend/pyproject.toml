@@ -5,7 +5,7 @@
 [project]
 name = "manta"
 version = "0.1.0"
-description = "An open-source power systems analyser"
+description = "An open-source platform, designed to make open-source energy modelling tools accessible to all."
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = "==3.14.*"

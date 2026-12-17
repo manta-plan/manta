@@ -2,8 +2,9 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { useShownData, type ShownData } from "../../project/lib/record-data";
-import { scopeKey, type QueryContext, type LevelQueryScope } from "../level-sql";
+import type { ShownData } from "../../project/lib/record-data";
+import type { LevelQueryScope, QueryContext } from "../level-sql";
+import { useLevelData } from "../use-level-data";
 import {
   inputParts,
   inputsSql,
@@ -214,10 +215,11 @@ export function useTileInputs(
   results: boolean,
 ): ShownData<TileInputs> {
   const parts = scope ? inputParts(scope.level, results) : null;
-  return useShownData(
+  return useLevelData(
     "level-tiles-inputs",
-    scope && parts ? [scopeKey(scope), JSON.stringify(parts)] : null,
-    (handle) => loadInputs({ handle, scope: scope! }, parts!),
+    scope,
+    parts ? [JSON.stringify(parts)] : null,
+    (context) => loadInputs(context, parts!),
   );
 }
 
@@ -227,10 +229,11 @@ export function useTileResults(
   results: boolean,
 ): ShownData<TileResults> | null {
   const parts = scope && results ? resultParts(scope.level) : null;
-  const data = useShownData(
+  const data = useLevelData(
     "level-tiles-results",
-    scope && parts ? [scopeKey(scope), JSON.stringify(parts)] : null,
-    (handle) => loadResults({ handle, scope: scope! }, parts!),
+    scope,
+    parts ? [JSON.stringify(parts)] : null,
+    (context) => loadResults(context, parts!),
   );
   return parts ? data : null;
 }
