@@ -107,7 +107,7 @@ async function loadSeries(
  * What the parent holds for the draft: the matched entities of each filter or list change, and
  * for each `multiply` or `add` the stored constant or series of those entities. A `set` reads no
  * value, unless it rewrites only some periods of a series (see `seriesPeriods`). `periods` are
- * the record's investment periods, `shown` the one shown.
+ * the record's investment periods, kept on the base, and `shown` the one shown.
  */
 export async function loadDraftBase(
   handle: RecordHandle,
@@ -117,8 +117,10 @@ export async function loadDraftBase(
 ): Promise<DraftBase> {
   const changes = attributeChanges(draftChanges);
   const matches = await loadMatches(handle, changes, periods, shown);
-  const base: DraftBase = { matches, stored: {} };
-  const reading = changes.filter((change) => change.op !== "set" || seriesPeriods(change) !== null);
+  const base: DraftBase = { matches, stored: {}, periods };
+  const reading = changes.filter(
+    (change) => change.op !== "set" || seriesPeriods(change.target, periods) !== null,
+  );
   if (reading.length === 0) return base;
 
   const entitiesOf = new Map<string, Set<string>>();
