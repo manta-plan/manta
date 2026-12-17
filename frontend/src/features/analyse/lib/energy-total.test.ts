@@ -34,7 +34,7 @@ vi.mock("../../project/lib/record-server/client", async (importOriginal) => ({
 vi.mock("../../project/lib/record-server/api", () => ({
   onSessionOpened: () => () => {},
   putRegistration: async () => ({
-    manifest: { schema: { attributes: { p: {}, p_shed: {} } } },
+    manifest: { schema: { attributes: { p: {}, p_shed: {}, marginal_cost_shed: {} } } },
   }),
 }));
 
@@ -42,7 +42,9 @@ vi.mock("../../project/lib/record-server/api", () => ({
  * A record of three periods, of which the result dispatched two. Location L1 has buses in two
  * countries, the gas bus is at a virtual location, and the link `plant` has outputs at two
  * locations. Only a store is at the H2 bus, beside links, so H2 is storage. Every port has power
- * of both signs.
+ * of both signs. A snapshot counts by other weights in hours and in the objective. The marginal
+ * cost and the efficiency of `wind` vary over time, the first with a constant where it has no
+ * value; from 2040 on, `dam` has an infinite capacity.
  */
 const RECORD = `
 CREATE TABLE dimensions.snapshot AS
@@ -51,7 +53,7 @@ CREATE TABLE dimensions.snapshot AS
     (2040, TIMESTAMP '2040-07-02'), (2050, TIMESTAMP '2050-01-02')) v(period, timestep);
 CREATE TABLE "pypsa-eur".snapshot AS
   SELECT row_number() OVER () AS id, snapshot, snapshot.period::VARCHAR AS period,
-    month(snapshot.timestep) * 1e6 AS duration, 1.0 AS objective_weight
+    month(snapshot.timestep) * 1e6 AS duration, 1e6 + 3e5 * day(snapshot.timestep) * row_number() OVER () AS objective_weight
   FROM dimensions.snapshot;
 CREATE TABLE properties.bus AS
   FROM (VALUES ('b1', 'DE'), ('b1 H2', 'FR'), ('b2', 'FR'), ('gas', NULL)) v(bus, country);
@@ -87,7 +89,44 @@ CREATE TABLE attributes.p AS
   FROM "pypsa-eur".snapshot t, "pypsa-eur".connection_site
   WHERE t.period < '2050';
 CREATE TABLE attributes.p_shed AS
-  SELECT snapshot, 'b2' AS bus, 3.0 AS value FROM dimensions.snapshot;`;
+  SELECT snapshot, 'b2' AS bus, 3.0 AS value FROM dimensions.snapshot;
+CREATE TABLE "pypsa-eur".entity_site AS
+  SELECT row_number() OVER (ORDER BY entity) AS id,
+    dense_rank() OVER (ORDER BY bus, bus_carrier, carrier) AS site,
+    connection, entity, ctype, sign, carrier, bus, bus_carrier
+  FROM "pypsa-eur".connection_site WHERE port = 0 AND NOT virtual;
+CREATE TABLE attributes.p_dispatch AS
+  SELECT connection.entity AS entity, snapshot, greatest(value, 0) AS value
+  FROM attributes.p WHERE connection.entity IN ('battery', 'dam');
+CREATE TABLE attributes.marginal_cost AS
+  SELECT 'wind' AS entity, snapshot, 10.0 * id AS value FROM "pypsa-eur".snapshot WHERE id <> 2
+  UNION ALL SELECT 'battery', snapshot, 5.0 * id FROM "pypsa-eur".snapshot
+  UNION ALL SELECT entity, NULL, value
+  FROM (VALUES ('wind', 7.0), ('voll', 900.0), ('plant', 3.0), ('tank', 2.0)) v(entity, value);
+CREATE TABLE attributes.marginal_cost_shed AS
+  FROM (VALUES (2030, 'b2', 800.0), (2040, 'b2', 950.0)) v(period, bus, value);
+CREATE TABLE attributes.marginal_price AS
+  SELECT bus, snapshot, 20.0 * id + ascii(bus[2]) AS value
+  FROM "pypsa-eur".snapshot, properties.bus;
+CREATE TABLE attributes.efficiency AS
+  SELECT {'entity': 'wind', 'port': 0} AS connection, snapshot, 0.1 * id AS value
+  FROM "pypsa-eur".snapshot
+  UNION ALL SELECT {'entity': 'voll', 'port': 0}, NULL, 0.5;
+CREATE TABLE attributes.co2_emissions AS
+  FROM (VALUES ('onwind', 0.2), ('VOLL', 0.3), ('hydro', 0.4)) v(carrier, value);
+CREATE TABLE attributes.period_weighting_years AS
+  FROM (VALUES (2030, 10.0), (2040, 5.0), (2050, 10.0)) v(period, value);
+CREATE TABLE attributes.capital_cost AS
+  SELECT entity, 1e5 * length(entity) AS value FROM properties.entity WHERE ctype <> 'Load';
+CREATE TABLE attributes.p_nom_opt AS
+  SELECT entity, CASE entity WHEN 'dam' THEN 'inf'::DOUBLE ELSE 40.0 END AS value
+  FROM properties.entity WHERE ctype NOT IN ('Load', 'Store');
+CREATE TABLE attributes.s_nom_opt AS FROM attributes.p_nom_opt WHERE false;
+CREATE TABLE attributes.e_nom_opt AS SELECT 'tank' AS entity, 60.0 AS value;
+CREATE TABLE attributes.build_year AS
+  FROM (VALUES ('dam', 2040), ('tank', 2030)) v(entity, value);
+CREATE TABLE attributes.lifetime AS SELECT 'tank' AS entity, 15.0 AS value;
+CREATE TABLE attributes.active AS SELECT 'wind' AS entity, true AS value;`;
 
 const result = new RecordHandle("project", "store", "base", new Map()).withRevision("solved");
 const roles = { variable: ["onwind"], shedding: "VOLL" };
@@ -160,6 +199,30 @@ const ask = (query: CustomQuery, filters: Partial<InspectFilters> = {}) =>
     roles,
   });
 
+/** Expects the element of `query` to show what its session SQL returns. */
+async function expectSessionRows(query: CustomQuery, filters: Partial<InspectFilters>) {
+  const request = { query, filters: { ...EMPTY_FILTERS, ...filters }, roles };
+  const expected = duckdb.run(await reproducingSql(result, request)) as {
+    x?: string;
+    s?: string;
+    value: number | null;
+  }[];
+
+  const { xLabels, series } = await ask(query, filters);
+
+  const shown = series.flatMap(({ name, values }) =>
+    values.flatMap((value, index) =>
+      value === null
+        ? []
+        : [[xLabels[index], query.groupBy.length > 1 ? name : "", value.toPrecision(3)]],
+    ),
+  );
+  const computed = expected.flatMap(({ x, s, value }) =>
+    value === null ? [] : [[x ?? "", s ?? "", value.toPrecision(3)]],
+  );
+  expect(shown.sort()).toEqual(computed.sort());
+}
+
 const IN_LATEST = { column: "period", values: [LATEST_PERIOD] };
 
 describe("an energy total read from the browser's table", () => {
@@ -210,26 +273,7 @@ describe("an energy total read from the browser's table", () => {
       { period: "2030" },
     ],
   ])("has the session's rows for %s", async (_name, query, filters) => {
-    const request = { query, filters: { ...EMPTY_FILTERS, ...filters }, roles };
-    const expected = duckdb.run(await reproducingSql(result, request)) as {
-      x?: string;
-      s?: string;
-      value: number | null;
-    }[];
-
-    const { xLabels, series } = await ask(query, filters);
-
-    const shown = series.flatMap(({ name, values }) =>
-      values.flatMap((value, index) =>
-        value === null
-          ? []
-          : [[xLabels[index], query.groupBy.length > 1 ? name : "", value.toPrecision(3)]],
-      ),
-    );
-    const computed = expected.flatMap(({ x, s, value }) =>
-      value === null ? [] : [[x ?? "", s ?? "", value.toPrecision(3)]],
-    );
-    expect(shown.sort()).toEqual(computed.sort());
+    await expectSessionRows(query, filters);
   });
 
   it("asks the session only to fill the table, whatever the filters on it", async () => {
@@ -250,11 +294,58 @@ describe("an energy total read from the browser's table", () => {
     ["a time range", {}, { timeRange: [1, 31] }],
     ["a week", {}, { week: 1 }],
     ["a month", {}, { month: 7 }],
+    ["emissions in a month", { table: "emissions", where: follow("month") }, { month: 7 }],
   ])("is not used for %s", async (_name, change, filters) => {
     await ask({ ...total(["carrier"]), ...change }, filters);
 
     expect(duckdb.filled, "no table is filled for it").toEqual([]);
     expect(duckdb.asked, "the session answers it").toHaveLength(1);
+  });
+});
+
+describe("a yearly total of costs, sales or emissions read from the browser's table", () => {
+  const YEARLY: CustomQuery[] = [
+    totalOf("component_costs", ["component", "cost_type"], follow("period", "buses")),
+    totalOf("carrier_costs", ["carrier", "cost_type"]),
+    { ...totalOf("cost_per_mwh", ["period"], follow("period")), aggregate: "avg" },
+    totalOf("lcoe", ["carrier", "cost_type"], follow("period", "carriers")),
+    totalOf("revenue", ["bus", "carrier"]),
+    { ...totalOf("capture_price", ["carrier"]), aggregate: "avg" },
+    totalOf("emissions", ["period", "carrier"]),
+    totalOf("cumulative_emissions", ["bus", "carrier"], follow("buses", "carriers")),
+  ];
+  const FILTERS: Partial<InspectFilters>[] = [
+    {},
+    { buses: ["L1"] },
+    { countries: ["DE"] },
+    { carriers: ["onwind"] },
+    { period: "2030" },
+  ];
+
+  it.each(
+    YEARLY.flatMap((query) => FILTERS.map((filters) => [query.table, filters, query] as const)),
+  )("has the session's rows of %s under %o", async (_table, filters, query) => {
+    await expectSessionRows(query, filters);
+
+    expect((await ask(query, filters)).series, "there is something to compare").not.toEqual([]);
+  });
+
+  it("keeps an infinite cost, where its filters do not leave it out", async () => {
+    const cost = totalOf("component_costs", [], follow("period", "buses"));
+
+    expect((await ask(cost)).series[0].values).toEqual([Infinity]);
+    expect((await ask(cost, { buses: ["L1"] })).series[0].values[0]).toBeLessThan(Infinity);
+  });
+
+  it("is filled once for costs and emissions, and once for sales", async () => {
+    const roles = { variable: [], shedding: "another carrier of this test only" };
+    await Promise.all(
+      YEARLY.map((query) =>
+        recordResultSource.runQuery(result, { query, filters: EMPTY_FILTERS, roles }),
+      ),
+    );
+
+    expect(duckdb.filled).toHaveLength(2);
   });
 });
 
@@ -300,16 +391,27 @@ describe("the table of a result", () => {
     expect(await label("load"), "VOLL is a carrier like others now").toContain("VOLL");
   });
 
-  it.each(["energy_balance", "supply", "withdrawal", "branch_flow", "electricity_shares"])(
-    "answers the built-in totals of %s",
-    async (table) => {
-      const charts = Object.values(BUILT_IN_ELEMENT_SPECS)
-        .flatMap(({ query, overlay }) => (overlay ? [query, overlay] : [query]))
-        .filter((query) => query.table === table && !query.groupBy.includes("snapshot"));
-      await Promise.all(charts.map((query) => ask(query)));
+  it.each([
+    "energy_balance",
+    "supply",
+    "withdrawal",
+    "branch_flow",
+    "electricity_shares",
+    "component_costs",
+    "carrier_costs",
+    "cost_per_mwh",
+    "lcoe",
+    "revenue",
+    "capture_price",
+    "emissions",
+    "cumulative_emissions",
+  ])("answers the built-in totals of %s", async (table) => {
+    const charts = Object.values(BUILT_IN_ELEMENT_SPECS)
+      .flatMap(({ query, overlay }) => (overlay ? [query, overlay] : [query]))
+      .filter((query) => query.table === table && !query.groupBy.includes("snapshot"));
+    await Promise.all(charts.map((query) => ask(query)));
 
-      expect(charts.length, "there are some").toBeGreaterThan(0);
-      expect(duckdb.asked, "none of them asks the session").toEqual([]);
-    },
-  );
+    expect(charts.length, "there are some").toBeGreaterThan(0);
+    expect(duckdb.asked, "none of them asks the session").toEqual([]);
+  });
 });

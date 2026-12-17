@@ -61,6 +61,12 @@ export const VALUE_KINDS: { id: ValueKind; label: string; detail: string }[] = [
 /** The column averages weight by: the hours per snapshot, or another weight such as an energy. */
 export type Weighting = "duration" | "weight";
 
+/** SQL that answers a query from one of BROWSER_TABLES, which it reads by that table's name. */
+export interface BrowserTotal {
+  table: keyof typeof BROWSER_TABLES;
+  sql: string;
+}
+
 export interface ResultQuery {
   /** The SQL name elements read it by: FROM supply. */
   name: string;
@@ -76,8 +82,8 @@ export interface ResultQuery {
   columns: string[];
   /** The output column that averages weight by, if any. */
   weighting: Weighting | null;
-  /** The rows of `sql` added up over the whole year, from `energy`: the rows of ENERGY_PER_CONNECTION. */
-  energySql?: string;
+  /** The rows of `sql` added up over the whole year, from a table that the browser holds. */
+  total?: BrowserTotal;
 }
 
 export interface BuiltInQuery extends ResultQuery {
@@ -236,37 +242,14 @@ const POWER_CAPACITY = `SELECT n.entity, abs(${oneportSign("e")}) * n.value AS c
     FROM attributes.p_nom_opt n
     JOIN properties.entity e ON e.entity = n.entity`;
 
-/**
- * Annualised costs (€/a) per period, entity type, carrier and location. `dispatch` is the energy,
- * by the objective's snapshot weights, PyPSA charges marginal_cost on: a storage unit's p_dispatch, the raw p of the rest. It meets the
- * marginal cost series on integer ids, as a join of tens of millions of rows on the labels
- * themselves outgrows the session's memory.
- */
-const COSTS = `WITH t AS (
-    ${SNAPSHOTS}
-  ), dispatch AS (
-    SELECT entity_site.id AS entity_id, t.id AS snapshot_id, t.period, p.value * t.objective_weight AS mwh
-    FROM attributes.p p
-    JOIN manta.entity_site ON entity_site.connection = p.connection
-    JOIN t ON t.snapshot = p.snapshot
-    WHERE p.connection.port = 0 AND entity_site.ctype IN ('Generator', 'Store', 'Link')
-    UNION ALL
-    SELECT entity_site.id, t.id, t.period, pd.value * t.objective_weight
-    FROM attributes.p_dispatch pd
-    JOIN manta.entity_site ON entity_site.entity = pd.entity
-    JOIN t ON t.snapshot = pd.snapshot
-  ), cost_series AS (
-    SELECT entity_site.id AS entity_id, t.id AS snapshot_id, mc.value
+/** The marginal costs that vary over time (€/MWh), on the ids of manta.entity_site and the CTE t. */
+const COST_SERIES = `SELECT entity_site.id AS entity_id, t.id AS snapshot_id, mc.value
     FROM attributes.marginal_cost mc
     JOIN manta.entity_site ON entity_site.entity = mc.entity
-    JOIN t ON t.snapshot = mc.snapshot
-  ), charged AS (
-    SELECT d.entity_id, d.period, sum(ms.value * d.mwh) AS by_series, sum(d.mwh) FILTER (WHERE ms.value IS NULL) AS other_mwh
-    FROM dispatch d
-    LEFT JOIN cost_series ms ON ms.entity_id = d.entity_id AND ms.snapshot_id = d.snapshot_id
-    GROUP BY ALL
-  )
-  -- Capex: capital_cost × optimised capacity, for what's active in the period; the shedding generators have no capacity to build (their p_nom can be infinite).
+    JOIN t ON t.snapshot = mc.snapshot`;
+
+/** Annualised costs (€/a) per period, entity type, carrier and location, from the CTEs t and `charged`: the year's dispatch of each entity times the marginal cost series, and what the series does not cover. */
+const COST_ROWS = `-- Capex: capital_cost × optimised capacity, for what's active in the period; the shedding generators have no capacity to build (their p_nom can be infinite).
   SELECT a.period, l.bus, e.ctype AS component, e.carrier, 'Capex' AS cost_type, cc.value * n.value AS value
   FROM attributes.capital_cost cc
   JOIN (${NOMINAL}) n ON n.entity = cc.entity
@@ -290,6 +273,35 @@ const COSTS = `WITH t AS (
   JOIN t ON t.snapshot = s.snapshot
   WHERE NOT bl.virtual
   GROUP BY ALL`;
+
+/**
+ * Annualised costs (€/a) per period, entity type, carrier and location. `dispatch` is the energy,
+ * by the objective's snapshot weights, PyPSA charges marginal_cost on: a storage unit's p_dispatch, the raw p of the rest. It meets the
+ * marginal cost series on integer ids, as a join of tens of millions of rows on the labels
+ * themselves outgrows the session's memory.
+ */
+const COSTS = `WITH t AS (
+    ${SNAPSHOTS}
+  ), dispatch AS (
+    SELECT entity_site.id AS entity_id, t.id AS snapshot_id, t.period, p.value * t.objective_weight AS mwh
+    FROM attributes.p p
+    JOIN manta.entity_site ON entity_site.connection = p.connection
+    JOIN t ON t.snapshot = p.snapshot
+    WHERE p.connection.port = 0 AND entity_site.ctype IN ('Generator', 'Store', 'Link')
+    UNION ALL
+    SELECT entity_site.id, t.id, t.period, pd.value * t.objective_weight
+    FROM attributes.p_dispatch pd
+    JOIN manta.entity_site ON entity_site.entity = pd.entity
+    JOIN t ON t.snapshot = pd.snapshot
+  ), cost_series AS (
+    ${COST_SERIES}
+  ), charged AS (
+    SELECT d.entity_id, d.period, sum(ms.value * d.mwh) AS by_series, sum(d.mwh) FILTER (WHERE ms.value IS NULL) AS other_mwh
+    FROM dispatch d
+    LEFT JOIN cost_series ms ON ms.entity_id = d.entity_id AND ms.snapshot_id = d.snapshot_id
+    GROUP BY ALL
+  )
+  ${COST_ROWS}`;
 
 /** The component types whose power counts in the balance of a bus. */
 const BALANCED_TYPES =
@@ -315,18 +327,30 @@ JOIN properties.bus b ON b.bus = s.bus
 JOIN manta.bus_location bl ON bl.bus = s.bus
 JOIN t ON t.snapshot = s.snapshot`;
 
+/** The CTE places: the countries of all buses at a location, for a browser table's country filter. */
+const PLACES = `places AS (
+    SELECT bl.location, list(DISTINCT b.country) AS countries
+    FROM manta.bus_location bl
+    JOIN properties.bus b ON b.bus = bl.bus
+    GROUP BY bl.location
+)`;
+
+/** The CTE record: the last period and the number of periods of the whole record, which can have more periods than a result has rows for. */
+const RECORD = `record AS (
+    SELECT max(period) AS latest_period, count(DISTINCT period) AS period_count FROM manta.snapshot
+)`;
+
 /**
  * The rows of `energy_balance` added up per port of an entity and period: the table the browser
  * answers energy totals from. The energies are added up before the labels are looked up, so `p` is
  * read once and the rest runs on a few thousand rows. `delivered` adds up only the snapshots at
  * which the port puts energy into its bus, so it is more than `value` where a port goes both ways.
  *
- * Beside the labels of a row it holds what its filters look up: the `countries` of all buses at its
- * location, and the `latest_period` and `period_count` of the whole record, which can have more
- * periods than the result has rows for. `far_buses` are the locations that a branch reaches from
- * its port 0, one per branch between two locations. The load shed of @p_shed has no entity.
+ * Beside the labels of a row it holds what its filters look up, from PLACES and RECORD.
+ * `far_buses` are the locations that a branch reaches from its port 0, one per branch between two
+ * locations. The load shed of @p_shed has no entity.
  */
-export const ENERGY_PER_CONNECTION = `
+const ENERGY_PER_CONNECTION = `
 WITH t AS (
     ${SNAPSHOTS}
 ), added AS (
@@ -352,24 +376,130 @@ WITH t AS (
     JOIN manta.bus_location bl ON bl.bus = s.bus
     JOIN t ON t.snapshot = s.snapshot
     GROUP BY ALL
-), places AS (
-    SELECT bl.location, list(DISTINCT b.country) AS countries
-    FROM manta.bus_location bl
-    JOIN properties.bus b ON b.bus = bl.bus
-    GROUP BY bl.location
-), branches AS (
+), ${PLACES}, branches AS (
     SELECT entity, list(location1) AS far_buses
     FROM manta.branches
     WHERE scope = 'between'
     GROUP BY entity
-), record AS (
-    SELECT max(period) AS latest_period, count(DISTINCT period) AS period_count FROM manta.snapshot
-)
+), ${RECORD}
 SELECT energy.*, places.countries, branches.far_buses, record.latest_period, record.period_count
 FROM energy
 CROSS JOIN record
 JOIN places ON places.location = energy.bus
 LEFT JOIN branches ON branches.entity = energy.entity AND energy.port = 0`;
+
+/** `sums` per period, location and carrier over the power `g.p` that generators and storage units put into the AC buses, at the bus's price `pr.value`, without the shedding generators. */
+const sales = (sums: string) => `
+WITH g AS (
+    ${flows(["Generator", "StorageUnit"])}
+), t AS (
+    ${SNAPSHOTS}
+), pr AS (
+    SELECT bus AS bus_id, snapshot, value FROM attributes.marginal_price
+)
+SELECT t.period, g.bus, g.carrier,${sums}
+FROM g
+JOIN t ON t.snapshot = g.snapshot
+JOIN pr ON pr.snapshot = g.snapshot AND pr.bus_id = g.bus_id
+WHERE g.p > 0 AND g.bus_carrier = 'AC' AND NOT ${isShedding("g")}
+GROUP BY t.period, g.bus, g.carrier`;
+
+/** `rows` of a browser table with what its filters look up, from PLACES and RECORD. */
+const withLookups = (rows: string) => `
+WITH added AS (
+    ${rows.trim()}
+), ${PLACES}, ${RECORD}
+SELECT added.*, places.countries, record.latest_period, record.period_count
+FROM added
+CROSS JOIN record
+JOIN places ON places.location = added.bus`;
+
+/**
+ * What a year's costs and emissions come to: one `value` per period, location, component, carrier
+ * and `quantity`, which is
+ * - Capex or Opex: the rows of COSTS (€).
+ * - Energy: what a generator or a load injects (MWh), without the shedding generators.
+ * - Emissions: the rows of `emissions` (Mt); Cumulative emissions, times the years of the period.
+ *
+ * A product of hourly values is added up per entity, in one pass over `p`.
+ */
+const YEARLY_COSTS = withLookups(`
+WITH t AS (
+    ${SNAPSHOTS}
+), dispatch AS (
+    SELECT s.id AS entity_id, t.id AS snapshot_id, t.period, p.value * t.objective_weight AS mwh, p.value * t.duration AS energy
+    FROM attributes.p p
+    JOIN manta.entity_site s ON s.connection = p.connection
+    JOIN t ON t.snapshot = p.snapshot
+    WHERE p.connection.port = 0 AND s.ctype IN ('Generator', 'Store', 'Link', 'Load')
+    UNION ALL
+    SELECT s.id, t.id, t.period, pd.value * t.objective_weight, NULL
+    FROM attributes.p_dispatch pd
+    JOIN manta.entity_site s ON s.entity = pd.entity
+    JOIN t ON t.snapshot = pd.snapshot
+), cost_series AS (
+    ${COST_SERIES}
+), emitters AS (
+    SELECT s.id, s.connection, co.value AS intensity
+    FROM manta.entity_site s
+    JOIN attributes.co2_emissions co ON co.carrier = s.carrier AND co.value <> 0
+    WHERE s.ctype = 'Generator'
+), efficiency_series AS (
+    SELECT emitters.id AS entity_id, t.id AS snapshot_id, ef.value
+    FROM attributes.efficiency ef
+    JOIN emitters ON emitters.connection = ef.connection
+    JOIN t ON t.snapshot = ef.snapshot
+), charged AS MATERIALIZED (
+    SELECT d.entity_id, d.period, sum(ms.value * d.mwh) AS by_series, sum(d.mwh) FILTER (WHERE ms.value IS NULL) AS other_mwh,
+        sum(d.energy) AS energy, sum(d.energy / es.value) AS fuel_by_series, sum(d.energy) FILTER (WHERE es.value IS NULL) AS other_energy
+    FROM dispatch d
+    LEFT JOIN cost_series ms ON ms.entity_id = d.entity_id AND ms.snapshot_id = d.snapshot_id
+    LEFT JOIN efficiency_series es ON es.entity_id = d.entity_id AND es.snapshot_id = d.snapshot_id
+    GROUP BY ALL
+), emitted AS (
+    SELECT c.period, s.bus, s.carrier,
+        sum(${injection("s", "(coalesce(c.fuel_by_series, 0) + coalesce(c.other_energy, 0) / coalesce(ek.value, 1))")} * emitters.intensity) / 1e6 AS value
+    FROM charged c
+    JOIN emitters ON emitters.id = c.entity_id
+    JOIN manta.entity_site s ON s.id = c.entity_id
+    LEFT JOIN attributes.efficiency ek ON ek.connection = s.connection AND ek.snapshot.timestep IS NULL
+    GROUP BY ALL
+)
+SELECT period, bus, component, carrier, cost_type AS quantity, sum(value) AS value
+FROM (
+    ${COST_ROWS}
+)
+WHERE component <> 'Load'
+GROUP BY ALL
+UNION ALL
+SELECT c.period, s.bus, s.ctype, s.carrier, 'Energy', sum(${injection("s", "c.energy")})
+FROM charged c
+JOIN manta.entity_site s ON s.id = c.entity_id
+WHERE s.ctype IN ('Generator', 'Load') AND NOT ${isShedding("s")}
+GROUP BY ALL
+UNION ALL
+SELECT period, bus, 'Generator', carrier, 'Emissions', value FROM emitted
+UNION ALL
+SELECT e.period, e.bus, 'Generator', e.carrier, 'Cumulative emissions', e.value * y.value
+FROM emitted e
+JOIN attributes.period_weighting_years y ON CAST(y.period AS VARCHAR) = e.period`);
+
+/**
+ * The sums of `sales` over a year: `revenue` (€) counts a snapshot by its weight in the objective,
+ * `payment` (€) and `sold` (MWh) by its hours. A table of its own, as a query that held the prices
+ * beside the marginal costs would outgrow the memory of the session and spill to its disk.
+ */
+const YEARLY_SALES = withLookups(
+  sales(`
+    sum(pr.value * g.p * t.objective_weight) AS revenue, sum(pr.value * g.p * t.duration) AS payment, sum(g.p * t.duration) AS sold`),
+);
+
+/** The tables the browser holds of a result, by the name that the SQL of a total reads. */
+export const BROWSER_TABLES = {
+  energy: ENERGY_PER_CONNECTION,
+  costs: YEARLY_COSTS,
+  sales: YEARLY_SALES,
+};
 
 /**
  * The renewable share and the storage reliance per period, from the energy `delivered` to each bus:
@@ -572,8 +702,10 @@ WITH g AS (
 )
 SELECT t.period, t.snapshot, g.bus, g.carrier, g.p * t.duration / 1e6 AS value, t.duration
 FROM g JOIN t ON t.snapshot = g.snapshot`,
-    energySql:
-      "SELECT period, bus, carrier, value FROM energy WHERE component IN ('Generator', 'Bus') AND NOT virtual",
+    total: {
+      table: "energy",
+      sql: "SELECT period, bus, carrier, value FROM energy WHERE component IN ('Generator', 'Bus') AND NOT virtual",
+    },
   }),
   builtIn({
     name: "withdrawal",
@@ -597,8 +729,10 @@ WITH g AS (
 )
 SELECT t.period, t.snapshot, g.bus, g.carrier, -g.p * t.duration / 1e6 AS value, t.duration
 FROM g JOIN t ON t.snapshot = g.snapshot`,
-    energySql:
-      "SELECT period, bus, carrier, -value AS value FROM energy WHERE component = 'Load' AND NOT virtual",
+    total: {
+      table: "energy",
+      sql: "SELECT period, bus, carrier, -value AS value FROM energy WHERE component = 'Load' AND NOT virtual",
+    },
   }),
   builtIn({
     name: "dispatch",
@@ -723,7 +857,10 @@ GROUP BY t.period, l.bus, l.bus_carrier`,
       LOCATION,
     ],
     sql: balance("t.duration / 1e6"),
-    energySql: "SELECT period, bus, country, bus_carrier, component, carrier, value FROM energy",
+    total: {
+      table: "energy",
+      sql: "SELECT period, bus, country, bus_carrier, component, carrier, value FROM energy",
+    },
   }),
   builtIn({
     name: "branch_flow",
@@ -750,8 +887,10 @@ FROM attributes.p p
 JOIN manta.branches b ON b.entity = p.connection.entity
 JOIN t ON t.snapshot = p.snapshot
 WHERE p.connection.port = 0 AND b.scope = 'between'`,
-    energySql:
-      "SELECT period, bus AS bus0, unnest(far_buses) AS bus1, component, carrier, -value AS value FROM energy",
+    total: {
+      table: "energy",
+      sql: "SELECT period, bus AS bus0, unnest(far_buses) AS bus1, component, carrier, -value AS value FROM energy",
+    },
   }),
   builtIn({
     name: "electricity_shares",
@@ -776,9 +915,12 @@ WHERE p.connection.port = 0 AND b.scope = 'between'`,
         ${balance("t.duration / 1e6")}
     )
     GROUP BY ALL`),
-    energySql: electricityShares(
-      "SELECT period, bus, bus_carrier, component, carrier, delivered AS value FROM energy",
-    ),
+    total: {
+      table: "energy",
+      sql: electricityShares(
+        "SELECT period, bus, bus_carrier, component, carrier, delivered AS value FROM energy",
+      ),
+    },
   }),
   builtIn({
     name: "capture_price",
@@ -797,21 +939,12 @@ WHERE p.connection.port = 0 AND b.scope = 'between'`,
       "No snapshot column, so the time filter does not narrow it.",
       LOCATION,
     ],
-    sql: `
-WITH g AS (
-    ${flows(["Generator", "StorageUnit"])}
-), t AS (
-    ${SNAPSHOTS}
-), pr AS (
-    SELECT bus AS bus_id, snapshot, value FROM attributes.marginal_price
-)
-SELECT t.period, g.bus, g.carrier,
-    sum(pr.value * g.p * t.duration) / nullif(sum(g.p * t.duration), 0) AS value, sum(g.p * t.duration) AS weight
-FROM g
-JOIN t ON t.snapshot = g.snapshot
-JOIN pr ON pr.snapshot = g.snapshot AND pr.bus_id = g.bus_id
-WHERE g.p > 0 AND g.bus_carrier = 'AC' AND NOT ${isShedding("g")}
-GROUP BY t.period, g.bus, g.carrier`,
+    sql: sales(`
+    sum(pr.value * g.p * t.duration) / nullif(sum(g.p * t.duration), 0) AS value, sum(g.p * t.duration) AS weight`),
+    total: {
+      table: "sales",
+      sql: "SELECT period, bus, carrier, payment / nullif(sold, 0) AS value, sold AS weight FROM sales",
+    },
   }),
   builtIn({
     name: "revenue",
@@ -830,20 +963,11 @@ GROUP BY t.period, g.bus, g.carrier`,
       PER_YEAR,
       LOCATION,
     ],
-    sql: `
-WITH g AS (
-    ${flows(["Generator", "StorageUnit"])}
-), t AS (
-    ${SNAPSHOTS}
-), pr AS (
-    SELECT bus AS bus_id, snapshot, value FROM attributes.marginal_price
-)
-SELECT t.period, g.bus, g.carrier, sum(pr.value * g.p * t.objective_weight) / 1e6 AS value
-FROM g
-JOIN t ON t.snapshot = g.snapshot
-JOIN pr ON pr.snapshot = g.snapshot AND pr.bus_id = g.bus_id
-WHERE g.p > 0 AND g.bus_carrier = 'AC' AND NOT ${isShedding("g")}
-GROUP BY t.period, g.bus, g.carrier`,
+    sql: sales(" sum(pr.value * g.p * t.objective_weight) / 1e6 AS value"),
+    total: {
+      table: "sales",
+      sql: "SELECT period, bus, carrier, revenue / 1e6 AS value FROM sales",
+    },
   }),
   builtIn({
     name: "lcoe",
@@ -881,6 +1005,23 @@ WITH g AS (
 )
 SELECT c.period, c.carrier, c.cost_type, c.eur / nullif(out.mwh, 0) AS value
 FROM c JOIN out ON out.period = c.period AND out.carrier = c.carrier`,
+    total: {
+      table: "costs",
+      sql: `
+WITH out AS (
+    SELECT period, carrier, sum(value) AS mwh
+    FROM costs
+    WHERE quantity = 'Energy' AND component = 'Generator'
+    GROUP BY ALL
+), c AS (
+    SELECT period, carrier, quantity AS cost_type, sum(value) AS eur
+    FROM costs
+    WHERE quantity IN ('Capex', 'Opex') AND component = 'Generator'
+    GROUP BY ALL
+)
+SELECT c.period, c.carrier, c.cost_type, c.eur / nullif(out.mwh, 0) AS value
+FROM c JOIN out ON out.period = c.period AND out.carrier = c.carrier`,
+    },
   }),
   builtIn({
     name: "merit_order",
@@ -1309,6 +1450,14 @@ FROM (
   ${COSTS}
 )
 GROUP BY ALL`,
+    total: {
+      table: "costs",
+      sql: `
+SELECT period, bus, component, quantity AS cost_type, sum(value) / 1e9 AS value
+FROM costs
+WHERE quantity IN ('Capex', 'Opex')
+GROUP BY ALL`,
+    },
   }),
   builtIn({
     name: "carrier_costs",
@@ -1331,6 +1480,14 @@ FROM (
   ${COSTS}
 )
 GROUP BY ALL`,
+    total: {
+      table: "costs",
+      sql: `
+SELECT period, bus, carrier, quantity AS cost_type, sum(value) / 1e9 AS value
+FROM costs
+WHERE quantity IN ('Capex', 'Opex')
+GROUP BY ALL`,
+    },
   }),
   builtIn({
     name: "cost_per_mwh",
@@ -1366,6 +1523,16 @@ WITH c AS (
 )
 SELECT c.period, c.cost / nullif(d.mwh, 0) AS value
 FROM c JOIN d ON d.period = c.period`,
+    total: {
+      table: "costs",
+      sql: `
+SELECT period,
+    sum(value) FILTER (WHERE quantity IN ('Capex', 'Opex'))
+        / nullif(-sum(value) FILTER (WHERE quantity = 'Energy' AND component = 'Load'), 0) AS value
+FROM costs
+GROUP BY period
+HAVING bool_or(quantity IN ('Capex', 'Opex')) AND bool_or(quantity = 'Energy' AND component = 'Load')`,
+    },
   }),
   builtIn({
     name: "emissions",
@@ -1383,6 +1550,10 @@ FROM c JOIN d ON d.period = c.period`,
       PER_YEAR,
     ],
     sql: EMISSIONS,
+    total: {
+      table: "costs",
+      sql: "SELECT period, bus, carrier, value FROM costs WHERE quantity = 'Emissions'",
+    },
   }),
   builtIn({
     name: "cumulative_emissions",
@@ -1406,6 +1577,14 @@ FROM (
 ) e
 JOIN attributes.period_weighting_years y ON CAST(y.period AS VARCHAR) = e.period
 GROUP BY e.bus, e.carrier`,
+    total: {
+      table: "costs",
+      sql: `
+SELECT bus, carrier, sum(value) AS value
+FROM costs
+WHERE quantity = 'Cumulative emissions'
+GROUP BY ALL`,
+    },
   }),
   builtIn({
     name: "co2_price",
