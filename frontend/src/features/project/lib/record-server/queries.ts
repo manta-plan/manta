@@ -191,8 +191,13 @@ export function getScenarioChanges(
   if (scenarios.length === 0) return Promise.resolve([]);
   return handle.serverQuery<ScenarioChangeSummary>(`
     SELECT scenario, attribute, dim, count(DISTINCT (label, bus)) AS subjects,
-           sum(series_rows) AS "seriesRows", median(ratio) AS ratio
-    FROM (${changesOf(handle, scenarios, "c.attribute, c.dim, c.label, c.bus, c.series_rows, c.ratio")})
+           sum(series_rows) AS "seriesRows", median(ratio) AS ratio,
+           min(before) AS "onlyBefore", min(after) AS "onlyAfter",
+           count(DISTINCT after) AS afters,
+           min(try_cast(after AS DOUBLE) - try_cast(before AS DOUBLE)) AS "shiftMin",
+           max(try_cast(after AS DOUBLE) - try_cast(before AS DOUBLE)) AS "shiftMax",
+           min(ratio) AS "ratioMin", max(ratio) AS "ratioMax"
+    FROM (${changesOf(handle, scenarios, "c.attribute, c.dim, c.label, c.bus, c.series_rows, c.ratio, c.before, c.after")})
     GROUP BY ALL ORDER BY scenario, attribute`);
 }
 
