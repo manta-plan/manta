@@ -338,7 +338,7 @@ describe("columns per level", () => {
       values: new Map(
         ["p", "p_max_pu"].map((attribute) => [
           attribute,
-          [{ entity: mixed.entity, attribute, bus: mixed.bus, constant: null, series_rows: 8760 }],
+          [{ entity: mixed.entity, attribute, bus: mixed.bus, constant: null, is_series: true }],
         ]),
       ),
     };
