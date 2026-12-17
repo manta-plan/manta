@@ -381,6 +381,14 @@ describe("a saved change's wording", () => {
     expect(words.title).toContain("947,758.9752");
   });
 
+  it("keeps small values whole in the title", () => {
+    const words = savedChangeWords(
+      summary({ subjects: 1, afters: 1, onlyBefore: "0.00001", onlyAfter: "0.00002" }),
+    );
+    expect(words.title).not.toMatch(/Was 0,/);
+    expect(words.title).toContain("0.00001");
+  });
+
   it("says set when the entities end at one value", () => {
     expect(savedChangeWords(summary({ afters: 1, onlyAfter: "130" })).text).toBe("= 130");
   });

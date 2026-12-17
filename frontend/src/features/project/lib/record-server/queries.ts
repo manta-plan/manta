@@ -193,10 +193,13 @@ export function getScenarioChanges(
     SELECT scenario, attribute, dim, count(DISTINCT (label, bus)) AS subjects,
            sum(series_rows) AS "seriesRows", median(ratio) AS ratio,
            min(before) AS "onlyBefore", min(after) AS "onlyAfter",
-           count(DISTINCT after) AS afters,
-           min(try_cast(after AS DOUBLE) - try_cast(before AS DOUBLE)) AS "shiftMin",
-           max(try_cast(after AS DOUBLE) - try_cast(before AS DOUBLE)) AS "shiftMax",
-           min(ratio) AS "ratioMin", max(ratio) AS "ratioMax"
+           count(DISTINCT after) + CASE WHEN count(*) > count(after) THEN 1 ELSE 0 END AS afters,
+           CASE WHEN count(try_cast(after AS DOUBLE) - try_cast(before AS DOUBLE)) = count(*)
+                THEN min(try_cast(after AS DOUBLE) - try_cast(before AS DOUBLE)) END AS "shiftMin",
+           CASE WHEN count(try_cast(after AS DOUBLE) - try_cast(before AS DOUBLE)) = count(*)
+                THEN max(try_cast(after AS DOUBLE) - try_cast(before AS DOUBLE)) END AS "shiftMax",
+           CASE WHEN count(ratio) = count(*) THEN min(ratio) END AS "ratioMin",
+           CASE WHEN count(ratio) = count(*) THEN max(ratio) END AS "ratioMax"
     FROM (${changesOf(handle, scenarios, "c.attribute, c.dim, c.label, c.bus, c.series_rows, c.ratio, c.before, c.after")})
     GROUP BY ALL ORDER BY scenario, attribute`);
 }

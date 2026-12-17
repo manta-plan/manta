@@ -24,7 +24,9 @@ const near = (a: number, b: number) =>
 
 const isNumber = (text: string) => text.trim() !== "" && Number.isFinite(Number(text));
 
-const shown = (text: string) => (isNumber(text) ? formatValue(Number(text)) : text);
+const exact = (value: number) => value.toLocaleString(undefined, { maximumFractionDigits: 20 });
+
+const shown = (text: string) => (isNumber(text) ? exact(Number(text)) : text);
 
 const compact = new Intl.NumberFormat(undefined, {
   notation: "compact",
@@ -67,7 +69,7 @@ export function savedChangeWords(
   if (shiftMin !== null && shiftMax !== null && near(shiftMin, shiftMax) && shiftMin !== 0)
     return {
       text: `${shiftMin < 0 ? "−" : "+"} ${compact.format(Math.abs(shiftMin))}`,
-      title: `${shiftMin < 0 ? "Lowered" : "Raised"} by ${formatValue(Math.abs(shiftMin))}${suffix} on each of them`,
+      title: `${shiftMin < 0 ? "Lowered" : "Raised"} by ${exact(Math.abs(shiftMin))}${suffix} on each of them`,
     };
   if (ratioMin !== null && ratioMax !== null && near(ratioMin, ratioMax))
     return { text: ratio, title: noRatio ?? "Multiplied by the same factor on each of them" };
