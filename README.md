@@ -186,7 +186,8 @@ This explains what you see in the app:
   You do not pick the data record when you create a run.
   When the run completes, the frontend asks the backend to publish its results as references of that data record, and Inspect and Analyse list them after the next refresh.
 - A run starts from the current revision of the scenario you pick, or from the record's root scenario, the base case, by default.
-  The run list and the run page name the scenario and the number of the run among that scenario's runs, and the Analyse run pickers list the same runs.
+  The run list and the run page show the scenario and the short form of the run's ID, such as `1a2b3c4d`.
+  Inspect and the Analyse run pickers name the results of the run by the same scenario and short ID, with the time you started the run.
 - A scenario you draft on Build is kept in your browser's local storage until you save it to the project.
   A saved scenario is a scenario of the project's data record, with the changes of the draft committed to it, and it is listed like any other.
   A draft with a new entity cannot be saved yet, because the datarecord session has no operation that adds an entity.
@@ -233,7 +234,8 @@ This explains what you see in the app:
    The page can lag behind the run, so use **Refresh** in the logs panel if it still shows a step as running.
    The Prefect UI at `localhost:4200` shows each step's flow run and logs, and asks for the login in `PREFECT_API_AUTH_STRING` (`prefect:prefect` in `backend/.env`).
 7. **Open Inspect.** It shows the two results of the example run, "Base case: Overnight capacity expansion" and "Base case: Rolling horizon dispatch 2050".
-   Once your own run has completed, its results appear here too, after the frontend refreshes the list, under labels like "Base case: Overnight capacity expansion (run 1a2b3c4d)".
+   Once your own run has completed, its results appear here too, after the frontend refreshes the list.
+   Inspect lists them under the run, which it names by the time you started it, its playbook, and the short form of its ID, such as `1a2b3c4d`.
 8. **Open Analyse**, open a built-in dashboard from the Dashboards panel, and add charts to it from the Elements panel.
    The charts show the same results.
 9. **Open the feedback dialog** and check it opens, takes a message, and closes.

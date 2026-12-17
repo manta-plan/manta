@@ -16,17 +16,24 @@ import {
   frozenRunLabel,
 } from "./freeze";
 import type { Run } from "./run-source";
+import { formatRunStartedAt } from "../../runs/utils";
 
 vi.mock("../../../utils/toasts", () => ({ showToast: vi.fn() }));
+
+const submittedAt = (number: number) => `2026-11-${String(number).padStart(2, "0")}T09:00:00Z`;
+
+const name = (label: string, number: number) =>
+  `${label}, ${formatRunStartedAt(submittedAt(number))} (1a2b3c4d)`;
 
 const run = (scenario: string, number: number, label: string): Run => ({
   id: `${scenario}/run-${number}`,
   scenario,
   scenarioLabel: label,
   label: `${label} #${number}`,
-  number,
+  block: null,
   playbookName: null,
   shortId: "1a2b3c4d",
+  submittedAt: submittedAt(number),
   finishedAt: null,
   running: false,
 });
@@ -90,9 +97,9 @@ describe("freezing a dashboard", () => {
       frozenAt: "2026-12-05T10:00:00.000Z",
       note: "for the board",
       runLabels: {
-        "base/run-12": "Base #12 (run 1a2b3c4d)",
-        "res/run-3": "High RES #3 (run 1a2b3c4d)",
-        "base/run-11": "Base #11 (run 1a2b3c4d)",
+        "base/run-12": name("Base", 12),
+        "res/run-3": name("High RES", 3),
+        "base/run-11": name("Base", 11),
       },
     });
   });
@@ -121,8 +128,8 @@ describe("the freeze summary", () => {
     expect(freezeSummary(RUNS, live())).toEqual({
       tabs: 2,
       elements: 2,
-      results: ["Base #12 (run 1a2b3c4d)", "Base #11 (run 1a2b3c4d)", "High RES #3 (run 1a2b3c4d)"],
-      comparisons: ["High RES #3 (run 1a2b3c4d)", "latest:none"],
+      results: [name("Base", 12), name("Base", 11), name("High RES", 3)],
+      comparisons: [name("High RES", 3), "latest:none"],
     });
   });
 });
@@ -153,10 +160,8 @@ describe("naming a frozen run", () => {
     const { frozen } = freeze();
     if (!frozen) throw new Error("frozen");
 
-    expect(frozenRunLabel(frozen, RUNS, "base/run-12")).toBe("Base #12 (run 1a2b3c4d)");
-    expect(frozenRunLabel(frozen, [], "base/run-12"), "the run was deleted").toBe(
-      "Base #12 (run 1a2b3c4d)",
-    );
+    expect(frozenRunLabel(frozen, RUNS, "base/run-12")).toBe(name("Base", 12));
+    expect(frozenRunLabel(frozen, [], "base/run-12"), "the run was deleted").toBe(name("Base", 12));
     expect(frozenRunLabel(frozen, [], "other")).toBe("other");
   });
 
@@ -165,7 +170,7 @@ describe("naming a frozen run", () => {
     if (!frozen) throw new Error("frozen");
 
     expect(frozenSummaryText(frozen)).toBe(
-      "Frozen on 5 Dec 2026 with the results of Base #12 (run 1a2b3c4d), High RES #3 (run 1a2b3c4d) and Base #11 (run 1a2b3c4d).",
+      `Frozen on 5 Dec 2026 with the results of ${name("Base", 12)}, ${name("High RES", 3)} and ${name("Base", 11)}.`,
     );
     expect(FROZEN_STORED_NOTE).toContain("stored and stay as they are");
   });

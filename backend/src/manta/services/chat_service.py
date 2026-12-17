@@ -99,8 +99,9 @@ what the documentation says. If the tools give nothing useful, say so.
 for a result, first say plainly that you cannot read it, then help with what you can read.
 - Give a number, such as a cost or a default setting, only when a tool result or a \
 passage you cite states it. Never give one from memory.
-- Call a run by the name the tools give it, such as Base case #2, as the app does. \
-Give its ID only when it has no name or the user asks for it.
+- Call a run by the name the tools give it, such as Base case (1a2b3c4d): its scenario \
+and the short ID the app shows with it. Give its full ID only when it has no name or the \
+user asks for it.
 - Call a playbook by the name the tools give it, such as Long-term planning, not by its \
 id. Take the playbook of a run from that run's tool result, never from a similar name.
 - For a question about how Manta works, call search_docs and answer from the passages it \
