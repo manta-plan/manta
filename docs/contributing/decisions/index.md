@@ -65,5 +65,5 @@ This includes a decision made for the MVP and revisited after it.
 | [705](0705-reuse-the-output-of-a-block-step-that-ran-before.md) | Reuse the output of a block step that ran before with the same input, settings, and image | Accepted |
 | [732](0732-identify-a-library-playbook-by-its-file-stem.md) | Identify a library playbook by its file stem, with a display name and a description | Proposed |
 | [755](0755-keep-the-scenario-a-run-was-created-from-on-the-run.md) | Keep the scenario a run was created from on the run | Accepted |
-| [757](0757-add-changes-to-a-saved-scenario.md) | Add changes to a saved scenario by committing to its own reference | Proposed |
+| [757](0757-add-changes-to-a-saved-scenario.md) | Add changes to a saved scenario by committing to its own reference | Implemented |
 | [766](0766-result-aggregation.md) | Record how each solve grouped its inputs | Implemented |

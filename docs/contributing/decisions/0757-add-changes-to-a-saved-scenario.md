@@ -7,7 +7,7 @@ SPDX-License-Identifier: CC-BY-4.0
 
 | ADR        | 757                                                                                                                                      |
 | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| Status     | Proposed, 16 December 2026                                                                                                               |
+| Status     | Implemented in [#914](https://github.com/manta-plan/manta/pull/914), 17 December 2026                                                    |
 | Decided in | The issue [#757](https://github.com/manta-plan/manta/issues/757). TODO(human): state in your own words who decided this and where.      |
 
 > [!NOTE]
@@ -82,9 +82,11 @@ Build tab                      backend                            session
 ```
 
 **The draft.**
-A draft made to add changes holds the name of the scenario it adds to, and its parent is that scenario.
+A "+" on the row of a saved scenario that has a parent starts the draft, and pressing it again shows the same draft.
+The base case has no "+", because it has no parent to compare against.
+The draft is marked `amend`, holds the name of the scenario it adds to, and its parent is that scenario.
 It shows that scenario, like any draft, and the count of a change is read from the scenario's revision.
-Its name is a label in the browser only, so saving it does not rename the scenario or change its description.
+Its name is a label in the browser only, so it has no rename or describe action, and saving it does not rename the scenario or change its description.
 
 **The save.**
 The save expands the changes against the scenario's current revision, as it does for a new scenario, and refuses the cases that ADR 699 refuses: no changes, a new entity, and no entity with a value to change.
@@ -97,13 +99,14 @@ A 409 makes the frontend show that the project changed while saving and tell the
 A commit whose connection failed may have succeeded.
 The frontend then lists the references.
 When the scenario's reference moved past the revision it held, the commit may have landed, or another tab may have moved the reference, and nothing tells the two apart.
-The draft stays, the scenario is shown as it is now, and the draft row asks before it saves again, because saving again would add the changes a second time.
+The draft stays, the scenario is shown as it is now, and the draft row warns that the scenario may already hold the changes and offers "Save anyway" or "Cancel", because saving again would add the changes a second time.
 In every other failure the scenario is as it was, so the draft stays with the failure shown on it.
 A draft cannot be changed while it is being saved, because a change made then would go with the draft when the save ends.
 
 **After the save.**
 The frontend removes the draft and lists the references again.
-When the refresh finds that the shown scenario's reference moved, it reads the scenario again at the new revision, which `showScenario` skips for a scenario that is already shown unless it is asked to.
+The refresh tries up to three times.
+When it finds that the shown scenario's reference moved, it reads the scenario again at the new revision, which `showScenario` skips for a scenario that is already shown unless it is asked to.
 A scenario switch that began before the refresh checks, when it ends, that it read the revision the record now names, and reads again when it did not.
 The change rows, counts, and figures of the scenario come from that revision.
 
