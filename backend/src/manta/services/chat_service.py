@@ -63,6 +63,7 @@ from manta.services.results.chat_result import (
 )
 from manta.services.run_service import RunService
 from manta.services.worker_state import SharedHits, Slots, worker_state_path
+from manta.usage import record_usage
 
 logger = logging.getLogger(__name__)
 
@@ -357,6 +358,7 @@ class ChatService:
             ],
         )
         turn.events = self._stream(turn)
+        record_usage("chat_message")
         return turn
 
     def stream_reply(self, turn: ChatTurn) -> Iterator[ChatEventResult]:

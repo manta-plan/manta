@@ -233,7 +233,11 @@ This explains what you see in the app:
    Close the settings drawer to see them, or select an earlier run in the sidebar to see its logs.
    The page can lag behind the run, so use **Refresh** in the logs panel if it still shows a step as running.
    The Prefect UI at `localhost:4200` shows each step's flow run and logs, and asks for the login in `PREFECT_API_AUTH_STRING` (`prefect:prefect` in `backend/.env`).
-7. **Open Inspect.** It shows the two results of the example run, "Base case: Overnight capacity expansion" and "Base case: Rolling horizon dispatch 2050".
+7. **Open Inspect.**
+   Before you select a run, check that the page asks you to choose one and the record tree shows "No run selected".
+   In the **Scenarios** panel, select one of the example run's two results, "Base case: Overnight capacity expansion" or "Base case: Rolling horizon dispatch 2050".
+   Check that the page names the selected result and shows its record tree and charts.
+   If the project has no results yet, check that Inspect directs you to the **Run** tab.
    Once your own run has completed, its results appear here too, after the frontend refreshes the list.
    Inspect lists them under the run, which it names by the time you started it, its playbook, and the short form of its ID, such as `1a2b3c4d`.
 8. **Open Analyse**, open a built-in dashboard from the Dashboards panel, and add charts to it from the Elements panel.
