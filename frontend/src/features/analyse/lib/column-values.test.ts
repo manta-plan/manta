@@ -7,7 +7,9 @@ import { RecordHandle } from "../../project/lib/record-server/handle";
 import * as carrierRoles from "./carrier-roles";
 import { createRecord, duckdb, FOUR_SNAPSHOTS, openDuckDb } from "./fake-record";
 import { EMPTY_FILTERS } from "./inspect-filters";
-import { loadColumnValues, recordResultSource, runResultSql } from "./record-result-source";
+import { loadColumnValues } from "./column-values";
+import { recordResultSource } from "./record-result-source";
+import { runResultSql } from "./result-sql";
 import { BUILT_IN_QUERIES, type ResultQuery } from "./result-queries";
 
 vi.mock("../../project/lib/record-server/client", async (importOriginal) => ({

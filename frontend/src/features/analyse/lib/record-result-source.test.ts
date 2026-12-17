@@ -7,14 +7,9 @@ import { RecordHandle } from "../../project/lib/record-server/handle";
 import { viewRegistrationName } from "../../project/lib/record-server/registrations";
 import { BUILT_IN_ELEMENT_SPECS, follow } from "./built-in-element-specs";
 import { BUILT_IN_QUERIES } from "./result-queries";
-import {
-  conditions,
-  elementSql,
-  queryWeight,
-  recordResultSource,
-  reproducingSql,
-  runResultSql,
-} from "./record-result-source";
+import { conditions, elementSql } from "./element-sql";
+import { queryWeight, recordResultSource, reproducingSql } from "./record-result-source";
+import { runResultSql } from "./result-sql";
 import { EMPTY_FILTERS } from "./inspect-filters";
 
 const api = vi.hoisted(() => ({

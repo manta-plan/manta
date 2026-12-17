@@ -8,14 +8,8 @@ import { useCarrierRoles } from "./carrier-roles";
 import { useInspectFilters, type InspectFilters } from "./inspect-filters";
 import { resultSource, type QueryRequest, type ResultCatalogue } from "./result-source";
 import type { InspectResult } from "../../project/lib/record-results";
-import {
-  loadColumnValues,
-  loadBusCarriers,
-  loadCountries,
-  queryTableInfo,
-  queryWeight,
-  reproducingSql,
-} from "./record-result-source";
+import { loadColumnValues, loadBusCarriers, loadCountries } from "./column-values";
+import { queryTableInfo, queryWeight, reproducingSql } from "./record-result-source";
 import { BUILT_IN_QUERIES } from "./result-queries";
 import { useRecordData } from "../../project/lib/record-data";
 import type { RecordHandle } from "../../project/lib/record-server/handle";

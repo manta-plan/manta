@@ -5,7 +5,7 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { RecordHandle } from "../../project/lib/record-server/handle";
 import { atRecord, changeEntity, createRecord, duckdb, openDuckDb } from "./fake-record";
-import { runResultSql } from "./record-result-source";
+import { runResultSql } from "./result-sql";
 
 vi.mock("../../project/lib/record-server/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../project/lib/record-server/client")>()),

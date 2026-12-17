@@ -16,13 +16,9 @@ import {
   openDuckDb,
 } from "./fake-record";
 import { EMPTY_FILTERS, type InspectFilters } from "./inspect-filters";
-import {
-  canThin,
-  recordResultSource,
-  reproducingSql,
-  runResultSql,
-  THINNED_LABELS,
-} from "./record-result-source";
+import { canThin, THINNED_LABELS } from "./hourly-answer";
+import { recordResultSource, reproducingSql } from "./record-result-source";
+import { runResultSql } from "./result-sql";
 
 vi.mock("../../project/lib/record-server/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../project/lib/record-server/client")>()),
