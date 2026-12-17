@@ -2,6 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+import threading
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -9,45 +10,45 @@ from uuid import UUID, uuid4
 
 import httpx2
 import psycopg
-from keycloak.openid_connection import KeycloakOpenID
+import pytest
 from prefect.client.orchestration import SyncPrefectClient
 from prefect.client.schemas.filters import DeploymentFilter, DeploymentFilterId
+from prefect.client.schemas.sorting import FlowRunSort
 from prefect.exceptions import ObjectNotFound
 from runner.flows import PLAYBOOK_DEPLOYMENT
 
-_LIBRARY_PLAYBOOK = "capacity-expansion"
-"""Runs cluster and expansion_overnight with the library's own default inputs
-(inputs.expansion_mode: overnight) — two real blocks, a real PyPSA/HiGHS solve,
-dispatched through the actual docker work pool."""
-_STEP_NAMES = ["cluster", "expansion_overnight", "expansion_myopic", "expansion_perfect"]
-"""Every step of _LIBRARY_PLAYBOOK, in playbook order — including the myopic
-and perfect branches, which its default inputs skip."""
+pytestmark = pytest.mark.xdist_group("playbook-runs")
+"""Every run starts a block container per step on the shared stack, and several tests hold
+runs active until they cancel them. Spread over several xdist workers, those runs and
+their cancellations compete for the CI runner's few cores and outlast
+_RUN_COMPLETION_TIMEOUT. So they run on one xdist worker, one after another."""
+
+_PLAYBOOK = "branching"
+"""The test block library's playbook (see stack.TEST_BLOCK_LIBRARY). With its default
+inputs (inputs.mode: main) it runs prepare and main, two blocks that commit a revision
+and do no modelling, dispatched through the actual docker work pool."""
+_STEP_NAMES = ["prepare", "main", "alternative", "failing"]
+"""Every step of _PLAYBOOK, in playbook order, including the alternative and failing
+branches, which its default inputs skip."""
 
 # The provisioner registers this deployment as part of bringing the stack up
-# (see docker_services in conftest.py, which waits on it via `--wait`), so this
+# (see pytest_sessionstart in stack.py, which waits on it via `--wait`), so this
 # is normally instant — a defensive check with a clear failure message rather
 # than a hard requirement.
 _DEPLOYMENT_REGISTRATION_TIMEOUT = 30.0
-# A real playbook run: two blocks, each in its own throwaway container (image
-# pull is a no-op — already built locally — but container start/stop and a real
-# PyPSA/HiGHS solve of the example store add up).
-_RUN_COMPLETION_TIMEOUT = 240.0
+# Two blocks that do no modelling, each in its own throwaway container: container
+# start and stop, and the workers looking for work every second, are most of it.
+_RUN_COMPLETION_TIMEOUT = 60.0
 # Prefect ships flow-run logs to the API asynchronously in batches
 # (`PREFECT_LOGGING_TO_API_BATCH_INTERVAL`, 2s by default on the playbook
 # worker), so the final log lines can still be in flight for a moment after
 # the flow's state already reports COMPLETED. Poll for logs to actually show
 # up rather than assuming they're there the instant the run finishes.
 _LOGS_AVAILABLE_TIMEOUT = 15.0
-
-
-def _auth_headers(app_server: str, kc_oidc_client: KeycloakOpenID) -> dict[str, str]:
-    # Logging in through the app, not Keycloak directly, also creates the manta user.
-    response = httpx2.post(
-        f"{app_server}/v1/auth/login",
-        json={"username": "manta-admin", "password": "manta-admin"},
-    )
-    assert response.status_code == 200
-    return {"Authorization": f"Bearer {response.json()['access_token']}"}
+_UNTIL_CANCELLED = {"prepare": {"wait_seconds": 100}}
+"""Settings that keep a run active until a test cancels it, and below the test stack's
+block timeout (MANTA_BLOCK_TIMEOUT_SECONDS in docker/.env.test), so that a run a failed
+test leaves behind still ends."""
 
 
 def _create_project(app_server: str, headers: dict[str, str]) -> str:
@@ -76,14 +77,46 @@ def _wait_for_deployment_registered(
     raise TimeoutError(f"Deployment {PLAYBOOK_DEPLOYMENT} was not registered within {timeout}s")
 
 
-def _count_playbook_flow_runs(prefect_service: dict[str, str]) -> int:
-    """How many playbook runs have ever been dispatched to Prefect."""
+def _count_playbook_flow_runs(prefect_service: dict[str, str], store_url: str) -> int:
+    """How many of the latest playbook runs dispatched to Prefect start from a store.
+    Counted for one store, since the tests on other xdist workers dispatch runs too."""
     api_url = f"http://{prefect_service['host']}:{prefect_service['port']}/api"
     with SyncPrefectClient(api=api_url, auth_string=prefect_service["auth_string"]) as client:
         deployment = client.read_deployment_by_name(PLAYBOOK_DEPLOYMENT)
-        return client.count_flow_runs(
-            deployment_filter=DeploymentFilter(id=DeploymentFilterId(any_=[deployment.id]))
+        flow_runs = client.read_flow_runs(
+            deployment_filter=DeploymentFilter(id=DeploymentFilterId(any_=[deployment.id])),
+            sort=FlowRunSort.EXPECTED_START_TIME_DESC,
         )
+    return sum(flow_run.parameters["revision"]["store"] == store_url for flow_run in flow_runs)
+
+
+def _run_payload(
+    project_uuid: str,
+    example_store: Callable[[str], dict[str, dict[str, str]]],
+    inputs: dict | None = None,
+    settings: dict | None = None,
+) -> dict:
+    return {
+        "project_uuid": project_uuid,
+        "playbook": {
+            "id": _PLAYBOOK,
+            "inputs": inputs or {},
+            "settings": settings or {},
+        },
+        **example_store(project_uuid),
+    }
+
+
+def _at_limit(limit: int) -> str:
+    """Why a run beyond the user's active run limit is refused."""
+    return (
+        f"Active run limit reached ({limit}). "
+        "Wait for one of your runs to finish, or stop one, then try again."
+    )
+
+
+_IN_FLIGHT = "Another run of yours is still being started. Try again in a moment."
+"""Why a run is refused while another run of the same user is being started."""
 
 
 def _create_run(
@@ -94,15 +127,7 @@ def _create_run(
     inputs: dict | None = None,
     settings: dict | None = None,
 ) -> dict:
-    payload = {
-        "project_uuid": project_uuid,
-        "playbook": {
-            "id": _LIBRARY_PLAYBOOK,
-            "inputs": inputs or {},
-            "settings": settings or {},
-        },
-        **example_store(project_uuid),
-    }
+    payload = _run_payload(project_uuid, example_store, inputs, settings)
     response = httpx2.post(f"{app_server}/v1/runs", json=payload, headers=headers)
     assert response.status_code == 201, response.text
     return response.json()
@@ -192,14 +217,14 @@ def _create_completed_runs(
 def test_create_and_run_a_playbook(
     app_server: str,
     db_connection: psycopg.Connection,
-    kc_oidc_client: KeycloakOpenID,
+    new_user_headers: dict[str, str],
     prefect_db_connection: psycopg.Connection,
     prefect_service: dict[str, str],
     example_store: Callable[[str], dict[str, dict[str, str]]],
 ) -> None:
     # Given a project, and the provisioner's deployment registered with the
     # Prefect server
-    headers = _auth_headers(app_server, kc_oidc_client)
+    headers = new_user_headers
     project_uuid = _create_project(app_server, headers)
     _wait_for_deployment_registered(prefect_service)
 
@@ -210,19 +235,18 @@ def test_create_and_run_a_playbook(
     run_uuid = body["uuid"]
     assert UUID(run_uuid)
     assert body["project_uuid"] == project_uuid
-    assert body["playbook"] == _LIBRARY_PLAYBOOK
+    assert body["playbook"] == _PLAYBOOK
 
     # And its steps are reported straight away, before any has finished: every
-    # step of the playbook in order, with the myopic and perfect branches skipped
-    # with the default inputs (inputs.expansion_mode: overnight)
+    # step of the playbook in order, with the alternative and failing branches
+    # skipped with the default inputs (inputs.mode: main)
     early_steps = _get_steps(app_server, run_uuid, headers)
     assert [step["name"] for step in early_steps] == _STEP_NAMES
     assert [step["status"] for step in early_steps[2:]] == ["SKIPPED", "SKIPPED"]
 
     # And it eventually completes: dispatched through a real Prefect server,
-    # the playbook worker walking the playbook, and a real
-    # time_partition block container clustering the example network and an
-    # overnight_capacity_expansion one solving it.
+    # the playbook worker walking the playbook, and a block container for each step
+    # that runs, reading the example store and committing to it.
     _wait_for_completion(app_server, run_uuid, headers)
 
     # And the playbook flow run's own logs are reachable
@@ -263,10 +287,10 @@ def test_create_and_run_a_playbook(
     # And each step reports its own block run's outcome, not just the playbook's
     steps = _get_steps(app_server, run_uuid, headers)
     assert [(step["name"], step["block"], step["status"]) for step in steps] == [
-        ("cluster", "time_partition", "COMPLETED"),
-        ("expansion_overnight", "overnight_capacity_expansion", "COMPLETED"),
-        ("expansion_myopic", "myopic_capacity_expansion", "SKIPPED"),
-        ("expansion_perfect", "perfect_capacity_expansion", "SKIPPED"),
+        ("prepare", "stamp", "COMPLETED"),
+        ("main", "stamp", "COMPLETED"),
+        ("alternative", "stamp", "SKIPPED"),
+        ("failing", "fail_on_purpose", "SKIPPED"),
     ]
     for step in steps:
         ran = step["status"] == "COMPLETED"
@@ -285,7 +309,7 @@ def test_create_and_run_a_playbook(
     # And the run reports which playbook it ran, the inputs and settings it was
     # started with, and its record
     run_body = httpx2.get(f"{app_server}/v1/runs/{run_uuid}", headers=headers).json()
-    assert run_body["playbook"] == _LIBRARY_PLAYBOOK
+    assert run_body["playbook"] == _PLAYBOOK
     assert run_body["inputs"] == {}
     assert run_body["settings"] == {}
     assert run_body["data_record"] == data_record
@@ -305,7 +329,7 @@ def test_create_and_run_a_playbook(
     run_project_id, prefect_flow_run_id, run_playbook = run_row
     assert run_project_id == project_row[0]
     assert prefect_flow_run_id is not None
-    assert run_playbook == _LIBRARY_PLAYBOOK
+    assert run_playbook == _PLAYBOOK
 
     # And the flow run is persisted in Prefect's own Postgres database — proof
     # it's actually backed by Postgres rather than an ephemeral/SQLite store
@@ -316,13 +340,44 @@ def test_create_and_run_a_playbook(
     assert flow_run_row is not None
 
 
+def test_a_failing_step_fails_the_run_and_says_why(
+    app_server: str,
+    new_user_headers: dict[str, str],
+    prefect_service: dict[str, str],
+    example_store: Callable[[str], dict[str, dict[str, str]]],
+) -> None:
+    # Given a project, and a run switched to the playbook's failing branch
+    headers = new_user_headers
+    project_uuid = _create_project(app_server, headers)
+    _wait_for_deployment_registered(prefect_service)
+    run_uuid = _create_run(
+        app_server, project_uuid, example_store, headers, inputs={"mode": "failing"}
+    )["uuid"]
+
+    # When it has ended
+    status = _wait_for_terminal_status(app_server, run_uuid, headers)
+
+    # Then the run failed, at the step that failed, with the block's own error
+    assert status == "FAILED"
+    steps = _get_steps(app_server, run_uuid, headers)
+    assert [(step["name"], step["status"]) for step in steps] == [
+        ("prepare", "COMPLETED"),
+        ("main", "SKIPPED"),
+        ("alternative", "SKIPPED"),
+        ("failing", "FAILED"),
+    ]
+    failed = steps[-1]
+    assert failed["output"] is None
+    assert "the failing branch ran" in failed["message"], failed["message"]
+
+
 def test_create_run_with_unknown_playbook_returns_404(
     app_server: str,
-    kc_oidc_client: KeycloakOpenID,
+    new_user_headers: dict[str, str],
     example_store: Callable[[str], dict[str, dict[str, str]]],
 ) -> None:
     # Given a project
-    headers = _auth_headers(app_server, kc_oidc_client)
+    headers = new_user_headers
     project_uuid = _create_project(app_server, headers)
 
     # When a run is requested against a playbook that doesn't exist
@@ -342,11 +397,11 @@ def test_create_run_with_unknown_playbook_returns_404(
 
 def test_create_run_with_another_projects_store_returns_403(
     app_server: str,
-    kc_oidc_client: KeycloakOpenID,
+    new_user_headers: dict[str, str],
     example_store: Callable[[str], dict[str, dict[str, str]]],
 ) -> None:
     # Given two projects of the same user, with a store in the first one
-    headers = _auth_headers(app_server, kc_oidc_client)
+    headers = new_user_headers
     project_uuid = _create_project(app_server, headers)
     other_project_uuid = _create_project(app_server, headers)
 
@@ -355,7 +410,7 @@ def test_create_run_with_another_projects_store_returns_403(
         f"{app_server}/v1/runs",
         json={
             "project_uuid": other_project_uuid,
-            "playbook": {"id": _LIBRARY_PLAYBOOK},
+            "playbook": {"id": _PLAYBOOK},
             **example_store(project_uuid),
         },
         headers=headers,
@@ -367,11 +422,11 @@ def test_create_run_with_another_projects_store_returns_403(
 
 def test_create_run_with_unknown_revision_returns_404(
     app_server: str,
-    kc_oidc_client: KeycloakOpenID,
+    new_user_headers: dict[str, str],
     example_store: Callable[[str], dict[str, dict[str, str]]],
 ) -> None:
     # Given a project with a store
-    headers = _auth_headers(app_server, kc_oidc_client)
+    headers = new_user_headers
     project_uuid = _create_project(app_server, headers)
     data_record = example_store(project_uuid)["data_record"]
 
@@ -380,7 +435,7 @@ def test_create_run_with_unknown_revision_returns_404(
         f"{app_server}/v1/runs",
         json={
             "project_uuid": project_uuid,
-            "playbook": {"id": _LIBRARY_PLAYBOOK},
+            "playbook": {"id": _PLAYBOOK},
             "data_record": {**data_record, "revision_uuid": str(uuid4())},
         },
         headers=headers,
@@ -393,21 +448,20 @@ def test_create_run_with_unknown_revision_returns_404(
 def test_create_run_refuses_inputs_with_issues_with_a_422(
     app_server: str,
     prefect_service: dict[str, str],
-    kc_oidc_client: KeycloakOpenID,
+    new_user_headers: dict[str, str],
     example_store: Callable[[str], dict[str, dict[str, str]]],
 ) -> None:
-    # Given a project, and an expansion mode the library playbook does not offer
-    headers = _auth_headers(app_server, kc_oidc_client)
+    # Given a project, and a mode the playbook does not offer
+    headers = new_user_headers
     project_uuid = _create_project(app_server, headers)
     _wait_for_deployment_registered(prefect_service)
-    flow_runs_before = _count_playbook_flow_runs(prefect_service)
 
     # When a run is requested with it
     response = httpx2.post(
         f"{app_server}/v1/runs",
         json={
             "project_uuid": project_uuid,
-            "playbook": {"id": _LIBRARY_PLAYBOOK, "inputs": {"expansion_mode": "greenfield"}},
+            "playbook": {"id": _PLAYBOOK, "inputs": {"mode": "greenfield"}},
             **example_store(project_uuid),
         },
         headers=headers,
@@ -417,14 +471,15 @@ def test_create_run_refuses_inputs_with_issues_with_a_422(
     assert response.status_code == 422, response.text
     detail = response.json()["detail"]
     assert detail["message"] == (
-        f"Playbook {_LIBRARY_PLAYBOOK!r} cannot run with these inputs and settings"
+        f"Playbook {_PLAYBOOK!r} cannot run with these inputs and settings"
     )
     assert [
         (issue["kind"], issue["step_path"], issue["input_path"], issue["setting_path"])
         for issue in detail["issues"]
-    ] == [("inputs", [], ["expansion_mode"], None)]
+    ] == [("inputs", [], ["mode"], None)]
     # ...and nothing was dispatched to Prefect, nor recorded as a run.
-    assert _count_playbook_flow_runs(prefect_service) == flow_runs_before
+    store_url = example_store(project_uuid)["data_record"]["store_url"]
+    assert _count_playbook_flow_runs(prefect_service, store_url) == 0
     runs_response = httpx2.get(
         f"{app_server}/v1/runs", params={"project_uuid": project_uuid}, headers=headers
     )
@@ -436,7 +491,7 @@ def test_create_run_beyond_the_users_active_run_limit_returns_429(
     app_server: str,
     prefect_service: dict[str, str],
     new_user_headers: dict[str, str],
-    second_user_headers: dict[str, str],
+    create_user_headers: Callable[[], dict[str, str]],
     example_store: Callable[[str], dict[str, dict[str, str]]],
     max_concurrent_runs_per_user: int,
 ) -> None:
@@ -445,11 +500,7 @@ def test_create_run_beyond_the_users_active_run_limit_returns_429(
     projects = [_create_project(app_server, new_user_headers) for _ in range(2)]
     _wait_for_deployment_registered(prefect_service)
     payloads = [
-        {
-            "project_uuid": project_uuid,
-            "playbook": {"id": _LIBRARY_PLAYBOOK},
-            **example_store(project_uuid),
-        }
+        _run_payload(project_uuid, example_store, settings=_UNTIL_CANCELLED)
         for project_uuid in projects
     ]
 
@@ -466,11 +517,6 @@ def test_create_run_beyond_the_users_active_run_limit_returns_429(
         responses = list(pool.map(start_run, range(limit + 1)))
 
     # Then each is accepted or refused, and no more are accepted than the limit
-    at_limit = (
-        f"Active run limit reached ({limit}). "
-        "Wait for one of your runs to finish, or stop one, then try again."
-    )
-    in_flight = "Another run of yours is still being started. Try again in a moment."
     accepted = [response for response in responses if response.status_code == 201]
     refused = [response for response in responses if response.status_code == 429]
     assert len(accepted) + len(refused) == limit + 1, [response.text for response in responses]
@@ -478,21 +524,25 @@ def test_create_run_beyond_the_users_active_run_limit_returns_429(
         "a request made while another of the user's is being started is refused, "
         "so between one and the limit are accepted"
     )
-    assert {response.json()["detail"] for response in refused} <= {at_limit, in_flight}
+    assert {response.json()["detail"] for response in refused} <= {_at_limit(limit), _IN_FLIGHT}
 
     # And once they have as many active runs as the limit, one more is refused for that
     for index in range(limit - len(accepted)):
         assert start_run(index).status_code == 201
     over_the_limit = start_run(0)
     assert over_the_limit.status_code == 429
-    assert over_the_limit.json()["detail"] == at_limit
+    assert over_the_limit.json()["detail"] == _at_limit(limit)
 
     # And another user can still start a run
-    other_project_uuid = _create_project(app_server, second_user_headers)
-    _create_run(app_server, other_project_uuid, example_store, second_user_headers)
+    other_headers = create_user_headers()
+    other_project_uuid = _create_project(app_server, other_headers)
+    _create_run(app_server, other_project_uuid, example_store, other_headers)
 
-    # And once one of their runs has finished, the user can start another
-    _wait_for_terminal_status(app_server, accepted[0].json()["uuid"], new_user_headers)
+    # And once one of their runs has been cancelled, the user can start another
+    run_uuid = accepted[0].json()["uuid"]
+    cancel = httpx2.post(f"{app_server}/v1/runs/{run_uuid}/cancel", headers=new_user_headers)
+    assert cancel.status_code == 200, cancel.text
+    assert _wait_for_terminal_status(app_server, run_uuid, new_user_headers) == "CANCELLED"
     _create_run(app_server, projects[0], example_store, new_user_headers)
 
 
@@ -526,17 +576,13 @@ def test_cancel_run_stops_the_users_active_runs_and_frees_their_slots(
     project_uuid = _create_project(app_server, headers)
     _wait_for_deployment_registered(prefect_service)
     run_uuids = [
-        _create_run(app_server, project_uuid, example_store, headers)["uuid"]
+        _create_run(app_server, project_uuid, example_store, headers, settings=_UNTIL_CANCELLED)[
+            "uuid"
+        ]
         for _ in range(max_concurrent_runs_per_user)
     ]
     refused = httpx2.post(
-        f"{app_server}/v1/runs",
-        json={
-            "project_uuid": project_uuid,
-            "playbook": {"id": _LIBRARY_PLAYBOOK},
-            **example_store(project_uuid),
-        },
-        headers=headers,
+        f"{app_server}/v1/runs", json=_run_payload(project_uuid, example_store), headers=headers
     )
     assert refused.status_code == 429, refused.text
 
@@ -569,18 +615,89 @@ def test_cancel_run_stops_the_users_active_runs_and_frees_their_slots(
     )
 
 
+def test_users_starting_runs_at_the_same_time_each_get_their_own_limit(
+    app_server: str,
+    prefect_service: dict[str, str],
+    create_user_headers: Callable[[], dict[str, str]],
+    example_store: Callable[[str], dict[str, dict[str, str]]],
+    max_concurrent_runs_per_user: int,
+) -> None:
+    # Given three users with a project each
+    limit = max_concurrent_runs_per_user
+    users = [create_user_headers() for _ in range(3)]
+    projects = [_create_project(app_server, headers) for headers in users]
+    payloads = [
+        _run_payload(project_uuid, example_store, settings=_UNTIL_CANCELLED)
+        for project_uuid in projects
+    ]
+    _wait_for_deployment_registered(prefect_service)
+    attempts = [user for user in range(len(users)) for _ in range(limit + 1)]
+    barrier = threading.Barrier(len(attempts))
+
+    def start_run(user: int) -> httpx2.Response:
+        barrier.wait(timeout=30)
+        return httpx2.post(
+            f"{app_server}/v1/runs", json=payloads[user], headers=users[user], timeout=60.0
+        )
+
+    # When each starts one run more than the limit, all of them at the same moment
+    with ThreadPoolExecutor(max_workers=len(attempts)) as pool:
+        responses = list(pool.map(start_run, attempts))
+
+    # Then each user has between one and the limit accepted, and the rest refused
+    accepted: list[list[str]] = []
+    for user in range(len(users)):
+        own = [
+            response
+            for attempt, response in zip(attempts, responses, strict=True)
+            if attempt == user
+        ]
+        runs = [response.json()["uuid"] for response in own if response.status_code == 201]
+        refused = [response.json()["detail"] for response in own if response.status_code == 429]
+        assert len(runs) + len(refused) == limit + 1, [response.text for response in own]
+        assert 1 <= len(runs) <= limit, "another user's runs do not count towards the limit"
+        assert set(refused) <= {_at_limit(limit), _IN_FLIGHT}
+        accepted.append(runs)
+
+    # And each user's project lists exactly the runs accepted for them
+    for headers, project_uuid, runs in zip(users, projects, accepted, strict=True):
+        listed = httpx2.get(
+            f"{app_server}/v1/runs", params={"project_uuid": project_uuid}, headers=headers
+        ).json()
+        assert {item["uuid"] for item in listed["items"]} == set(runs)
+
+    # And each user can fill up to the limit, and not beyond, while the others have theirs
+    for user, headers in enumerate(users):
+        for _ in range(limit - len(accepted[user])):
+            accepted[user].append(
+                _create_run(
+                    app_server, projects[user], example_store, headers, settings=_UNTIL_CANCELLED
+                )["uuid"]
+            )
+        over_the_limit = httpx2.post(f"{app_server}/v1/runs", json=payloads[user], headers=headers)
+        assert over_the_limit.status_code == 429, over_the_limit.text
+        assert over_the_limit.json()["detail"] == _at_limit(limit)
+
+    # And each user can stop their own runs
+    for headers, runs in zip(users, accepted, strict=True):
+        for run_uuid in runs:
+            response = httpx2.post(f"{app_server}/v1/runs/{run_uuid}/cancel", headers=headers)
+            assert response.status_code == 200, response.text
+            assert response.json()["status"] in ("CANCELLING", "CANCELLED")
+
+
 def test_get_run_returns_the_inputs_and_settings_it_was_started_with(
     app_server: str,
     prefect_service: dict[str, str],
-    kc_oidc_client: KeycloakOpenID,
+    new_user_headers: dict[str, str],
     example_store: Callable[[str], dict[str, dict[str, str]]],
 ) -> None:
     # Given a run started with an input and a setting of its own
-    headers = _auth_headers(app_server, kc_oidc_client)
+    headers = new_user_headers
     project_uuid = _create_project(app_server, headers)
     _wait_for_deployment_registered(prefect_service)
-    inputs = {"expansion_mode": "overnight"}
-    settings = {"expansion_overnight": {"aggregation": {"ungrouped": "drop"}}}
+    inputs = {"mode": "alternative"}
+    settings = {"alternative": {"label": "renamed"}}
     run_uuid = _create_run(
         app_server, project_uuid, example_store, headers, inputs=inputs, settings=settings
     )["uuid"]
@@ -604,11 +721,11 @@ def test_run_is_cascade_deleted_when_project_is_deleted(
     app_server: str,
     db_connection: psycopg.Connection,
     prefect_service: dict[str, str],
-    kc_oidc_client: KeycloakOpenID,
+    new_user_headers: dict[str, str],
     example_store: Callable[[str], dict[str, dict[str, str]]],
 ) -> None:
     # Given a project with a run against it
-    headers = _auth_headers(app_server, kc_oidc_client)
+    headers = new_user_headers
     project_uuid = _create_project(app_server, headers)
     _wait_for_deployment_registered(prefect_service)
     body = _create_run(app_server, project_uuid, example_store, headers)
@@ -634,14 +751,16 @@ def test_run_is_cascade_deleted_when_project_is_deleted(
 def test_delete_project_with_an_active_run_is_a_409_until_the_run_finishes(
     app_server: str,
     prefect_service: dict[str, str],
-    kc_oidc_client: KeycloakOpenID,
+    new_user_headers: dict[str, str],
     example_store: Callable[[str], dict[str, dict[str, str]]],
 ) -> None:
     # Given a project whose run has just been dispatched, so it is not in a final state
-    headers = _auth_headers(app_server, kc_oidc_client)
+    headers = new_user_headers
     project_uuid = _create_project(app_server, headers)
     _wait_for_deployment_registered(prefect_service)
-    run_uuid = _create_run(app_server, project_uuid, example_store, headers)["uuid"]
+    run_uuid = _create_run(
+        app_server, project_uuid, example_store, headers, settings=_UNTIL_CANCELLED
+    )["uuid"]
 
     # When the project is deleted
     response = httpx2.delete(f"{app_server}/v1/projects/{project_uuid}", headers=headers)
@@ -654,8 +773,10 @@ def test_delete_project_with_an_active_run_is_a_409_until_the_run_finishes(
     )
     assert httpx2.get(f"{app_server}/v1/runs/{run_uuid}", headers=headers).status_code == 200
 
-    # And once the run has finished, the delete goes through
-    _wait_for_terminal_status(app_server, run_uuid, headers)
+    # And once the run has been cancelled, the delete goes through
+    cancel = httpx2.post(f"{app_server}/v1/runs/{run_uuid}/cancel", headers=headers)
+    assert cancel.status_code == 200, cancel.text
+    assert _wait_for_terminal_status(app_server, run_uuid, headers) == "CANCELLED"
     response = httpx2.delete(f"{app_server}/v1/projects/{project_uuid}", headers=headers)
     assert response.status_code == 204
 
@@ -664,14 +785,14 @@ def test_delete_project_again_after_its_flow_runs_were_already_deleted_is_a_204(
     app_server: str,
     db_connection: psycopg.Connection,
     prefect_service: dict[str, str],
-    kc_oidc_client: KeycloakOpenID,
+    new_user_headers: dict[str, str],
     example_store: Callable[[str], dict[str, dict[str, str]]],
 ) -> None:
     # Given a project with a finished run whose Prefect flow run is already gone, as
     # after a first DELETE that cleaned up Prefect and then failed (for example in S3).
     # The failure itself can't be injected into the app subprocess, so the half-done
     # state is set up directly.
-    headers = _auth_headers(app_server, kc_oidc_client)
+    headers = new_user_headers
     project_uuid = _create_project(app_server, headers)
     _wait_for_deployment_registered(prefect_service)
     run_uuid = _create_run(app_server, project_uuid, example_store, headers)["uuid"]
@@ -699,11 +820,11 @@ def test_delete_project_again_after_its_flow_runs_were_already_deleted_is_a_204(
 def test_list_runs_returns_project_runs_with_pagination_and_summary(
     app_server: str,
     prefect_service: dict[str, str],
-    kc_oidc_client: KeycloakOpenID,
+    new_user_headers: dict[str, str],
     example_store: Callable[[str], dict[str, dict[str, str]]],
 ) -> None:
     # Given a project with multiple completed runs
-    headers = _auth_headers(app_server, kc_oidc_client)
+    headers = new_user_headers
     project_uuid = _create_project(app_server, headers)
     run_uuids = _create_completed_runs(
         app_server, prefect_service, project_uuid, example_store, count=3, headers=headers
@@ -725,7 +846,7 @@ def test_list_runs_returns_project_runs_with_pagination_and_summary(
     assert len(first_page["items"]) == 2
     assert {item["uuid"] for item in first_page["items"]}.issubset(set(run_uuids))
     assert {item["project_uuid"] for item in first_page["items"]} == {project_uuid}
-    assert {item["playbook"] for item in first_page["items"]} == {_LIBRARY_PLAYBOOK}
+    assert {item["playbook"] for item in first_page["items"]} == {_PLAYBOOK}
     assert {item["status"] for item in first_page["items"]} == {"COMPLETED"}
     assert first_page["summary"] == {
         "total": 3,
@@ -749,11 +870,11 @@ def test_list_runs_returns_project_runs_with_pagination_and_summary(
 def test_list_runs_filters_project_runs_by_status(
     app_server: str,
     prefect_service: dict[str, str],
-    kc_oidc_client: KeycloakOpenID,
+    new_user_headers: dict[str, str],
     example_store: Callable[[str], dict[str, dict[str, str]]],
 ) -> None:
     # Given a project with completed runs
-    headers = _auth_headers(app_server, kc_oidc_client)
+    headers = new_user_headers
     project_uuid = _create_project(app_server, headers)
     run_uuids = _create_completed_runs(
         app_server, prefect_service, project_uuid, example_store, count=2, headers=headers
@@ -801,11 +922,11 @@ def test_list_runs_filters_project_runs_by_status(
 def test_list_runs_searches_project_runs(
     app_server: str,
     prefect_service: dict[str, str],
-    kc_oidc_client: KeycloakOpenID,
+    new_user_headers: dict[str, str],
     example_store: Callable[[str], dict[str, dict[str, str]]],
 ) -> None:
     # Given a project with completed runs
-    headers = _auth_headers(app_server, kc_oidc_client)
+    headers = new_user_headers
     project_uuid = _create_project(app_server, headers)
     run_uuids = _create_completed_runs(
         app_server, prefect_service, project_uuid, example_store, count=2, headers=headers
@@ -821,7 +942,7 @@ def test_list_runs_searches_project_runs(
         return response.json()
 
     # When/Then part of the playbook's name finds every run of it
-    assert {item["uuid"] for item in search("CAPAC")["items"]} == set(run_uuids)
+    assert {item["uuid"] for item in search("BRANCH")["items"]} == set(run_uuids)
 
     # And part of a run's UUID finds that run
     assert [item["uuid"] for item in search(run_uuids[0][:13])["items"]] == [run_uuids[0]]
@@ -836,11 +957,11 @@ def test_list_runs_searches_project_runs(
 def test_get_run_summary_returns_project_counts(
     app_server: str,
     prefect_service: dict[str, str],
-    kc_oidc_client: KeycloakOpenID,
+    new_user_headers: dict[str, str],
     example_store: Callable[[str], dict[str, dict[str, str]]],
 ) -> None:
     # Given a project with completed runs
-    headers = _auth_headers(app_server, kc_oidc_client)
+    headers = new_user_headers
     project_uuid = _create_project(app_server, headers)
     _create_completed_runs(
         app_server, prefect_service, project_uuid, example_store, count=2, headers=headers
@@ -860,11 +981,11 @@ def test_get_run_summary_returns_project_counts(
 
 
 def test_list_runs_with_unknown_project_returns_404(
-    app_server: str, kc_oidc_client: KeycloakOpenID
+    app_server: str, new_user_headers: dict[str, str]
 ) -> None:
     # Given an unknown project UUID
     project_uuid = "00000000-0000-0000-0000-000000000000"
-    headers = _auth_headers(app_server, kc_oidc_client)
+    headers = new_user_headers
 
     # When listing its runs
     response = httpx2.get(
@@ -876,10 +997,10 @@ def test_list_runs_with_unknown_project_returns_404(
 
 
 def test_run_endpoints_return_empty_for_project_with_no_runs(
-    app_server: str, kc_oidc_client: KeycloakOpenID
+    app_server: str, new_user_headers: dict[str, str]
 ) -> None:
     # Given a project with no runs against it
-    headers = _auth_headers(app_server, kc_oidc_client)
+    headers = new_user_headers
     project_uuid = _create_project(app_server, headers)
 
     # When listing its runs
@@ -912,7 +1033,7 @@ def test_run_endpoints_require_authentication(app_server: str) -> None:
         f"{app_server}/v1/runs",
         json={
             "project_uuid": project_uuid,
-            "playbook": {"id": _LIBRARY_PLAYBOOK},
+            "playbook": {"id": _PLAYBOOK},
             "data_record": {"store_url": "s3://unused/record", "revision_uuid": str(uuid4())},
         },
     )
@@ -940,17 +1061,17 @@ def test_run_endpoints_require_authentication(app_server: str) -> None:
 
 
 def test_run_endpoints_reject_malformed_uuid(
-    app_server: str, kc_oidc_client: KeycloakOpenID
+    app_server: str, new_user_headers: dict[str, str]
 ) -> None:
     # Given a well-formed request, but a UUID-shaped field that isn't one
-    headers = _auth_headers(app_server, kc_oidc_client)
+    headers = new_user_headers
 
     # Then FastAPI's own UUID coercion rejects it before any service logic runs
     create_response = httpx2.post(
         f"{app_server}/v1/runs",
         json={
             "project_uuid": "not-a-uuid",
-            "playbook": {"id": _LIBRARY_PLAYBOOK},
+            "playbook": {"id": _PLAYBOOK},
             "data_record": {"store_url": "s3://unused/record", "revision_uuid": str(uuid4())},
         },
         headers=headers,
@@ -981,10 +1102,10 @@ def test_run_endpoints_reject_malformed_uuid(
 
 
 def test_list_runs_rejects_invalid_pagination_params(
-    app_server: str, kc_oidc_client: KeycloakOpenID
+    app_server: str, new_user_headers: dict[str, str]
 ) -> None:
     # Given a real project
-    headers = _auth_headers(app_server, kc_oidc_client)
+    headers = new_user_headers
     project_uuid = _create_project(app_server, headers)
 
     # Then out-of-bounds limit/offset values are rejected, per ListRunsRequest's
@@ -1010,7 +1131,7 @@ def test_list_runs_rejects_invalid_pagination_params(
 
 
 def test_run_endpoints_return_404_for_unknown_ids(
-    app_server: str, kc_oidc_client: KeycloakOpenID
+    app_server: str, new_user_headers: dict[str, str]
 ) -> None:
     # Given a syntactically valid but nonexistent project/run UUID. Covers:
     #   POST   /runs
@@ -1020,14 +1141,14 @@ def test_run_endpoints_return_404_for_unknown_ids(
     #   GET    /runs/{run_uuid}/steps
     #   POST   /runs/{run_uuid}/cancel
     # (list_runs's equivalent is covered by test_list_runs_with_unknown_project_returns_404)
-    headers = _auth_headers(app_server, kc_oidc_client)
+    headers = new_user_headers
     unknown_uuid = str(uuid4())
 
     create_response = httpx2.post(
         f"{app_server}/v1/runs",
         json={
             "project_uuid": unknown_uuid,
-            "playbook": {"id": _LIBRARY_PLAYBOOK},
+            "playbook": {"id": _PLAYBOOK},
             "data_record": {"store_url": "s3://unused/record", "revision_uuid": str(uuid4())},
         },
         headers=headers,
@@ -1054,7 +1175,7 @@ def test_run_endpoints_return_404_for_unknown_ids(
 
 def test_get_run_rejects_non_owner(
     app_server: str,
-    kc_oidc_client: KeycloakOpenID,
+    new_user_headers: dict[str, str],
     second_user_headers: dict[str, str],
     example_store: Callable[[str], dict[str, dict[str, str]]],
 ) -> None:
@@ -1064,7 +1185,7 @@ def test_get_run_rejects_non_owner(
     # route actually threads it through to RunService — end to end.
 
     # Given a run owned by one user
-    headers = _auth_headers(app_server, kc_oidc_client)
+    headers = new_user_headers
     project_uuid = _create_project(app_server, headers)
     body = _create_run(app_server, project_uuid, example_store, headers)
     run_uuid = body["uuid"]
@@ -1079,8 +1200,8 @@ def test_get_run_rejects_non_owner(
 def test_list_runs_does_not_leak_other_users_runs(
     app_server: str,
     prefect_service: dict[str, str],
-    kc_oidc_client: KeycloakOpenID,
-    second_user_headers: dict[str, str],
+    new_user_headers: dict[str, str],
+    create_user_headers: Callable[[], dict[str, str]],
     example_store: Callable[[str], dict[str, dict[str, str]]],
 ) -> None:
     # This isn't testing the ownership gate (see test_get_run_rejects_non_owner
@@ -1091,27 +1212,28 @@ def test_list_runs_does_not_leak_other_users_runs(
     # at all", so this can only be proven against a real database.
 
     # Given two users, each with their own project and a completed run in it
-    headers_a = _auth_headers(app_server, kc_oidc_client)
+    headers_a = new_user_headers
     project_a = _create_project(app_server, headers_a)
     _create_completed_runs(
         app_server, prefect_service, project_a, example_store, count=1, headers=headers_a
     )
 
-    project_b = _create_project(app_server, second_user_headers)
+    headers_b = create_user_headers()
+    project_b = _create_project(app_server, headers_b)
     run_b = _create_completed_runs(
         app_server,
         prefect_service,
         project_b,
         example_store,
         count=1,
-        headers=second_user_headers,
+        headers=headers_b,
     )
 
     # When user B lists runs for their own project (legitimate access)
     response = httpx2.get(
         f"{app_server}/v1/runs",
         params={"project_uuid": project_b},
-        headers=second_user_headers,
+        headers=headers_b,
     )
 
     # Then only user B's own run is returned — user A's never leaks in

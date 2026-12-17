@@ -7,8 +7,8 @@ from uuid import uuid4
 
 import docker
 import pytest
+from datarecord_session_fake import DATARECORD_SESSIONS
 from dotenv import dotenv_values
-from testcontainers.compose import DockerCompose
 
 from manta.config.s3_config import S3Credential
 from manta.services.datarecord_session_launcher import (
@@ -20,6 +20,8 @@ from manta.services.datarecord_session_launcher import (
 NETWORK = dotenv_values(Path(__file__).resolve().parents[4] / "docker" / ".env.test")[
     "DATARECORD_SESSION_NETWORK"
 ]
+
+pytestmark = DATARECORD_SESSIONS
 
 
 def _spec() -> DatarecordSessionSpec:
@@ -44,7 +46,10 @@ def _spec() -> DatarecordSessionSpec:
     ids=["no-limits", "limits"],
 )
 def test_docker_launcher_holds_a_container_to_its_limits(
-    docker_services: DockerCompose, limits: DatarecordSessionLimits, memory: int, nano_cpus: int
+    docker_services: dict[str, dict[str, str]],
+    limits: DatarecordSessionLimits,
+    memory: int,
+    nano_cpus: int,
 ) -> None:
     # Given a launcher with limits, on the test stack's network
     client = docker.from_env()
@@ -71,7 +76,7 @@ def test_docker_launcher_holds_a_container_to_its_limits(
 
 @pytest.mark.parametrize("exited", [False, True], ids=["running", "exited"])
 def test_docker_launcher_starts_a_labelled_container_on_the_network_and_removes_it(
-    docker_services: DockerCompose, exited: bool
+    docker_services: dict[str, dict[str, str]], exited: bool
 ) -> None:
     # Given a launcher on the test stack's network, with an image the stack already has
     client = docker.from_env()
