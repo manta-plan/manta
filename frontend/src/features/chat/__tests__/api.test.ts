@@ -106,6 +106,7 @@ describe("streamChatReply", () => {
         sse("text_delta", { text: "ran out of memory." }),
         sse("citation", {
           index: 1,
+          markers: [1, 3],
           title: "Run",
           heading_path: "Run > Start a run",
           url: "user-guide/run.md#start-a-run",
@@ -123,6 +124,7 @@ describe("streamChatReply", () => {
       {
         type: "citation",
         index: 1,
+        markers: [1, 3],
         title: "Run",
         heading_path: "Run > Start a run",
         url: "user-guide/run.md#start-a-run",
@@ -270,6 +272,18 @@ describe("toChatStreamEvent", () => {
         }),
       }),
     ).toMatchObject({ heading_path: "Run › Start a run" });
+  });
+
+  it("cites a citation without markers by its own index, and skips one with bad markers", () => {
+    const citation = { index: 2, title: "Run", heading_path: "", url: "user-guide/run.md" };
+
+    expect(
+      toChatStreamEvent({ event: "citation", data: JSON.stringify(citation) }),
+      "a citation from a server that sends no markers",
+    ).toMatchObject({ index: 2, markers: [2] });
+    expect(
+      toChatStreamEvent({ event: "citation", data: JSON.stringify({ ...citation, markers: [] }) }),
+    ).toBeNull();
   });
 
   it("ends the reply on an error or done it does not fully know", () => {
