@@ -84,6 +84,7 @@ import { ViolinPanel } from "./violin-panel";
 import { CustomElementEditor } from "./custom-element-editor";
 import { canThin, effectiveAggregate } from "../lib/record-result-source";
 import { useElementDataDrawer } from "../lib/element-set-context";
+import { durationPoints } from "../lib/duration-points";
 import { SHEDDING_QUANTITIES } from "../lib/result-queries";
 import { EChart } from "../../project/components/echart";
 import { Segmented } from "../../../components/segmented";
@@ -692,9 +693,6 @@ function ResultDurationPanel({ result, decor }: { result: QueryResult; decor: Ch
         splitLine: { lineStyle: { color: colors.splitLine } },
       },
       series: series.map((item, index) => {
-        const sorted = item.values
-          .filter((value): value is number => value !== null)
-          .sort((a, b) => b - a);
         const color = seriesColumn ? seriesColor(item.name, index, recordColors) : undefined;
         const lines = [
           ...(decor.options.average
@@ -731,10 +729,7 @@ function ResultDurationPanel({ result, decor }: { result: QueryResult; decor: Ch
           lineStyle: { width: 1.5 },
           color,
           ...(lines.length > 0 ? { markLine: markLineAt(lines) } : {}),
-          data: sorted.map((value, rank) => [
-            sorted.length > 1 ? (100 * rank) / (sorted.length - 1) : 0,
-            value,
-          ]),
+          data: durationPoints(item.values),
         };
       }),
     };
