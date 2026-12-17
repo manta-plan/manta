@@ -233,13 +233,14 @@ export function useColumnValues(
   const result =
     catalogue?.results.find((item) => item.id === resultId) ?? catalogue?.results[0] ?? null;
   const roles = useCarrierRoles(useProjectStore((s) => s.record?.handle.project ?? null));
+  const isPeriod = column === "period";
   const { data } = useResultRead(
     "values",
     result,
-    column ? [queryName, column, JSON.stringify(roles)] : null,
+    column && !isPeriod ? [queryName, column, JSON.stringify(roles)] : null,
     (handle) => loadColumnValues(handle, queryName, column!, roles),
   );
-  return data ?? null;
+  return (isPeriod ? catalogue?.periods : data) ?? null;
 }
 
 // Both results' queries as one state: loading until both answer, failing if either does.

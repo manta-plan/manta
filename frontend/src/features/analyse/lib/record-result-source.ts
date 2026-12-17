@@ -200,25 +200,15 @@ function powerLabelsSql({ kind, total, hourly }: ResultQuery, column: string): s
  */
 async function browserLabelsSql(
   handle: RecordHandle,
-  { total, hourly }: ResultQuery,
+  { hourly }: ResultQuery,
   column: string,
   roles: CarrierRoles,
 ): Promise<string | undefined> {
-  const held = async (sqls: string[]) => {
-    const compiled = await Promise.all(sqls.map((sql) => compileResultSql(handle, sql, roles)));
-    return compiled.every((sql) => hasBrowserTable(handle, sql)) ? compiled : [];
-  };
-  if (hourly?.labels.includes(column)) {
-    const sqls = await held(hourly.tables);
-    const tables = await Promise.all(sqls.map((sql) => readHourlyTable(handle, sql)));
-    const series = tables.map((table) => table.series);
-    return series.length > 0 ? `WITH ${seriesCte(series)} ${hourly.terms}` : undefined;
-  }
-  if (total?.table !== "energy" || column === "snapshot") return undefined;
-  const [sql] = await held([BROWSER_TABLES.energy]);
-  return sql
-    ? `WITH energy AS (FROM ${await browserTable(handle, sql)}.rows) FROM (${withPlaceFilter(total.sql, [])})`
-    : undefined;
+  if (!hourly?.labels.includes(column)) return undefined;
+  const sqls = await Promise.all(hourly.tables.map((sql) => compileResultSql(handle, sql, roles)));
+  if (!sqls.every((sql) => hasBrowserTable(handle, sql))) return undefined;
+  const tables = await Promise.all(sqls.map((sql) => readHourlyTable(handle, sql)));
+  return `WITH ${seriesCte(tables.map(({ series }) => series))} ${hourly.terms}`;
 }
 
 /** A column's labels in one query, for the builder's value pickers (at most 500). */

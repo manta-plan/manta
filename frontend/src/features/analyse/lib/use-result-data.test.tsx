@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CustomQuery } from "./custom-query";
 import { ElementNearContext } from "./element-visibility";
-import { useColumnValues, useResultQuery } from "./use-result-data";
+import { ResultCatalogueContext, useColumnValues, useResultQuery } from "./use-result-data";
 
 const read = vi.hoisted(() => ({
   args: [] as (readonly unknown[] | null)[],
@@ -89,6 +89,19 @@ function Labels() {
 }
 
 describe("useColumnValues", () => {
+  it("lists the periods of the catalogue without asking for them", () => {
+    const Periods = () => <p>{useColumnValues("supply", "period", "run")?.join(" ")}</p>;
+    const catalogue = { results: [], periods: ["2030", "2040"], tables: [] };
+    const html = renderToStaticMarkup(
+      <ResultCatalogueContext.Provider value={catalogue}>
+        <Periods />
+      </ResultCatalogueContext.Provider>,
+    );
+
+    expect(html).toBe("<p>2030 2040</p>");
+    expect(read.args.at(-1), "no list is asked for").toBeNull();
+  });
+
   it("asks again once the project's carrier roles changed", () => {
     renderToStaticMarkup(<Labels />);
     read.roles = { ...read.roles, shedding: "VOLL" };

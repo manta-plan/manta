@@ -159,6 +159,7 @@ An average of a percentage, such as a capacity factor, leaves out the snapshots 
 Before this decision they counted as 0 %, so a carrier first built in 2040 had a lower average when 2030 was shown too.
 
 The chart editor lists the values of a column, such as the carriers, to choose from.
+The periods are those that Analyse read when it opened the result.
 For power and energies, the session reads these lists from its small tables of labels.
 Other lists come from the browser's tables if it has them or is loading them, and from the session if not, because a list alone does not justify loading a table.
 
