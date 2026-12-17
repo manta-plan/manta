@@ -18,6 +18,7 @@ from playbook.blocks.registry import (
     block_name,
     describe_block,
     get_block,
+    import_block,
     load_block_sources,
     register,
     register_lazy,
@@ -74,14 +75,9 @@ def test_a_block_whose_environment_is_missing_says_so_when_asked_for():
         get_block("fake_lazy_elsewhere")
 
 
-def test_block_sources_are_read_from_the_environment(monkeypatch):
-    monkeypatch.setenv("MANTA_BLOCK_SOURCES", "playbook.blocks.tests.fakes")
-    assert load_block_sources() == ["playbook.blocks.tests.fakes"]
-
-
-def test_no_block_sources_configured_is_not_an_error(monkeypatch):
-    monkeypatch.delenv("MANTA_BLOCK_SOURCES", raising=False)
-    assert load_block_sources() == []
+@pytest.mark.parametrize("sources", [[], ["playbook.blocks.tests.fakes"]])
+def test_the_block_libraries_named_are_loaded(sources: list[str]) -> None:
+    assert load_block_sources(sources) == sources
 
 
 def test_register_rejects_duplicate_name():
@@ -169,3 +165,13 @@ def test_resolve_block_falls_back_to_the_catalogue_for_a_name_nothing_has_regist
 def test_resolve_block_raises_when_neither_registered_nor_in_the_catalogue():
     with pytest.raises(BlockNotRegisteredError):
         resolve_block("fake_never_registered_here", Catalogue())
+
+
+def test_import_block_returns_the_block_class_a_locator_names():
+    assert import_block("playbook.blocks.tests.fakes:FakePassthrough") is FakePassthrough
+
+
+@pytest.mark.parametrize("name", ["Missing", "ROOT_AXES", "FakeConfig"])
+def test_import_block_refuses_a_locator_that_names_no_block_class(name: str):
+    with pytest.raises(BlockUnavailableError, match=f"no block class called '{name}'"):
+        import_block(f"playbook.blocks.tests.fakes:{name}")
