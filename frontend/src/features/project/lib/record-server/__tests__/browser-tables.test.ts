@@ -32,15 +32,16 @@ beforeEach(() => {
   loads.length = 0;
   failure = null;
   session.rows = (sql) => {
-    const [, created, rows] = sql.match(/^CREATE OR REPLACE TABLE "(\w+)" AS .*\$\$(.*)\$\$/) ?? [];
+    const [, created, rows] =
+      sql.match(/^CREATE OR REPLACE TABLE ([\w.]+) AS .*\$\$(.*)\$\$/) ?? [];
     if (created) {
       loads.push(rows);
       if (failure) throw new Error(failure);
       tables.set(created, rows);
     }
-    const [, dropped] = sql.match(/^DROP TABLE (\w+)$/) ?? [];
-    if (dropped) tables.delete(dropped);
-    const [, read] = sql.match(/^FROM (\w+)$/) ?? [];
+    const [, dropped] = sql.match(/^DROP SCHEMA IF EXISTS (\w+) CASCADE$/) ?? [];
+    for (const name of tables.keys()) if (name.startsWith(`${dropped}.`)) tables.delete(name);
+    const [, read] = sql.match(/^FROM ([\w.]+)$/) ?? [];
     if (!read) return [];
     if (!tables.has(read)) throw new Error(`Catalog Error: ${read} does not exist`);
     return [{ rows: tables.get(read) }];
@@ -52,7 +53,7 @@ const record = (signal?: AbortSignal) =>
   new RecordHandle("project", "store", `r${revisions}`, new Map(), signal);
 const read = (sql: string, handle = record(), prepare?: Prepare) =>
   readingTables(handle, async () =>
-    browserQuery<{ rows: string }>(`FROM ${await browserTable(handle, sql, prepare)}`),
+    browserQuery<{ rows: string }>(`FROM ${await browserTable(handle, sql, prepare)}.rows`),
   );
 /** Reads a table of as many other results as keep theirs. */
 const readOthers = async () => {
@@ -92,13 +93,16 @@ describe("a table of the browser", () => {
   });
 
   it("is prepared once, before its readers get it, and loaded again if that failed", async () => {
-    const prepare = vi.fn(async (name: string) => {
-      tables.set(name, "prepared");
-      return [name];
+    const prepare = vi.fn(async (schema: string) => {
+      tables.set(`${schema}.rows`, "prepared");
     });
-    prepare.mockRejectedValueOnce(new Error("Out of Memory Error"));
+    prepare.mockImplementationOnce(async (schema) => {
+      tables.set(`${schema}.steps`, "half prepared");
+      throw new Error("Out of Memory Error");
+    });
 
     await expect(read("year", record(), prepare)).rejects.toThrow("Out of Memory Error");
+    expect([...tables.keys()], "nothing is left of the failed load").toEqual([]);
     const rows = [{ rows: "prepared" }];
     await expect(Promise.all([1, 2].map(() => read("year", record(), prepare)))).resolves.toEqual([
       rows,
@@ -119,9 +123,8 @@ describe("a table of the browser", () => {
   });
 
   it("is dropped with all it was made into once enough other results were read, and loaded again when asked for", async () => {
-    const prepare = async (name: string) => {
-      tables.set(`${name}_steps`, "prepared");
-      return [name, `${name}_steps`];
+    const prepare = async (schema: string) => {
+      tables.set(`${schema}.steps`, "prepared");
     };
     await read("year", record(), prepare);
     await readOthers();
@@ -143,9 +146,9 @@ describe("a table of the browser", () => {
 
   it("is not dropped while a query still reads it", async () => {
     const rows = await readingTables(record(), async () => {
-      const name = await browserTable(record(), "year");
+      const schema = await browserTable(record(), "year");
       await readOthers();
-      return browserQuery(`FROM ${name}`);
+      return browserQuery(`FROM ${schema}.rows`);
     });
 
     expect(rows).toEqual([{ rows: "year" }]);

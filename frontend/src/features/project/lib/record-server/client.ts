@@ -328,12 +328,7 @@ export async function fillBrowserTable(
   signal?: AbortSignal,
   prepare?: () => Promise<unknown>,
 ): Promise<void> {
-  await query(
-    project,
-    `CREATE OR REPLACE TABLE ${sqlName(name)} AS ${inSession(sql)}`,
-    signal,
-    prepare,
-  );
+  await query(project, `CREATE OR REPLACE TABLE ${name} AS ${inSession(sql)}`, signal, prepare);
 }
 
 /** Rows of `sql` over the browser's own tables: it needs no session, and waits for none. */

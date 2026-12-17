@@ -35,7 +35,7 @@ export const fakeClient = {
   },
   fillBrowserTable: async (_project: string, name: string, sql: string) => {
     duckdb.filled.push(sql);
-    duckdb.run(`CREATE TABLE "${name}" AS ${sql}`);
+    duckdb.run(`CREATE TABLE ${name} AS ${sql}`);
   },
 };
 

@@ -217,7 +217,7 @@ async function browserLabelsSql(
   if (total?.table !== "energy" || column === "snapshot") return undefined;
   const [sql] = await held([BROWSER_TABLES.energy]);
   return sql
-    ? `WITH energy AS (FROM ${await browserTable(handle, sql)}) FROM (${withPlaceFilter(total.sql, [])})`
+    ? `WITH energy AS (FROM ${await browserTable(handle, sql)}.rows) FROM (${withPlaceFilter(total.sql, [])})`
     : undefined;
 }
 
@@ -849,7 +849,7 @@ async function readHourly(
   const compiled = (sql: string) => compileResultSql(handle, sql, roles);
   const [hasPeriods, timeSteps, tables] = await Promise.all([
     snapshotHasPeriods(handle),
-    compiled(TIME_STEPS).then((sql) => browserTable(handle, sql)),
+    compiled(TIME_STEPS).then(async (sql) => `${await browserTable(handle, sql)}.rows`),
     Promise.all(hourly.tables.map(async (sql) => readHourlyTable(handle, await compiled(sql)))),
   ]);
   const local = (sql: string) => resolveCarrierRoles(resolveSnapshotParts(sql, hasPeriods), roles);
@@ -924,12 +924,12 @@ async function readBrowserTotal(
   request: QueryRequest,
 ): Promise<ElementRow[]> {
   const roles = request.roles ?? carrierRoles(handle.project);
-  const table = await browserTable(
+  const schema = await browserTable(
     handle,
     await compileResultSql(handle, BROWSER_TABLES[total.table], roles),
   );
   return browserQuery<ElementRow>(
-    resolveCarrierRoles(browserTotalSql(source, total, request, table), roles),
+    resolveCarrierRoles(browserTotalSql(source, total, request, `${schema}.rows`), roles),
   );
 }
 
