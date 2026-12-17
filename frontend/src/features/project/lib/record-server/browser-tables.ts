@@ -2,13 +2,15 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import { onSignOut } from "../../../auth/session";
 import { browserQuery } from "./client";
 import type { RecordHandle } from "./handle";
 
 // Small tables the session computes and the browser's DuckDB keeps, so that many queries share one
 // pass over a large attribute. A revision does not change, so neither does a table once it is
 // filled. Each table is in a schema of its own, so that dropping the schema removes all that a load
-// made. Only the tables of the results read last are kept, as each result adds its own.
+// made. Only the tables of the results read last are kept, as each result adds its own, and none once
+// the user signs out, as the next one may not see the project.
 
 /** How many results keep their tables, beside those that a query still reads. */
 export const KEPT_RESULTS = 3;
@@ -63,6 +65,11 @@ function dropOldResults(): void {
     void dropTables(result);
   }
 }
+
+onSignOut(() => {
+  for (const result of results.values()) void dropTables(result);
+  results.clear();
+});
 
 /** Runs `read`, which may read the browser's tables of the handle's revision: none is dropped before it ends. */
 export async function readingTables<T>(handle: RecordHandle, read: () => Promise<T>): Promise<T> {

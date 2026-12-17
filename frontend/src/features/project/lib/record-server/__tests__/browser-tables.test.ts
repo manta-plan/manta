@@ -16,6 +16,7 @@ vi.mock("../../../../auth/session", async (importOriginal) => ({
   getValidAccess: async () => (await import("./fake-session")).access(),
 }));
 
+import { clearSession } from "../../../../auth/session";
 import { browserTable, KEPT_RESULTS, readingTables, type Prepare } from "../browser-tables";
 import { browserQuery } from "../client";
 import { RecordHandle } from "../handle";
@@ -152,5 +153,14 @@ describe("a table of the browser", () => {
     });
 
     expect(rows).toEqual([{ rows: "year" }]);
+  });
+
+  it("is dropped once the user signs out, and loaded again for the next one", async () => {
+    await read("year");
+    clearSession();
+    await vi.waitFor(() => expect([...tables]).toEqual([]));
+    await read("year");
+
+    expect(loads).toEqual(["year", "year"]);
   });
 });
