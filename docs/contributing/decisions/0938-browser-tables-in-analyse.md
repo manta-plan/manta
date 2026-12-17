@@ -86,21 +86,23 @@ The table below shows the sizes on open-tyndp, and the CPU time of the session t
 | Table | Contents | Used by | Rows or series | Sent | In the browser | Session |
 | --- | --- | --- | --- | --- | --- | --- |
 | `energy` | Energy per port and period | **Energy balance** | 4,936 rows | 0.6 MB | 1.4 MB | 4 s |
-| `costs` | Costs, energy, and emissions per period, location, component, and carrier | **Economic impact**, **Auxiliary impacts** | 1,898 rows | 0.2 MB | 0.6 MB | 4 s |
+| `costs` | Costs and energy per period, location, component, and carrier | **Economic impact** | 1,898 rows | 0.2 MB | 0.6 MB | 4 s |
 | `sales` | Revenue, payment, and energy sold per period, location, and carrier | **Economic impact** | 325 rows | 0.03 MB | 0.3 MB | 4 s |
+| `co2` | Emissions per period, location, and carrier | **Auxiliary impacts** | No rows, as the model has no CO2 factors | under 0.1 MB | under 0.1 MB | 3 s |
 | `power` | Power per component, carrier, and sector | **Dispatch decisions**, **Energy balance** | 229 series | 16 MB | 36 MB | 6 s |
 | `shares` | Output as a share of capacity | **Dispatch decisions** | 53 series | 7.4 MB | 21 MB | 4 s |
 | `weather` | Available and curtailed power of weather-driven generators | **Dispatch decisions** | 21 series | 2.9 MB | 9 MB | 4 s |
 | `shedding` | Load shed, demand, and firm capacity | **Dispatch decisions** | 13 series | 0.9 MB | 2.5 MB | 7 s |
 | `storage` | Storage levels | **Dispatch decisions** | 13 series | 0.9 MB | 2.5 MB | 1 s |
 | Snapshots | Time, period, and duration of each snapshot | **Dispatch decisions**, **Energy balance** | 17,472 rows | 0.6 MB | 1.6 MB | under 0.1 s |
-| All | | | | 30 MB | 75 MB | 33 s |
+| All | | | | 30 MB | 75 MB | 36 s |
 
 On the smaller model of Croatia and Slovenia, all tables together are 6 MB to send and 13 MB in the browser.
 
-The yearly tables `energy`, `costs`, and `sales` have one row per group.
-Costs and sales multiply `p` by values that can vary over time, such as a marginal cost or a price, so the session multiplies them per snapshot and adds up the products.
-They are two tables because one query for both needs more memory than the session has.
+The yearly tables `energy`, `costs`, `sales`, and `co2` have one row per group.
+Costs, sales, and emissions multiply `p` by values that can vary over time, such as a marginal cost, a price, or an efficiency, so the session multiplies them per snapshot and adds up the products.
+Costs and sales are two tables because one query for both needs more memory than the session has.
+Emissions have a table of their own because they need only the power of the generators that emit.
 Beside its net energy, a row of `energy` has the energy that the port delivered to its bus.
 The electricity shares need it, because a storage that charges and discharges has a net energy near zero.
 
@@ -140,7 +142,7 @@ Those are the filters that a dashboard opens with, because a reload drops what a
 
 1. If the query has hourly series and names no place, the browser looks up the columns it needs in `series`, under the filters on carriers and sectors.
    It then adds up these columns in `steps`, under the filters on time and period.
-2. If the query is a total over the year, the browser filters and adds up the rows of `energy`, `costs`, or `sales`.
+2. If the query is a total over the year, the browser filters and adds up the rows of `energy`, `costs`, `sales`, or `co2`.
    These tables have locations, so the bus and country filters work too.
 3. Otherwise the query runs in the session.
    It sends a chart over time as one list of values per series, which makes prices at 148 locations 10 MB instead of 56 MB.
@@ -158,6 +160,7 @@ Other lists come from the browser's tables if it has them or is loading them, an
 The SQL that Analyse shows for a chart stays the query that runs in the session, so a user can reproduce the numbers without the browser's tables.
 The electricity shares follow the bus and country filters, so a country's share is of the electricity generated there, without imports.
 Which carriers count as storage is still read from the whole system.
+This rule counts plants with a port on the CO2 bus as storage, which [#939](https://github.com/manta-plan/manta/issues/939) tracks.
 
 ## Consequences
 
@@ -169,20 +172,19 @@ The table below compares the charts that moved to the browser, on open-tyndp and
 | **Energy balance** | 10 | 69 s | 10 s | 0.4 s |
 | **Economic impact** | 10 | 42 to 53 s | 8 s | 0.1 s |
 | **Dispatch decisions** | 15 | 73 s | 21 s | 0.9 s |
-| **Auxiliary impacts** | 3 | 3.5 s | 4 s | under 0.1 s |
+| **Auxiliary impacts** | 3 | 3.5 s | 3 s | under 0.1 s |
 
 The times add up all charts of the tab that moved, except the two electricity shares, which the 69 s leave out.
 The 69 s are 63 s for the energy totals and 6 s for the weekly power balance, which were measured separately.
-The times before already include the faster queries of #938, so they are not the times before this work.
+The times before already include the faster queries of [#938](https://github.com/manta-plan/manta/pull/938), so they are not the times before this work.
 The times before and for the first load are those of the session with one CPU.
 On a busier machine, filling a table took up to four times as long.
-They were measured with energy-models/datarecord#228, which is not released yet.
+They were measured with [energy-models/datarecord#228](https://github.com/energy-models/datarecord/pull/228), which is not released yet.
 With datarecord 0.1.0a4, filling `costs` takes three to five times as long, and the other tables take about the same time.
 The times after were measured in DuckDB-Wasm outside the app, so they leave out the drawing of the charts.
-A table that another tab has loaded is not loaded again: **Energy balance** and **Dispatch decisions** share `power`, and **Economic impact** and **Auxiliary impacts** share `costs`.
+A table that another tab has loaded is not loaded again: **Energy balance** and **Dispatch decisions** share `power`.
 
 Some changes still cost a pass in the session for each chart: a bus or country filter on **Dispatch decisions**, a country filter on the weekly power balance, and any filter on the charts that the first table lists as still from the session.
-A result whose first chart is on **Auxiliary impacts** waits slightly longer than before.
 
 A dashboard can give each chart a result of its own.
 If a page shows more than three results, a filter change can load their tables again.
