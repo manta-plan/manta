@@ -19,7 +19,7 @@ import {
   LuX,
 } from "react-icons/lu";
 import { SidebarSkeletonBlock } from "../../../components/element-states";
-import { formatRatio } from "../../project/lib/record-format";
+import { formatRatio, ratioTitle } from "../../project/lib/record-format";
 import type { RecordInfo, Revision } from "../../project/lib/record-server/types";
 import { isRunResult, runResultsOf, shortLabel } from "../../project/lib/record-scenarios";
 import { skeletonWidth } from "../../project/lib/skeleton";
@@ -271,7 +271,10 @@ export function RecordScenariosPanel({
                         {change.subjects} {noun}
                         {change.seriesRows > 0 && " · series"}
                       </span>
-                      <span className="text-accent-300 w-10 shrink-0 text-right tabular-nums">
+                      <span
+                        className="text-accent-300 w-10 shrink-0 text-right tabular-nums"
+                        title={ratioTitle(change.ratio)}
+                      >
                         {formatRatio(change.ratio)}
                       </span>
                     </div>

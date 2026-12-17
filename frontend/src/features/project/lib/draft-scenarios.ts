@@ -31,7 +31,7 @@ export type PeriodScope = "built" | "active";
  * to, as text (`[""]` when the record has none, `BEFORE_PERIODS` for what was built before the
  * first), and matches the entities its `scope` puts in one of them. A filter without periods
  * (made before they were kept) takes the period shown; without a scope (made before it was
- * kept), "active", as it matched then.
+ * kept), it matches as "active", as it did then, and changes the whole of a time series.
  */
 export type DraftChangeTarget =
   | {
@@ -131,7 +131,8 @@ export interface DraftScenario {
  * entity must match (all of them, with the investment periods it is built in
  * or active in, as `scope` says); `op` is applied to the parent's value (a
  * time series value by value, only in the snapshots of `periods` when `scope`
- * is "active").
+ * is "active"). A filter without a scope matches as "active" and changes a
+ * whole time series.
  */
 export type ScenarioChangeSetItem =
   | {
@@ -199,7 +200,7 @@ export function toChangeSet(draft: DraftScenario): ScenarioChangeSet {
                   ...(target.carrier ? { carrier: target.carrier } : {}),
                   ...(target.location ? { location: target.location } : {}),
                   ...(target.periods ? { periods: target.periods } : {}),
-                  scope: filterScope(target),
+                  ...(target.scope ? { scope: target.scope } : {}),
                 },
         op,
         value,
@@ -209,24 +210,6 @@ export function toChangeSet(draft: DraftScenario): ScenarioChangeSet {
 }
 
 // ------------------------------------------------------------------ Matching
-
-/** What a change is matched against: an entity, with where it is. */
-export interface DraftSubject {
-  entity: string;
-  ctype: string;
-  carrier: string | null;
-  locations: string[];
-}
-
-export function targetMatches(target: DraftChangeTarget, subject: DraftSubject): boolean {
-  if (target.kind === "entity") return target.entity === subject.entity;
-  if (target.kind === "entities") return target.entities.includes(subject.entity);
-  return (
-    target.ctype === subject.ctype &&
-    (target.carrier === null || target.carrier === subject.carrier) &&
-    (target.location === null || subject.locations.includes(target.location))
-  );
-}
 
 /** A constant value after the changes; null where it can't be told (no value before, or none set). */
 export function applyChanges(
@@ -293,7 +276,7 @@ function stored(): Record<string, DraftScenario[]> {
 /**
  * A change as stored by an earlier version: without a kind (before new entities), or with a
  * filter that held the one period it was counted in (before it held the periods it applies to;
- * without a scope it matches those active in them, as it did then).
+ * without a scope it matches those active in them and changes a whole time series, as it did then).
  */
 function storedChange(change: DraftChange): DraftChange {
   const kinded: DraftChange = change.kind
