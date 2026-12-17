@@ -908,7 +908,9 @@ def test_load_shedding_meets_the_demand_fixed_capacities_cannot(
 
     assert _stored(result, "p_shed")["value"].sum() == pytest.approx(shed)
     assert result.ancestry() == [*rev.ancestry(), result.id], "shedding adds no input revision"
-    assert to_network(result).generators.index.equals(n.generators.index), "nor generators"
+    assert to_network(result).generators.index.equals(to_network(rev).generators.index), (
+        "nor generators"
+    )
 
 
 def test_dispatch_can_switch_off_configured_load_shedding(single_period):
