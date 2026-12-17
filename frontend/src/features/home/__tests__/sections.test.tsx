@@ -13,6 +13,7 @@ import { projectReadyKey, projectsKey, projectStoresKey, useProjectsCache } from
 import type { ProjectStores } from "../lib/home-data";
 import { DEFAULT_STORE } from "../../project/lib/default-store";
 import { ProjectStoresList } from "../components/project-info-dialog";
+import { RenameProjectDrawer } from "../components/rename-project-drawer";
 import { DataCatalogSection } from "../sections/data-catalog-section";
 import { ProjectsSection } from "../sections/projects-section";
 
@@ -57,6 +58,12 @@ function render(section: ReactNode, cached: [readonly unknown[], unknown][] = []
     </SWRConfig>,
   );
 }
+
+describe("RenameProjectDrawer", () => {
+  it("limits the project name to the API maximum", () => {
+    expect(render(<RenameProjectDrawer />)).toMatch(/<input[^>]*maxLength="128"/i);
+  });
+});
 
 describe("ProjectsSection", () => {
   it.each(["Croatia & Slovenia future energy plan", "Example project"])(
