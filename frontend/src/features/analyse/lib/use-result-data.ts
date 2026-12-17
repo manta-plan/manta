@@ -232,8 +232,12 @@ export function useColumnValues(
   const catalogue = useContext(ResultCatalogueContext);
   const result =
     catalogue?.results.find((item) => item.id === resultId) ?? catalogue?.results[0] ?? null;
-  const { data } = useResultRead("values", result, column ? [queryName, column] : null, (handle) =>
-    loadColumnValues(handle, queryName, column!),
+  const roles = useCarrierRoles(useProjectStore((s) => s.record?.handle.project ?? null));
+  const { data } = useResultRead(
+    "values",
+    result,
+    column ? [queryName, column, JSON.stringify(roles)] : null,
+    (handle) => loadColumnValues(handle, queryName, column!, roles),
   );
   return data ?? null;
 }

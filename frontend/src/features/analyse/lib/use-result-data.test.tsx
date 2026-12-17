@@ -6,9 +6,12 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CustomQuery } from "./custom-query";
 import { ElementNearContext } from "./element-visibility";
-import { useResultQuery } from "./use-result-data";
+import { useColumnValues, useResultQuery } from "./use-result-data";
 
-const read = vi.hoisted(() => ({ args: [] as (readonly unknown[] | null)[] }));
+const read = vi.hoisted(() => ({
+  args: [] as (readonly unknown[] | null)[],
+  roles: { variable: ["onwind"], shedding: "load" },
+}));
 
 // useResultQuery is rendered to markup, so what it asks the record for is what these tests read.
 vi.mock("../../project/lib/record-data", () => ({
@@ -24,7 +27,7 @@ vi.mock("../../project/store/project-store", () => ({
 
 vi.mock("./carrier-roles", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./carrier-roles")>()),
-  useCarrierRoles: () => ({}),
+  useCarrierRoles: () => read.roles,
 }));
 
 const QUERY: CustomQuery = {
@@ -78,5 +81,20 @@ describe("useResultQuery", () => {
     renderToStaticMarkup(<Probe isThinned />);
     const [every, thinned] = read.args.slice(-2);
     expect(thinned).not.toEqual(every);
+  });
+});
+
+function Labels() {
+  return <p>{useColumnValues("supply", "carrier", "run")}</p>;
+}
+
+describe("useColumnValues", () => {
+  it("asks again once the project's carrier roles changed", () => {
+    renderToStaticMarkup(<Labels />);
+    read.roles = { ...read.roles, shedding: "VOLL" };
+    renderToStaticMarkup(<Labels />);
+
+    const [before, after] = read.args.slice(-2);
+    expect(after).not.toEqual(before);
   });
 });

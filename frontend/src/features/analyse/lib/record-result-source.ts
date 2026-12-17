@@ -226,13 +226,13 @@ export async function loadColumnValues(
   handle: RecordHandle,
   queryName: string,
   name: string,
+  roles: CarrierRoles = carrierRoles(handle.project),
 ): Promise<string[]> {
   const source = builtInQuery(queryName);
   if (!source)
     throw new Error(`There's no query named "${queryName}". Pick another in the editor.`);
   const listSql = (from: string) =>
     `SELECT DISTINCT CAST(${column(name)} AS VARCHAR) AS v FROM ${from} WHERE ${column(name)} IS NOT NULL ORDER BY 1 LIMIT 500`;
-  const roles = carrierRoles(handle.project);
   const inSession = (from: string) => runResultSql<{ v: string }>(handle, listSql(from), roles);
   const powerSql = powerLabelsSql(source, name);
   const rows = powerSql
