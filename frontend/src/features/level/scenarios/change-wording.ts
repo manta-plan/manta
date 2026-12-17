@@ -6,6 +6,7 @@ import {
   type DraftChangeOp,
   type DraftChangeTarget,
   type DraftListTarget,
+  type DraftScenario,
   type PeriodScope,
 } from "../../project/lib/draft-scenarios";
 import { BEFORE_PERIODS, periodsAreYears } from "../level-sql";
@@ -63,6 +64,23 @@ export function periodWords(
 
 export const plural = (count: number, one: string, many: string) =>
   `${count.toLocaleString()} ${count === 1 ? one : many}`;
+
+/**
+ * The Build tab's note on a shown draft: its changes are not in the values on screen, which are
+ * the parent's, until the draft is saved. `title` has the full sentence.
+ */
+export function draftNotAppliedWords(draft: Pick<DraftScenario, "name" | "changes" | "amend">): {
+  text: string;
+  title: string;
+} {
+  const target = draft.amend ? "scenario" : "draft";
+  const count = draft.changes.length;
+  const changes = count === 0 ? "no changes yet" : plural(count, "change", "changes");
+  return {
+    text: `${target} changes not applied until saved`,
+    title: `${draft.name} has ${changes}. The map, tree and drawers show the values without them, and they are applied when you save it.`,
+  };
+}
 
 /** "Generator" for a list of one, else "Generators" or "Buses": the ctype of a list. */
 export const listNoun = ({ entities, ctype }: DraftListTarget) =>
