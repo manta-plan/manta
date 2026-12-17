@@ -6,121 +6,141 @@ SPDX-License-Identifier: Apache-2.0
 
 # runner
 
-A playbook execution runtime built on Prefect: the flows that run a playbook, and the transport that runs each of its blocks in isolation.
+`runner` runs a playbook on Prefect: it contains the two flows that run a playbook and its blocks and starts each block in a container of its own.
 
-It sits between two things that must not know about each other:
+It sits between two parts that do not know about each other:
 
-- **[`playbook`](../playbook)** defines the playbook *language* and runs it: it decides which steps run, in what order, and where outputs go.
-  It never imports Prefect or Docker, and it defines a `BlockRunner` protocol, which this package implements.
-- **The blocks image** holds only a playbook library (e.g. [`playbook-library`](../playbook-library)) and its own dependencies.
-  It is what a block author writes, tests and runs against.
+- [`playbook`](../playbook) defines the playbook language and decides which steps run, in what order, and where their outputs go.
+  It never imports Prefect or Docker.
+  It defines the `BlockRunner` protocol, which `runner` implements as `PrefectBlockRunner`.
+- A block image contains one playbook library (e.g. [`playbook-library`](../playbook-library)) and that library's dependencies.
+  It is the environment a block author writes and tests against.
 
-This package depends on `playbook`, never on any particular playbook library.
-It is meant to be published later so that any playbook library's own author can reuse it to run and test their own playbooks; depending on one specific library would make that a cycle.
-`tests/test_isolation.py` checks this rather than only promising it.
+`runner` depends on `playbook` but on no playbook library.
+We plan to publish `runner`, so that the author of any playbook library can run and test their playbooks with it.
+A dependency on one playbook library would make that a cycle.
+`tests/test_isolation.py` checks that no module of `runner` imports `playbook_library` or the backend, `manta`.
 
-| Module | What it is |
+| Module | Contents |
 | --- | --- |
-| `flows.py` | the `run-playbook` and `run-block` flows, and `PrefectBlockRunner` |
-| `config.py` | the images, pools, network and object store, all from the environment |
-| `deploy.py` | creates the work pools and registers the deployments (`python -m runner.deploy`) |
+| `flows.py` | The `run-playbook` and `run-block` flows, and `PrefectBlockRunner`. |
+| `config.py` | The images, work pools, timeouts, limits, network, object store, and Prefect API, all read from the environment. |
+| `deploy.py` | `python -m runner.deploy`, which creates the work pools, registers the deployments, and registers the automations. |
+
+[Orchestration with Prefect](../docs/design/platform/orchestration.md) explains the parts of Prefect that `runner` uses and the reasons for this design.
+[Run lifecycle](../docs/design/platform/run-lifecycle.md) follows one run through them.
 
 ## How a run executes
 
-`run-playbook` runs on a **process** work pool (`manta-playbooks`).
-A playbook run holds one worker slot for its whole duration while its steps run, so a container per run would idle for hours and take the run down with it if it were evicted.
-It is also why a playbook run survives a restart of whatever dispatched it.
+`run-playbook` runs on a **process** work pool (`manta-playbooks`), inside a long-lived worker.
+A playbook run waits for every one of its steps, so a container per run would idle for hours and would take the run down with it if it were evicted.
 
-That pool has a concurrency limit, `MANTA_MAX_CONCURRENT_PLAYBOOK_RUNS`, which `deploy.py` applies on every deploy, also to a pool that already exists.
-A run submitted beyond it is accepted and waits in Prefect as `SCHEDULED` until a slot frees up.
-The blocks pool has no limit of its own.
-
-Both flows have a timeout, read from the environment of the process that executes the flow: `MANTA_PLAYBOOK_TIMEOUT_SECONDS` in the playbook worker, and `MANTA_BLOCK_TIMEOUT_SECONDS` in a block's container, where `deploy.py` puts it through the blocks pool.
-The playbook timeout covers every step, so `deploy.py` refuses one that is not the larger of the two.
-
-- A block past its timeout ends as `FAILED` with the state name `TimedOut`, and its container exits and is removed.
-  `PrefectBlockRunner` turns that into a `BlockTimedOutError`, a `TimeoutError`, so the playbook run ends as `TimedOut` as well.
-- A playbook past its timeout ends as `TimedOut`, and `PrefectBlockRunner` cancels the step it was waiting for.
-  The cancellation is carried out by the process Prefect runs beside the block in its container, which kills the block from outside whatever it is doing.
-
-That is why `PrefectBlockRunner` dispatches a step without waiting (`timeout=0`) and does the waiting itself: a wait inside `run_deployment` would give it no flow run to cancel when the wait is cut short.
-
-One memory limit, `MANTA_BLOCK_MEMORY_LIMIT_MB` in MiB, and one CPU limit, `MANTA_BLOCK_CPU_LIMIT` in CPUs, apply to every block container.
-`deploy.py` sets both on the blocks pool on every deploy, and `0` is no limit.
-
-- A block that needs more memory than its limit is killed, and the worker ends its flow run as `CRASHED`.
-  The container gets no swap, so the limit is the same on a host with swap and on one without.
-- A block at its CPU limit runs slower and is never killed.
-  Under a CPU limit, `deploy.py` also sets `OMP_NUM_THREADS` in the container to the whole CPUs of the limit, because a container under a CPU limit still sees every core of the host.
-
-Before its first step, `run-playbook` calls `execute_playbook`, which checks the playbook against its inputs, using the catalogue `run-playbook` was handed.
+`run-playbook` never imports a playbook library.
+It builds the playbook from its document and from the catalogue it was handed, then calls `execute_playbook`, which checks the playbook against its inputs before the first step.
 So a run that Manta's backend would refuse also fails in `run-playbook`, before any block container starts.
 
-Each step whose output is not cached is dispatched at the `run-block` deployment on a **docker** work pool (`manta-blocks`), so the worker starts a fresh container for it.
-A step with a cached output (see `block_cache_key`) gets a `run-block` flow run that is completed from the start, and no container.
-Each step comes back as a child flow run of the playbook's flow run, so Prefect groups a run's steps under that run.
-A child flow run is named `<step path>[<block>]`, where the step path is the step's ids joined by `/`.
-So step `expansion_myopic`, nested in step `plan`, runs as `plan/expansion_myopic[myopic_capacity_expansion]`.
+`PrefectBlockRunner` dispatches each step whose output is not cached to the `run-block` deployment on a **docker** work pool (`manta-blocks`), so the worker starts a new container for it.
+The step's environment sets the container's image, which `config.exec_image()` reads from `MANTA_ENV_IMAGES`.
+A step with a cached output (see `block_cache_key`) gets a `run-block` flow run that is completed from the start, with the state name `Cached`, and no container.
 
-A step's output revision travels back as a Prefect table artifact (`OUTPUT_ARTIFACT_KEY`), published by `run-block` and read through the Prefect API, rather than through a shared volume, which would be the one thing tying every container to a single machine.
+Each step is a child flow run of the playbook's flow run, so Prefect groups the steps of a run under that run.
+A child flow run is named `<step path>[<block>]`, where the step path is the step's ids joined by `/`.
+For example, step `expansion_myopic`, nested in step `plan`, runs as `plan/expansion_myopic[myopic_capacity_expansion]`.
+
+`run-block` publishes the output revision of its step as a Prefect table artifact (`OUTPUT_ARTIFACT_KEY`), which `PrefectBlockRunner` reads through the Prefect API.
+A shared volume would also carry it, but would tie every container to one machine.
 Manta's backend reads the same artifact to report each step's output.
-Only the small revision pointers go that way; model data never passes through Prefect or the orchestrator at all.
-This is an MVP shortcut: once data records are tracked in Manta's own database, both the orchestrator and the backend should consider reading step outputs from there instead.
+Only these revision pointers pass through Prefect; model data never does.
+This is a shortcut: once data records are tracked in Manta's own database, the orchestrator and the backend could read step outputs from there instead.
+
+### Limits and timeouts
+
+`python -m runner.deploy` reads the variables below on every deploy and fails on a value it refuses.
+It sets the limits on the work pools, also on a pool that already exists.
+
+- `MANTA_MAX_CONCURRENT_PLAYBOOK_RUNS` is the concurrency limit of the playbooks pool.
+  A run submitted beyond the limit is accepted and waits in Prefect as `SCHEDULED` until a slot is free.
+  The blocks pool has no limit of its own.
+  See [How many playbooks run at once](../docs/design/platform/orchestration.md#how-many-playbooks-run-at-once).
+- `MANTA_BLOCK_TIMEOUT_SECONDS` and `MANTA_PLAYBOOK_TIMEOUT_SECONDS` are the timeouts of the two flows.
+  Each is read in the process that executes its flow: the block's container, which gets the value from the blocks pool, and the playbook worker.
+  The playbook timeout covers every step, so `runner.deploy` refuses one that is not larger than the block timeout.
+  See [How long a run may take](../docs/design/platform/orchestration.md#how-long-a-run-may-take).
+- `MANTA_BLOCK_MEMORY_LIMIT_MB`, in MiB, and `MANTA_BLOCK_CPU_LIMIT`, in CPUs, apply to every block container.
+  The value `0` switches a limit off.
+  `runner.deploy` refuses a value below `0`.
+  See [How much memory and CPU a block may use](../docs/design/platform/orchestration.md#how-much-memory-and-cpu-a-block-may-use).
+- `MANTA_PLAYBOOK_HEARTBEAT_SECONDS` and `MANTA_PLAYBOOK_HEARTBEAT_TIMEOUT_SECONDS` set when Prefect ends a playbook run whose process is gone and cancels the step it was waiting for.
+  `runner.deploy` registers the automations that do both.
+  See [What ends a run whose process is gone](../docs/design/platform/orchestration.md#what-ends-a-run-whose-process-is-gone).
+
+A block past its timeout ends as `FAILED` with the state name `TimedOut`.
+`PrefectBlockRunner` turns that state into a `BlockTimedOutError`, which is a `TimeoutError`, so the playbook run ends as `TimedOut` as well.
+
+A playbook past its timeout ends as `TimedOut`.
+`PrefectBlockRunner` then cancels the step it was waiting for.
+To be able to cancel, `PrefectBlockRunner` dispatches a step without waiting (`timeout=0`) and does the waiting itself.
+A wait inside `run_deployment` would give it no flow run to cancel when the wait is cut short.
 
 ### The catalogue crosses as a JSON string, never a dict
 
-`run-playbook` never imports a playbook library, so it cannot resolve a block by name on its own the way `playbook.blocks.resolve_block` normally would.
-Whatever dispatches a run has to hand it a `Catalogue` describing every block the playbook could use; `catalogue_parameter()` / `parse_catalogue_parameter()` are how that crosses.
+Because `run-playbook` cannot import a block, it cannot resolve one by name the way `playbook.blocks.resolve_block` does in a process that can.
+The caller that dispatches a run hands it a `Catalogue` that describes every block the playbook could use.
+`catalogue_parameter()` encodes the catalogue and `parse_catalogue_parameter()` decodes it.
 
-It must be a JSON **string**, never a plain dict parameter: Prefect walks a dict flow parameter and resolves any `{"$ref": ...}` inside it as its own block-document reference.
-A catalogue of JSON schemas is full of `$ref`s, so passing one as a dict crashes the flow run with `Block document ID '#/$defs/...' is not a valid UUID`.
-This cost a full debug cycle once — don't revert it.
+The parameter must be a JSON **string**, never a dict.
+Prefect walks a dict flow parameter and resolves any `{"$ref": ...}` inside it as a reference to one of its own block documents.
+A catalogue of JSON schemas contains many `$ref` keys, so a catalogue passed as a dict crashes the flow run with `Block document ID '#/$defs/...' is not a valid UUID`.
 
-### Job containers must import their playbook library before looking anything up
+### The playbook library in a block container
 
-`run-block` executes inside a fresh container that has a playbook library installed but has imported nothing yet.
-`MANTA_BLOCK_SOURCES` (set on every job container by `config.job_environment`) names that library; `run_block` calls `load_block_sources()` — which reads that same variable — before `get_block()`, every time.
-Skip that call and every run fails with `BlockNotRegisteredError`, since nothing has run the library's own `register_lazy` calls yet.
+`run-block` executes in a new container that has a playbook library installed but has imported nothing yet.
+`config.job_environment()` sets `MANTA_BLOCK_SOURCES` in every block container, which names the modules of that library.
+`run_block` calls `load_block_sources()`, which reads the variable and imports those modules, before every `get_block()`.
+Without that call every run fails with `BlockNotRegisteredError`, because nothing else runs the library's `register_lazy` calls.
 
 ## Why block containers hold Prefect, and why the bare image still exists
 
 A Prefect worker never marks a flow run `COMPLETED`.
-It starts the infrastructure and waits, and reports `CRASHED` only on a non-zero exit (`prefect/workers/base.py`); the terminal state and the result are reported by the Prefect engine *inside* the container.
-A container with no Prefect would run its block correctly, exit 0, and leave the flow run `PENDING` for ever.
+It starts the container, waits, and reports `CRASHED` only on a non-zero exit (`prefect/workers/base.py`).
+The Prefect engine inside the container reports the final state and the result.
+A container with no Prefect would run its block, exit with `0`, and leave the flow run `PENDING`.
 
-So the image a block runs in is built in two stages, in one file (`docker/block-image.Dockerfile`):
+So `docker/block-image.Dockerfile` builds the image of a block in two stages:
 
-```
-bare                     (stage 1)   the artifact a block author writes, tests
-        │ FROM                        and runs against. No Prefect. No
-        ▼                             orchestration code.
-block-prefect-runtime    (stage 2)   + prefect, runner. Named for
-                                      what it specifically is: the
-                                      Prefect-flavored runtime a block executes
-                                      under, not "the" runtime a block needs in
-                                      general. Built and registered by whatever
-                                      deploys this runtime; block authors never
-                                      build it, name it, or depend on it.
-```
+| Stage | Contents | Who uses it |
+| --- | --- | --- |
+| `bare` | `playbook`, one playbook library, and the dependencies of one of its environments. No Prefect and no `runner`. | A block author, who writes, tests, and runs blocks against it. |
+| `block-prefect-runtime` | The `bare` stage plus `runner`, which brings Prefect with it. | The docker work pool, which starts every block container from it. |
 
-Only `block-prefect-runtime` is compose-managed; `bare` exists so the split above is real and testable — running a playbook library's own test suite inside it stays an exact environment-parity check — not so anyone builds and runs it on its own.
-The ~15 lines that reach `block-prefect-runtime` (`run_block`) import a block only when asked for one by name.
+Compose builds only `block-prefect-runtime`.
+The `bare` stage exists so that a playbook library's test suite can run in the environment its blocks run in on Manta, without Prefect.
+You can build it with `docker build --target bare`.
+A block author never builds or names `block-prefect-runtime`.
+Of the code that `runner` adds, only `run_block` runs in a block's environment.
+It imports a block only when asked for one by name.
 
-TODO(post-MVP): this file bakes one specific playbook library into the image at build time today, and that's a real limitation, not just a stopgap detail: every block environment has to be baked into an image maintained in *this* repo, so a third-party author adding a new modelling framework (Calliope, say) cannot do it without a PR here and a rebuild of these images.
-Two things should change together, post-MVP, once `playbook` is published and a playbook library can be its own, separately versioned thing:
+Currently, `docker/block-image.Dockerfile` copies one playbook library, `playbook-library`, into the image at build time.
+The image of every block environment is therefore maintained in this repository.
+A new modelling framework needs a PR here and a rebuild of the images.
+We plan for each playbook library to build and publish its own `bare` image and for this Dockerfile to build only `block-prefect-runtime` from the published image.
+[Playbook libraries outside this repository](../docs/roadmap/what-manta-will-become.md#playbook-libraries-outside-this-repository) describes the plan.
+The plan requires `playbook` to be published first, because the `bare` stage currently copies the source of `playbook` in beside the library's.
 
-- `docker/block-image.Dockerfile`'s `bare` stage belongs in the library's own repo — it should build and publish its own bare image, and this file should only build `block-prefect-runtime`, `FROM` whatever the library publishes.
-- Per-step, run-time resolution could replace the static `MANTA_ENV_IMAGES` mapping entirely: a playbook names the blocks it needs, and the container fetches exactly those from whichever library publishes them (see `MantaBlock.MANIFEST` / `EnvironmentSpec.manifest` / `.image`, unused today), so the targeted library could change per run with no image rebuild.
-  Not a decision, just one option — it would need real design work of its own, a fetch mechanism, and a cached or prebuilt environment layer underneath it, since installing a solver stack from scratch at container start takes minutes, not seconds.
-
-Neither is done now because `playbook` isn't published yet — a library's own build still needs `playbook`'s source copied in alongside it, so the two can't really be built or resolved independently until that changes.
-`config.exec_image()` staying the single place a declared environment becomes something concrete is what will keep either change to one function plus a new step, not a refactor of every call site.
+One option beyond that plan, which is not decided, is to replace the static `MANTA_ENV_IMAGES` mapping with resolution per step at run time.
+A playbook would name the blocks it needs.
+The container would fetch them from the library that publishes them, so the library could change per run with no rebuild.
+`runner` currently reads none of `MantaBlock.MANIFEST`, `EnvironmentSpec.manifest`, and `EnvironmentSpec.image`, which such a design could use.
+That option needs a design of its own, with a way to fetch blocks and a cached or prebuilt environment, because installing a solver stack when a container starts takes minutes.
+`config.exec_image()` is the one place where an environment's name becomes an image, so either change replaces that function and adds a step, with no change to its callers.
 
 <!-- --8<-- [start:docs-dev] -->
 ## Configuration
 
-Everything in `config.py` is read from the environment (`MANTA_*`, `S3_*`, `PREFECT_API_URL`, ...), never from code — see the module for the full list and its defaults.
-Only the provisioner (`python -m runner.deploy`) reads most of it; once a work pool's job template carries a value, every block run inherits it without anything here being consulted again.
+`config.py` reads every value from the environment or from a `.env` file (`MANTA_*`, `S3_*`, `PREFECT_API_URL`, ...) and none from code.
+See the module for the full list and the defaults.
+`python -m runner.deploy` reads most of these values and writes them into the job template of the blocks pool.
+Every block container then gets them from the template.
 
 ## Testing
 
@@ -131,6 +151,6 @@ uv sync
 uv run pytest
 ```
 
-Tests live in `tests/`, exercising the flows through their undecorated functions and `PrefectBlockRunner` with `run_deployment` stubbed — no live Prefect server or Docker daemon needed.
-`tests/test_isolation.py` is the boundary this package cannot afford to lose by accident: that it never imports this monorepo's own backend or a playbook library.
+The tests in `tests/` call the flows through their undecorated functions and call `PrefectBlockRunner` with `run_deployment` stubbed, so they need no Prefect server and no Docker daemon.
+`tests/test_isolation.py` checks that `runner` imports neither the backend nor `playbook_library`, a rule that one convenient import would break.
 <!-- --8<-- [end:docs-dev] -->

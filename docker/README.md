@@ -6,96 +6,102 @@ SPDX-License-Identifier: CC-BY-4.0
 
 # Manta Docker
 
-Local development services, run via [Docker Compose](https://docs.docker.com/compose/).
+The Compose files in this folder start the services Manta needs and, if you want, the backend and the frontend, with [Docker Compose](https://docs.docker.com/compose/).
 
-**Not meant for production.** The `compose-dev-*.yaml` files are for local dev only: no restart policy (crashes should be visible, not silently healed), default credentials, no backups/replication.
-The internal test deployment layers `compose-deploy.yaml` on them (see [Deployed instances](#deployed-instances)), but it is still a prototype with no backups, not a production deployment.
+The `compose-dev-*.yaml` files are for local development only: they use default credentials, keep no backups, and set no restart policy, so a crashed service stays visible.
+The internal test deployment layers `compose-deploy.yaml` on them (see [Deployed instances](#deployed-instances)), but it is a prototype with no backups and not a production deployment.
+
+[Deployment](../docs/design/deployment/deployment.md) describes how the stack runs on a laptop and on the test deployment's VM, and what differs between the two.
 
 ## Usage
+
+Each file includes the one above it in this table, so you name one file:
+
+| File | Starts |
+| --- | --- |
+| `compose-dev-services.yaml` | The supporting services: Postgres, the vector Postgres, SeaweedFS, Prefect, Keycloak, and the services that run playbooks. |
+| `compose-dev-backend.yaml` | The supporting services and the backend. |
+| `compose-dev-fullstack.yaml` | The supporting services, the backend, and the frontend. |
 
 ```bash
 cd docker
 docker compose --env-file ../backend/.env -f compose-dev-services.yaml up
 ```
 
-The [root README](../README.md#running-manta-locally) runs the same commands from the repo root, as `docker compose -f docker/compose-dev-fullstack.yaml --env-file backend/.env ...`.
-Both work.
-
-Configuration (credentials, port) lives in [`backend/.env`](../backend/.env) — the same file the backend app reads — not here, so there's one source of truth instead of two.
-
-To run the app itself in containers too, use one of the files layered on top:
-
-- `compose-dev-backend.yaml` — every service above plus the backend.
-- `compose-dev-fullstack.yaml` — everything in `compose-dev-backend.yaml` plus the frontend.
+To build and run the whole app in containers:
 
 ```bash
 docker compose --env-file ../backend/.env -f compose-dev-fullstack.yaml up --build
 ```
 
-To run the backend on the host instead (`uv run manta`), stop its container first: they share port 8000.
-The frontend container is on port 80 and `pnpm dev` on 5173, so the two can run side by side.
+The [root README](../README.md#running-manta-locally) runs the same commands from the repo root, as `docker compose -f docker/compose-dev-fullstack.yaml --env-file backend/.env ...`.
+Both work.
 
-The app is then at <http://localhost> (port 80, `FRONTEND_PORT`).
+Credentials and ports are set in [`backend/.env`](../backend/.env), the file the backend itself reads, so each value is set in one place.
 
-The frontend container's Caddy sends every `/quack` request to the user's datarecord session, after the backend's check, so the browser reaches it on the frontend's own origin.
-Caddy reaches the session containers by name, so the frontend must stay on `${DATARECORD_SESSION_NETWORK}` (`manta_sessions`, a network of the compose project).
-A session container reaches only the object store, the backend, and the frontend on that network, and not Prefect, Postgres, or Keycloak.
-The app calls the session on its own origin, over the page's own protocol, so a plain-HTTP deploy (a VM by IP) works as is, and a domain gets HTTPS from Caddy.
-No CORS settings are needed.
+The frontend container serves the app at <http://localhost>, on the host port `FRONTEND_PORT` (`80`).
+`pnpm dev` serves on 5173, so the two can run side by side.
+A backend on the host (`uv run manta`) shares port 8000 with the backend container, so stop the container first.
+
+The frontend container's Caddy sends every `/quack` request to the user's datarecord session, after the backend has checked the request.
+The browser therefore reaches the session on the frontend's own origin and over the page's own protocol, and no CORS settings are needed.
+A plain-HTTP deployment, such as a VM reached by its IP address, works as it is, and a domain gets HTTPS from Caddy.
+Caddy reaches the session containers by name, so the frontend must stay on `${DATARECORD_SESSION_NETWORK}` (`manta_sessions`, a network of the Compose project).
+On that network a session container reaches only the object store, the backend, and the frontend, but not Prefect, Postgres, or Keycloak.
+The Vite server of `pnpm dev` proxies `/quack` to that Caddy on `localhost:80`.
+Set `QUACK_PROXY_URL` if the frontend container is published on another port.
 
 ### Deployed instances
 
 A deployed instance doesn't build anything.
-`compose-deploy.yaml` is layered on `compose-dev-fullstack.yaml` by `scripts/deploy/vm-deploy.sh`: it runs the images that CI pushed to GHCR (`MANTA_IMAGE_PREFIX` and `IMAGE_TAG` pick which) and adds restart policies.
+`scripts/deploy/vm-deploy.sh` layers `compose-deploy.yaml` on `compose-dev-fullstack.yaml`.
+`compose-deploy.yaml` runs the images that CI pushed to GHCR, which `MANTA_IMAGE_PREFIX` and `IMAGE_TAG` select, and adds a restart policy to every long-lived service.
 See [Test deployment](../docs/contributing/test-deployment.md).
 
 On a deployed instance only the frontend's Caddy publishes ports, 80 and 443.
-`compose-deploy.yaml` drops the dev files' published ports for Postgres,
-the vector Postgres, SeaweedFS, Prefect, Keycloak and the backend, which use
-default credentials; the services still reach each other over the compose
-network. Check it on the VM with `docker ps`: only `frontend` shows `->` port
-mappings.
+`compose-deploy.yaml` drops the ports that the dev files publish for Postgres, the vector Postgres, SeaweedFS, Prefect, Keycloak, and the backend, because those services use default credentials.
+The services still reach each other over the Compose network.
+To check it on the VM, run `docker ps`: only `frontend` shows `->` port mappings.
+To reach the Prefect or Keycloak UI on a deployed instance, open an SSH tunnel to the container's address, which `docker inspect` shows.
 
 The Prefect API requires the login in `PREFECT_API_AUTH_STRING`.
 The default in `backend/.env` is public, so set a deployed instance's own as a GitHub secret of that name (see [Instance settings](../docs/contributing/test-deployment.md#instance-settings)).
 
-`BIND_IP` sets the host address Caddy publishes on. It defaults to `0.0.0.0`
-(every interface), so local runs and deployments behave as before when it is
-unset. Set it to `127.0.0.1` to keep the app off the network (this needs Docker
-Engine 28.0.0 or later), or to a private
-address behind a load balancer. The Deploy workflow reads it from a repository
-variable, or from the VM's environment (the environment's value wins), and
-passes it on as `--bind-ip`. To reach a Prefect or Keycloak UI on a deployed
-instance, use an SSH tunnel to the container's address (`docker inspect` shows
-it), as nothing is published.
+`BIND_IP` sets the host address that Caddy publishes on.
+It defaults to `0.0.0.0`, which is every interface.
+Set it to `127.0.0.1` to keep the app off the network, which needs Docker Engine 28.0.0 or later, or to a private address behind a load balancer.
+The Deploy workflow reads it from a repository variable or from a variable of the VM's environment, where the environment's value wins, and passes it to `vm-deploy.sh` as `--bind-ip`.
 
 ### HTTPS on a domain
 
 Set `SITE_ADDRESS` in [`backend/.env`](../backend/.env) (or export it before `docker compose`) to the domain name, for example `SITE_ADDRESS=manta.example.org`.
 Point the domain's DNS at the host first.
-Caddy then obtains and renews a Let's Encrypt certificate itself, which needs ports **80 and 443** reachable from the internet (80 for the challenge and the redirect to HTTPS).
+Caddy then obtains and renews a Let's Encrypt certificate itself, which needs ports 80 and 443 reachable from the internet: 80 for the challenge and the redirect to HTTPS.
 The certificates are kept in the `caddy-data` volume, so recreating the container doesn't request new ones.
 `FRONTEND_HTTPS_PORT` (`443`) is the host port for HTTPS.
 
 Leave `SITE_ADDRESS` empty to serve plain HTTP on `FRONTEND_PORT`.
 That is also the setup for a load balancer that terminates TLS, such as a Google Cloud HTTPS load balancer with a Google-managed certificate: forward it to port 80, and the VM needs no certificate and no public 443.
 
-The frontend is served on `FRONTEND_PORT` (`80`, in `backend/.env`): <http://localhost>.
-`pnpm dev` stays on 5173, and its Vite server proxies `/quack` to that Caddy on `localhost:80`.
-Set `QUACK_PROXY_URL` if the frontend is published on another port.
-
 ## Services
 
-- **postgres** — the app database, on plain `postgres:17-alpine`.
-  Also hosts Keycloak's and Prefect's own databases, each created by the matching script in `conf/postgres-init/` on the volume's **first boot only** — after pulling a change to those scripts, remove the volume to re-initialise (this wipes local dev data): `docker volume rm manta_postgres-data`.
-- **vector-postgres** — a separate Postgres with pgvector (`pgvector/pgvector:pg17`) that holds only the chat's docs index, the `doc_chunks` table.
+- **postgres** is the app database, on plain `postgres:17-alpine`.
+  It also hosts the databases of Keycloak and Prefect.
+  The matching script in `conf/postgres-init/` creates each of them, on the first boot of the volume only.
+  After pulling a change to those scripts, remove the volume, which wipes local dev data: `docker volume rm manta_postgres-data`.
+- **vector-postgres** is a separate Postgres with pgvector (`pgvector/pgvector:pg17`) that holds only the chat's docs index, the `doc_chunks` table.
   Its content is regenerated from the docs (see [Chat docs index](#chat-docs-index)), so its volume `manta_vector-postgres-data` can be removed at any time.
-  Host port `VECTOR_POSTGRES_PORT` (`5433`).
-- **seaweedfs** — S3-compatible object storage (see [S3FileStorageService](../backend/src/manta/services/s3_file_storage_service.py)), running via SeaweedFS's own `mini` command (single-container master+volume+filer+S3+Admin UI, purpose-built for dev/small-scale use).
-  Once running, the Admin UI (bucket/object browser, cluster status) is at `http://localhost:23646` by default (`SEAWEEDFS_ADMIN_PORT` in [`backend/.env`](../backend/.env)).
-- **prefect-server** — workflow orchestration, backed by its own Postgres database (not SQLite).
-  UI at [localhost:4200](http://localhost:4200), which asks for the login in `PREFECT_API_AUTH_STRING` (`prefect:prefect` in [`backend/.env`](../backend/.env)).
-- **keycloak** - identity provider, you can access it with bootstrap credentials via [localhost:8080](http://localhost:8080)
+  Its host port is `VECTOR_POSTGRES_PORT` (`5433`).
+- **seaweedfs** is the S3-compatible object storage (see [S3FileStorageService](../backend/src/manta/services/s3_file_storage_service.py)).
+  It runs SeaweedFS's `mini` command, which starts the master, volume server, filer, S3 gateway, and Admin UI in one process, for development and small deployments.
+  The Admin UI, with a bucket and object browser and the cluster status, is at <http://localhost:23646> (`SEAWEEDFS_ADMIN_PORT` in [`backend/.env`](../backend/.env)).
+- **prefect-server** orchestrates the playbook runs and keeps its state in its own database on `postgres`, not in SQLite.
+  Its UI is at <http://localhost:4200> and asks for the login in `PREFECT_API_AUTH_STRING` (`prefect:prefect` in [`backend/.env`](../backend/.env)).
+- **block-image-builder-pypsa**, **playbooks-provision**, **block-worker**, and **playbook-worker** run playbooks.
+  The first builds the image of the `pypsa` block environment and exits, the second creates the Prefect work pools and deployments and exits, and the two workers stay running.
+  [Deployment](../docs/design/deployment/deployment.md) describes them.
+- **keycloak** is the identity provider.
+  Its admin console is at <http://localhost:8080>, with the bootstrap login `admin`/`admin`.
 - **datarecord-session-image-builder** (in `compose-dev-backend.yaml`) builds the image `${DATARECORD_SESSION_IMAGE}` of the [datarecord session](../datarecord-session/README.md) and exits.
   From that image the backend container starts a session per user and project on `${DATARECORD_SESSION_NETWORK}`, through the Docker socket.
   A backend on the host cannot reach those containers by name.
@@ -103,19 +109,19 @@ Set `QUACK_PROXY_URL` if the frontend is published on another port.
   Each session container can have a memory limit, `${DATARECORD_SESSION_MEMORY_LIMIT_MB}` in MiB, and a CPU limit, `${DATARECORD_SESSION_CPU_LIMIT}` in CPUs (`0` is no limit).
   `backend/.env` sets 1536 MiB and 1 CPU.
   The backend reads them when it starts, so a changed limit applies to the sessions started after a restart of the backend.
-- **docs-ingest** (in `compose-dev-chat.yaml`) — brings the docs index in line with `docs/` and with the PyPSA user guide on docs.pypsa.org on every `up`, then exits.
+- **docs-ingest** (in `compose-dev-chat.yaml`) brings the docs index in line with `docs/` and with the PyPSA user guide on docs.pypsa.org on every `up`, then exits.
   If the PyPSA download fails, it exits with an error once Manta's own docs are in, as [Chat docs index](#chat-docs-index) describes.
   It is the only service that file adds: Gemini answers the chat and embeds the docs, so the stack runs no model server.
 
 ### Upgrading from the single pgvector Postgres
 
-Earlier versions of this branch ran `postgres` on the pgvector image, with `doc_chunks` and the `vector` extension in the app database.
+A volume from before `vector-postgres` existed has `doc_chunks` and the `vector` extension in the app database, because `postgres` then ran on the pgvector image.
 Remove that volume once, which wipes local dev data: `docker volume rm manta_postgres-data`.
 Otherwise the backend fails on startup, because the app database's migration history names a revision that has moved to the vector database.
 
 ### Upgrading from the Ollama embeddings
 
-Earlier versions of this branch embedded the docs with `bge-m3` on an `ollama` service.
+A docs index from before the chat used Gemini was embedded with `bge-m3` on an `ollama` service.
 The next `up` replaces that index by itself, page by page, because the embedding model has changed (see [Chat docs index](#chat-docs-index)).
 The table, its 1024-dimension vector column, and its index stay as they are, so no migration runs.
 The model volume is left behind, and you can remove it by hand: `docker volume rm manta_ollama-models`.
@@ -123,7 +129,8 @@ The model volume is left behind, and you can remove it by hand: `docker volume r
 ## AI chat
 
 The chat runs on Google Gemini, through Gemini's OpenAI-compatible API at `https://generativelanguage.googleapis.com/v1beta/openai`.
-[`backend/.env`](../backend/.env) sets the two models:
+The chat routes are off unless `CHAT_ENABLED` is `true`, and [`backend/.env`](../backend/.env) sets it to `false`.
+The same file sets the two models:
 
 | Job | Model | Settings |
 | --- | --- | --- |
@@ -216,7 +223,7 @@ To run it by hand, from `docker/`:
 ```bash
 # Sync after editing the docs or changing the PyPSA version.
 op run --env-file=../backend/chat.op.env -- docker compose --env-file ../backend/.env -f compose-dev-backend.yaml -f compose-dev-chat.yaml run --rm docs-ingest
-# List the new, changed and removed pages, embedding nothing.
+# List the new, changed, and removed pages, embedding nothing.
 docker compose --env-file ../backend/.env -f compose-dev-backend.yaml -f compose-dev-chat.yaml run --rm docs-ingest uv run --no-sync manta-ingest-docs status
 # Embed every page again, after a change to the chunking.
 op run --env-file=../backend/chat.op.env -- docker compose --env-file ../backend/.env -f compose-dev-backend.yaml -f compose-dev-chat.yaml run --rm docs-ingest uv run --no-sync manta-ingest-docs ingest --force
@@ -234,7 +241,7 @@ op run --env-file=chat.op.env -- uv run manta-ingest-docs ingest
 
 ## Testing
 
-`compose-test-services.yaml` is used only by the backend's integration test suite — see [backend/tests/integration/conftest.py](../backend/tests/integration/conftest.py).
-It `include`s `compose-dev-services.yaml` wholesale (every service, as-is) and gives the stack its own Compose project name.
-Host ports are randomized via [`.env.test`](.env.test), loaded on top of `backend/.env`, so a test run never clashes with a locally running dev stack.
-You don't need to run any of this yourself; `uv run pytest tests/integration` boots and tears it down automatically.
+Only the backend's integration tests use `compose-test-services.yaml` (see [backend/tests/integration/conftest.py](../backend/tests/integration/conftest.py)).
+It includes every service of `compose-dev-services.yaml` unchanged and gives the stack its own Compose project name, `manta-test`.
+[`.env.test`](.env.test) is loaded on top of `backend/.env` and sets each host port to `0`, so Docker picks a free port and a test run doesn't clash with a running dev stack.
+You don't start this stack yourself: `uv run pytest tests/integration`, in `backend/`, starts it and removes it again.
