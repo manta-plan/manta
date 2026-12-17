@@ -92,6 +92,11 @@ export function NoteElement({
               <ReactMarkdown
                 remarkPlugins={[remarkGfm]}
                 components={{
+                  table: ({ children }) => (
+                    <div className="my-2 overflow-x-auto">
+                      <table>{children}</table>
+                    </div>
+                  ),
                   a: ({ children, href }) => (
                     <a href={href} target="_blank" rel="noreferrer">
                       {children}
