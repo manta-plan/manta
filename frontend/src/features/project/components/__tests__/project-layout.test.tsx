@@ -10,7 +10,7 @@ import { ProjectLayout } from "../project-layout";
 vi.mock("../header", () => ({ Header: () => null }));
 vi.mock("../footer", () => ({ Footer: () => null }));
 vi.mock("../sidebar", () => ({ Sidebar: () => null }));
-vi.mock("../right-drawer", () => ({ RightDrawer: () => null }));
+vi.mock("../right-drawer", () => ({ RightDrawer: () => <aside /> }));
 vi.mock("../../../analyse/components/analyse-sidebar", () => ({ AnalyseSidebar: () => null }));
 vi.mock("../../../level/scenarios/scenario-change-drawer", () => ({
   ScenarioChangeDrawer: () => null,
@@ -25,7 +25,7 @@ describe("ProjectLayout", () => {
       </Router>,
     );
     const main = html.match(/<main[^>]*>/)?.[0] ?? "";
-    expect(main, "the closed right drawer waits off-canvas inside main").toContain("overflow-clip");
+    expect(main).toContain("overflow-clip");
     expect(
       main,
       "overflow-hidden leaves main scrollable by a tour's scroll-into-view, hiding its left edge under the sidebar",
@@ -34,5 +34,14 @@ describe("ProjectLayout", () => {
       main,
       "a clipped flex item no longer shrinks below its content unless min-w-0 says so, and would widen past the viewport",
     ).toContain("min-w-0");
+  });
+
+  it("lays out the drawer alongside the Analyse workspace", () => {
+    const html = renderToString(
+      <Router ssrPath="/project/p/analyse">
+        <ProjectLayout>charts</ProjectLayout>
+      </Router>,
+    );
+    expect(html).toContain("charts</main><aside");
   });
 });
