@@ -149,7 +149,7 @@ export function draftNotAppliedWords(draft: Pick<DraftScenario, "name" | "change
   const count = draft.changes.length;
   const changes = count === 0 ? "no changes yet" : plural(count, "change", "changes");
   return {
-    text: `${target} changes not applied until saved`,
+    text: `${draft.name} (${target}): changes not applied until saved`,
     title: `${draft.name} has ${changes}. The map, tree and drawers show the values without them, and they are applied when you save it.`,
   };
 }

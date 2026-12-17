@@ -426,13 +426,13 @@ describe("a saved change's wording", () => {
 describe("a shown draft's note", () => {
   it("says the changes are not applied until saved, with their count", () => {
     const words = draftNotAppliedWords({ name: "wind", changes: [{}, {}] as never, amend: false });
-    expect(words.text).toBe("draft changes not applied until saved");
+    expect(words.text).toBe("wind (draft): changes not applied until saved");
     expect(words.title).toContain("wind has 2 changes");
   });
 
   it("says no changes yet for an empty draft, and scenario for an amend", () => {
     const words = draftNotAppliedWords({ name: "wind", changes: [], amend: true });
-    expect(words.text).toBe("scenario changes not applied until saved");
+    expect(words.text).toBe("wind (scenario): changes not applied until saved");
     expect(words.title).toContain("wind has no changes yet");
   });
 });
