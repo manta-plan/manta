@@ -7,6 +7,7 @@ import type { EChartsOption, SeriesOption } from "echarts";
 import Map, {
   AttributionControl,
   Layer,
+  NavigationControl,
   ScaleControl,
   Source,
   type MapLayerMouseEvent,
@@ -990,6 +991,7 @@ export function ResultMapPanel({
           cursor={hovered || hoveredLine ? "pointer" : undefined}
           mapStyle={CARTO_BASEMAP_STYLE[theme]}
           transformRequest={transformRequest}
+          cooperativeGestures
           attributionControl={false}
           style={{ position: "absolute", inset: 0 }}
         >
@@ -1011,6 +1013,7 @@ export function ResultMapPanel({
           {lines && lineStyle && (
             <MapLineLayers data={lines} ramp={lineStyle.ramp} dark={theme === "dark"} />
           )}
+          <NavigationControl position="top-right" showCompass={false} />
           <ScaleControl position="bottom-left" />
           <AttributionControl position="bottom-right" compact />
         </Map>
