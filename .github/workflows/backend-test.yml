@@ -9,6 +9,7 @@ on:
   pull_request:
     paths:
       - "backend/**"
+      - "datarecord-session/**"
       - "playbook/**"
       - "playbook-library/**"
       - "runner/**"
@@ -16,6 +17,8 @@ on:
       - ".dockerignore"
       - ".github/workflows/backend-test.yml"
       - "!**/README.md"
+  # Only to build the integration stack's images into the layer cache that pull
+  # requests and the merge queue read: the merge queue has already tested the commit.
   push:
     branches: [main]
 
@@ -27,7 +30,43 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # A merge group and a push run this workflow whatever they change, as neither
+  # takes `paths`. Decides for them whether they change anything the paths above
+  # name. A skipped job counts as passed, for a required check and for the gate.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      backend: ${{ steps.diff.outputs.backend }}
+    steps:
+      - uses: actions/checkout@v4
+        if: github.event_name != 'pull_request'
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.merge_group.base_sha || github.event.before }}
+          HEAD: ${{ github.sha }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            echo "backend=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # A base that cannot be fetched, as after a force push, tests everything.
+          if ! git fetch --no-tags --depth=1 origin "$BASE"; then
+            echo "backend=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if git diff --name-only "$BASE" "$HEAD" \
+            | grep -vE '(^|/)README\.md$' \
+            | grep -qE '^(backend|datarecord-session|playbook|playbook-library|runner|docker)/|^\.dockerignore$|^\.github/workflows/backend-test\.yml$'
+          then
+            echo "backend=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "backend=false" >> "$GITHUB_OUTPUT"
+          fi
+
   unit:
+    needs: changes
+    if: github.event_name != 'push' && needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -46,26 +85,84 @@ jobs:
           retention-days: 1
           include-hidden-files: true
 
+  # The suite in two shards, each on a runner and a stack of its own, from
+  # tests/integration/shards.py: no test is assigned to one. A push only fills the
+  # cache, which one job does.
   integration:
+    name: integration (${{ matrix.shard }}/2)
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ github.event_name == 'push' && fromJSON('[1]') || fromJSON('[1, 2]') }}
     defaults:
       run:
         working-directory: backend
+    env:
+      # DATARECORD_SESSION_IMAGE in tests/integration/conftest.py.
+      DATARECORD_SESSION_IMAGE: manta-datarecord-session:test
     steps:
       - uses: actions/checkout@v4
+
+      # The images the integration stack builds from the working tree, built here
+      # instead, with a layer cache: from scratch, the block image alone takes minutes.
+      # A push to main fills the cache that every pull request and merge group can
+      # read. A pull request adds the layers it changes, for its next push. A merge
+      # group writes none, as no other run could read it, and of the two shards only
+      # the first writes.
+      - name: Name the images
+        working-directory: .
+        run: |
+          echo "RUNNER_IMAGE=$(sed -n 's/^MANTA_RUNNER_IMAGE=//p' backend/.env)" >> "$GITHUB_ENV"
+          echo "BLOCK_IMAGE=$(sed -n 's/^MANTA_BLOCK_PREFECT_RUNTIME_IMAGE_PYPSA=//p' backend/.env)" >> "$GITHUB_ENV"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/block-image.Dockerfile
+          target: block-prefect-runtime
+          build-args: ENV_NAME=pypsa
+          tags: ${{ env.BLOCK_IMAGE }}
+          load: ${{ github.event_name != 'push' }}
+          cache-from: type=gha,scope=backend-test-block-pypsa
+          cache-to: ${{ github.event_name != 'merge_group' && matrix.shard == 1 && 'type=gha,mode=max,scope=backend-test-block-pypsa' || '' }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/runner-image.Dockerfile
+          tags: ${{ env.RUNNER_IMAGE }}
+          load: ${{ github.event_name != 'push' }}
+          cache-from: type=gha,scope=backend-test-runner
+          cache-to: ${{ github.event_name != 'merge_group' && matrix.shard == 1 && 'type=gha,mode=max,scope=backend-test-runner' || '' }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: datarecord-session
+          tags: ${{ env.DATARECORD_SESSION_IMAGE }}
+          load: ${{ github.event_name != 'push' }}
+          cache-from: type=gha,scope=backend-test-datarecord-session
+          cache-to: ${{ github.event_name != 'merge_group' && matrix.shard == 1 && 'type=gha,mode=max,scope=backend-test-datarecord-session' || '' }}
+
       - uses: astral-sh/setup-uv@v5
+        if: github.event_name != 'push'
       - run: uv sync
-      - run: uv run pytest tests/integration --cov=manta --cov-report=
+        if: github.event_name != 'push'
+      - run: uv run pytest tests/integration --cov=manta --cov-report= --durations=20
+        if: github.event_name != 'push'
         env:
-          COVERAGE_FILE: .coverage.integration
+          MANTA_TEST_IMAGES_PREBUILT: "true"
+          MANTA_TEST_SHARD: ${{ matrix.shard }}/2
+          COVERAGE_FILE: .coverage.integration-${{ matrix.shard }}
           # Lets coverage.py's auto-installed .pth hook measure the app
           # subprocess app_server (conftest.py) spawns, not just the test
           # process itself.
           COVERAGE_PROCESS_START: pyproject.toml
       - uses: actions/upload-artifact@v4
+        if: github.event_name != 'push'
         with:
-          name: coverage-integration
-          path: backend/.coverage.integration
+          name: coverage-integration-${{ matrix.shard }}
+          path: backend/.coverage.integration-${{ matrix.shard }}
           retention-days: 1
           include-hidden-files: true
 
@@ -84,13 +181,10 @@ jobs:
       - run: uv sync
       - uses: actions/download-artifact@v4
         with:
-          name: coverage-unit
+          pattern: coverage-*
+          merge-multiple: true
           path: backend
-      - uses: actions/download-artifact@v4
-        with:
-          name: coverage-integration
-          path: backend
-      - run: uv run coverage combine .coverage.unit .coverage.integration
+      - run: uv run coverage combine .coverage.unit .coverage.integration-*
       - run: uv run coverage report -m
       - run: uv run coverage xml
       - if: github.event_name == 'pull_request'

@@ -1,0 +1,21 @@
+{
+  "entities/test_run_entity.py": 0.7,
+  "routes/v1/test_auth_route.py": 4.7,
+  "routes/v1/test_chat_route.py": 33.0,
+  "routes/v1/test_dashboard_route.py": 10.7,
+  "routes/v1/test_datarecord_session_route.py": 21.0,
+  "routes/v1/test_datarecord_store_route.py": 63.3,
+  "routes/v1/test_health_route.py": 0.0,
+  "routes/v1/test_playbook_route.py": 0.8,
+  "routes/v1/test_project_route.py": 7.4,
+  "routes/v1/test_run_route.py": 112.5,
+  "services/test_datarecord_session_launcher.py": 2.1,
+  "services/test_datarecord_session_service.py": 3.4,
+  "services/test_doc_ingest_service_integration.py": 1.3,
+  "services/test_instance_service.py": 0.0,
+  "services/test_keycloak_integration.py": 0.1,
+  "services/test_s3_file_storage_service_integration.py": 0.1,
+  "test_main.py": 7.6,
+  "test_prefect_database_isolation.py": 0.0,
+  "test_shards.py": 0.0
+}
