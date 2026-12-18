@@ -25,6 +25,7 @@ import {
   referenceName,
   saveDraft,
   SaveFailure,
+  SESSION_LOST_WHILE_READING,
   SaveMayHaveLanded,
   SaveNeedsConfirmation,
 } from "./draft-save";
@@ -179,6 +180,30 @@ describe("saving a draft as a scenario", () => {
       ),
     ).rejects.toThrow(/nothing to save/);
     expect(calls).toEqual([]);
+  });
+
+  it("says the session stopped when a 502 ends the read of the parent, and makes nothing", async () => {
+    const read = async () => {
+      throw new Error(
+        "IO Error: Failed to send message: HTTP Error: Request returned HTTP 502 for HTTP POST to 'http://localhost:80/quack'",
+      );
+    };
+
+    const failure = (await saveDraft(request({ read })).catch(
+      (error: unknown) => error,
+    )) as SaveFailure;
+
+    expect(failure).toBeInstanceOf(SaveFailure);
+    expect(failure.message).toBe(SESSION_LOST_WHILE_READING);
+    expect(calls, "no reference was made").toEqual([]);
+  });
+
+  it("passes on another error of the read as it is", async () => {
+    const read = async () => {
+      throw new Error("Catalog Error: no such view");
+    };
+
+    await expect(saveDraft(request({ read }))).rejects.toThrow("Catalog Error: no such view");
   });
 
   it("deletes the reference when the commit is refused and the reference has not moved", async () => {
