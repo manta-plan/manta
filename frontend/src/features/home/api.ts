@@ -20,6 +20,20 @@ export function listProjects(limit = 100, offset = 0) {
   return getJson<ListProjectsResponse>(`/v1/projects?${params.toString()}`);
 }
 
+const MAX_PROJECT_NAME_LENGTH = 128;
+
+export function limitProjectName(name: string) {
+  return Array.from(name).slice(0, MAX_PROJECT_NAME_LENGTH).join("");
+}
+
+export function projectNameError(name: string) {
+  const length = Array.from(name.trim()).length;
+  if (length < 3) return "Project names must be at least 3 characters long.";
+  if (length > MAX_PROJECT_NAME_LENGTH)
+    return `Project names must be at most ${MAX_PROJECT_NAME_LENGTH} characters long.`;
+  return null;
+}
+
 export function updateProject(projectUuid: string, name: string, description: string) {
   return patchJson<ProjectResponse>(`/v1/projects/${projectUuid}`, {
     name,

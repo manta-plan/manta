@@ -8,12 +8,11 @@ import { SWRConfig, unstable_serialize } from "swr";
 import type { State } from "swr";
 import { describe, expect, it, vi } from "vitest";
 import { Router } from "wouter";
-import type { ProjectResponse } from "../api";
+import { limitProjectName, projectNameError, type ProjectResponse } from "../api";
 import { projectReadyKey, projectsKey, projectStoresKey, useProjectsCache } from "../lib/home-data";
 import type { ProjectStores } from "../lib/home-data";
 import { DEFAULT_STORE } from "../../project/lib/default-store";
 import { ProjectStoresList } from "../components/project-info-dialog";
-import { RenameProjectDrawer } from "../components/rename-project-drawer";
 import { DataCatalogSection } from "../sections/data-catalog-section";
 import { ProjectsSection } from "../sections/projects-section";
 
@@ -60,8 +59,17 @@ function render(section: ReactNode, cached: [readonly unknown[], unknown][] = []
 }
 
 describe("RenameProjectDrawer", () => {
-  it("limits the project name to the API maximum", () => {
-    expect(render(<RenameProjectDrawer />)).toMatch(/<input[^>]*maxLength="128"/i);
+  it("counts a non-BMP character as one character at both name boundaries", () => {
+    const name = "a".repeat(127) + "\u{1F30D}";
+    expect(limitProjectName(name)).toBe(name);
+    expect(projectNameError(name)).toBeNull();
+    expect(projectNameError("ab\u{1F30D}")).toBeNull();
+    expect(projectNameError(" a\u{1F30D} ")).toContain("at least 3");
+  });
+
+  it("limits editing to 128 characters and rejects longer submissions", () => {
+    expect(limitProjectName("a".repeat(129))).toBe("a".repeat(128));
+    expect(projectNameError("a".repeat(129))).toContain("at most 128");
   });
 });
 

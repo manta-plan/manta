@@ -4,7 +4,7 @@
 
 import { useEffect, useState } from "react";
 import { LuFolderPen, LuX } from "react-icons/lu";
-import { updateProject } from "../api";
+import { limitProjectName, projectNameError, updateProject } from "../api";
 import { useProjectsCache } from "../lib/home-data";
 import { useAppStore } from "../store";
 
@@ -17,11 +17,13 @@ export function RenameProjectDrawer() {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [isSaving, setIsSaving] = useState(false);
+  const [nameError, setNameError] = useState<string | null>(null);
   const [renameError, setRenameError] = useState<string | null>(null);
 
   useEffect(() => {
     setName(project?.name ?? "");
     setDescription(project?.description ?? "");
+    setNameError(null);
     setRenameError(null);
   }, [project]);
 
@@ -29,11 +31,10 @@ export function RenameProjectDrawer() {
   const handleRename = async () => {
     if (!project || !canRename) return;
     const trimmedName = name.trim();
-    if (Array.from(trimmedName).length < 3) {
-      setRenameError("Project names must be at least 3 characters long.");
-      return;
-    }
+    const error = projectNameError(trimmedName);
+    setNameError(error);
     setRenameError(null);
+    if (error) return;
     setIsSaving(true);
     try {
       const saved = await updateProject(project.id, trimmedName, description);
@@ -81,10 +82,12 @@ export function RenameProjectDrawer() {
           <input
             autoFocus={Boolean(project)}
             value={name}
-            maxLength={128}
+            aria-invalid={nameError ? true : undefined}
+            aria-describedby={nameError ? "rename-project-name-error" : undefined}
             readOnly={isSaving}
             onChange={(event) => {
-              setName(event.target.value);
+              setName(limitProjectName(event.target.value));
+              setNameError(null);
               setRenameError(null);
             }}
             onKeyDown={(event) => {
@@ -107,12 +110,13 @@ export function RenameProjectDrawer() {
             className="border-surface-600 bg-surface-900 text-surface-50 placeholder:text-surface-500 focus:border-accent-500 resize-none rounded border px-2 py-1.5 text-[13px] outline-none"
           />
         </label>
-        {renameError && (
+        {(nameError || renameError) && (
           <p
+            id={nameError ? "rename-project-name-error" : undefined}
             role="alert"
             className="border-danger-400/50 bg-danger-400/10 text-surface-100 rounded border px-3 py-2 text-[12px] wrap-anywhere"
           >
-            {renameError}
+            {nameError ?? renameError}
           </p>
         )}
       </div>
