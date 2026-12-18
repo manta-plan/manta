@@ -227,6 +227,10 @@ function GridCell({
   const columns = itemColumns(item);
   const height = itemHeight(item);
   const label = itemLabel(item);
+  const span =
+    item.kind === "preset"
+      ? `${COLUMN_SPAN_CLASS[columns]} @max-[56rem]/built-in:col-span-full`
+      : COLUMN_SPAN_CLASS[columns];
   return (
     <div
       ref={cellRef}
@@ -254,7 +258,7 @@ function GridCell({
           : undefined
       }
       style={height === null ? undefined : ({ "--cell-height": `${height}px` } as CSSProperties)}
-      className={`relative min-w-0 break-inside-avoid ${COLUMN_SPAN_CLASS[columns]} has-[[data-editing]]:col-span-full ${height === null ? "" : "h-[var(--cell-height)] has-[[data-editing]]:h-auto"} ${
+      className={`relative min-w-0 break-inside-avoid ${span} has-[[data-editing]]:col-span-full ${height === null ? "" : "h-[var(--cell-height)] has-[[data-editing]]:h-auto"} ${
         isEditing
           ? `outline-1 outline-offset-2 outline-dashed ${isInsertTarget || isOver ? "outline-accent-500" : "outline-surface-500"}`
           : ""

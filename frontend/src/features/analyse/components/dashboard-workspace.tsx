@@ -781,7 +781,9 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
 
       <InspectFilterContext.Provider value={filterContext}>
         <ElementDataDrawerContext.Provider value={dataDrawer}>
-          <main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+          <main
+            className={`flex min-h-0 flex-1 flex-col overflow-y-auto ${isBuiltIn ? "@container/built-in" : ""}`}
+          >
             <DashboardGrid
               items={items}
               deferOffscreen
