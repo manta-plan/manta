@@ -197,7 +197,7 @@ function ObjectFields({
               id={id}
               key={key}
               label={property.title ?? humanize(key)}
-              value={String(property.const)}
+              value={formatValue(property.const)}
             />
           );
         }
@@ -400,7 +400,7 @@ function Field({
               <option value="">{resolved.hasDefault ? `Default (${defaultText})` : "—"}</option>
               {(schema.enum ?? []).map((option) => (
                 <option key={String(option)} value={String(option)}>
-                  {String(option)}
+                  {formatValue(option)}
                 </option>
               ))}
             </select>

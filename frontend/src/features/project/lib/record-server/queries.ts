@@ -116,9 +116,9 @@ export async function getEntity(
       attribute: string;
       bus: string | null;
       constant: string | null;
-      seriesRows: number;
+      isSeries: boolean;
     }>(`
-      SELECT attribute, bus, constant, series_rows AS "seriesRows"
+      SELECT attribute, bus, constant, is_series AS "isSeries"
       FROM ${handle.name("manta.attribute_summary")} WHERE dim = 'entity' AND label = ${id}`),
   ]);
   if (!properties) return null;
@@ -134,7 +134,7 @@ export async function getEntity(
       bus: row.bus,
       value: row.constant,
       isDefault: false,
-      seriesRows: row.seriesRows,
+      isSeries: row.isSeries,
     }));
   for (const name of used) {
     const spec = manifest.attributes[name];
@@ -146,7 +146,7 @@ export async function getEntity(
       bus: null,
       value: fallback == null ? null : String(fallback),
       isDefault: true,
-      seriesRows: 0,
+      isSeries: false,
     });
   }
   attributes.sort(
@@ -156,7 +156,7 @@ export async function getEntity(
 }
 
 function summaryAttributes(
-  rows: { attribute: string; bus: string | null; constant: string | null; seriesRows: number }[],
+  rows: { attribute: string; bus: string | null; constant: string | null; isSeries: boolean }[],
   manifest: Manifest,
 ): EntityAttribute[] {
   return rows
@@ -167,7 +167,7 @@ function summaryAttributes(
       bus: row.bus,
       value: row.constant,
       isDefault: false,
-      seriesRows: row.seriesRows,
+      isSeries: row.isSeries,
     }))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -265,9 +265,9 @@ export async function getLabelDetail(
       attribute: string;
       bus: string | null;
       constant: string | null;
-      seriesRows: number;
+      isSeries: boolean;
     }>(`
-      SELECT attribute, bus, constant, series_rows AS "seriesRows"
+      SELECT attribute, bus, constant, is_series AS "isSeries"
       FROM ${handle.name("manta.attribute_summary")} WHERE dim = ${sqlString(dim)} AND label = ${sqlString(label)}`),
   ]);
   const { [dim]: value, ...properties } = labels[0] ?? {};
@@ -278,9 +278,9 @@ export async function getLabelDetail(
       attribute: string;
       bus: string | null;
       constant: string | null;
-      seriesRows: number;
+      isSeries: boolean;
     }>(`
-      SELECT attribute, bus, constant, series_rows AS "seriesRows"
+      SELECT attribute, bus, constant, is_series AS "isSeries"
       FROM ${handle.name("manta.attribute_summary")} WHERE dim = 'entity' AND label = ${sqlString(entity)} AND bus = ${sqlString(bus)}`);
     return {
       dim,

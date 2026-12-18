@@ -103,9 +103,6 @@ Set `QUACK_PROXY_URL` if the frontend is published on another port.
   Each session container can have a memory limit, `${DATARECORD_SESSION_MEMORY_LIMIT_MB}` in MiB, and a CPU limit, `${DATARECORD_SESSION_CPU_LIMIT}` in CPUs (`0` is no limit).
   `backend/.env` sets 1536 MiB and 1 CPU.
   The backend reads them when it starts, so a changed limit applies to the sessions started after a restart of the backend.
-- **docs-ingest** (in `compose-dev-chat.yaml`) — brings the docs index in line with `docs/` and with the PyPSA user guide on docs.pypsa.org on every `up`, then exits.
-  If the PyPSA download fails, it exits with an error once Manta's own docs are in, as [Chat docs index](#chat-docs-index) describes.
-  It is the only service that file adds: Gemini answers the chat and embeds the docs, so the stack runs no model server.
 
 ### Upgrading from the single pgvector Postgres
 
@@ -116,71 +113,34 @@ Otherwise the backend fails on startup, because the app database's migration his
 ### Upgrading from the Ollama embeddings
 
 Earlier versions of this branch embedded the docs with `bge-m3` on an `ollama` service.
-The next `up` replaces that index by itself, page by page, because the embedding model has changed (see [Chat docs index](#chat-docs-index)).
+The next deployment replaces that index by itself, page by page, because the embedding model has changed (see [Chat docs index](#chat-docs-index)).
 The table, its 1024-dimension vector column, and its index stay as they are, so no migration runs.
 The model volume is left behind, and you can remove it by hand: `docker volume rm manta_ollama-models`.
 
 ## AI chat
 
-The chat runs on Google Gemini, through Gemini's OpenAI-compatible API at `https://generativelanguage.googleapis.com/v1beta/openai`.
+The chat runs on Google Gemini, through Vertex AI.
 [`backend/.env`](../backend/.env) sets the two models:
 
 | Job | Model | Settings |
 | --- | --- | --- |
-| Answers the chat | `gemini-3.5-flash-lite` | `CHAT_BASE_URL`, `CHAT_MODEL` |
+| Answers the chat | `google/gemini-3.5-flash-lite` | `CHAT_BASE_URL`, `CHAT_MODEL` |
 | Embeds the docs and the questions, at 1024 dimensions | `gemini-embedding-2` | `CHAT_EMBED_BASE_URL`, `CHAT_EMBED_MODEL` |
 
-Both jobs need an API key, in `CHAT_API_KEY` and `CHAT_EMBED_API_KEY`.
-The key is never written to a file in plain text.
-[`backend/chat.op.env`](../backend/chat.op.env) contains only 1Password references, one per variable, and both point to the same Gemini key.
-`op run` reads the key from 1Password and sets both variables for the one command it starts.
-This needs the [1Password CLI](https://developer.1password.com/docs/cli/) signed in (`op signin`).
-Without `CHAT_API_KEY` the chat answers `model_unavailable`.
-Without `CHAT_EMBED_API_KEY`, `manta-ingest-docs` and the docs search send their embedding requests with no key.
-
-`compose-dev-chat.yaml` is layered on `compose-dev-backend.yaml`, so start the stack with:
-
-```bash
-cd docker
-op run --env-file=../backend/chat.op.env -- docker compose --env-file ../backend/.env -f compose-dev-backend.yaml -f compose-dev-chat.yaml up --build
-```
-
-For a backend on the host, start it the same way:
-
-```bash
-cd backend
-op run --env-file=chat.op.env -- uv run manta
-```
-
-`load_dotenv()` does not override a variable that is already set, so the keys from `op run` win over the empty `CHAT_API_KEY=` and `CHAT_EMBED_API_KEY=` in `backend/.env`.
-
-### Without a key, on Vertex AI
-
-`CHAT_AUTH_MODE` chooses how the backend and `manta-ingest-docs` authenticate:
-
-| `CHAT_AUTH_MODE` | Credential | Where |
-| --- | --- | --- |
-| `api_key` (default) | the key in `CHAT_API_KEY` and `CHAT_EMBED_API_KEY`, sent in the header `CHAT_AUTH_HEADER` names | local development |
-| `gcp_service_account` | a short-lived token from Application Default Credentials, and both keys are ignored | a deployed instance on a GCP VM |
-
-With `gcp_service_account` the chat model's base URL points to Vertex AI's OpenAI-compatible API, `https://aiplatform.googleapis.com/v1/projects/<project>/locations/global/endpoints/openapi`, and its model name takes the prefix `google/`.
-
-Vertex AI does not serve `gemini-embedding-2` through that API, so the embeddings use Vertex AI's own `:embedContent` call there, which `CHAT_EMBED_API=vertex` selects.
-That call takes one text, so the ingest sends one request for each chunk:
-
-| Setting | With `CHAT_EMBED_API=openai` (default) | With `CHAT_EMBED_API=vertex` |
-| --- | --- | --- |
-| `CHAT_EMBED_BASE_URL` | the OpenAI-compatible API base | `https://aiplatform.googleapis.com/v1beta1/projects/<project>/locations/global` |
-| `CHAT_EMBED_MODEL` | `gemini-embedding-2` | `gemini-embedding-2`, with no `google/` prefix |
-| The request | `POST <base>/embeddings` | `POST <base>/publishers/google/models/<model>:embedContent` |
-
+The chat model's base URL is Vertex AI's OpenAI-compatible API, `https://aiplatform.googleapis.com/v1/projects/<project>/locations/global/endpoints/openapi`, and its model name takes the prefix `google/`.
+Vertex AI does not serve `gemini-embedding-2` through that API, so the embeddings use Vertex AI's own `:embedContent` call, which `CHAT_EMBED_API=vertex` selects, at `https://aiplatform.googleapis.com/v1beta1/projects/<project>/locations/global`, with no `google/` prefix on the model.
+That call takes one text, so the ingest sends one request for each chunk.
 Vertex AI serves the model in the location `global` only.
-On a GCP VM the credentials are those of the VM's service account.
-[Test deployment](../docs/contributing/test-deployment.md#ai-chat) has the roles it needs and the settings of a deployed instance.
-On your own machine, `gcloud auth application-default login` gives a backend on the host your own credentials in the same mode, so `op run` is not needed.
-A backend in a container does not see them.
+Replace `<project>` in both URLs with a Google Cloud project that has the Vertex AI API enabled.
 
-A deployed instance does not use `compose-dev-chat.yaml`: `compose-deploy.yaml` has its own `docs-ingest`, which runs on every deployment of an instance with `CHAT_ENABLED=true`.
+The backend and `manta-ingest-docs` sign every request to Vertex AI with a short-lived token from Google's Application Default Credentials, so the chat needs no API key.
+They send the token only to `aiplatform.googleapis.com` and its regional hosts, over HTTPS: a request to any other base URL goes unsigned.
+The credentials are those of the VM's service account, so the chat runs only on a deployed instance.
+The local stack does not call Vertex AI, and keeps the chat off.
+
+To try the chat on your branch, deploy the branch to a VM in a project that has Vertex AI access, such as `manta-dev`, with the chat turned on.
+[Test deployment](../docs/contributing/test-deployment.md#ai-chat) has the roles the VM needs and the settings of an instance with the chat.
+`compose-deploy.yaml` has the `docs-ingest` service, which runs on every deployment of an instance with `CHAT_ENABLED=true`.
 
 ### Chat docs index
 
@@ -210,27 +170,7 @@ The search needs pgvector 0.8 or later, which `pgvector/pgvector:pg17` has.
 `manta-ingest-docs` asks the model for 1024 dimensions, the size of the `doc_chunks.embedding` column.
 If the model returns another size, the ingest stops with an error.
 
-The `docs-ingest` service runs it on every `up`.
-To run it by hand, from `docker/`:
-
-```bash
-# Sync after editing the docs or changing the PyPSA version.
-op run --env-file=../backend/chat.op.env -- docker compose --env-file ../backend/.env -f compose-dev-backend.yaml -f compose-dev-chat.yaml run --rm docs-ingest
-# List the new, changed and removed pages, embedding nothing.
-docker compose --env-file ../backend/.env -f compose-dev-backend.yaml -f compose-dev-chat.yaml run --rm docs-ingest uv run --no-sync manta-ingest-docs status
-# Embed every page again, after a change to the chunking.
-op run --env-file=../backend/chat.op.env -- docker compose --env-file ../backend/.env -f compose-dev-backend.yaml -f compose-dev-chat.yaml run --rm docs-ingest uv run --no-sync manta-ingest-docs ingest --force
-```
-
-The two commands that embed need the key from `op run`, and `status` runs without one.
-To see what a search returns, add `search "<question>"` for Manta's docs or `search --source pypsa "p_nom_opt"` for the PyPSA documentation, which needs the key too.
-`docs-ingest` mounts `docs/` read-only, so an edited page needs no image rebuild.
-On the host, with `vector-postgres` running:
-
-```bash
-cd backend
-op run --env-file=chat.op.env -- uv run manta-ingest-docs ingest
-```
+The `docs-ingest` service runs it on every deployment of an instance with the chat on, from the `docs/` folder of the deployed commit.
 
 ## Testing
 

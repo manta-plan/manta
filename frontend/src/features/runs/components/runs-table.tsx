@@ -12,6 +12,7 @@ import { formatRunDuration, formatRunStartedAt } from "../utils";
 import { useRunScenarioText } from "../run-scenario";
 import { usePlaybookName } from "../playbook-name";
 import { RunDetailsPanel } from "./run-details-panel";
+import { RunId } from "./run-id";
 import { RunStatusBadge } from "./run-status-badge";
 import { StopRunButton } from "./stop-run-button";
 
@@ -65,7 +66,7 @@ export function RunsTable({
                       {name}
                     </Link>
                     <div className="text-surface-400 mt-1 flex items-center gap-2">
-                      <span>{run.id}</span>
+                      <RunId uuid={run.id} />
                       <span aria-hidden="true">/</span>
                       <span>{run.playbook}</span>
                       {scenarioText(run) === null ? null : (

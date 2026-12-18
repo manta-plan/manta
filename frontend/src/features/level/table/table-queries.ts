@@ -30,14 +30,14 @@ export interface MixedRow {
   capacity_opt: number | null;
   status: string | null;
   geometry: GeometryKind;
-  /** p_max_pu (p_set for a load): which, its constant, and how many series rows it has. */
+  /** p_max_pu (p_set for a load): which, its constant, and whether it is a series. */
   profile: string | null;
   profile_constant: string | null;
-  profile_rows: number;
+  profile_is_series: boolean;
   /** A load's peak p_set in the window (MW). */
   peak: number | null;
-  /** Rows of the result's power at the entity's (input) bus; 0 on Build. */
-  dispatch_rows: number;
+  /** Whether the result has power at the entity's (input) bus; false on Build. */
+  has_dispatch: boolean;
 }
 
 /** One member at a component or carrier level; its attributes come apart (one row per attribute value). */
@@ -61,7 +61,7 @@ export interface MemberValue {
   attribute: string;
   bus: string | null;
   constant: string | null;
-  series_rows: number;
+  is_series: boolean;
 }
 
 export interface LocationRow {
@@ -138,16 +138,16 @@ export function loadMixedRows(context: QueryContext, hasView: HasView): Promise<
     ${props(context.handle)},
     ${geometryCte(context.handle, geometry)},
     summary AS (
-      SELECT s.label AS entity, s.attribute, s.bus, s.constant, s.series_rows
+      SELECT s.label AS entity, s.attribute, s.bus, s.constant, s.is_series
       FROM ${summary} s JOIN members m ON m.entity = s.label
       WHERE s.dim = 'entity' AND s.attribute IN ('p_max_pu', 'p_set', 'p')),
     ${peaksCte(context, "members", hasView)}
     SELECT m.entity, m.ctype, m.carrier, m.bus, m.bus1, m.location, m.location1, m.cap_attribute,
            m.capacity::DOUBLE AS capacity, m.capacity_opt::DOUBLE AS capacity_opt,
            g.status, geo.kind AS geometry,
-           pr.attribute AS profile, pr.constant AS profile_constant, coalesce(pr.series_rows, 0)::INTEGER AS profile_rows,
+           pr.attribute AS profile, pr.constant AS profile_constant, coalesce(pr.is_series, false) AS profile_is_series,
            w.peak::DOUBLE AS peak,
-           coalesce(d.series_rows, 0)::INTEGER AS dispatch_rows
+           coalesce(d.is_series, false) AS has_dispatch
     FROM members m
     LEFT JOIN props g USING (entity)
     LEFT JOIN geo ON geo.entity = m.entity
@@ -177,7 +177,7 @@ export function loadMemberRows(context: QueryContext): Promise<MemberRow[]> {
 export function loadMemberValues(context: QueryContext): Promise<MemberValue[]> {
   return context.handle.serverQuery<MemberValue>(`
     WITH ${levelCtes(context)}
-    SELECT s.label AS entity, s.attribute, s.bus, s.constant, s.series_rows::INTEGER AS series_rows
+    SELECT s.label AS entity, s.attribute, s.bus, s.constant, s.is_series
     FROM ${context.handle.name("manta.attribute_summary")} s JOIN members m ON m.entity = s.label
     WHERE s.dim = 'entity'`);
 }
@@ -221,12 +221,12 @@ export function loadLocationRows(context: QueryContext, hasView: HasView): Promi
     WITH ${levelCtes(context)},
     ${geometryCte(context.handle, geometry)},
     ${peaksCte(context, "entities", hasView)},
-    demand AS (SELECT label AS entity FROM ${summary} WHERE dim = 'entity' AND attribute = 'p_set' AND bus IS NULL AND series_rows > 0),
+    demand AS (SELECT label AS entity FROM ${summary} WHERE dim = 'entity' AND attribute = 'p_set' AND bus IS NULL AND is_series),
     at_location AS (
       SELECT location, list({'bus': bus, 'carrier': carrier} ORDER BY bus) AS buses
       FROM ${context.handle.name("manta.bus_location")} WHERE NOT virtual GROUP BY 1),
-    price AS (SELECT DISTINCT label AS bus FROM ${summary} WHERE dim = 'bus' AND attribute = 'marginal_price' AND series_rows > 0),
-    shed AS (SELECT DISTINCT label AS bus FROM ${summary} WHERE dim = 'bus' AND attribute = 'p_shed' AND series_rows > 0)
+    price AS (SELECT DISTINCT label AS bus FROM ${summary} WHERE dim = 'bus' AND attribute = 'marginal_price' AND is_series),
+    shed AS (SELECT DISTINCT label AS bus FROM ${summary} WHERE dim = 'bus' AND attribute = 'p_shed' AND is_series)
     SELECT l.location, b.buses,
            count(DISTINCT e.entity)::INTEGER AS entities,
            (count(DISTINCT e.entity) FILTER (WHERE geo.kind = 'point'))::INTEGER AS located,

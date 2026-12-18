@@ -78,7 +78,13 @@ const chat: ChatSnapshot = {
         { name: "search_docs", label: "Searching the docs", state: "failed" },
       ],
       citations: [
-        { index: 1, title: "Run", heading_path: "Run › Logs", url: "user-guide/run.md#logs" },
+        {
+          index: 1,
+          markers: [1],
+          title: "Run",
+          heading_path: "Run › Logs",
+          url: "user-guide/run.md#logs",
+        },
       ],
       note: "The answer reached the length limit and was cut short.",
     }),
@@ -385,12 +391,29 @@ describe("data that cannot be used", () => {
       (entry) => (reply(entry).tools = [{ label: "Checking", state: "queued" }]),
     ],
     ["a citation without an index", (entry) => (reply(entry).citations = [{ title: "Run" }])],
+    [
+      "a citation with markers that are not numbers",
+      (entry) =>
+        (reply(entry).citations = [
+          { index: 1, markers: ["1"], title: "Run", heading_path: "", url: "run.md" },
+        ]),
+    ],
     ["no citations", (entry) => delete reply(entry).citations],
   ])("discards an entry with %s", (_case, change) => {
     storeChanged(change);
 
     expect(loadStoredChat("user-a", now)).toBeNull();
     expect(sessionStorage.length).toBe(0);
+  });
+
+  it("cites a citation kept before markers by its own index", () => {
+    storeChanged((entry) => {
+      for (const citation of reply(entry).citations as Record<string, unknown>[]) {
+        delete citation.markers;
+      }
+    });
+
+    expect(loadStoredChat("user-a", now)).toEqual({ ...restored, savedAt: now });
   });
 
   it("ignores fields it does not know", () => {

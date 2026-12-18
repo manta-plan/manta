@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { isObject } from "../../utils/jsonObject";
+import { toMarkers } from "./citations";
 import type { ChatMessage, ChatMessageStatus, ChatToolStep } from "./conversation";
 import type { ChatCitation, ChatRun } from "./types";
 
@@ -257,11 +258,23 @@ function parseTool(value: unknown): ChatToolStep | null {
 }
 
 function parseCitation(value: unknown): ChatCitation | null {
-  return isObject(value) &&
-    typeof value.index === "number" &&
+  if (!isObject(value)) {
+    return null;
+  }
+
+  const markers = toMarkers(value.markers, value.index);
+
+  return typeof value.index === "number" &&
+    markers !== null &&
     typeof value.title === "string" &&
     typeof value.heading_path === "string" &&
     typeof value.url === "string"
-    ? { index: value.index, title: value.title, heading_path: value.heading_path, url: value.url }
+    ? {
+        index: value.index,
+        markers,
+        title: value.title,
+        heading_path: value.heading_path,
+        url: value.url,
+      }
     : null;
 }

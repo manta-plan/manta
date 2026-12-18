@@ -23,10 +23,11 @@ const change = (
   attribute = "capital_cost",
 ): DraftAttributeChange => ({ id, kind: "attribute", attribute, target, op, value });
 
-const base = (matches: DraftBase["matches"], stored: DraftBase["stored"] = {}): DraftBase => ({
-  matches,
-  stored,
-});
+const base = (
+  matches: DraftBase["matches"],
+  stored: DraftBase["stored"] = {},
+  periods: string[] = ["2030", "2040"],
+): DraftBase => ({ matches, stored, periods });
 
 describe("expanding the changes of a draft", () => {
   it("sets one entity with one operation at that entity", () => {
@@ -235,6 +236,32 @@ describe("expanding the changes of a draft", () => {
       );
 
       expect(operations, "the period the table showed narrows nothing").toEqual(expected);
+    },
+  );
+
+  it.each([
+    ["every period of the record", ["2030", "2040"], "active", ["2030", "2040"]],
+    ["no scope stored", ["2040"], undefined, ["2030", "2040"]],
+    ["the one period of the record", ["2030"], "active", ["2030"]],
+    ["a record without periods", [""], "active", [""]],
+  ] as const)(
+    "sets a whole series to a constant for a filter of %s",
+    (_, periods, scope, recordPeriods) => {
+      const target = { ...filter, periods: [...periods], ...(scope ? { scope } : {}) };
+      const { operations } = expandChanges(
+        [change("a", "set", 0, target, "p_max_pu")],
+        base(
+          { a: ["w1"] },
+          {
+            [storedKey("w1", "p_max_pu")]: {
+              series: [{ period: 2030, timesteps: ["2030-01-01T00:00:00"], values: [1] }],
+            },
+          },
+          [...recordPeriods],
+        ),
+      );
+
+      expect(operations).toEqual([{ op: "set", name: "p_max_pu", at: { entity: "w1" }, value: 0 }]);
     },
   );
 
