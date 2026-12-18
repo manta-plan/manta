@@ -108,7 +108,9 @@ Filter out the hosts that `main` already has, then read the matching lines of th
   done
   ```
 
-  An empty value means the environment uses the repository default.
+  The deploy's `gcp_zone` input overrides both variables (`GCP_ZONE: ${{ inputs.gcp_zone || vars.GCP_ZONE }}` in `deploy.yml`).
+  So take the zone in this order: a `gcp_zone:` that a workflow passes for the environment (`git grep -nE 'gcp_zone: *[a-z]' "$MAIN_SHA" -- .github/workflows`), the environment's `GCP_ZONE`, then the repository's `GCP_ZONE`.
+  A deployment started by hand can set the input too, and no record shows it: unless the user confirms the zone, mark it unverified.
   Report the zone of each environment that step 1 records for a labelled commit.
 - Workflow activity: `gh run list --workflow <file> -L 4` for `deploy.yml`, `deploy-staging.yml` and `user-sync.yml`.
   A scheduled workflow runs from `main`, whatever commit the instance runs.

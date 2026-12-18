@@ -15,7 +15,7 @@ from pathlib import Path
 PINNED_LINK = re.compile(r"github\.com/manta-plan/manta/(?:blob|tree)/([^/)\s]+)")
 # A sentence ends at . ! ? before a space and a capital, a backtick or a quote, unless the
 # dot ends one of these abbreviations, which the reports use in legal citations and names.
-SENTENCE_END = re.compile(r"(?<!\bArt)(?<!\be\.g)(?<!\bi\.e)(?<!\bNo)(?<!\bff)(?<!\bLtd)(?<!\bInc)(?<!\bU\.S)(?<!\bvs)[.!?]\s+(?=[A-Z`\"*])")
+SENTENCE_END = re.compile(r"(?<!\bArt)(?<!\be\.g)(?<!\bi\.e)(?<!\bNo)(?<!\bff)(?<!\bLtd)(?<!\bInc)(?<!\bvs)[.!?]\s+(?=[A-Z`\"*])")
 
 
 def cells(row: str) -> list[str]:

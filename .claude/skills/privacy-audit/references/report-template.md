@@ -144,6 +144,7 @@ Explain them with the facts of the scan: the label, commit and environment of ea
 - Address each suggestion to a role, never to a person: deployment maintainers, frontend maintainers, chat feature maintainers, the project lead, or the data protection contact.
 - Sentence one records the finding with its evidence.
   Sentence two names the realistic options and ends, after a semicolon, with the recommendation and its reason.
+  Write "US", not "U.S.", because the checker reads the dot of "U.S." before a capital as the end of a sentence.
 - Check every option against the provider's terms before suggesting it.
   For example, CARTO's basemap terms forbid a server-side tile proxy.
 - Say when a suggestion applies to every hoster of the code.

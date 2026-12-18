@@ -42,7 +42,8 @@ If the user gives an earlier report, follow [Refresh](#refresh) on top of the fu
 
 Ask the user which commits to scan, unless the prompt names them.
 The default is `origin/main` alone.
-The user may add branches, tags or commit SHAs, each with an optional label such as "live on app" or "test instance".
+The user may add branches, tags or commit SHAs.
+Each one is either labelled, such as "live on app" or "test instance", or a branch not merged into `main`, because the status values cover only these cases.
 For each labelled commit, also ask for the GitHub environment of its instance, as `gh api repos/{owner}/{repo}/environments --jq '.environments[].name'` lists them.
 Ask rather than guess what an instance runs, because neither the repository nor GitHub's records show it reliably.
 A branch that runs on a test instance is covered only if the user names it.
