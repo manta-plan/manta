@@ -25,7 +25,10 @@ describe("ProjectLayout", () => {
       </Router>,
     );
     const main = html.match(/<main[^>]*>/)?.[0] ?? "";
-    expect(main).toContain("overflow-clip");
+    expect(
+      main,
+      "the workspace must clip overflowing content before it reaches the docked drawer",
+    ).toContain("overflow-clip");
     expect(
       main,
       "overflow-hidden leaves main scrollable by a tour's scroll-into-view, hiding its left edge under the sidebar",
@@ -36,9 +39,9 @@ describe("ProjectLayout", () => {
     ).toContain("min-w-0");
   });
 
-  it("lays out the drawer alongside the Analyse workspace", () => {
+  it.each(["build", "inspect", "run", "analyse"])("lays out the drawer alongside %s", (tab) => {
     const html = renderToString(
-      <Router ssrPath="/project/p/analyse">
+      <Router ssrPath={`/project/p/${tab}`}>
         <ProjectLayout>charts</ProjectLayout>
       </Router>,
     );
