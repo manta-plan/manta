@@ -238,6 +238,8 @@ let latestListRequest = 0;
 const detailRequests = new Set<string>();
 
 export const useRunsStore = create<RunsState>((set, get) => {
+  let latestLookup = 0;
+
   async function loadPage(project: string, offset: number, selected: RunStatus[]) {
     const search = get().activeSearch;
     const request = ++latestListRequest;
@@ -327,11 +329,15 @@ export const useRunsStore = create<RunsState>((set, get) => {
 
     init: async (projectId, owner) => {
       if (get().projectId !== projectId) {
+        latestLookup++;
         // Another project: it starts on its first page, with no filter, search or open run
         // of the last one. (The tab is not remounted when only the project changes.)
         set({
           projectId,
           owner,
+          runs: [],
+          runsTotal: 0,
+          runSummary: emptyRunSummary,
           runsOffset: 0,
           selectedStatuses: [],
           searchText: "",
@@ -520,6 +526,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
 
     lookUpRun: async (runId) => {
       const project = get().projectId;
+      const request = ++latestLookup;
 
       if (project === null) {
         set({ lookedUpRun: { id: runId, run: null, error: "No project to look the run up in." } });
@@ -528,6 +535,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
 
       try {
         const run = await getProjectRun(project, runId);
+        if (request !== latestLookup) return;
 
         set({
           lookedUpRun: {
@@ -537,6 +545,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
           },
         });
       } catch (error) {
+        if (request !== latestLookup) return;
         set({
           lookedUpRun: { id: runId, run: null, error: toMessage(error, "Failed to load run.") },
         });

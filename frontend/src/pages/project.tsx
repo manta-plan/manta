@@ -3,7 +3,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useEffect } from "react";
-import { Redirect, useLocation, useParams } from "wouter";
+import useSWR from "swr";
+import { Link, Redirect, useLocation, useParams } from "wouter";
+import { ApiError } from "../api/manta";
+import { useSessionUser } from "../features/auth/session";
+import { getProject } from "../features/home/api";
 import { useAppStore } from "../features/home/store";
 import { levelOfPageId } from "../features/level/level";
 import { AnalyseOverview } from "../features/analyse/components/analyse-overview";
@@ -39,6 +43,49 @@ const TABS: readonly string[] = ["build", "run", "inspect", "analyse"] satisfies
 // address: /project/:id/build[/<page id>] and /project/:id/inspect[/<page id>].
 // The run result Inspect shows is the record's shown revision (`?scenario=`).
 export function ProjectPage() {
+  const { projectId } = useParams<{ projectId: string }>();
+  const user = useSessionUser();
+  const syncProject = useAppStore((state) => state.syncProject);
+  const { data, error, mutate } = useSWR(
+    user && ["project", user.claims.sub, projectId],
+    () => getProject(projectId),
+    { revalidateOnFocus: false, shouldRetryOnError: false },
+  );
+  useEffect(() => {
+    if (data) syncProject(data);
+  }, [data, syncProject]);
+
+  if (error) {
+    const missing = error instanceof ApiError && error.status === 404;
+    return (
+      <main className="bg-surface-900 text-surface-100 flex h-svh flex-col items-center justify-center gap-3 p-6 text-center text-sm">
+        <h1 className="text-lg font-semibold" role="alert">
+          {missing ? "Project not found" : "Couldn’t load the project"}
+        </h1>
+        {missing ? (
+          <p>The project may have been deleted. Check the link or open another project.</p>
+        ) : (
+          <button className="text-accent-400 underline" onClick={() => void mutate()}>
+            Try again
+          </button>
+        )}
+        <Link className="text-accent-400 underline" href="/">
+          Back to Projects
+        </Link>
+      </main>
+    );
+  }
+  if (!data) {
+    return (
+      <main className="bg-surface-900 text-surface-300 grid h-svh place-items-center text-sm">
+        <p role="status">Loading project…</p>
+      </main>
+    );
+  }
+  return <ProjectWorkspace />;
+}
+
+function ProjectWorkspace() {
   const [location, setLocation] = useLocation();
   const activeTab = getActiveProjectTab(location);
   const { projectId, tab, detailId } = useParams<{

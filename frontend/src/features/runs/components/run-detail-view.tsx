@@ -29,7 +29,7 @@ import {
 } from "../run-draft";
 import { useRunScenarioText } from "../run-scenario";
 import { getRunStatusHint, isRunFailed, isStepSkipped, normalizeRunStatus } from "../status";
-import { getDraftStartError, useRunsStore } from "../store/runs-store";
+import { draftIdPrefix, getDraftStartError, useRunsStore } from "../store/runs-store";
 import type { RunDraft, RunStep } from "../types";
 import { useSelectedRun } from "../use-selected-run";
 import { formatRunStartedAt } from "../utils";
@@ -199,6 +199,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
   const selected = useSelectedRun(runId);
   const scenarioText = useRunScenarioText();
   const lookUpRun = useRunsStore((s) => s.lookUpRun);
+  const projectReady = useRunsStore((s) => s.projectId === projectId);
   const refreshRunDetails = useRunsStore((s) => s.refreshRunDetails);
   const loadPlaybookDetail = useRunsStore((s) => s.loadPlaybookDetail);
   const planDraft = useRunsStore((s) => s.planDraft);
@@ -247,18 +248,16 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
 
   // Not on the loaded page: the backend is asked once.
   useEffect(() => {
-    if (kind === "loading") {
+    if (projectReady && kind === "loading") {
       void lookUpRun(runId);
     }
-  }, [kind, runId, lookUpRun]);
+  }, [projectReady, kind, runId, lookUpRun]);
 
-  // A run that is not there, or a draft that is gone: back to the overview. Not while the draft
-  // is being started, as it leaves the drafts just before its run shows.
   useEffect(() => {
-    if (kind === "missing" && !isStartingThisDraft) {
+    if (kind === "missing" && runId.startsWith(draftIdPrefix) && !isStartingThisDraft) {
       navigate(projectRunHref(projectId), { replace: true });
     }
-  }, [kind, isStartingThisDraft, navigate, projectId]);
+  }, [kind, isStartingThisDraft, navigate, projectId, runId]);
 
   useEffect(() => {
     if (playbookId !== null) {
@@ -310,6 +309,18 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
 
     return () => clearTimeout(timer);
   }, [startError, clearStartError]);
+
+  if (selected?.kind === "missing" && !runId.startsWith(draftIdPrefix)) {
+    return (
+      <div className="text-surface-100 flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-sm">
+        <h1 className="text-lg font-semibold" role="alert">
+          Run not found
+        </h1>
+        <p>Check the link or choose another run in this project.</p>
+        <BackLink projectId={projectId} />
+      </div>
+    );
+  }
 
   if (selected === null || selected.kind === "loading" || selected.kind === "missing") {
     return (

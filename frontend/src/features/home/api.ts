@@ -20,6 +20,10 @@ export function listProjects(limit = 100, offset = 0) {
   return getJson<ListProjectsResponse>(`/v1/projects?${params.toString()}`);
 }
 
+export function getProject(projectUuid: string) {
+  return getJson<ProjectResponse>(`/v1/projects/${encodeURIComponent(projectUuid)}`);
+}
+
 export function updateProject(projectUuid: string, name: string, description: string) {
   return patchJson<ProjectResponse>(`/v1/projects/${projectUuid}`, {
     name,

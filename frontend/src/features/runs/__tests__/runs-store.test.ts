@@ -127,6 +127,28 @@ beforeEach(() => {
 });
 
 describe("loading runs", () => {
+  it("keeps a missing run distinct from a failed lookup", async () => {
+    vi.mocked(runsApi.getProjectRun)
+      .mockResolvedValueOnce(null)
+      .mockRejectedValueOnce(new Error("offline"));
+    await useRunsStore.getState().lookUpRun("gone");
+    expect(useRunsStore.getState().lookedUpRun).toEqual({ id: "gone", run: null, error: null });
+    await useRunsStore.getState().lookUpRun("other");
+    expect(useRunsStore.getState().lookedUpRun?.error).toMatch(/offline/i);
+  });
+
+  it("does not replace a missing run with an older response", async () => {
+    let resolveFirst!: (result: GetRunResponse) => void;
+    vi.mocked(runsApi.getProjectRun)
+      .mockReturnValueOnce(new Promise((resolve) => (resolveFirst = resolve)))
+      .mockResolvedValueOnce(null);
+    const earlier = useRunsStore.getState().lookUpRun("first");
+    await useRunsStore.getState().lookUpRun("gone");
+    resolveFirst(run("first"));
+    await earlier;
+    expect(useRunsStore.getState().lookedUpRun).toEqual({ id: "gone", run: null, error: null });
+  });
+
   it("loads the first page for the owner", async () => {
     vi.mocked(runsApi.listRuns).mockResolvedValue(page([run("a"), run("b")]));
 
