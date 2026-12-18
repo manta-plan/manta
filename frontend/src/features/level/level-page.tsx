@@ -34,7 +34,7 @@ import {
   SPLIT_RATIO_DEFAULT,
   useLevelStore,
 } from "./level-store";
-import { useLevelScope, usePeriods } from "./periods";
+import { useLevelScope, usePeriods, writeBuildPeriodToUrl } from "./periods";
 import { BlockFullscreenDialog, BlockSlot } from "./fullscreen/block-fullscreen";
 import { LevelTiles } from "./tiles/level-tiles";
 import { TimeWindowButton } from "./time-window-button";
@@ -173,9 +173,13 @@ function PeriodContent() {
 }
 
 function PeriodControl() {
-  const { periods, period } = usePeriods();
-  const { result } = useLevelPage();
+  const { periods, period, requestedPeriod } = usePeriods();
+  const { result, stage } = useLevelPage();
   const setPeriod = useLevelStore((s) => s.setPeriod);
+  useEffect(() => {
+    if (stage === "build" && period !== null && period !== requestedPeriod)
+      writeBuildPeriodToUrl(period);
+  }, [stage, period, requestedPeriod]);
   // A record without investment periods has the time window alone.
   if (periods.length === 0 || period === NO_PERIOD) return <div className="h-8" />;
   // Equal columns, so any number of periods lines up; many scroll in the track.
@@ -194,7 +198,7 @@ function PeriodControl() {
         equal
         ariaLabel="Investment period"
         value={period ?? NO_PERIOD}
-        onChange={setPeriod}
+        onChange={stage === "build" ? writeBuildPeriodToUrl : setPeriod}
         options={periods.map((item) => ({
           value: item.period,
           label: item.period,

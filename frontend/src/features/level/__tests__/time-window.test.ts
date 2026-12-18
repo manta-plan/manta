@@ -4,6 +4,7 @@
 
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { Route } from "wouter";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ViewRegistration } from "../../project/lib/record-server/api";
 import { RecordHandle } from "../../project/lib/record-server/handle";
@@ -129,7 +130,7 @@ describe("investment period selection", () => {
 describe("record tree without investment periods", () => {
   function renderTree(tab: "build" | "inspect", isResult: boolean, periods: string[] | null) {
     const handle = new RecordHandle("project", "store", "revision", new Map());
-    vi.stubGlobal("location", { pathname: `/project/p1/${tab}`, search: "" });
+    vi.stubGlobal("location", { pathname: `/project/${handle.project}/${tab}`, search: "" });
     vi.spyOn(recordData, "useShownHandle").mockReturnValue({ handle, isResult });
     const read = vi.spyOn(recordData, "useShownData").mockReturnValue({
       status: "loading",
@@ -142,7 +143,9 @@ describe("record tree without investment periods", () => {
         refreshing: false,
       });
     try {
-      const html = renderToStaticMarkup(createElement(RecordTree));
+      const html = renderToStaticMarkup(
+        createElement(Route, { path: "/project/:projectId/:tab" }, createElement(RecordTree)),
+      );
       return { html, reads: read.mock.calls.map(([name, args]) => [name, args]) };
     } finally {
       vi.unstubAllGlobals();
