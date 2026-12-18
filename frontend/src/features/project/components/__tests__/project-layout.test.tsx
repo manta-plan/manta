@@ -5,6 +5,7 @@
 import { renderToString } from "react-dom/server";
 import { Route, Router } from "wouter";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { NO_PERIOD } from "../../../level/level-sql";
 import { usePeriods, writeBuildPeriodToUrl } from "../../../level/periods";
 import { ProjectLayout } from "../project-layout";
 
@@ -53,6 +54,20 @@ describe("Build period in the address", () => {
     expect(state).toBe(history.state);
     expect(url.searchParams.get("scenario")).toBe("a/b");
     expect(shownPeriod(url.pathname + url.search)).toBe("2050");
+  });
+
+  it("removes a stale period without changing the scenario on a record without periods", () => {
+    const location = new URL("https://manta.test/project/p/build?scenario=a%2Fb&period=2050");
+    const history = { state: { id: 1 }, replaceState: vi.fn() };
+    vi.stubGlobal("window", { location, history });
+
+    writeBuildPeriodToUrl(NO_PERIOD);
+
+    expect(history.replaceState).toHaveBeenCalledWith(
+      history.state,
+      "",
+      new URL("https://manta.test/project/p/build?scenario=a%2Fb"),
+    );
   });
 
   it("uses only available Build periods from the current project's address", () => {
