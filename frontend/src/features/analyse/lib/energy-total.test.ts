@@ -114,6 +114,10 @@ const ask = (query: CustomQuery, filters: Partial<InspectFilters> = {}) =>
     roles,
   });
 
+/** The values to three significant digits, as Analyse shows them. */
+const toThreeDigits = (values: (number | null)[]) =>
+  values.map((value) => (value === null ? null : Number(value.toPrecision(3))));
+
 /** Expects the element of `query` to show what its session SQL returns. */
 const expectSessionRows = (query: CustomQuery, filters: Partial<InspectFilters>) =>
   expectSessionAnswer(result, { query, filters: { ...EMPTY_FILTERS, ...filters }, roles });
@@ -272,7 +276,9 @@ describe("a yearly total of costs, sales or emissions read from the browser's ta
    */
   it("divides the power by the efficiency of the snapshot, else the constant, else 1", async () => {
     const { xLabels, series } = await ask(totalOf("emissions", ["period", "carrier"]));
-    const emitted = Object.fromEntries(series.map(({ name, values }) => [name, values]));
+    const emitted = Object.fromEntries(
+      series.map(({ name, values }) => [name, toThreeDigits(values)]),
+    );
 
     expect(xLabels).toEqual(["2030", "2040"]);
     expect(emitted, "in Mt, to three digits").toEqual({
@@ -298,7 +304,7 @@ describe("the electricity shares", () => {
     });
 
     expect(xLabels).toEqual(["Renewable share", "Storage reliance"]);
-    expect(series[0].values).toEqual(shares);
+    expect(toThreeDigits(series[0].values), "to three digits").toEqual(shares);
   });
 });
 

@@ -72,10 +72,6 @@ export async function reproducingSql(handle: RecordHandle, request: QueryRequest
   );
 }
 
-function roundValue(value: number) {
-  return Math.abs(value) >= 100 ? Math.round(value * 10) / 10 : Number(value.toPrecision(3));
-}
-
 /**
  * A guess of how long the session takes over `request`, for the queue to read the lighter first: a
  * per-period table has no snapshots, and the browser has the power at each snapshot (0) and other
@@ -224,13 +220,12 @@ async function runQuery(handle: RecordHandle, request: QueryRequest): Promise<Qu
     );
   }
   if (query.limit !== null) shown = shown.slice(0, query.limit);
-  // Rounded last, so ordering and the limit don't tie values that only differ past the rounding.
-  const rounded = (value: number | null | undefined) =>
-    value === null || value === undefined ? null : roundValue(Number(value));
+  const asNumber = (cell: number | null | undefined) =>
+    cell === null || cell === undefined ? null : Number(cell);
   const series = names
     .map((name) => ({
       name: seriesColumn ? name : source.valueLabel,
-      values: shown.map((index) => rounded(columns.get(name)?.[index])),
+      values: shown.map((index) => asNumber(columns.get(name)?.[index])),
     }))
     .filter((item) => item.values.some((value) => value !== null));
   return {

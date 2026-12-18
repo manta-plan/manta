@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import { NEGLIGIBLE } from "../../project/lib/negligible";
 import type { QueryResult } from "./custom-query";
 import { signedAmount } from "./format-amount";
 
@@ -13,9 +14,15 @@ import { signedAmount } from "./format-amount";
 export const HIGHER_COLOR = "#5699ff";
 export const LOWER_COLOR = "#f2a541";
 
-/** The first value minus the second, rounded; null when either is missing. */
+/** The colour of a difference: higher or lower, none when it is missing or below NEGLIGIBLE, so noise reads "≈0" uncoloured. */
+export function deltaColor(delta: number | null): string | undefined {
+  if (delta === null || Math.abs(delta) < NEGLIGIBLE) return undefined;
+  return delta > 0 ? HIGHER_COLOR : LOWER_COLOR;
+}
+
+/** The first value minus the second, unrounded; null when either is missing. */
 export function deltaOf(value: number | null, other: number | null): number | null {
-  return value === null || other === null ? null : Math.round((value - other) * 1000) / 1000;
+  return value === null || other === null ? null : value - other;
 }
 
 /** The selected result's labels, then the compared result's extra ones. */
@@ -110,9 +117,11 @@ export function byMagnitude(result: QueryResult): QueryResult {
   };
 }
 
-/** Whether every value of the difference is zero or missing: the two runs agree. */
+/** Whether every value of the difference is missing or below NEGLIGIBLE: the two runs agree. */
 export function hasNoDifference(result: QueryResult): boolean {
-  return result.series.every((item) => item.values.every((value) => !value));
+  return result.series.every((item) =>
+    item.values.every((value) => value === null || Math.abs(value) < NEGLIGIBLE),
+  );
 }
 
 /** One series' total over all labels (missing values count as nothing), or null when it has none. */

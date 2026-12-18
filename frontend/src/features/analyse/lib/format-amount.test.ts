@@ -20,6 +20,12 @@ describe("formatAmount", () => {
     expect(formatAmount(-0.0004)).toBe("≈0");
   });
 
+  it("rounds a full-precision value only for display", () => {
+    expect(formatAmount(3.0949271)).toBe("3.1");
+    expect(formatAmount(0.3214567)).toBe("0.321");
+    expect(formatAmount(1234.5678)).toBe("1,234.6");
+  });
+
   it("keeps an exact zero as zero", () => {
     expect(formatAmount(0)).toBe("0");
   });

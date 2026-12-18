@@ -64,9 +64,8 @@ import { escapeHtml } from "../lib/escape-html";
 import { edgesOf, sankeyGraph } from "../lib/sankey-graph";
 import {
   alignedPair,
+  deltaColor,
   deltaOf,
-  HIGHER_COLOR,
-  LOWER_COLOR,
   seriesTotal,
   unionLabels,
   unionSeriesNames,
@@ -462,12 +461,7 @@ function useChartOption(
                             show: delta !== null,
                             position: "top" as const,
                             formatter: delta === null ? "" : signedAmount(delta),
-                            color:
-                              delta === null || delta === 0
-                                ? colors.text
-                                : delta > 0
-                                  ? HIGHER_COLOR
-                                  : LOWER_COLOR,
+                            color: deltaColor(delta) ?? colors.text,
                             fontSize: 10,
                           },
                         };
@@ -547,7 +541,7 @@ function ComparisonLegend({
                 {delta !== null && (
                   <span
                     style={{
-                      color: delta === 0 ? undefined : delta > 0 ? HIGHER_COLOR : LOWER_COLOR,
+                      color: deltaColor(delta),
                     }}
                   >
                     {signedAmount(delta)}
@@ -830,10 +824,7 @@ function NumberPanel({
         <span className="text-surface-400 ml-1.5 text-[16px] font-medium">{result.table.unit}</span>
       </div>
       {delta !== null ? (
-        <div
-          className="text-[12px] tabular-nums"
-          style={{ color: delta === 0 ? undefined : delta > 0 ? HIGHER_COLOR : LOWER_COLOR }}
-        >
+        <div className="text-[12px] tabular-nums" style={{ color: deltaColor(delta) }}>
           {signedAmount(delta)} vs {comparisonName}
         </div>
       ) : (

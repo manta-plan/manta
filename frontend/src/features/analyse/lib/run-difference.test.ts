@@ -8,6 +8,9 @@ import type { ResultTableInfo } from "./result-source";
 import {
   alignedPair,
   byMagnitude,
+  deltaColor,
+  HIGHER_COLOR,
+  LOWER_COLOR,
   deltaOf,
   differenceOf,
   energyBySign,
@@ -39,9 +42,26 @@ const result = (xLabels: string[], series: Record<string, (number | null)[]>): Q
   series: Object.entries(series).map(([name, values]) => ({ name, values })),
 });
 
+describe("deltaColor", () => {
+  it("colours a difference by its sign", () => {
+    expect(deltaColor(0.5)).toBe(HIGHER_COLOR);
+    expect(deltaColor(-0.5)).toBe(LOWER_COLOR);
+  });
+
+  it("leaves a missing, zero or negligible difference uncoloured", () => {
+    expect(deltaColor(null)).toBeUndefined();
+    expect(deltaColor(0)).toBeUndefined();
+    expect(deltaColor(0.3 - 0.1 - 0.2), "float noise reads ≈0 without a colour").toBeUndefined();
+    expect(deltaColor(-0.0009), "below NEGLIGIBLE reads ≈0 without a colour").toBeUndefined();
+  });
+});
+
 describe("deltaOf", () => {
-  it("rounds away floating point noise", () => {
-    expect(deltaOf(0.3, 0.1)).toBe(0.2);
+  it("keeps the full precision of both values", () => {
+    expect(deltaOf(3.0949271, 3.0912345), "no rounding to three decimals").toBe(
+      3.0949271 - 3.0912345,
+    );
+    expect(deltaOf(1234.5678, 0.0004), "no rounding to one decimal").toBe(1234.5678 - 0.0004);
   });
 
   it("is missing when either value is", () => {
@@ -153,5 +173,10 @@ describe("hasNoDifference", () => {
 
   it("is false when any value differs", () => {
     expect(hasNoDifference(result(["a", "b"], { x: [0, 0], y: [0, -0.5] }))).toBe(false);
+  });
+
+  it("ignores solver noise below NEGLIGIBLE but not a difference above it", () => {
+    expect(hasNoDifference(result(["a"], { x: [0.3 - 0.1 - 0.2] }))).toBe(true);
+    expect(hasNoDifference(result(["a"], { x: [0.002] }))).toBe(false);
   });
 });
