@@ -44,9 +44,12 @@ export function NoteElement({
   // empty saved note opens in edit mode without pulling focus on page load.
   const shouldFocus = useRef(startsEditing);
   useEffect(() => {
-    if (isEditing && shouldFocus.current) textareaRef.current?.focus();
-    shouldFocus.current = true;
-  }, [isEditing]);
+    if (!isEditing) shouldFocus.current = true;
+    else if (shouldFocus.current) {
+      textareaRef.current?.focus({ preventScroll: startsEditing });
+      shouldFocus.current = false;
+    }
+  }, [isEditing, startsEditing]);
 
   return (
     <section

@@ -28,9 +28,8 @@ export function useAddElement() {
     const tab = activeTabOf(open, state.activeTabIds);
     const target = isOwn && state.insertTarget?.tabId === tab.id ? state.insertTarget : null;
     const ownId = state.ownDashboard(openId);
-    const { addItem, setEditingLayout, setInsertTarget, setFreshItemId } =
-      useProjectStore.getState();
-    if (item.kind === "custom" || item.kind === "note") setFreshItemId(item.id);
+    const { addItem, setEditingLayout, setInsertTarget, setFreshItem } = useProjectStore.getState();
+    if (item.kind !== "preset") setFreshItem({ id: item.id, scrollIntoView: true });
     addItem(ownId, tab.id, item, target?.beforeItemId ?? null);
     setInsertTarget(null);
     setEditingLayout(true);
