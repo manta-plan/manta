@@ -48,7 +48,7 @@ It assumes you have a Manta account and have prepared the scenario you want to r
 !!! note "Run limits"
     Manta limits how many of your runs can be queued or running at once, counted over all of your projects.
     At that limit, Manta does not start the run and shows a message that says so.
-    Wait for one of your runs to finish, or [stop one](#stop-a-run), then select **Create run** again.
+    Wait for one of your runs to finish, or [cancel one](#cancel-a-run), then select **Create run** again.
 
 ## Follow a run
 
@@ -80,17 +80,17 @@ The label links to the run that wrote the output, while that run still exists.
 - To see the latest status of every run right away, select **Refresh**.
 - To find a specific run, enter part of its playbook name, its scenario name, its data record name, or its run unique ID in the search box, and press Enter.
 
-## Stop a run
+## Cancel a run
 
-You can stop a run whose status is **Queued**, **Pending**, or **Running**.
-A stopped run has no result and cannot be resumed.
-To finish it later, start a new run with the same settings; it will reuse the output of each step that finished before you stopped it, if those are available.
-There are two ways to stop a run:
+You can cancel a run whose status is **Queued**, **Pending**, or **Running**.
+A cancelled run has no result and cannot be resumed.
+To finish it later, start a new run with the same settings; it will reuse the output of each step that finished before you cancelled it, if those are available.
+There are two ways to cancel a run:
 
-1. Select your run from the **Runs** section on the left and select **Stop** in the top-right corner.
-1. Find your run the **Recent runs** table in the overall **Run Workspace** and select **Stop** in the **Actions** column of the run.
+1. Select your run from the **Runs** section on the left and select **Cancel run** in the top-right corner.
+1. Find your run the **Recent runs** table in the overall **Run Workspace** and select **Cancel run** in the **Actions** column of the run.
 
-Manta stops a queued run at once.
+Manta cancels a queued run at once.
 Its status changes to **Cancelled**.
 A run that had started has the status **Cancelling** while Manta shuts down the step it was running, then **Cancelled**.
 A cancelling run still counts toward your limit, so wait for **Cancelled** before you start another run.

@@ -23,7 +23,12 @@ import { KeyboardShortcutsDialog } from "./keyboard-shortcuts-dialog";
 import { useAppStore } from "../../home/store";
 import { useProjectStore } from "../store/project-store";
 import { PROJECT_SHARING_ENABLED } from "../store/slices/drawer-slice";
-import { getActiveProjectTab, projectTabSwitchHref, type ProjectTab } from "../lib/project-route";
+import {
+  getActiveProjectTab,
+  projectTabSwitchHref,
+  rememberBuildPage,
+  type ProjectTab,
+} from "../lib/project-route";
 import { InspectResultToolbar } from "../../analyse/components/inspect-result-toolbar";
 import { rememberAnalyseLocation } from "../lib/last-analyse-location";
 import { startProjectTabTour } from "../lib/project-tab-tours";
@@ -79,6 +84,10 @@ export function Header() {
       onSelect: toggleFullscreen,
     },
   ];
+
+  useEffect(() => {
+    if (activeTab === "build") rememberBuildPage(projectId, detailId);
+  }, [activeTab, detailId, projectId]);
 
   // Remember the open dashboard or data page so the Analyse tab comes back to it.
   useEffect(() => {
@@ -261,7 +270,7 @@ export function Header() {
               )}
               <ToolbarIconButton
                 icon={RaiIcon}
-                label="Ask Rai"
+                label="Ask Rai, the AI assistant"
                 active={utilityDrawerFlow === "ai-chat"}
                 onClick={() => toggleUtilityDrawer("ai-chat")}
               />

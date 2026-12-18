@@ -4,21 +4,49 @@
 
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { Route } from "wouter";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { getJson } from "../../../api/manta";
 import type { ViewRegistration } from "../../project/lib/record-server/api";
 import { RecordHandle } from "../../project/lib/record-server/handle";
 import * as recordData from "../../project/lib/record-data";
 import { NO_PERIOD } from "../level-sql";
 import { useLevelStore } from "../level-store";
 import { loadPeriods, selectedSpan } from "../periods";
-import { seasonWindow } from "../seasons";
+import { gapPoints, timeGaps } from "../chart/spec";
+import { HOUR_MS, rangeLabel, seasonWindow, windowLabel, windowParts } from "../seasons";
 import { RecordTree } from "../tree/record-tree";
 
+vi.mock("../../../api/manta", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../api/manta")>()),
+  getJson: vi.fn(),
+}));
+
 const WINTER = [11, 0, 1];
+const SUMMER = [5, 6, 7];
+const YEAR_2030 = {
+  period: "2030",
+  snapshots: 8760,
+  start: "2030-01-01T00:00:00Z",
+  end: "2030-12-31T23:00:00Z",
+};
+
+/** The hourly snapshots of 2030 the season's window keeps, as the chart's time axis. */
+function seasonTimes(months: readonly number[]) {
+  const times: number[] = [];
+  for (let ms = Date.parse(YEAR_2030.start); ms <= Date.parse(YEAR_2030.end); ms += HOUR_MS)
+    if (months.includes(new Date(ms).getUTCMonth())) times.push(ms);
+  return times;
+}
 
 describe("investment period selection", () => {
-  function recordWithPeriods(attributes = ["p"]) {
-    const handle = new RecordHandle("project", "store", "revision", new Map());
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.mocked(getJson).mockResolvedValue({ selection: null });
+  });
+
+  function recordWithPeriods(attributes = ["p"], revision = "revision") {
+    const handle = new RecordHandle("project", "store", revision, new Map());
     vi.spyOn(handle, "serverQuery")
       .mockResolvedValueOnce([{ periods: true }])
       .mockResolvedValueOnce([{ period: "2030" }, { period: "2040" }, { period: "2050" }]);
@@ -56,12 +84,49 @@ describe("investment period selection", () => {
     expect(selectedSpan(periods, "2030")?.period).toBe("2040");
   });
 
+  it.each([2050, "2050"])("excludes inherited rows for a step selecting %s", async (period) => {
+    const handle = recordWithPeriods(["p"], "dispatch-revision");
+    vi.mocked(handle.serverQuery).mockResolvedValueOnce([{ period: "2030" }, { period: "2050" }]);
+    vi.mocked(getJson).mockResolvedValueOnce({ selection: { period } });
+    const periods = await loadPeriods(handle, "result");
+    expect(getJson).toHaveBeenCalledExactlyOnceWith(
+      "/v1/projects/project/datarecord-stores/store/datarecord-revisions/dispatch-revision/selection",
+    );
+    expect(periods.map((span) => span.disabled)).toEqual([true, true, false]);
+    expect(selectedSpan(periods, "2030")?.period).toBe("2050");
+  });
+
+  it("keeps all represented years for an unrestricted expansion step", async () => {
+    const handle = recordWithPeriods();
+    vi.mocked(handle.serverQuery).mockResolvedValueOnce([{ period: "2030" }, { period: "2050" }]);
+    vi.mocked(getJson).mockResolvedValueOnce({ selection: {} });
+    const periods = await loadPeriods(handle, "result");
+    expect(periods.map((span) => span.disabled)).toEqual([false, true, false]);
+  });
+
+  it("does not enable inherited periods when the step selection cannot be read", async () => {
+    const handle = recordWithPeriods();
+    vi.mocked(handle.serverQuery).mockResolvedValueOnce([{ period: "2030" }]);
+    vi.mocked(getJson).mockRejectedValueOnce(
+      new Error("No run step matches this result revision."),
+    );
+    await expect(loadPeriods(handle, "result")).rejects.toThrow("No run step");
+  });
+
+  it("does not offer an inherited year when the selected period has no power rows", async () => {
+    const handle = recordWithPeriods();
+    vi.mocked(handle.serverQuery).mockResolvedValueOnce([{ period: "2030" }]);
+    vi.mocked(getJson).mockResolvedValueOnce({ selection: { period: 2050 } });
+    expect(selectedSpan(await loadPeriods(handle, "result"), "2030")).toBeNull();
+  });
+
   it("leaves all years available in Build without reading results", async () => {
     const handle = recordWithPeriods();
     const periods = await loadPeriods(handle, "build");
     expect(selectedSpan(periods, "2030")?.period).toBe("2030");
     expect(periods.some((span) => span.disabled)).toBe(false);
     expect(handle.register).not.toHaveBeenCalled();
+    expect(getJson).not.toHaveBeenCalled();
   });
 
   it("selects no year when a result has no solved snapshots", async () => {
@@ -113,7 +178,7 @@ describe("investment period selection", () => {
 describe("record tree without investment periods", () => {
   function renderTree(tab: "build" | "inspect", isResult: boolean, periods: string[] | null) {
     const handle = new RecordHandle("project", "store", "revision", new Map());
-    vi.stubGlobal("location", { pathname: `/project/p1/${tab}`, search: "" });
+    vi.stubGlobal("location", { pathname: `/project/${handle.project}/${tab}`, search: "" });
     vi.spyOn(recordData, "useShownHandle").mockReturnValue({ handle, isResult });
     const read = vi.spyOn(recordData, "useShownData").mockReturnValue({
       status: "loading",
@@ -126,7 +191,9 @@ describe("record tree without investment periods", () => {
         refreshing: false,
       });
     try {
-      const html = renderToStaticMarkup(createElement(RecordTree));
+      const html = renderToStaticMarkup(
+        createElement(Route, { path: "/project/:projectId/:tab" }, createElement(RecordTree)),
+      );
       return { html, reads: read.mock.calls.map(([name, args]) => [name, args]) };
     } finally {
       vi.unstubAllGlobals();
@@ -178,6 +245,65 @@ describe("seasonWindow", () => {
         "Winter",
       ),
     ).toBeNull();
+  });
+});
+
+describe("a season's parts", () => {
+  it("names both parts of Winter, not its first and last day", () => {
+    const winter = seasonWindow(YEAR_2030, WINTER, "Winter");
+    expect(winter, "Winter is inside a whole year").not.toBeNull();
+    expect(windowParts(winter!), "Winter in one year is January–February and December").toEqual([
+      { start: Date.parse("2030-01-01T00:00:00Z"), end: Date.parse("2030-03-01T00:00:00Z") },
+      { start: Date.parse("2030-12-01T00:00:00Z"), end: Date.parse("2031-01-01T00:00:00Z") },
+    ]);
+    expect(windowLabel(winter!)).toBe("1 Jan – 28 Feb, 1 Dec – 31 Dec");
+  });
+
+  it("labels a contiguous season and a custom range as one range, as before", () => {
+    const summer = seasonWindow(YEAR_2030, SUMMER, "Summer");
+    expect(windowParts(summer!)).toHaveLength(1);
+    expect(windowLabel(summer!)).toBe("Sat 1 Jun – Sat 31 Aug");
+    const custom = { start: "2030-01-07T00:00:00Z", end: "2030-01-14T00:00:00Z", label: "w" };
+    expect(windowLabel(custom)).toBe(rangeLabel(Date.parse(custom.start), Date.parse(custom.end)));
+    expect(windowLabel(custom)).toBe("Mon 7 Jan – Sun 13 Jan");
+  });
+
+  it("breaks Winter's series between February and December", () => {
+    const times = seasonTimes(WINTER);
+    const gaps = timeGaps(times);
+    const lastFebruary = Date.parse("2030-02-28T23:00:00Z");
+    const firstDecember = Date.parse("2030-12-01T00:00:00Z");
+    expect(gaps, "one gap, before the first December hour").toEqual([
+      { index: times.indexOf(firstDecember), at: (lastFebruary + firstDecember) / 2 },
+    ]);
+    const points = gapPoints(
+      times,
+      times.map(() => 1),
+      gaps,
+    );
+    expect(points).toHaveLength(times.length + 1);
+    expect(points[gaps[0].index - 1], "the last February point keeps its value").toEqual([
+      lastFebruary,
+      1,
+    ]);
+    expect(points[gaps[0].index], "a null point breaks the line").toEqual([gaps[0].at, null]);
+    expect(points[gaps[0].index + 1]).toEqual([firstDecember, 1]);
+  });
+
+  it("leaves a contiguous season's series unbroken", () => {
+    const times = seasonTimes(SUMMER);
+    const values = times.map((_, index) => index);
+    expect(timeGaps(times)).toEqual([]);
+    expect(gapPoints(times, values, [])).toEqual(times.map((time, index) => [time, index]));
+  });
+
+  it("does not break a winter that runs on from December into January", () => {
+    const times = [
+      Date.parse("2030-12-31T23:00:00Z"),
+      Date.parse("2031-01-01T00:00:00Z"),
+      Date.parse("2031-02-28T23:00:00Z"),
+    ];
+    expect(timeGaps(times)).toEqual([]);
   });
 });
 

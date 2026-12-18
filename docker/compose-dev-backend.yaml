@@ -55,8 +55,6 @@ services:
       EXAMPLE_DATA_STORES: ${EXAMPLE_DATA_STORES?}
       DATARECORD_SESSION_MEMORY_LIMIT_MB: ${DATARECORD_SESSION_MEMORY_LIMIT_MB?}
       DATARECORD_SESSION_CPU_LIMIT: ${DATARECORD_SESSION_CPU_LIMIT?}
-      # Only from the shell (`op run` fills it from 1Password), so no key sits in a file.
-      CHAT_API_KEY: ${CHAT_API_KEY:-}
     networks:
       - default
       - sessions

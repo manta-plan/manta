@@ -110,9 +110,9 @@ class Preparation(ConfigSchema):
     model_config = ConfigDict(title="Model Preparation")
 
     clip_p_max_pu: float | None = Field(None, ge=0.0, le=1.0, title="Clip `p_max_pu`")
-    """Set time-varying availabilities (`p_max_pu`, `p_min_pu`) and storage inflows to zero
-    when their absolute value is at or below this threshold. This removes tiny values that
-    slow the solver. Choose None to leave these values unchanged."""
+    """Clip `p_max_pu`, `p_min_pu` and storage inflows: set each time-varying value whose
+    absolute value is at or below this threshold to zero. This removes tiny values that slow
+    the solver. Choose None to leave these values unchanged."""
 
 
 class PyPSAOptimizeBlockConfig(ConfigSchema):

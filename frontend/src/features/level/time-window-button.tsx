@@ -7,14 +7,11 @@ import { Popover } from "@base-ui/react/popover";
 import { LuClock3, LuX } from "react-icons/lu";
 import { useLevelStore, type TimeWindow } from "./level-store";
 import { usePeriods } from "./periods";
-import { DAY_MS, HOUR_MS, MIN_HOURS, iso, seasonWindow } from "./seasons";
+import { HOUR_MS, MIN_HOURS, iso, rangeLabel, seasonWindow, windowLabel } from "./seasons";
 
 // The time window inside the investment period: its full span, a
 // meteorological season, or a custom range of at least two hours. It slices
 // every time series and what's summed over hours. Global, like the period.
-
-const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 const SEASONS = [
   { label: "Winter", months: [11, 0, 1] },
@@ -22,19 +19,6 @@ const SEASONS = [
   { label: "Summer", months: [5, 6, 7] },
   { label: "Autumn", months: [8, 9, 10] },
 ] as const;
-
-function dayLabel(ms: number) {
-  const date = new Date(ms);
-  return `${WEEKDAYS[date.getUTCDay()]} ${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]}`;
-}
-
-/** "Mon 7 Jan – Sun 13 Jan" for [start, end). */
-function rangeLabel(start: number, end: number) {
-  const last = end - HOUR_MS;
-  return Math.floor(start / DAY_MS) === Math.floor(last / DAY_MS)
-    ? dayLabel(start)
-    : `${dayLabel(start)} – ${dayLabel(last)}`;
-}
 
 /** For a datetime-local input (UTC shown as is). */
 const inputValue = (ms: number) => new Date(ms).toISOString().slice(0, 16);
@@ -90,7 +74,7 @@ export function TimeWindowButton() {
                 <WindowOption
                   key={season.label}
                   label={season.label}
-                  detail={rangeLabel(Date.parse(season.start), Date.parse(season.end))}
+                  detail={windowLabel(season)}
                   active={timeWindow?.label === season.label}
                   onSelect={() => (setTimeWindow(season), setOpen(false))}
                 />
@@ -142,7 +126,7 @@ function WindowOption({
       className={`hover:bg-surface-700 focus-visible:bg-surface-700 flex items-center justify-between gap-3 rounded px-2 py-1.5 text-left outline-none ${active ? "text-accent-300" : ""}`}
     >
       <span className="font-medium">{label}</span>
-      <span className="text-surface-400 text-[11px]">{detail}</span>
+      <span className="text-surface-400 text-right text-[11px]">{detail}</span>
     </button>
   );
 }
