@@ -265,9 +265,9 @@ const mixed: MixedRow = {
   geometry: "point",
   profile: "p_max_pu",
   profile_constant: null,
-  profile_rows: 8760,
+  profile_is_series: true,
   peak: null,
-  dispatch_rows: 8760,
+  has_dispatch: true,
 };
 
 describe("member output", () => {
@@ -338,7 +338,7 @@ describe("columns per level", () => {
       values: new Map(
         ["p", "p_max_pu"].map((attribute) => [
           attribute,
-          [{ entity: mixed.entity, attribute, bus: mixed.bus, constant: null, series_rows: 8760 }],
+          [{ entity: mixed.entity, attribute, bus: mixed.bus, constant: null, is_series: true }],
         ]),
       ),
     };
@@ -364,7 +364,7 @@ describe("columns per level", () => {
     expect(capacity.value({ ...mixed, ctype: "Load", peak: 55 })).toBe(55);
     expect(profile.value(mixed)).toBe(SERIES_VALUE);
     expect(profile.series?.(mixed)).toMatchObject({ entity: "gen 1", attribute: "p_max_pu" });
-    const constant = { ...mixed, profile_rows: 0, profile_constant: "0.9" };
+    const constant = { ...mixed, profile_is_series: false, profile_constant: "0.9" };
     expect(profile.series?.(constant)).toBeNull();
     expect(profile.value(constant)).toBe("0.9");
   });
@@ -457,14 +457,14 @@ describe("columns per level", () => {
         carrier: { dtype: "string", dims: ["entity"] },
       },
     } as unknown as Manifest;
-    const entry = (rows: number): MemberEntry => ({
+    const entry = (): MemberEntry => ({
       ...mixed,
       cap_attribute: "p_nom",
       energy: null,
       values: new Map([
         [
           "p_nom",
-          [{ entity: "gen 1", attribute: "p_nom", bus: null, constant: "100", series_rows: 0 }],
+          [{ entity: "gen 1", attribute: "p_nom", bus: null, constant: "100", is_series: false }],
         ],
         [
           "p_max_pu",
@@ -474,17 +474,17 @@ describe("columns per level", () => {
               attribute: "p_max_pu",
               bus: null,
               constant: "0.8",
-              series_rows: rows,
+              is_series: true,
             },
           ],
         ],
         [
           "carrier",
-          [{ entity: "gen 1", attribute: "carrier", bus: null, constant: "x", series_rows: 0 }],
+          [{ entity: "gen 1", attribute: "carrier", bus: null, constant: "x", is_series: false }],
         ],
       ]),
     });
-    const entries = [entry(8760)];
+    const entries = [entry()];
     const columns = memberColumns(
       { ...context(false), manifest: manifestWith },
       entries,

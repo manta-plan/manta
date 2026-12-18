@@ -205,6 +205,10 @@ describe("level SQL", () => {
     },
   );
 
+  it("matches every entity active in a record without periods", () => {
+    expect(activeInSql([NO_PERIOD], [NO_PERIOD])).toBe("true");
+  });
+
   it.each(["built", "active"] as const)(
     "matches what is active in the one period of a record with one, for %s",
     (scope) => {

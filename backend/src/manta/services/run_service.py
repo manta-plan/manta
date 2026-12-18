@@ -80,6 +80,7 @@ from manta.services.results.run_result import (
 )
 from manta.services.s3_file_storage_service import S3FileStorageService
 from manta.services.user_service import UserService
+from manta.usage import record_usage
 
 if TYPE_CHECKING:
     from manta.services.datarecord_store_service import DatarecordStoreService
@@ -441,6 +442,13 @@ class _Snapshot:
             for step in self.data["steps"]
         ]
 
+    def result_revision(self) -> UUID | None:
+        """The revision the run's last step wrote, which stands for the run's results as a
+        published result does for a run of the project's own. The record the snapshot came
+        with names those results after the run that first wrote them, not after this one."""
+        outputs = [step["output"] for step in self.data["steps"] if step["output"] is not None]
+        return UUID(outputs[-1]) if outputs else None
+
     def times(self) -> tuple[datetime | None, datetime | None]:
         """When the run started and ended. A snapshot has the times of its steps
         only, so these are the start of its first step and the end of its last."""
@@ -714,6 +722,7 @@ class RunService:
         logger.info(
             f"Created run {run.uuid} for project {project.uuid} (prefect_flow_run_id={flow_run.id})"
         )
+        record_usage("run_created", playbook=playbook)
 
         return CreateRunResult(
             uuid=run.uuid,
@@ -840,8 +849,9 @@ class RunService:
         """A page of the project's runs that have one of `status_filters` and match `search`
         (see _matches_search), newest first, or oldest first by `number` when `scenario`
         names one. The summary counts all the project's runs. Without `stores` the runs carry
-        the scenario they were created with, but no number or result revision, and none of a
-        run created without one. The store service is passed in, not injected."""
+        the scenario they were created with, but no number, and none of a run created without
+        one; only a snapshot run carries a result revision. The store service is passed in,
+        not injected."""
         project = self.user_service.get_owned_project(project_uuid, user)
 
         runs = self._list_project_runs(project.id)
@@ -1117,11 +1127,13 @@ class RunService:
         self, project_uuid: UUID, run: Run, flow_runs: dict[UUID, FlowRun]
     ) -> GetRunResult:
         snapshot = self._snapshot(run, project_uuid)
+        result_revision = None
         if snapshot is None:
             flow_run = flow_runs[run.prefect_flow_run_id]
             data_record, status = _flow_run_data_record(flow_run), _flow_run_status(flow_run)
         else:
             data_record, status = snapshot.record(snapshot.data["revision"]), snapshot.status
+            result_revision = snapshot.result_revision()
         start_time, end_time = self._run_times(run, project_uuid, flow_runs)
         return GetRunResult(
             uuid=run.uuid,
@@ -1135,6 +1147,7 @@ class RunService:
             created_at=run.created_at,
             start_time=start_time,
             end_time=end_time,
+            result_revision_uuid=result_revision,
         )
 
     def _place_runs(
@@ -1148,7 +1161,9 @@ class RunService:
         the stores the runs started from. A run keeps the scenario it was created with while
         the store still has that scenario. Otherwise, as for a run that recorded none, the
         scenario is the one that points to its revision now, so a run in a store the project
-        does not have, or from a revision no scenario points to, has none of them."""
+        does not have, or from a revision no scenario points to, has none of them. A run
+        the store publishes no result for keeps the result revision it came with, which is
+        the one a snapshot run's last step wrote (see `_Snapshot.result_revision`)."""
         scenarios: dict[UUID, tuple[str, str]] = {}
         result_revisions: dict[UUID, UUID] = {}
         for store_url in {result.data_record.store_url for result in results}:
@@ -1189,7 +1204,9 @@ class RunService:
                 update={
                     "scenario": scenarios[result.uuid][1] if result.uuid in scenarios else None,
                     "number": numbers.get(result.uuid),
-                    "result_revision_uuid": result_revisions.get(result.uuid),
+                    "result_revision_uuid": result_revisions.get(
+                        result.uuid, result.result_revision_uuid
+                    ),
                 }
             )
             for result in results
@@ -1215,8 +1232,8 @@ class RunService:
         user: AuthenticatedUserResult,
         stores: DatarecordStoreService | None = None,
     ) -> GetRunResult:
-        """One run. Without `stores` it carries the scenario it was created with but no number
-        or result revision:
+        """One run. Without `stores` it carries the scenario it was created with but no number,
+        and no result revision unless it is a snapshot run:
         the number counts the project's other runs, so with `stores` they are all read.
         The store service is passed in, not injected."""
         run, project = self._get_run_with_project(run_uuid, user)

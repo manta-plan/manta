@@ -2183,7 +2183,8 @@ def test_a_snapshot_run_reads_back_as_recorded_without_prefect(
         created_at=run.created_at,
         start_time=datetime.fromisoformat(EXAMPLE_RUN["steps"][0]["start_time"]),
         end_time=datetime.fromisoformat(EXAMPLE_RUN["steps"][-1]["end_time"]),
-    ), "a snapshot run starts with its first step and ends with its last"
+        result_revision_uuid=UUID(EXAMPLE_RUN["steps"][-1]["output"]),
+    ), "a snapshot run starts with its first step, ends with its last and wrote its output"
     assert steps.run_status == logs.run_status == "COMPLETED"
     assert [step.name for step in steps.steps] == [step["name"] for step in EXAMPLE_RUN["steps"]]
     assert [step.output for step in steps.steps] == [
@@ -3211,6 +3212,26 @@ def test_a_run_carries_the_revision_of_its_last_published_result(
     assert [run.scenario for run in result.items] == ["base", "base"], (
         "a published result is not a scenario to start from"
     )
+
+
+def test_list_runs_links_a_snapshot_run_to_the_revision_its_last_step_wrote(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class
+) -> None:
+    # Given an example run, whose results the store links to no run
+    project = _existing_project()
+    run = _snapshot_run(project)
+    service, stores = _placing_service(
+        monkeypatch, mock_db_class, project, [run], {}, _store_json(_OTHER_REVISION)
+    )
+    _forbid_get_client(monkeypatch)
+
+    # When
+    result = _list(service, project, stores)
+
+    # Then
+    assert [item.result_revision_uuid for item in result.items] == [
+        UUID(EXAMPLE_RUN["steps"][-1]["output"])
+    ], "an example run's results are found by the revision its last step wrote"
 
 
 def test_list_runs_without_stores_leaves_the_placement_empty(

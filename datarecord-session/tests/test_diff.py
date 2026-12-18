@@ -111,13 +111,13 @@ def test_a_view_registration_summarises_each_attribute_by_subject(
 
     rows = remote(
         quack,
-        "SELECT attribute, dim, label, bus, constant, series_rows "
+        "SELECT attribute, dim, label, bus, constant, is_series "
         f"FROM {prefix}.attribute_summary ORDER BY ALL",
     )
 
-    assert ("p_nom", "entity", "wind", None, "100.0", 0) in rows
-    assert ("p_max_pu", "entity", "wind", None, None, 2) in rows
-    assert ("p_max_pu", "entity", "line", None, "0.9", 0) in rows
-    assert ("efficiency", "entity", "chp", "DE0", "0.4", 0) in rows
-    assert ("busmap_1", "bus", "DE0", None, "Z1", 0) in rows
-    assert ("constant", "global_constraint", "land DE0", None, "50.0", 0) in rows
+    assert ("p_nom", "entity", "wind", None, "100.0", False) in rows
+    assert ("p_max_pu", "entity", "wind", None, None, True) in rows
+    assert ("p_max_pu", "entity", "line", None, "0.9", False) in rows
+    assert ("efficiency", "entity", "chp", "DE0", "0.4", False) in rows
+    assert ("busmap_1", "bus", "DE0", None, "Z1", False) in rows
+    assert ("constant", "global_constraint", "land DE0", None, "50.0", False) in rows

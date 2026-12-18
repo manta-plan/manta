@@ -20,7 +20,7 @@ import { useResultSelection, writeResultSelectionToUrl } from "../lib/inspect-re
 import { useResultName } from "../lib/use-runs";
 import { useShownResult } from "../lib/use-shown-result";
 import { projectAnalyseHref } from "../../project/lib/project-route";
-import { describeResultSql, loadAttributeTypes, runResultSql } from "../lib/record-result-source";
+import { describeResultSql, loadAttributeTypes, runResultSql } from "../lib/result-sql";
 import {
   VALUE_KINDS,
   checkOutput,

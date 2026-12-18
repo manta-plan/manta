@@ -18,6 +18,7 @@ The model is any OpenAI-compatible chat-completions API (`CHAT_BASE_URL`).
 import json
 import logging
 import math
+import re
 import threading
 import time
 from collections.abc import Iterator
@@ -32,7 +33,6 @@ from sqlalchemy.orm import Session
 
 from manta.config.chat_config import (
     ChatCredentialsError,
-    chat_api_key,
     chat_auth_headers,
     chat_base_url,
     chat_daily_message_limit,
@@ -52,6 +52,8 @@ from manta.config.database_config import get_db_session
 from manta.services.chat_tool_service import ChatToolService
 from manta.services.results.authenticated_user_result import AuthenticatedUserResult
 from manta.services.results.chat_result import (
+    ChatCitationResult,
+    ChatCitedSourceResult,
     ChatDoneResult,
     ChatErrorResult,
     ChatEventResult,
@@ -63,6 +65,7 @@ from manta.services.results.chat_result import (
 )
 from manta.services.run_service import RunService
 from manta.services.worker_state import SharedHits, Slots, worker_state_path
+from manta.usage import record_usage
 
 logger = logging.getLogger(__name__)
 
@@ -81,6 +84,7 @@ CONCURRENCY_LIMIT_CODE = "concurrency_limit"
 _DAILY_WINDOW_SECONDS = 24 * 60 * 60
 _CONCURRENCY_RETRY_AFTER_SECONDS = 5
 _TOOL_LIMIT_MESSAGE = "Not run: this answer has used all its tool calls. Answer with what you have."
+_CITATION_MARKER = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\]")
 
 SYSTEM_PROMPT = """\
 You are the assistant inside Manta, an open-source tool for energy system modelling. \
@@ -250,8 +254,11 @@ class ChatTurn:
     """The prompt, as the chat-completions API takes it. Grows with each tool call,
     and is gone with the turn."""
 
-    has_text: bool = False
-    """Whether any of the answer has been streamed to the client yet."""
+    text: str = ""
+    """The answer as streamed to the client so far, from every request to the model."""
+
+    citations: list[ChatCitationResult] = field(default_factory=list)
+    """Every documentation section the tools gave the model, numbered across the turn."""
 
     tool_names: list[str] = field(default_factory=list)
     """The tool of each call made so far. `unknown` for a name the model made up."""
@@ -275,7 +282,6 @@ class ChatService:
         enabled: bool = Depends(chat_enabled),
         base_url: str = Depends(chat_base_url),
         model: str = Depends(chat_model),
-        api_key: str | None = Depends(chat_api_key),
         max_output_tokens: int = Depends(chat_max_output_tokens),
         max_messages: int = Depends(chat_max_messages),
         max_message_chars: int = Depends(chat_max_message_chars),
@@ -296,7 +302,6 @@ class ChatService:
         self.enabled = enabled
         self.base_url = base_url
         self.model = model
-        self.api_key = api_key
         self.max_output_tokens = max_output_tokens
         self.max_messages = max_messages
         self.max_message_chars = max_message_chars
@@ -370,6 +375,7 @@ class ChatService:
             ],
         )
         turn.events = self._stream(turn)
+        record_usage("chat_message")
         return turn
 
     def stream_reply(self, turn: ChatTurn) -> Iterator[ChatEventResult]:
@@ -436,6 +442,7 @@ class ChatService:
                 yield ChatErrorResult(code="internal", message=ERROR_MESSAGES["internal"])
             else:
                 status = "complete"
+                yield from _cited_sources(turn.citations, turn.text)
                 if turn.input_tokens is not None or turn.output_tokens is not None:
                     yield ChatUsageResult(
                         input_tokens=turn.input_tokens or 0, output_tokens=turn.output_tokens or 0
@@ -449,7 +456,6 @@ class ChatService:
         in words. Returns the finish reason."""
         deadline = time.monotonic() + self.timeout_seconds
         tool_chars_left = self.max_tool_chars
-        citations = 0
         while True:
             tools_allowed = len(turn.tool_names) < self.max_tool_calls
             model_round = _ModelRound()
@@ -488,18 +494,17 @@ class ChatService:
                             user=turn.user,
                             run_uuid=turn.run_uuid,
                             max_chars=tool_chars_left,
-                            citation_offset=citations,
+                            citation_offset=len(turn.citations),
                         )
                     finally:
                         # The tools only read. This hands the connection back to
                         # the pool before the model is asked again.
                         self.db.rollback()
                     tool_chars_left -= len(result.content)
-                    citations += len(result.citations)
+                    turn.citations.extend(result.citations)
                     content = result.content
                     if label is not None:
                         yield ChatToolResultSummaryResult(name=draft.name, ok=result.ok)
-                        yield from result.citations
                 turn.messages.append({"role": "tool", "tool_call_id": call_id, "content": content})
             if time.monotonic() > deadline:
                 raise _ModelError("timeout")
@@ -521,12 +526,13 @@ class ChatService:
         }
         if with_tools:
             payload["tools"] = self.tool_service.definitions()
+        url = f"{self.base_url}/chat/completions"
         try:
             with self.client.stream(
                 "POST",
-                f"{self.base_url}/chat/completions",
+                url,
                 json=payload,
-                headers=chat_auth_headers(self.api_key),
+                headers=chat_auth_headers(url),
                 # The read timeout is per chunk, so the deadline is checked on
                 # every chunk as well.
                 timeout=httpx2.Timeout(seconds_left, connect=min(10, seconds_left)),
@@ -570,10 +576,10 @@ class ChatService:
             delta = choice.get("delta") or {}
             if text := delta.get("content"):
                 # Words before and after a tool call would otherwise run together.
-                if turn.has_text and not model_round.text:
+                if turn.text and not model_round.text:
                     text = "\n\n" + text
                 model_round.text += text
-                turn.has_text = True
+                turn.text += text
                 yield ChatTextDeltaResult(text=text)
             for tool_call_delta in delta.get("tool_calls") or []:
                 model_round.add_tool_call_delta(tool_call_delta)
@@ -611,6 +617,29 @@ def _provider_error_status(response: httpx2.Response) -> str:
         return "unknown"
     status = error.get("status") or error.get("type") or error.get("code")
     return str(status)[:40] if status else "unknown"
+
+
+def _cited_sources(citations: list[ChatCitationResult], text: str) -> list[ChatCitedSourceResult]:
+    """The sections the answer's text cites by a marker such as `[2]` or `[1, 3]`,
+    one per section `url`, numbered from 1 in the order the text first cites them.
+    A number no section of the turn has is not a citation, so it is left out."""
+    by_number = {citation.index: citation for citation in citations}
+    sources: dict[str, ChatCitedSourceResult] = {}
+    for marker in _CITATION_MARKER.finditer(text):
+        for number in (int(part) for part in marker.group(1).split(",")):
+            citation = by_number.get(number)
+            if citation is None:
+                continue
+            source = sources.get(citation.url)
+            if source is None:
+                source = sources[citation.url] = ChatCitedSourceResult(
+                    **citation.model_dump(exclude={"index"}), index=len(sources) + 1, markers=[]
+                )
+            if number not in source.markers:
+                source.markers.append(number)
+    for source in sources.values():
+        source.markers.sort()
+    return list(sources.values())
 
 
 def _system_message(run_uuid: UUID | None) -> str:

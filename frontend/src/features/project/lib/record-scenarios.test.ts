@@ -72,9 +72,8 @@ describe("resultLabel", () => {
 
 describe("runResultGroups", () => {
   const groupsOf = (scenario: string) =>
-    runResultGroups(INFO, scenario).map(({ run, number, runId, results }) => [
+    runResultGroups(INFO, scenario).map(({ run, runId, results }) => [
       run,
-      number,
       runId,
       results.map(({ revision, label }) => [revision.name, label]),
     ]);
@@ -83,15 +82,14 @@ describe("runResultGroups", () => {
     expect(groupsOf("base")).toEqual([
       [
         "Run #4",
-        4,
         "1a2b3c4d",
         [
           [DISPATCH.name, "Rolling horizon dispatch"],
           [EXPANSION.name, "Myopic capacity expansion"],
         ],
       ],
-      [null, null, null, [[MYOPIC.name, "Myopic"]]],
-      ["Run #4", 4, "9f8e7d6c", [[RENUMBERED.name, "Rolling horizon dispatch"]]],
+      [null, null, [[MYOPIC.name, "Myopic"]]],
+      ["Run #4", "9f8e7d6c", [[RENUMBERED.name, "Rolling horizon dispatch"]]],
     ]);
   });
 
@@ -99,7 +97,6 @@ describe("runResultGroups", () => {
     expect(groupsOf("low-wind")).toEqual([
       [
         "Run #1",
-        1,
         null,
         [
           [SHIPPED[0].name, "Overnight capacity expansion"],

@@ -9,11 +9,13 @@ from collections.abc import Callable
 from unittest.mock import MagicMock
 from uuid import uuid4
 
+import google.auth
 import httpx2
 import pytest
 from fastapi import HTTPException
+from google.auth.exceptions import DefaultCredentialsError
 
-from manta.config.chat_config import ChatCredentialsError
+from manta.config.chat_config import get_gcp_access_token
 from manta.entities import Project, Run, User
 from manta.services import chat_service as chat_service_module
 from manta.services.chat_service import (
@@ -33,6 +35,11 @@ from manta.services.user_service import UserService
 from manta.services.worker_state import SharedHits, worker_state_path
 
 BASE_URL = "http://models.test/v1"
+VERTEX_CHAT_BASE_URL = (
+    "https://aiplatform.googleapis.com/v1/projects/test/locations/global/endpoints/openapi"
+)
+
+
 TOOL_CONTENT = (
     '<tool_result name="get_run_logs">\n{"last_lines": ["solver timed out"]}\n</tool_result>'
 )
@@ -119,7 +126,6 @@ def _service(model: Handler, **overrides) -> ChatService:
         "enabled": True,
         "base_url": BASE_URL,
         "model": "test-model",
-        "api_key": None,
         "max_output_tokens": 400,
         "max_messages": 12,
         "max_message_chars": 2000,
@@ -191,7 +197,7 @@ def test_stream_reply_reports_an_answer_cut_off_by_the_token_limit() -> None:
     assert events[-1] == ("done", {"finish_reason": "length"})
 
 
-def test_stream_reply_sends_the_model_settings_and_no_key_by_default() -> None:
+def test_stream_reply_sends_the_model_settings() -> None:
     # Given
     model = _hello_model()
     service = _service(model)
@@ -201,76 +207,25 @@ def test_stream_reply_sends_the_model_settings_and_no_key_by_default() -> None:
 
     # Then
     assert str(model.requests[0].url) == f"{BASE_URL}/chat/completions"
-    assert "authorization" not in model.requests[0].headers
     payload = model.payload()
     assert (payload["model"], payload["stream"], payload["max_tokens"]) == ("test-model", True, 400)
     assert payload["tools"] == service.tool_service.definitions.return_value
 
 
-def test_stream_reply_sends_the_api_key_when_one_is_set(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # Given
-    monkeypatch.setenv("CHAT_AUTH_HEADER", "Authorization")
-    model = _hello_model()
-
-    # When
-    _ask(_service(model, api_key="k-123"))
-
-    # Then
-    assert model.requests[0].headers["authorization"] == "Bearer k-123"
-
-
-def test_stream_reply_sends_the_api_key_in_the_configured_header(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # Given
-    monkeypatch.setenv("CHAT_AUTH_HEADER", "x-goog-api-key")
-    model = _hello_model()
-
-    # When
-    _ask(_service(model, api_key="k-123"))
-
-    # Then
-    headers = model.requests[0].headers
-    assert headers["x-goog-api-key"] == "k-123"
-    assert "authorization" not in headers, "Vertex AI rejects the key as a Bearer token"
-
-
-def test_stream_reply_sends_the_headers_the_auth_mode_gives(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # Given an auth mode that answers with an access token and ignores the key
-    monkeypatch.setattr(
-        chat_service_module,
-        "chat_auth_headers",
-        lambda api_key: {"Authorization": "Bearer fake-token"},
-    )
-    model = _hello_model()
-
-    # When
-    events = _ask(_service(model, api_key=None))
-
-    # Then
-    assert model.requests[0].headers["authorization"] == "Bearer fake-token", (
-        "the request carries the token, with no API key set"
-    )
-    assert events[-1][0] == "done"
-
-
 def test_stream_reply_reports_missing_credentials_as_model_unavailable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given a machine whose credentials cannot give a token
-    def no_credentials(api_key: str | None) -> dict[str, str]:
-        raise ChatCredentialsError("No Google Cloud credentials were found.")
+    # Given a machine without Google Cloud credentials
+    def no_credentials(scopes: list[str]) -> None:
+        raise DefaultCredentialsError("No Google Cloud credentials were found.")
 
-    monkeypatch.setattr(chat_service_module, "chat_auth_headers", no_credentials)
+    monkeypatch.setattr(google.auth, "default", no_credentials)
+    get_gcp_access_token.cache_clear()
     model = _hello_model()
     slots = threading.BoundedSemaphore(1)
 
     # When
-    events = _ask(_service(model, slots=slots))
+    events = _ask(_service(model, slots=slots, base_url=VERTEX_CHAT_BASE_URL))
 
     # Then
     assert [(name, data["code"]) for name, data in events] == [("error", "model_unavailable")], (
@@ -279,17 +234,6 @@ def test_stream_reply_reports_missing_credentials_as_model_unavailable(
     assert events[0][1]["message"] == ERROR_MESSAGES["model_unavailable"]
     assert model.requests == [], "the model is not asked without credentials"
     assert _slot_is_free(slots)
-
-
-def test_get_status_reports_chat_enabled_without_an_api_key() -> None:
-    # Given an enabled chat with no API key, as in service account mode
-    service = _service(_hello_model(), enabled=True, api_key=None)
-
-    # When
-    status = service.get_status(_user())
-
-    # Then
-    assert status.enabled is True, "only CHAT_ENABLED decides the status, never the key"
 
 
 def test_get_status_names_the_configured_model_only_while_chat_is_enabled() -> None:
@@ -401,7 +345,7 @@ def test_stream_reply_runs_a_tool_and_gives_its_result_back_to_the_model() -> No
     )
     model = _Model(
         _sse(_tool_call("get_run_logs", '{"tail": 20}', call_id="call_a"), _usage(100, 10)),
-        _sse(_text("The solver timed out.", "stop"), _usage(150, 6)),
+        _sse(_text("The solver timed out [1].", "stop"), _usage(150, 6)),
     )
     service = _service(model, tool_service=tool_service)
 
@@ -412,8 +356,8 @@ def test_stream_reply_runs_a_tool_and_gives_its_result_back_to_the_model() -> No
     assert events == [
         ("tool_call", {"name": "get_run_logs", "label": "Checking run logs"}),
         ("tool_result_summary", {"name": "get_run_logs", "ok": True}),
-        ("citation", citation.model_dump()),
-        ("text_delta", {"text": "The solver timed out."}),
+        ("text_delta", {"text": "The solver timed out [1]."}),
+        ("citation", {**citation.model_dump(), "markers": [1]}),
         ("usage", {"input_tokens": 250, "output_tokens": 16}),
         ("done", {"finish_reason": "stop"}),
     ]
@@ -599,6 +543,159 @@ def test_stream_reply_separates_the_text_before_and_after_a_tool_call() -> None:
         "Let me check.",
         "\n\nIt failed.",
     ]
+
+
+def _section(index: int, url: str) -> ChatCitationResult:
+    return ChatCitationResult(
+        index=index, title=f"Page {url}", heading_path=f"Page {url} > Part", url=url
+    )
+
+
+def _search_result(*citations: ChatCitationResult) -> ChatToolResult:
+    return ChatToolResult(
+        name="get_run_logs", ok=True, content=TOOL_CONTENT, citations=list(citations)
+    )
+
+
+def _cited(events: list[tuple[str, dict]]) -> list[tuple[int, list[int], str]]:
+    return [
+        (data["index"], data["markers"], data["url"]) for name, data in events if name == "citation"
+    ]
+
+
+def test_cited_sources_keeps_only_cited_sections_once_each_numbered_by_first_citation() -> None:
+    # Given four passages, of which 1 and 3 are the same section and 4 is never cited
+    citations = [
+        _section(1, "run.md#logs"),
+        _section(2, "run.md#start"),
+        _section(3, "run.md#logs"),
+        _section(4, "concepts.md"),
+    ]
+    text = "It built 5 GW [3]. The next period built 2 GW [1, 2]."
+
+    # When
+    sources = chat_service_module._cited_sources(citations, text)
+
+    # Then
+    assert [(source.index, source.markers, source.url) for source in sources] == [
+        (1, [1, 3], "run.md#logs"),
+        (2, [2], "run.md#start"),
+    ], "the section cited first is [1], and the passage cited twice is one source"
+    assert sources[0].title == "Page run.md#logs"
+    assert sources[0].heading_path == "Page run.md#logs > Part"
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("The documentation does not describe this.", []),
+        ("See [9] and the list [x].", []),
+        ("Both [2,1] say so, and [2] again.", [(1, [2], "b.md"), (2, [1], "a.md")]),
+        ("A range [1-2] is not a marker.", []),
+    ],
+    ids=["no_marker", "unknown_numbers", "no_space_and_repeat", "range"],
+)
+def test_cited_sources_reads_only_markers_of_known_passages(
+    text: str, expected: list[tuple[int, list[int], str]]
+) -> None:
+    # Given
+    citations = [_section(1, "a.md"), _section(2, "b.md")]
+
+    # When
+    sources = chat_service_module._cited_sources(citations, text)
+
+    # Then
+    assert [(source.index, source.markers, source.url) for source in sources] == expected
+
+
+def test_stream_reply_sends_only_the_cited_sources_after_the_answer() -> None:
+    # Given two searches whose passages are numbered across the turn, and an answer
+    # that cites one passage of each, both of the same section
+    tool_service = _tool_service()
+    tool_service.run_tool.side_effect = [
+        _search_result(_section(1, "a.md"), _section(2, "b.md")),
+        _search_result(_section(3, "a.md"), _section(4, "c.md")),
+    ]
+    model = _Model(
+        _sse(_tool_call("get_run_logs", "{}", call_id="call_a")),
+        _sse(_tool_call("get_run_logs", "{}", call_id="call_b")),
+        _sse(_text("It built 5 GW [3], as planned [1].", "stop"), _usage(10, 5)),
+    )
+
+    # When
+    events = _ask(_service(model, tool_service=tool_service))
+
+    # Then
+    offsets = [call.kwargs["citation_offset"] for call in tool_service.run_tool.call_args_list]
+    assert offsets == [0, 2], "the second search numbers its passages after the first"
+    assert [name for name, _ in events][-4:] == ["text_delta", "citation", "usage", "done"]
+    assert _cited(events) == [(1, [1, 3], "a.md")]
+
+
+def test_stream_reply_counts_markers_in_the_text_before_a_tool_call() -> None:
+    # Given
+    tool_service = _tool_service(_search_result(_section(1, "a.md")))
+    model = _Model(
+        _sse(_text("First [1]."), _tool_call("get_run_logs", "{}")),
+        _sse(_text("That is all.", "stop")),
+    )
+
+    # When
+    events = _ask(_service(model, tool_service=tool_service))
+
+    # Then
+    assert _cited(events) == [(1, [1], "a.md")]
+
+
+def test_stream_reply_sends_no_sources_for_an_answer_that_cites_none() -> None:
+    # Given
+    tool_service = _tool_service(_search_result(_section(1, "a.md"), _section(2, "b.md")))
+    model = _Model(
+        _sse(_tool_call("get_run_logs", "{}")),
+        _sse(_text("The documentation does not describe this.", "stop")),
+    )
+
+    # When
+    events = _ask(_service(model, tool_service=tool_service))
+
+    # Then
+    assert _cited(events) == []
+    assert events[-1] == ("done", {"finish_reason": "stop"})
+
+
+def test_stream_reply_sends_no_sources_when_the_answer_fails_after_citing() -> None:
+    # Given a stream that breaks after its first, cited, words
+    tool_service = _tool_service(_search_result(_section(1, "a.md")))
+    broken = f"data: {json.dumps(_text('The run [1]'))}\n\ndata: {{broken\n\n"
+    model = _Model(_sse(_tool_call("get_run_logs", "{}")), httpx2.Response(200, text=broken))
+
+    # When
+    events = _ask(_service(model, tool_service=tool_service))
+
+    # Then
+    assert [name for name, _ in events][-2:] == ["text_delta", "error"]
+    assert _cited(events) == []
+
+
+def test_end_turn_stops_an_answer_before_its_sources_are_sent() -> None:
+    # Given an answer that cites a passage, which the client stops after its text
+    tool_service = _tool_service(_search_result(_section(1, "a.md")))
+    model = _Model(
+        _sse(_tool_call("get_run_logs", "{}")),
+        _sse(_text("It failed [1].", "stop")),
+    )
+    service = _service(model, tool_service=tool_service)
+    turn = service.start_turn([("user", "Why?")], run_uuid=None, user=_user())
+    events = service.stream_reply(turn)
+    names = []
+    while not names or names[-1] != "text_delta":
+        names.append(next(events).event)
+
+    # When
+    service.end_turn(turn)
+
+    # Then
+    assert list(events) == [], "a stopped answer sends no sources"
 
 
 def test_stream_reply_forces_an_answer_without_tools_at_the_tool_limit() -> None:

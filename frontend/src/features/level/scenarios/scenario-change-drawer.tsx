@@ -11,6 +11,7 @@ import {
   formatNumber,
   formatRatio,
   formatValue,
+  ratioTitle,
 } from "../../project/lib/record-format";
 import { useShownData } from "../../project/lib/record-data";
 import { getScenarioChange } from "../../project/lib/record-server/queries";
@@ -155,7 +156,10 @@ function ScenarioChangeTable({ scenario, attribute }: { scenario: string; attrib
                       <td className={`text-surface-100 tabular-nums ${cell}`}>{show(row.after)}</td>
                     </>
                   )}
-                  <td className={`text-accent-300 tabular-nums ${cell}`}>
+                  <td
+                    className={`text-accent-300 tabular-nums ${cell}`}
+                    title={ratioTitle(row.ratio)}
+                  >
                     {formatRatio(row.ratio)}
                   </td>
                 </tr>

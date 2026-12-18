@@ -41,7 +41,6 @@ import type { RunFlowNodeStatus } from "./run-flow-node";
 import { RunLogsSection, runDetailsRefreshMs } from "./run-logs";
 import { RunNodeConfigForm } from "./run-node-config-form";
 import { RunStatusBadge } from "./run-status-badge";
-import { RunStepsSection, RunStepsWarning } from "./run-steps";
 import { StopRunButton, StopRunError } from "./stop-run-button";
 
 // How long an error message stays on screen.
@@ -67,15 +66,37 @@ function InputRow({ label, value, mono }: { label: string; value: string; mono?:
   );
 }
 
-/** One named text of a started run's top bar, cut to its column with the whole text on hover. */
-function TopBarText({ label, value }: { label: string; value: string }) {
+/**
+ * One named text of a started run's top bar, cut to its column with the whole text on hover,
+ * and `note`, when given, under it to explain it.
+ */
+function TopBarText({ label, value, note }: { label: string; value: string; note?: string }) {
   return (
     <div className="min-w-0">
       <dt className={cardLabelClassName}>{label}</dt>
       <dd className="text-surface-50 mt-1 truncate text-[13px] font-semibold" title={value}>
         {value}
       </dd>
+      {note === undefined ? null : (
+        <p className="text-surface-400 mt-1.5 text-[11px] leading-4">{note}</p>
+      )}
     </div>
+  );
+}
+
+/**
+ * The scenario a started run came from. The backend names it only while the run's data record
+ * has a scenario it can match to the run, so null means the data record no longer has it.
+ */
+export function ScenarioRow({ scenario }: { scenario: string | null }) {
+  return scenario === null ? (
+    <TopBarText
+      label="Scenario"
+      note="Its data record no longer has the scenario this run started from."
+      value="Not found"
+    />
+  ) : (
+    <TopBarText label="Scenario" value={scenario} />
   );
 }
 
@@ -499,10 +520,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
                       {formatRunStartedAt(selected.detail?.created_at ?? selected.run.startedAt)}
                     </dd>
                   </div>
-                  <TopBarText
-                    label="Scenario"
-                    value={scenarioText(selected.detail ?? selected.run) ?? "Not recorded"}
-                  />
+                  <ScenarioRow scenario={scenarioText(selected.detail ?? selected.run)} />
                   <TopBarText label="Playbook" value={shownPlaybook} />
                   <div className="min-w-0">
                     <dt className={cardLabelClassName}>Run ID</dt>
@@ -670,7 +688,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
       )}
       {draft === null ? (
         <div
-          className="bg-surface-950 min-h-0 flex-1 overflow-y-auto p-3 font-mono text-[11px]"
+          className="bg-surface-950 min-h-0 flex-1 overflow-y-auto p-3 text-[11px]"
           hidden={settingsOpen}
         >
           {expanded === undefined || (expanded.isLoading && expanded.logs === null) ? (
@@ -692,27 +710,15 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
               </button>
             </div>
           ) : (
-            <>
-              {expanded.stepsError === null ? null : (
-                <div className="mb-2 font-sans">
-                  <RunStepsWarning hasSteps={runSteps !== null} message={expanded.stepsError} />
-                </div>
-              )}
-              {runSteps === null ? null : (
-                <div className="mb-4 font-sans">
-                  <RunStepsSection steps={runSteps} />
-                </div>
-              )}
-              <RunLogsSection
-                // Another run starts on the playbook's log again.
-                key={runId}
-                autoRefreshMs={runDetailsRefreshMs}
-                logClassName="bg-transparent p-0"
-                onRefresh={(step) => void refreshRunDetails(runId, step)}
-                state={expanded}
-                status={runStatus ?? undefined}
-              />
-            </>
+            <RunLogsSection
+              // Another run starts on the playbook's log again.
+              key={runId}
+              autoRefreshMs={runDetailsRefreshMs}
+              layout="drawer"
+              onRefresh={(step) => void refreshRunDetails(runId, step)}
+              state={expanded}
+              status={runStatus ?? undefined}
+            />
           )}
         </div>
       ) : null}
