@@ -114,6 +114,12 @@ class UserRunResult(BaseModel):
     `capacity-expansion` (see PlaybookSummaryResult.id)."""
     status: str
     created_at: datetime
+    start_time: datetime | None = None
+    """As GetRunResult.start_time."""
+
+    end_time: datetime | None = None
+    """As GetRunResult.end_time."""
+
     scenario: str | None = None
     """As GetRunResult.scenario. None also when the runs were listed without the
     store service."""
