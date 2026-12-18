@@ -49,7 +49,7 @@ import {
   FrozenTabRuns,
   UnavailableRun,
 } from "./frozen-view";
-import { DashboardGrid, type ResizePatch, type ElementDrag } from "./dashboard-grid";
+import { DashboardGrid, type ElementDrag } from "./dashboard-grid";
 import { FilterElement } from "./filter-element";
 import { InsertMenu } from "./insert-menu";
 import { DATA_DRAWER_DEFAULT_HEIGHT, ElementDataDrawer } from "./element-data-drawer";
@@ -60,7 +60,12 @@ import { BUILT_IN_ELEMENT_SPECS } from "../lib/built-in-element-specs";
 import { moveItem, placeItem, snapHeight } from "../lib/dashboard-layout";
 import { InspectFilterContext } from "../lib/inspect-filters";
 import { selectionOf, tabFilters, type FilterPicks } from "../lib/tab-filters";
-import { copyElementItem, newCustomItem, type ElementSetItem } from "../lib/element-sets";
+import {
+  copyElementItem,
+  newCustomItem,
+  type ElementSetItem,
+  type ItemLayout,
+} from "../lib/element-sets";
 import { useAddElement } from "../lib/use-add-element";
 import {
   ElementDataDrawerContext,
@@ -410,7 +415,11 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
       label,
       mergeKey,
     );
-  const resizeItem = (id: string, patch: ResizePatch) => {
+  const resizeItem = (id: string, patch: ItemLayout) => {
+    if (patch.startRow !== undefined) {
+      patchItem(id, patch, patch.startRow ? "Start a new row" : "Remove row break");
+      return;
+    }
     const next: Partial<ElementSetItem> = {};
     if (patch.cols !== undefined) next.cols = patch.cols;
     if (patch.height !== undefined)

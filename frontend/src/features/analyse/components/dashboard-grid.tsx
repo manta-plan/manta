@@ -11,7 +11,7 @@ import {
   type PointerEvent,
   type ReactNode,
 } from "react";
-import { LuArrowDown, LuArrowUp, LuPlus, LuX } from "react-icons/lu";
+import { LuArrowDown, LuArrowUp, LuCornerDownLeft, LuPlus, LuX } from "react-icons/lu";
 import { RxDragHandleHorizontal } from "react-icons/rx";
 import {
   GRID_COLUMNS,
@@ -34,7 +34,7 @@ import {
 } from "../lib/library-drag";
 import { itemLabel } from "../lib/element-library";
 import { ElementNearContext, useHasBeenNear } from "../lib/element-visibility";
-import type { ElementSetItem } from "../lib/element-sets";
+import type { ElementSetItem, ItemLayout } from "../lib/element-sets";
 import { InsertMenu } from "./insert-menu";
 
 /** What a drag of an element needs from the page: which one is held, and where it may land. */
@@ -55,11 +55,6 @@ const NO_DRAG: ElementDrag = {
   onDrop: () => {},
   onDropLibrary: () => {},
 };
-
-export interface ResizePatch {
-  cols?: number;
-  height?: number | null;
-}
 
 // Literal class names, so Tailwind finds them.
 const COLUMN_SPAN_CLASS: Record<number, string> = {
@@ -88,7 +83,7 @@ function ResizeHandles({
   item: ElementSetItem;
   cellRef: React.RefObject<HTMLDivElement | null>;
   gridRef: React.RefObject<HTMLDivElement | null>;
-  onResize: (patch: ResizePatch) => void;
+  onResize: (patch: ItemLayout) => void;
 }) {
   const columns = itemColumns(item);
   const height = itemHeight(item);
@@ -115,7 +110,7 @@ function ResizeHandles({
     },
     onPointerMove: (event: PointerEvent<HTMLDivElement>) => {
       if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
-      const patch: ResizePatch = {};
+      const patch: ItemLayout = {};
       if (axes.x) patch.cols = columnsAt(event.clientX);
       if (axes.y) patch.height = heightAt(event.clientY);
       onResize(patch);
@@ -123,7 +118,7 @@ function ResizeHandles({
   });
 
   const keys = (axes: { x: boolean; y: boolean }) => (event: KeyboardEvent<HTMLDivElement>) => {
-    const patch: ResizePatch = {};
+    const patch: ItemLayout = {};
     const measured = cellRef.current?.offsetHeight ?? 0;
     if (axes.x && event.key === "ArrowRight") patch.cols = clampColumns(columns + 1);
     else if (axes.x && event.key === "ArrowLeft") patch.cols = clampColumns(columns - 1);
@@ -205,7 +200,7 @@ function GridCell({
   isEditing: boolean;
   gridRef: React.RefObject<HTMLDivElement | null>;
   children: ReactNode;
-  onResize: (patch: ResizePatch) => void;
+  onResize: (patch: ItemLayout) => void;
   onRemove: () => void;
   onMove: (step: -1 | 1) => void;
   isFirst: boolean;
@@ -258,7 +253,7 @@ function GridCell({
         isEditing
           ? `outline-1 outline-offset-2 outline-dashed ${isInsertTarget || isOver ? "outline-accent-500" : "outline-surface-500"}`
           : ""
-      } ${drag.draggingId === item.id ? "opacity-40" : ""} ${isPinned && !isEditing ? "sticky top-0 z-20" : ""}`}
+      } ${item.startRow ? "col-start-1" : ""} ${drag.draggingId === item.id ? "opacity-40" : ""} ${isPinned && !isEditing ? "sticky top-0 z-20" : ""}`}
     >
       <ElementNearContext.Provider value={isNear}>{children}</ElementNearContext.Provider>
       {isEditing && (
@@ -334,6 +329,19 @@ function GridCell({
               <LuX size={13} />
             </button>
           </div>
+          {(!isFirst || item.startRow) && (
+            <button
+              type="button"
+              onClick={() => onResize({ startRow: !item.startRow })}
+              aria-label={`Start a new row with ${label}`}
+              aria-pressed={!!item.startRow}
+              title={item.startRow ? "Remove row break" : "Start a new row"}
+              className={`${controlClassName} aria-pressed:border-accent-500 aria-pressed:text-accent-300 absolute bottom-1.5 left-1.5 z-20 gap-1`}
+            >
+              <LuCornerDownLeft size={13} />
+              New row
+            </button>
+          )}
           <ResizeHandles item={item} cellRef={cellRef} gridRef={gridRef} onResize={onResize} />
         </>
       )}
@@ -390,7 +398,7 @@ export function DashboardGrid({
   isEditing: boolean;
   insertBeforeId: string | null;
   renderItem: (item: ElementSetItem) => ReactNode;
-  onResize: (id: string, patch: ResizePatch) => void;
+  onResize: (id: string, patch: ItemLayout) => void;
   onRemove: (id: string) => void;
   onMove: (id: string, step: -1 | 1) => void;
   onInsert: (beforeId: string, item: ElementSetItem) => void;

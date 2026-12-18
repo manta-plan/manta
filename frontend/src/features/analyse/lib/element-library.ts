@@ -102,7 +102,7 @@ export function libraryItem(entry: LibraryEntry): ElementSetItem | null {
 
 export function savedElementOf(item: ElementSetItem, title: string): SavedElement | null {
   if (item.kind === "note" || item.kind === "filter") return null;
-  const { id: _id, cols: _cols, height: _height, ...rest } = item;
+  const { id: _id, cols: _cols, height: _height, startRow: _startRow, ...rest } = item;
   return {
     id: crypto.randomUUID(),
     title: title.trim() || "Untitled element",
