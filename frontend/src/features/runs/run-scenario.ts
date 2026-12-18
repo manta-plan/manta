@@ -6,20 +6,18 @@ import { useProjectStore } from "../project/store/project-store";
 
 interface RunScenario {
   scenario: string | null;
-  number: number | null;
 }
 
 /**
- * The scenario a run started from, and its place among that scenario's runs: "High cost #3".
- * Null for a run whose store has no such scenario, so no scenario is named by a guess.
+ * The scenario a run started from, by its label: "High cost". Null for a run whose store has
+ * no such scenario, so no scenario is named by a guess.
  */
 export function runScenarioText(
   scenarios: { name: string; label: string }[],
-  { scenario, number }: RunScenario,
+  { scenario }: RunScenario,
 ): string | null {
   if (scenario === null) return null;
-  const label = scenarios.find((item) => item.name === scenario)?.label ?? scenario;
-  return number === null ? label : `${label} #${number}`;
+  return scenarios.find((item) => item.name === scenario)?.label ?? scenario;
 }
 
 /** `runScenarioText` over the scenarios of the loaded record. */

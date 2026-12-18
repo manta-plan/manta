@@ -8,7 +8,7 @@ import { format } from "echarts";
 import type { EChartsOption, SeriesOption } from "echarts";
 import { EChart } from "../../project/components/echart";
 import { timeZoom, useChartColors } from "../../project/lib/use-element-chart";
-import { ACCENT, formatNumber, timeLabel, type ChartSpec } from "./spec";
+import { ACCENT, formatNumber, gapPoints, timeGaps, timeLabel, type ChartSpec } from "./spec";
 
 // Paints a ChartSpec: time series on a time axis (stacked areas, or a
 // distribution band), duration curves on a value axis, bars on categories.
@@ -106,8 +106,8 @@ export function SpecChart({
 
     if (spec.kind === "time") {
       const zoom = timeZoom(colors, spec.times.length);
-      const points = (values: (number | null)[]) =>
-        spec.times.map((time, index) => [time, values[index] ?? null]);
+      const gaps = timeGaps(spec.times);
+      const points = (values: (number | null)[]) => gapPoints(spec.times, values, gaps);
       const series: SeriesOption[] = [];
       const distribution = spec.distribution;
       if (distribution) {
@@ -178,6 +178,9 @@ export function SpecChart({
             const time = Array.isArray(first?.value)
               ? Number(first.value[0])
               : Number(first?.axisValue);
+            const gap = gaps.find((item) => item.at === time);
+            if (gap)
+              return `<div>No snapshots from ${timeLabel(spec.times[gap.index - 1])} to ${timeLabel(spec.times[gap.index])}</div>`;
             if (distribution) {
               const index = spec.times.indexOf(time);
               const at = (values: number[]) => formatNumber(values[index]);

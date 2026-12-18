@@ -15,6 +15,7 @@ import {
   type TableColumn,
 } from "../columns";
 import { formatCell } from "../format";
+import { columnVisibility } from "../use-hidden-columns";
 import {
   locationColumns,
   memberColumns,
@@ -264,9 +265,9 @@ const mixed: MixedRow = {
   geometry: "point",
   profile: "p_max_pu",
   profile_constant: null,
-  profile_rows: 8760,
+  profile_is_series: true,
   peak: null,
-  dispatch_rows: 8760,
+  has_dispatch: true,
 };
 
 describe("member output", () => {
@@ -297,7 +298,63 @@ describe("columns per level", () => {
       "profile",
     ]);
     const inspect = mixedColumns(context(true), [mixed]);
-    expect(inspect.slice(-2).map((c) => c.key)).toEqual(["optimised", "dispatch"]);
+    expect(inspect.slice(0, 3).map((c) => c.key)).toEqual(["entity", "optimised", "dispatch"]);
+    expect(inspect.filter((c) => c.source === "result").map((c) => c.key)).toEqual([
+      "optimised",
+      "dispatch",
+    ]);
+    expect(columnVisibility(inspect, [], []).hidden).toEqual(
+      new Set(["Capacity", "p_max_pu / p_set"]),
+    );
+    expect(columnVisibility(build, [], []).hidden.size).toBe(0);
+  });
+
+  it("remembers restored Inspect inputs separately from Build and other levels", () => {
+    const inspect = mixedColumns(context(true), [{ ...mixed, status: "candidate" }]);
+    const saved = ["Carrier", "Capacity"];
+    const initial = columnVisibility(inspect, saved, ["Demand p_set"]);
+    expect(initial.hidden).toEqual(new Set([...saved, "Status", "p_max_pu / p_set"]));
+    const restored = initial.preferences(
+      [...initial.hidden].filter((header) => header !== "Capacity"),
+    );
+    expect(restored.saved).toEqual(saved);
+    expect(restored.visibleInputs).toEqual(["Demand p_set", "Capacity"]);
+    const reopened = columnVisibility(inspect, restored.saved, restored.visibleInputs);
+    expect(reopened.hidden.has("Capacity")).toBe(false);
+    expect(reopened.preferences([...reopened.hidden, "Capacity"]).visibleInputs).toEqual([
+      "Demand p_set",
+    ]);
+    const all = reopened.preferences([]);
+    expect(columnVisibility(inspect, all.saved, all.visibleInputs).hidden.size).toBe(0);
+    expect(
+      columnVisibility(mixedColumns(context(false), [mixed]), all.saved, all.visibleInputs).hidden,
+    ).toEqual(new Set(["Capacity"]));
+  });
+
+  it("shows a component's optimised values and dispatch ahead of its input attributes", () => {
+    const entry: MemberEntry = {
+      ...mixed,
+      energy: 100,
+      values: new Map(
+        ["p", "p_max_pu"].map((attribute) => [
+          attribute,
+          [{ entity: mixed.entity, attribute, bus: mixed.bus, constant: null, is_series: true }],
+        ]),
+      ),
+    };
+    const members = memberColumns(
+      { ...context(true), results: new Set(["p"]) },
+      [entry],
+      "Generator",
+    );
+    expect(members.filter((c) => c.source === "result").map((c) => c.key)).toEqual([
+      "optimised",
+      "energy",
+      "result:p",
+    ]);
+    expect(members.filter((c) => c.source === "input").map((c) => c.key)).toEqual(
+      expect.arrayContaining(["attr:p_nom", "attr:p_max_pu"]),
+    );
   });
 
   it("reads a load's capacity as its peak, and a series profile as a chip value", () => {
@@ -307,7 +364,7 @@ describe("columns per level", () => {
     expect(capacity.value({ ...mixed, ctype: "Load", peak: 55 })).toBe(55);
     expect(profile.value(mixed)).toBe(SERIES_VALUE);
     expect(profile.series?.(mixed)).toMatchObject({ entity: "gen 1", attribute: "p_max_pu" });
-    const constant = { ...mixed, profile_rows: 0, profile_constant: "0.9" };
+    const constant = { ...mixed, profile_is_series: false, profile_constant: "0.9" };
     expect(profile.series?.(constant)).toBeNull();
     expect(profile.value(constant)).toBe("0.9");
   });
@@ -369,6 +426,15 @@ describe("columns per level", () => {
       attribute: "p_set",
     });
     const inspect = locationColumns(context(true));
+    expect(inspect.slice(0, 4).map((c) => [c.key, c.source])).toEqual([
+      ["location", undefined],
+      ["gen_capacity_opt", "result"],
+      ["marginal_price", "result"],
+      ["p_shed", "result"],
+    ]);
+    expect(columnVisibility(inspect, [], []).hidden).toEqual(
+      new Set(["Gen. capacity [MW]", "Peak demand [MW]", "Demand p_set"]),
+    );
     expect(inspect.find((c) => c.key === "marginal_price")!.series?.(location)).toMatchObject({
       ctype: "Bus",
       attribute: "marginal_price",
@@ -391,14 +457,14 @@ describe("columns per level", () => {
         carrier: { dtype: "string", dims: ["entity"] },
       },
     } as unknown as Manifest;
-    const entry = (rows: number): MemberEntry => ({
+    const entry = (): MemberEntry => ({
       ...mixed,
       cap_attribute: "p_nom",
       energy: null,
       values: new Map([
         [
           "p_nom",
-          [{ entity: "gen 1", attribute: "p_nom", bus: null, constant: "100", series_rows: 0 }],
+          [{ entity: "gen 1", attribute: "p_nom", bus: null, constant: "100", is_series: false }],
         ],
         [
           "p_max_pu",
@@ -408,17 +474,17 @@ describe("columns per level", () => {
               attribute: "p_max_pu",
               bus: null,
               constant: "0.8",
-              series_rows: rows,
+              is_series: true,
             },
           ],
         ],
         [
           "carrier",
-          [{ entity: "gen 1", attribute: "carrier", bus: null, constant: "x", series_rows: 0 }],
+          [{ entity: "gen 1", attribute: "carrier", bus: null, constant: "x", is_series: false }],
         ],
       ]),
     });
-    const entries = [entry(8760)];
+    const entries = [entry()];
     const columns = memberColumns(
       { ...context(false), manifest: manifestWith },
       entries,

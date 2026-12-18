@@ -911,7 +911,8 @@ For the step `dispatch`, `preparation.load_shedding` lets the solver shed load a
 An empty mapping (`{}`) uses the default cost of 100,000 per MWh, and a step without `preparation.load_shedding` sheds no load.
 Set `preparation.add_load_shedding` to `false` to switch off load shedding without clearing its settings.
 It defaults to `true`, so existing playbooks that supply a mapping keep using it.
-The result holds the shed load as `p_shed`, in MW for each bus and snapshot.
+The result holds the shed load as `p_shed`, in MW for each bus and snapshot, and its cost as `marginal_cost_shed`, per MWh for each bus and investment period.
+A dispatch of some investment periods keeps the costs stored for the others.
 With the default inputs, the dispatch reads the revision narrowed to the 2050 investment period.
 The overnight expansion step selects `${{ inputs.dispatch_period }}` as well, so it optimises capacities for the period that the dispatch runs.
 In `capacity-expansion`, the overnight expansion step selects its `period` input in the same way.

@@ -57,7 +57,8 @@ function CarrierRolesForm({ project, onDone }: { project: string; onDone: () => 
           className={`${fieldClassName} h-8`}
         />
         <span className="text-surface-500 font-normal">
-          The carrier of the generators that stand for unserved energy.
+          The carrier of the generators that stand for unserved energy. Their output counts as load
+          shed.
         </span>
       </label>
       {error && (

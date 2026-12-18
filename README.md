@@ -8,9 +8,9 @@ SPDX-License-Identifier: CC-BY-4.0
 <!-- --8<-- [start:docs-preamble] -->
 [![Backend tests](https://github.com/manta-plan/manta/actions/workflows/backend-test.yml/badge.svg?branch=main)](https://github.com/manta-plan/manta/actions/workflows/backend-test.yml?query=branch%3Amain) [![Playbook tests](https://github.com/manta-plan/manta/actions/workflows/playbook-test.yml/badge.svg?branch=main)](https://github.com/manta-plan/manta/actions/workflows/playbook-test.yml?query=branch%3Amain) [![Runner tests](https://github.com/manta-plan/manta/actions/workflows/runner-test.yml/badge.svg?branch=main)](https://github.com/manta-plan/manta/actions/workflows/runner-test.yml?query=branch%3Amain) [![Documentation](https://readthedocs.org/projects/manta-plan/badge/?version=latest)](https://manta-plan.readthedocs.io/en/latest/) [![Licence](https://img.shields.io/github/license/manta-plan/manta)](https://github.com/manta-plan/manta/blob/main/LICENSE) [![REUSE status](https://api.reuse.software/badge/github.com/manta-plan/manta)](https://api.reuse.software/info/github.com/manta-plan/manta) [![pre-commit.ci status](https://results.pre-commit.ci/badge/github/manta-plan/manta/main.svg)](https://results.pre-commit.ci/latest/github/manta-plan/manta/main) [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff) [![Conventional Commits](https://img.shields.io/badge/Conventional%20Commits-1.0.0-fe5196)](https://www.conventionalcommits.org/en/v1.0.0/)
 
-Manta is an open-source energy modelling tool, designed to make cutting-edge energy models accessible to all.
+Manta is an open-source platform, designed to make open-source energy modelling tools accessible to all.
 
-For more details on the vision and roadmap, see our website: [https://manta-plan.org/](https://manta-plan.org/)
+For more details on the vision and roadmap, see our website: [https://manta-plan.org/](https://manta-plan.org/), and join the conversation on the [Manta community](https://community.manta-plan.org/).
 <!-- --8<-- [end:docs-preamble] -->
 
 > [!NOTE]
@@ -192,7 +192,8 @@ This explains what you see in the app:
   You do not pick the data record when you create a run.
   When the run completes, the frontend asks the backend to publish its results as references of that data record, and Inspect and Analyse list them after the next refresh.
 - A run starts from the current revision of the scenario you pick, or from the record's root scenario, the base case, by default.
-  The run list and the run page name the scenario and the number of the run among that scenario's runs, and the Analyse run pickers list the same runs.
+  The run list and the run page show the scenario and the short form of the run's ID, such as `1a2b3c4d`.
+  Inspect and the Analyse run pickers name the results of the run by the same scenario and short ID, with the time you started the run.
 - A scenario you draft on Build is kept in your browser's local storage until you save it to the project.
   A saved scenario is a scenario of the project's data record, with the changes of the draft committed to it, and it is listed like any other.
   A draft with a new entity cannot be saved yet, because the datarecord session has no operation that adds an entity.
@@ -232,14 +233,19 @@ This explains what you see in the app:
    Select another step to switch settings, or drag the top edge of the drawer to resize it.
    Use the chevron at the top right to collapse the run details and give the diagram more space.
    As a guest or a new account, you can compare the steps and settings of the finished example run with those of your run.
-   Its dispatch solved windows of 168 hours that overlap by 24 hours, where a new run defaults to 336 hours that overlap by 168.
+   It ran with the same defaults as a new run, so its dispatch solved windows of 336 hours that overlap by 168.
 6. **Start the run** (**Start run**) and watch the steps go through to completed.
    Logs appear once the run starts.
    Close the settings drawer to see them, or select an earlier run in the sidebar to see its logs.
    The page can lag behind the run, so use **Refresh** in the logs panel if it still shows a step as running.
    The Prefect UI at `localhost:4200` shows each step's flow run and logs, and asks for the login in `PREFECT_API_AUTH_STRING` (`prefect:prefect` in `backend/.env`).
-7. **Open Inspect.** It shows the two results of the example run, "Base case: Overnight capacity expansion" and "Base case: Rolling horizon dispatch 2050".
-   Once your own run has completed, its results appear here too, after the frontend refreshes the list, under labels like "Base case: Overnight capacity expansion (run 1a2b3c4d)".
+7. **Open Inspect.**
+   Before you select a run, check that the page asks you to choose one and the record tree shows "No run selected".
+   In the **Scenarios** panel, select one of the example run's two results, "Base case: Overnight capacity expansion" or "Base case: Rolling horizon dispatch 2050".
+   Check that the page names the selected result and shows its record tree and charts.
+   If the project has no results yet, check that Inspect directs you to the **Run** tab.
+   Once your own run has completed, its results appear here too, after the frontend refreshes the list.
+   Inspect lists them under the run, which it names by the time you started it, its playbook, and the short form of its ID, such as `1a2b3c4d`.
 8. **Open Analyse**, open a built-in dashboard from the Dashboards panel, and add charts to it from the Elements panel.
    The charts show the same results.
 9. **Open the feedback dialog** and check it opens, takes a message, and closes.

@@ -5,8 +5,8 @@
 import { useEffect } from "react";
 import { Layer, Source, useMap } from "react-map-gl/maplibre";
 import { formatAmount } from "../lib/format-amount";
-import { colourExpression, type MapScale } from "../lib/map-lines";
-import { LINE_LAYER_ID, lineRamp, type MapLinesData } from "../lib/use-map-lines";
+import { colourExpression } from "../lib/map-lines";
+import { LINE_LAYER_ID, type MapLinesData } from "../lib/use-map-lines";
 
 // The lines a map element draws between locations, coloured by value, and
 // their legend.
@@ -49,11 +49,11 @@ function useArrowImage() {
 
 export function MapLineLayers({
   data,
-  scale,
+  ramp,
   dark,
 }: {
   data: MapLinesData;
-  scale: MapScale;
+  ramp: readonly string[];
   dark: boolean;
 }) {
   useArrowImage();
@@ -65,7 +65,7 @@ export function MapLineLayers({
           type="line"
           layout={{ "line-cap": "round" }}
           paint={{
-            "line-color": colourExpression("value", data.domain, lineRamp(scale)) as never,
+            "line-color": colourExpression("value", data.domain, ramp) as never,
             "line-width": ["get", "width"],
             "line-opacity": 0.9,
           }}
@@ -103,12 +103,12 @@ export function MapLineLayers({
 
 export function MapLineLegend({
   data,
-  scale,
+  ramp,
   label,
   unit,
 }: {
   data: MapLinesData;
-  scale: MapScale;
+  ramp: readonly string[];
   label: string;
   unit: string;
 }) {
@@ -120,7 +120,7 @@ export function MapLineLegend({
       </div>
       <div
         className="mt-1 h-2 rounded-sm"
-        style={{ background: `linear-gradient(to right, ${lineRamp(scale).join(", ")})` }}
+        style={{ background: `linear-gradient(to right, ${ramp.join(", ")})` }}
       />
       <div className="text-surface-400 mt-0.5 flex justify-between text-[10px] tabular-nums">
         <span>{formatAmount(low)}</span>

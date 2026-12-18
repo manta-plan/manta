@@ -95,6 +95,16 @@ describe("carrier series", () => {
     ).toEqual(["wind", "solar"]);
     expect(series[0].values, "kept series are scaled").toEqual([0.5e-3, 2e-3, null]);
   });
+
+  it("stacks load shed on top, under its own name and colour", () => {
+    const lists = new Map([
+      ["Load shedding", [5]],
+      ["wind", [1]],
+    ]);
+    const shed = carrierSeries(lists, look, 1).at(-1)!;
+    expect(shed.name).toBe("Load shedding");
+    expect(shed.color, "not the project's carrier look").not.toBe(look("Load shedding").color);
+  });
 });
 
 describe("attribute options", () => {

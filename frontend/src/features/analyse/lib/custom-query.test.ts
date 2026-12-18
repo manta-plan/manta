@@ -40,6 +40,18 @@ describe("the week and country placeholders", () => {
     expect(querySql((parsed as { ok: true; query: CustomQuery }).query)).toBe(sql);
   });
 
+  it.each([
+    ["bus IN {{buses}}", true],
+    ["bus IN ('L1')", false],
+    ["snapshot IN {{week}}", false],
+  ])("take %s without its column only where the table follows places inside: %s", (clause, ok) => {
+    const shares = { ...table, columns: ["period"], followsPlacesInside: true };
+    const sql = `SELECT AVG(value) AS value\nFROM supply\nWHERE ${clause}`;
+
+    expect(parseQuerySql(sql, [shares]).ok).toBe(ok);
+    expect(parseQuerySql(sql, [{ ...shares, followsPlacesInside: false }]).ok).toBe(false);
+  });
+
   it("refuse {{countries}} on another column", () => {
     const sql =
       "SELECT carrier, SUM(value) AS value\nFROM supply\nWHERE bus IN {{countries}}\nGROUP BY carrier";

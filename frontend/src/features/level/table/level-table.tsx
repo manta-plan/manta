@@ -3,12 +3,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useMemo } from "react";
-import { useShownData } from "../../project/lib/record-data";
 import type { LoadedRecord } from "../../project/store/types";
 import { useProjectStore } from "../../project/store/project-store";
 import type { Level } from "../level";
 import { useLevelPage } from "../level-page-context";
-import { scopeKey, windowKey, type LevelQueryScope } from "../level-sql";
+import { baseScope, type LevelQueryScope } from "../level-sql";
+import { useLevelData } from "../use-level-data";
 import { useLevelChangeTarget } from "../scenarios/level-target";
 import {
   useOpenAttributeChange,
@@ -109,10 +109,8 @@ export function LevelTable() {
     return (attribute) => views.has(attribute);
   }, [record, results]);
 
-  const hoursData = useShownData(
-    "level-table-hours",
-    scope ? [scope.period, ...windowKey(scope.timeWindow)] : null,
-    (handle) => loadSpanHours({ handle, scope: scope! }, hasView),
+  const hoursData = useLevelData("level-table-hours", scope && baseScope(scope), [], (context) =>
+    loadSpanHours(context, hasView),
   );
   const hours = hoursData.status === "ready" ? hoursData.data : 0;
 
@@ -204,8 +202,8 @@ function MixedTable({
   ctx: ColumnContext;
   hasView: HasView;
 }) {
-  const data = useShownData("level-table-mixed", [scopeKey(scope)], (handle) =>
-    loadMixedRows({ handle, scope }, hasView),
+  const data = useLevelData("level-table-mixed", scope, [], (context) =>
+    loadMixedRows(context, hasView),
   );
   const rows = data.status === "ready" ? data.data : EMPTY_MIXED;
   const columns = useMemo(() => mixedColumns(ctx, rows), [ctx, rows]);
@@ -229,15 +227,13 @@ function MembersTable({
   ctx: ColumnContext;
   ctype: string;
 }) {
-  const key = scopeKey(scope);
-  const members = useShownData("level-table-members", [key], (handle) =>
-    loadMemberRows({ handle, scope }),
-  );
-  const values = useShownData("level-table-values", [key], (handle) =>
-    loadMemberValues({ handle, scope }),
-  );
-  const energy = useShownData("level-table-energy", ctx.inspect ? [key, ctype] : null, (handle) =>
-    loadMemberEnergy({ handle, scope }, ctype),
+  const members = useLevelData("level-table-members", scope, [], loadMemberRows);
+  const values = useLevelData("level-table-values", scope, [], loadMemberValues);
+  const energy = useLevelData(
+    "level-table-energy",
+    scope,
+    ctx.inspect ? [ctype] : null,
+    (context) => loadMemberEnergy(context, ctype),
   );
   const energyMap = energy.status === "ready" ? energy.data : null;
   const memberRows = members.status === "ready" ? members.data : null;
@@ -318,8 +314,8 @@ function LocationsTable({
   ctx: ColumnContext;
   hasView: HasView;
 }) {
-  const data = useShownData("level-table-locations", [scopeKey(scope)], (handle) =>
-    loadLocationRows({ handle, scope }, hasView),
+  const data = useLevelData("level-table-locations", scope, [], (context) =>
+    loadLocationRows(context, hasView),
   );
   const rows = data.status === "ready" ? data.data : EMPTY_LOCATIONS;
   const columns = useMemo(() => locationColumns(ctx), [ctx]);

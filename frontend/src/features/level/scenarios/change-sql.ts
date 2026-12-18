@@ -11,7 +11,7 @@ import {
   type DraftListTarget,
   type PeriodScope,
 } from "../../project/lib/draft-scenarios";
-import { sqlString } from "../../project/lib/record-server/client";
+import { sqlName, sqlString } from "../../project/lib/record-server/client";
 import type { RecordHandle } from "../../project/lib/record-server/handle";
 import { entitiesSql, NO_PERIOD, periodEntries, periodScopeSql } from "../level-sql";
 
@@ -154,10 +154,10 @@ export async function loadMatches(
     members AS (SELECT e.entity, e.locations FROM entities e WHERE ${matchCondition(target, periods, NO_PERIOD)}),
     attrs AS (
       SELECT s.attribute, count(DISTINCT s.label)::INTEGER AS entities,
-             (count(DISTINCT s.label) FILTER (WHERE s.series_rows > 0))::INTEGER AS "withSeries"
+             (count(DISTINCT s.label) FILTER (WHERE s.is_series))::INTEGER AS "withSeries"
       FROM members m
       JOIN ${handle.name("manta.attribute_summary")} s ON s.dim = 'entity' AND s.label = m.entity AND s.bus IS NULL
-      WHERE TRY_CAST(s.constant AS DOUBLE) IS NOT NULL OR s.series_rows > 0
+      WHERE TRY_CAST(s.constant AS DOUBLE) IS NOT NULL OR s.is_series
       GROUP BY s.attribute
     )
     SELECT (SELECT count(*) FROM members)::INTEGER AS matching,
@@ -178,39 +178,64 @@ export async function loadMatches(
   };
 }
 
-/** One entity's stored value of an attribute: a constant, or a series' row count. */
+/** How many values an entity's series of an attribute has. */
+export async function loadSeriesLength(
+  handle: RecordHandle,
+  entity: string,
+  attribute: string,
+): Promise<number> {
+  const [{ n }] = await handle.serverQuery<{ n: number }>(`
+    SELECT count(*)::INTEGER AS n FROM ${handle.name(`attributes.${sqlName(attribute)}`)}
+    WHERE entity = ${sqlString(entity)} AND snapshot IS NOT NULL`);
+  return n;
+}
+
+/** One entity's stored value of an attribute: a constant, or whether it is a series. */
 export interface StoredValue {
   value: number | null;
-  seriesRows: number;
+  isSeries: boolean;
 }
 
 export interface DraftFigures {
   /** Per filter or list change id: the entities it matches. */
   matches: Record<string, number>;
+  /** Per filter or list change id: the entities of the draft's single-entity changes that it matches. */
+  matchedSingles: Record<string, string[]>;
   /** Per `${entity}\n${attribute}` of a single-entity change: its stored value before the draft. */
   values: Record<string, StoredValue>;
 }
 
 export const valueKey = (entity: string, attribute: string) => `${entity}\n${attribute}`;
 
-/** How many entities each filter or list change matches. */
+/** How many entities each filter or list change matches, and which of `singles` (entity names) it matches. */
 async function countMatches(
   handle: RecordHandle,
   groups: { id: string; target: DraftGroupTarget }[],
   periods: readonly string[],
   shown: string,
-): Promise<Record<string, number>> {
-  const counts: Record<string, number> = Object.fromEntries(groups.map(({ id }) => [id, 0]));
-  if (groups.length === 0) return counts;
-  const rows = await handle.serverQuery<{ id: string; n: number }>(`
-    SELECT id, count(*)::INTEGER AS n FROM (${matchesSql(handle, groups, periods, shown)}) GROUP BY id`);
-  for (const row of rows) counts[row.id] = row.n;
-  return counts;
+  singles: readonly string[],
+): Promise<Pick<DraftFigures, "matches" | "matchedSingles">> {
+  const matches: Record<string, number> = Object.fromEntries(groups.map(({ id }) => [id, 0]));
+  const matchedSingles: Record<string, string[]> = Object.fromEntries(
+    groups.map(({ id }) => [id, []]),
+  );
+  if (groups.length === 0) return { matches, matchedSingles };
+  const named = singles.length > 0 ? `entity IN (${singles.map(sqlString).join(", ")})` : "false";
+  const rows = await handle.serverQuery<{ id: string; n: number; singles: string[] }>(`
+    SELECT id, count(*)::INTEGER AS n,
+           coalesce(list(entity ORDER BY entity) FILTER (WHERE ${named}), []::VARCHAR[]) AS singles
+    FROM (${matchesSql(handle, groups, periods, shown)}) GROUP BY id`);
+  for (const row of rows) {
+    matches[row.id] = row.n;
+    matchedSingles[row.id] = row.singles;
+  }
+  return { matches, matchedSingles };
 }
 
 /**
- * 10.2 for a draft: each filter or list change's matched count, and each single-entity change's
- * value before. `periods` are the record's investment periods, `shown` the one shown.
+ * 10.2 for a draft: each filter or list change's matched count and the single-change entities
+ * among its matches, and each single-entity change's value before. `periods` are the record's
+ * investment periods, `shown` the one shown.
  */
 export async function loadDraftFigures(
   handle: RecordHandle,
@@ -229,27 +254,27 @@ export async function loadDraftFigures(
       : [],
   );
   const [counted, stored] = await Promise.all([
-    countMatches(handle, groups, periods, shown),
+    countMatches(handle, groups, periods, shown, [...new Set(singles.map((item) => item.entity))]),
     singles.length === 0
       ? Promise.resolve([])
       : handle.serverQuery<{
           entity: string;
           attribute: string;
           value: number | null;
-          seriesRows: number;
+          isSeries: boolean;
         }>(`
           WITH t(entity, attribute) AS (VALUES ${singles.map((item) => `(${sqlString(item.entity)}, ${sqlString(item.attribute)})`).join(", ")})
-          SELECT s.label AS entity, s.attribute, TRY_CAST(s.constant AS DOUBLE) AS value, s.series_rows::INTEGER AS "seriesRows"
+          SELECT s.label AS entity, s.attribute, TRY_CAST(s.constant AS DOUBLE) AS value, s.is_series AS "isSeries"
           FROM ${handle.name("manta.attribute_summary")} s
           JOIN t ON s.label = t.entity AND s.attribute = t.attribute
           WHERE s.dim = 'entity' AND s.bus IS NULL`),
   ]);
   return {
-    matches: counted,
+    ...counted,
     values: Object.fromEntries(
       stored.map((row) => [
         valueKey(row.entity, row.attribute),
-        { value: row.value, seriesRows: row.seriesRows },
+        { value: row.value, isSeries: row.isSeries },
       ]),
     ),
   };

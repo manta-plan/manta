@@ -9,7 +9,7 @@ import { formatRunDate } from "../lib/run-refs";
 import { useFrozenLabel } from "../lib/use-runs";
 import { AggregationMark } from "./aggregation-mark";
 
-/** `Result Base #12 vs High RES #3` as read-only text, where a live dashboard has pickers. */
+/** The result's name, then `vs` the comparison's, as read-only text, where a live dashboard has pickers. */
 export function RunLabels({
   result,
   comparison,
