@@ -59,6 +59,7 @@ export interface FilterSettings {
 
 /** Where an item sits on its tab's grid. */
 export interface ItemLayout {
+  startRow?: boolean;
   /** Width in grid columns; the tab's full width when left out. */
   cols?: number;
   /** Height in pixels, or null to fit the content. */
