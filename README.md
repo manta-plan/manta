@@ -92,15 +92,14 @@ See [docker/README.md](https://github.com/manta-plan/manta/blob/main/docker/READ
 
 ### Development setup
 
-When working on Manta, run the backend or the frontend from source so changes reload on save, and keep the rest in Docker.
-Currently, only a backend in Docker can open a datarecord session, so the web app shows a project's data only with that backend.
-To work on the frontend, run the backend in Docker, as [step 3](#3-start-the-frontend) describes.
+When working on Manta, run the backend and frontend from source so changes reload on save, and keep only the supporting services in Docker.
+Currently, a backend on the host cannot open a datarecord session, so the app shows a project's data only with the backend in Docker.
+If you only work on the frontend, start `compose-dev-fullstack.yaml` in step 1 in place of `compose-dev-services.yaml` (same flags) and skip step 2.
+That file runs the backend and the frontend's Caddy in Docker too.
 
 > [!NOTE]
-> The backend container from the setup above uses the same port (8000) as the backend dev server, so run one of the two at a time.
-> Stop the container before you start the dev server (see [Stopping](#stopping)) and stop the dev server before you start the container.
-> Docker Desktop reports no error when both run: it starts the container beside the dev server.
-> Requests to `127.0.0.1:8000` then still reach the dev server.
+> The backend container from the setup above uses the same port (8000) as the backend dev server.
+> Stop it first (see [Stopping](#stopping)), because Docker Desktop reports no error when both run.
 > The frontend container is on port 80, so the Vite dev server (5173) can run beside it.
 
 #### Prerequisites
@@ -137,10 +136,10 @@ On startup the backend applies database migrations, creates the storage bucket, 
 This command runs one process, whatever `APP_WORKERS` sets.
 To serve the backend from several workers, as a deployed instance does, run `uv run manta` instead.
 
-A backend on the host serves the API, but it currently cannot open a datarecord session.
-It starts the session's container, then calls the container by its name, which only resolves inside the Docker network.
-After about 30 seconds it removes the container.
-To try a backend change with a project's data, stop the dev server and rebuild the backend container with the command of [2. Start Manta](#2-start-manta).
+When this backend opens a datarecord session, it starts the session's container but cannot reach it, because the container's name only resolves inside the Docker network.
+Step 1 doesn't build the session's image either.
+Without it the backend answers `The backend failed to continue the stream`.
+The command of [2. Start Manta](#2-start-manta) builds that image.
 
 #### 3. Start the frontend
 
@@ -153,14 +152,11 @@ pnpm dev
 ```
 
 The dev server proxies `/v1` requests to the backend on `localhost:8000`.
-It proxies `/quack` to the Caddy of the `frontend` service in `compose-dev-fullstack.yaml`, on `localhost:80`.
-That Caddy checks the request with the backend container and forwards it to the user's datarecord session.
+It proxies `/quack` to the Caddy of the compose stack's frontend on `localhost:80`, which checks the request with the backend and forwards it to the user's datarecord session.
+That Caddy is the `frontend` service of `compose-dev-fullstack.yaml`, which runs only with the backend container.
 Set `QUACK_PROXY_URL` if that service is published on another port.
 Open `localhost:5173` and log in as above.
-
-With the backend of step 2, you can log in and list your projects, but a project's page gets no data, because that backend cannot open the session.
-For a project's data, start `compose-dev-fullstack.yaml` in step 1 in place of `compose-dev-services.yaml` (same flags, with `--build` after a backend change) and skip step 2.
-That file runs the backend and the frontend's Caddy in Docker too, so the dev server reaches both.
+With the backend of step 2 you can log in, but a project's page gets no data.
 For more on each part, see [backend/README.md](https://github.com/manta-plan/manta/blob/main/backend/README.md) and [frontend/README.md](https://github.com/manta-plan/manta/blob/main/frontend/README.md).
 <!-- --8<-- [end:docs-install] -->
 
