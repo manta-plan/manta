@@ -17,6 +17,10 @@ class DataRecordResult(BaseModel):
     """The member of each dimension the revision is narrowed to, empty for the whole revision."""
 
 
+class GetResultSelectionResult(BaseModel):
+    selection: Selection | None
+
+
 class CreateRunResult(BaseModel):
     uuid: UUID
     project_uuid: UUID
