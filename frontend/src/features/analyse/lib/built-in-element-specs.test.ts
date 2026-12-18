@@ -6,6 +6,8 @@ import { describe, expect, it } from "vitest";
 import { BUILT_IN_DASHBOARDS } from "../data/dashboards";
 import { GRID_COLUMNS, isNumberItem, itemColumns } from "./dashboard-layout";
 import { BUILT_IN_ELEMENT_SPECS } from "./built-in-element-specs";
+import { tablePlaceholders } from "./custom-query";
+import { queryTableInfo } from "./record-result-source";
 import { BUILT_IN_QUERIES } from "./result-queries";
 
 const specs = Object.entries(BUILT_IN_ELEMENT_SPECS);
@@ -15,7 +17,15 @@ describe("the built-in elements", () => {
     const table = BUILT_IN_QUERIES.find((candidate) => candidate.name === query.table);
     expect(table, `${id} reads the table ${query.table}`).toBeDefined();
 
-    const columns = [...query.groupBy, ...query.where.map((condition) => condition.column)];
+    const followed: string[] = tablePlaceholders(queryTableInfo(table!));
+    const columns = [
+      ...query.groupBy,
+      ...query.where
+        .filter(
+          (condition) => !("placeholder" in condition && followed.includes(condition.placeholder)),
+        )
+        .map((condition) => condition.column),
+    ];
     for (const column of columns)
       expect(table?.columns, `${id} uses ${column}, which ${query.table} lacks`).toContain(column);
   });

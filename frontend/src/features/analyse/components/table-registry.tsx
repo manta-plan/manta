@@ -12,7 +12,7 @@ import { DataWorkspace } from "./data-workspace";
 import { useResultSelection } from "../lib/inspect-result-selection";
 import { resolveShownResult } from "../lib/shown-result";
 import { ResultContext } from "../lib/result-comparison";
-import { loadAttributeTypes } from "../lib/record-result-source";
+import { loadAttributeTypes } from "../lib/result-sql";
 import { recordResults } from "../../project/lib/record-results";
 import { BUILT_IN_QUERIES } from "../lib/result-queries";
 import { useResultRead } from "../lib/use-result-data";

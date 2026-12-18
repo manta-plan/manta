@@ -39,8 +39,10 @@ export function filterWords(
     .join(" ");
 }
 
-const either = (items: readonly string[]) =>
-  items.length > 1 ? `${items.slice(0, -1).join(", ")} or ${items.at(-1)}` : items[0];
+const joined = (items: readonly string[], last: "or" | "and") =>
+  items.length > 1 ? `${items.slice(0, -1).join(", ")} ${last} ${items.at(-1)}` : items[0];
+
+const either = (items: readonly string[]) => joined(items, "or");
 
 /**
  * " built in 2040 or 2050", " built before 2030 or in 2040" or " active in 2050" of the record's
@@ -59,6 +61,14 @@ export function periodWords(
   if (scope === "active" || !chosen.includes(BEFORE_PERIODS)) return ` ${verb} ${either(years)}`;
   const before = `before ${Math.min(...periods.map(Number))}`;
   return ` built ${years.length > 0 ? `${before} or in ${either(years)}` : before}`;
+}
+
+/**
+ * " only in the snapshots of 2040 and 2050": where a change rewrites a time series, given the
+ * periods `seriesPeriods` narrows it to; empty where it rewrites the whole series.
+ */
+export function snapshotWords(narrowed: ReadonlySet<string> | null): string {
+  return narrowed ? ` only in the snapshots of ${joined([...narrowed], "and")}` : "";
 }
 
 export const plural = (count: number, one: string, many: string) =>

@@ -2,15 +2,36 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { Route } from "wouter";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ViewRegistration } from "../../project/lib/record-server/api";
 import { RecordHandle } from "../../project/lib/record-server/handle";
+import * as recordData from "../../project/lib/record-data";
 import { NO_PERIOD } from "../level-sql";
 import { useLevelStore } from "../level-store";
 import { loadPeriods, selectedSpan } from "../periods";
-import { seasonWindow } from "../seasons";
+import { gapPoints, timeGaps } from "../chart/spec";
+import { HOUR_MS, rangeLabel, seasonWindow, windowLabel, windowParts } from "../seasons";
+import { RecordTree } from "../tree/record-tree";
 
 const WINTER = [11, 0, 1];
+const SUMMER = [5, 6, 7];
+const YEAR_2030 = {
+  period: "2030",
+  snapshots: 8760,
+  start: "2030-01-01T00:00:00Z",
+  end: "2030-12-31T23:00:00Z",
+};
+
+/** The hourly snapshots of 2030 the season's window keeps, as the chart's time axis. */
+function seasonTimes(months: readonly number[]) {
+  const times: number[] = [];
+  for (let ms = Date.parse(YEAR_2030.start); ms <= Date.parse(YEAR_2030.end); ms += HOUR_MS)
+    if (months.includes(new Date(ms).getUTCMonth())) times.push(ms);
+  return times;
+}
 
 describe("investment period selection", () => {
   function recordWithPeriods(attributes = ["p"]) {
@@ -79,19 +100,71 @@ describe("investment period selection", () => {
     expect(handle.register).not.toHaveBeenCalled();
   });
 
-  it("keeps the single time window without investment periods", async () => {
+  it("does not open the input time window in Inspect before a run is selected", async () => {
     const handle = new RecordHandle("project", "store", "revision", new Map());
-    vi.spyOn(handle, "serverQuery")
-      .mockResolvedValueOnce([{ periods: false }])
-      .mockResolvedValueOnce([{ period: NO_PERIOD }]);
-    const periods = await loadPeriods(handle, "result");
-    expect(selectedSpan(periods, "2050")?.period).toBe(NO_PERIOD);
+    vi.spyOn(handle, "serverQuery").mockResolvedValueOnce([{ periods: false }]);
+    const periods = await loadPeriods(handle, "unselected");
+    expect(selectedSpan(periods, NO_PERIOD)).toBeNull();
+    expect(handle.serverQuery).toHaveBeenCalledTimes(1);
   });
+
+  it.each(["result", "build"] as const)(
+    "keeps the single time window without investment periods in %s",
+    async (mode) => {
+      const handle = new RecordHandle("project", "store", "revision", new Map());
+      vi.spyOn(handle, "serverQuery")
+        .mockResolvedValueOnce([{ periods: false }])
+        .mockResolvedValueOnce([{ period: NO_PERIOD }]);
+      const periods = await loadPeriods(handle, mode);
+      expect(selectedSpan(periods, "2050")?.period).toBe(NO_PERIOD);
+    },
+  );
 
   it("surfaces a failed result query", async () => {
     const handle = recordWithPeriods();
     vi.mocked(handle.serverQuery).mockRejectedValueOnce(new Error("Could not read dispatch"));
     await expect(loadPeriods(handle, "result")).rejects.toThrow("Could not read dispatch");
+  });
+});
+
+describe("record tree without investment periods", () => {
+  function renderTree(tab: "build" | "inspect", isResult: boolean, periods: string[] | null) {
+    const handle = new RecordHandle("project", "store", "revision", new Map());
+    vi.stubGlobal("location", { pathname: `/project/${handle.project}/${tab}`, search: "" });
+    vi.spyOn(recordData, "useShownHandle").mockReturnValue({ handle, isResult });
+    const read = vi.spyOn(recordData, "useShownData").mockReturnValue({
+      status: "loading",
+      refreshing: false,
+    });
+    if (periods)
+      read.mockReturnValueOnce({
+        status: "ready",
+        data: periods.map((period) => ({ period })),
+        refreshing: false,
+      });
+    try {
+      const html = renderToStaticMarkup(
+        createElement(Route, { path: "/project/:projectId/:tab" }, createElement(RecordTree)),
+      );
+      return { html, reads: read.mock.calls.map(([name, args]) => [name, args]) };
+    } finally {
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    }
+  }
+
+  it.each(["loading", "ready"])("hides the input tree before selecting a run (%s)", (status) => {
+    const { html, reads } = renderTree("inspect", false, status === "ready" ? [] : null);
+    expect(html).not.toContain("Opening the record");
+    expect(html).toContain("No run selected");
+    expect(reads).toEqual([["level-periods", ["unselected", "revision"]]]);
+  });
+
+  it.each(["build", "inspect"] as const)("reads the active single window in %s", (tab) => {
+    const { html, reads } = renderTree(tab, tab === "inspect", [NO_PERIOD]);
+    expect(html).not.toContain("No run selected");
+    expect(reads).toContainEqual(["tree-counts", [NO_PERIOD]]);
+    expect(reads).toContainEqual(["tree-locations", [NO_PERIOD]]);
   });
 });
 
@@ -124,6 +197,65 @@ describe("seasonWindow", () => {
         "Winter",
       ),
     ).toBeNull();
+  });
+});
+
+describe("a season's parts", () => {
+  it("names both parts of Winter, not its first and last day", () => {
+    const winter = seasonWindow(YEAR_2030, WINTER, "Winter");
+    expect(winter, "Winter is inside a whole year").not.toBeNull();
+    expect(windowParts(winter!), "Winter in one year is January–February and December").toEqual([
+      { start: Date.parse("2030-01-01T00:00:00Z"), end: Date.parse("2030-03-01T00:00:00Z") },
+      { start: Date.parse("2030-12-01T00:00:00Z"), end: Date.parse("2031-01-01T00:00:00Z") },
+    ]);
+    expect(windowLabel(winter!)).toBe("1 Jan – 28 Feb, 1 Dec – 31 Dec");
+  });
+
+  it("labels a contiguous season and a custom range as one range, as before", () => {
+    const summer = seasonWindow(YEAR_2030, SUMMER, "Summer");
+    expect(windowParts(summer!)).toHaveLength(1);
+    expect(windowLabel(summer!)).toBe("Sat 1 Jun – Sat 31 Aug");
+    const custom = { start: "2030-01-07T00:00:00Z", end: "2030-01-14T00:00:00Z", label: "w" };
+    expect(windowLabel(custom)).toBe(rangeLabel(Date.parse(custom.start), Date.parse(custom.end)));
+    expect(windowLabel(custom)).toBe("Mon 7 Jan – Sun 13 Jan");
+  });
+
+  it("breaks Winter's series between February and December", () => {
+    const times = seasonTimes(WINTER);
+    const gaps = timeGaps(times);
+    const lastFebruary = Date.parse("2030-02-28T23:00:00Z");
+    const firstDecember = Date.parse("2030-12-01T00:00:00Z");
+    expect(gaps, "one gap, before the first December hour").toEqual([
+      { index: times.indexOf(firstDecember), at: (lastFebruary + firstDecember) / 2 },
+    ]);
+    const points = gapPoints(
+      times,
+      times.map(() => 1),
+      gaps,
+    );
+    expect(points).toHaveLength(times.length + 1);
+    expect(points[gaps[0].index - 1], "the last February point keeps its value").toEqual([
+      lastFebruary,
+      1,
+    ]);
+    expect(points[gaps[0].index], "a null point breaks the line").toEqual([gaps[0].at, null]);
+    expect(points[gaps[0].index + 1]).toEqual([firstDecember, 1]);
+  });
+
+  it("leaves a contiguous season's series unbroken", () => {
+    const times = seasonTimes(SUMMER);
+    const values = times.map((_, index) => index);
+    expect(timeGaps(times)).toEqual([]);
+    expect(gapPoints(times, values, [])).toEqual(times.map((time, index) => [time, index]));
+  });
+
+  it("does not break a winter that runs on from December into January", () => {
+    const times = [
+      Date.parse("2030-12-31T23:00:00Z"),
+      Date.parse("2031-01-01T00:00:00Z"),
+      Date.parse("2031-02-28T23:00:00Z"),
+    ];
+    expect(timeGaps(times)).toEqual([]);
   });
 });
 
