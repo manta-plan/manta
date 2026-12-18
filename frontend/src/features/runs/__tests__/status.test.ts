@@ -42,16 +42,25 @@ describe("getRunStatusHint", () => {
     expect(getRunStatusHint("SCHEDULED")).toMatch(/free slot/);
   });
 
-  it("says a timed-out run was stopped for taking too long", () => {
-    expect(getRunStatusHint("TIMED_OUT")).toMatch(/longer than allowed/);
+  it("says a timed-out run took too long, so Manta cancelled it", () => {
+    expect(getRunStatusHint("TIMED_OUT")).toBe(
+      "The run took longer than allowed, so Manta cancelled it.",
+    );
   });
 
-  it("says a cancelling run is stopping and still counts toward the limit", () => {
+  it("says a cancelling run is cancelling and still counts toward the limit", () => {
+    expect(getRunStatusHint("CANCELLING")).toMatch(/^Cancelling\./);
     expect(getRunStatusHint("CANCELLING")).toMatch(/still counts toward your run limit/);
   });
 
-  it("says a cancelled run was stopped", () => {
-    expect(getRunStatusHint("CANCELLED")).toMatch(/Stopped before it finished/);
+  it("says a cancelled run was cancelled, as the Cancel run button names it", () => {
+    expect(getRunStatusHint("CANCELLED")).toBe("Cancelled before it finished.");
+  });
+
+  it("never says stop, so the hints match the Cancel run button", () => {
+    for (const status of ["SCHEDULED", "TIMED_OUT", "CANCELLING", "CANCELLED"]) {
+      expect(getRunStatusHint(status), `the hint of ${status}`).not.toMatch(/stop/i);
+    }
   });
 
   it("has nothing to add to the other statuses", () => {

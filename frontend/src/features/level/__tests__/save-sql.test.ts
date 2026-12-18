@@ -95,8 +95,8 @@ describe("reading a draft's parent for a save", () => {
         ];
       if (sql.includes("attribute_summary"))
         return [
-          { entity: "w1", attribute: "p_max_pu", constant: null, seriesRows: 2 },
-          { entity: "w2", attribute: "p_max_pu", constant: 0.4, seriesRows: 0 },
+          { entity: "w1", attribute: "p_max_pu", constant: null, isSeries: true },
+          { entity: "w2", attribute: "p_max_pu", constant: 0.4, isSeries: false },
         ];
       return [
         { entity: "w1", period: 2030, timestep: "2030-01-01T00:00:00", value: 0.1 },
@@ -130,7 +130,7 @@ describe("reading a draft's parent for a save", () => {
   it("reads the timestep of a snapshot without period", async () => {
     const { handle, sqls } = handleAnswering((sql) => {
       if (sql.includes("attribute_summary"))
-        return [{ entity: "w1", attribute: "p_max_pu", constant: null, seriesRows: 1 }];
+        return [{ entity: "w1", attribute: "p_max_pu", constant: null, isSeries: true }];
       return [];
     });
 
@@ -156,12 +156,24 @@ describe("reading a draft's parent for a save", () => {
     expect(sqls.at(-1)).not.toContain("snapshot.period");
   });
 
-  it("reads no value for a set", async () => {
-    const { handle, sqls } = handleAnswering(() => []);
+  it.each([
+    ["without periods", {}, ["2030"]],
+    ["active in every period", { periods: ["2030", "2040"], scope: "active" }, ["2030", "2040"]],
+    ["with periods but no scope", { periods: ["2040"] }, ["2030", "2040"]],
+  ] as const)("reads no value for a set of a filter %s", async (_, held, periods) => {
+    const { handle, sqls } = handleAnswering((sql) =>
+      sql.includes("AS id, e.entity") ? [{ id: "c1", entity: "w1" }] : [],
+    );
+    const set = {
+      ...filter,
+      op: "set",
+      target: { ...filter.target, ...held } as DraftAttributeChange["target"],
+    } as const;
 
-    await loadDraftBase(handle, [{ ...filter, op: "set" }], ["2030"], "2030");
+    const base = await loadDraftBase(handle, [set], periods, periods[0]);
 
     expect(sqls, "only the matched entities").toHaveLength(1);
+    expect(base.periods).toEqual(periods);
   });
 
   it("reads the values for a set active in some periods, which keeps the others' snapshots", async () => {

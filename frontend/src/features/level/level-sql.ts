@@ -2,11 +2,12 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import type { CarrierRoles } from "../analyse/lib/carrier-roles";
 import type { PeriodScope } from "../project/lib/draft-scenarios";
 import { sqlString } from "../project/lib/record-server/client";
 import type { RecordHandle } from "../project/lib/record-server/handle";
 import { ONE_PORTS, oneportSign } from "../project/lib/record-server/power-sql";
-import { levelFilter, type Level, type LevelFilter } from "./level";
+import { ALL_ENTITIES, levelFilter, type Level, type LevelFilter } from "./level";
 import type { CrossFilter } from "./level-pick";
 import type { TimeWindow } from "./level-store";
 
@@ -56,10 +57,11 @@ export interface LevelQueryScope {
   filter?: CrossFilter | null;
 }
 
-/** The context of a level read: what to read (scope) and the revision to read it in (handle). */
+/** The context of a level read: what to read (scope), the revision to read it in (handle) and the parts the project gives its carriers (roles). */
 export interface QueryContext {
   handle: RecordHandle;
   scope: LevelQueryScope;
+  roles: CarrierRoles;
 }
 
 const literal = (value: string | null) => (value === null ? "NULL::VARCHAR" : sqlString(value));
@@ -71,9 +73,12 @@ function periodNumber(period: string): string {
   return Number.isFinite(value) ? String(value) : "NULL::DOUBLE";
 }
 
-/** Whether the record's periods are years, for build_year arithmetic. */
+/** Whether the record's periods are years, for build_year arithmetic; NO_PERIOD is none. */
 function allYears(periods: readonly string[]): boolean {
-  return periods.length > 0 && periods.every((period) => Number.isFinite(Number(period)));
+  return (
+    periods.length > 0 &&
+    periods.every((period) => period !== NO_PERIOD && Number.isFinite(Number(period)))
+  );
 }
 
 /** Whether the record has more than one period and they are years: what "built in" needs to tell periods apart. */
@@ -299,6 +304,10 @@ export function spanSql(
   return `SELECT snapshot FROM ${handle.name("dimensions.snapshot")} WHERE ${spanCondition("snapshot", period, timeWindow)}`;
 }
 
+/** True for every entity of `relation` but the generators of the shedding carrier, which stand for shed load and not for a plant. */
+export const isPlant = ({ roles }: QueryContext, relation: string) =>
+  `(${relation}.ctype <> 'Generator' OR ${relation}.carrier IS DISTINCT FROM ${sqlString(roles.shedding)})`;
+
 /** `entities AS (…), members AS (…), span AS (…)`: put after WITH, then the query. */
 export function levelCtes({ handle, scope }: QueryContext): string {
   return [
@@ -315,6 +324,18 @@ export function windowKey(timeWindow: TimeWindow | null): (string | null)[] {
     timeWindow?.end ?? null,
     timeWindow?.months?.join(",") ?? null,
   ];
+}
+
+/** The scope with the level's own filters (and the cross-tree filter) off: what the whole map reads. */
+export function baseScope(scope: LevelQueryScope): LevelQueryScope {
+  return {
+    level: ALL_ENTITIES,
+    period: scope.period,
+    timeWindow: scope.timeWindow,
+    locations: [],
+    lines: [],
+    filter: null,
+  };
 }
 
 /** A stable cache key part for a scope (SWR args). */

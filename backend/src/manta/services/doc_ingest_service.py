@@ -30,7 +30,6 @@ from manta.config.chat_config import (
     ChatCredentialsError,
     chat_auth_headers,
     chat_embed_api,
-    chat_embed_api_key,
     chat_embed_base_url,
     chat_embed_model,
     get_chat_http_client,
@@ -290,14 +289,12 @@ class DocIngestService:
         client: httpx2.Client = Depends(get_chat_http_client),
         base_url: str = Depends(chat_embed_base_url),
         model: str = Depends(chat_embed_model),
-        api_key: str | None = Depends(chat_embed_api_key),
         api: str = Depends(chat_embed_api),
     ) -> None:
         self.db = db
         self.client = client
         self.base_url = base_url
         self.model = model
-        self.api_key = api_key
         self.api = api
 
     def embed(self, texts: list[str]) -> list[list[float]]:
@@ -342,14 +339,15 @@ class DocIngestService:
         )
 
     def _embed_batch_openai(self, batch: list[str]) -> list[list[float]]:
+        url = f"{self.base_url}/embeddings"
         response = self.client.post(
-            f"{self.base_url}/embeddings",
+            url,
             json={
                 "model": self.model,
                 "input": batch,
                 "dimensions": EMBEDDING_DIMENSIONS,
             },
-            headers=chat_auth_headers(self.api_key),
+            headers=chat_auth_headers(url),
         )
         response.raise_for_status()
         data = sorted(response.json()["data"], key=lambda item: item["index"])
@@ -361,11 +359,12 @@ class DocIngestService:
         is a request. The base URL ends with the location
         (`.../projects/<project>/locations/global`) and the model has no `google/`
         prefix."""
-        headers = chat_auth_headers(self.api_key)
+        url = f"{self.base_url}/publishers/google/models/{self.model}:embedContent"
+        headers = chat_auth_headers(url)
         vectors: list[list[float]] = []
         for chunk_text in batch:
             response = self.client.post(
-                f"{self.base_url}/publishers/google/models/{self.model}:embedContent",
+                url,
                 json={
                     "content": {"parts": [{"text": chunk_text}]},
                     "outputDimensionality": EMBEDDING_DIMENSIONS,

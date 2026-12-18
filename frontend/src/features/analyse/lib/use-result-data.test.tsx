@@ -6,9 +6,12 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CustomQuery } from "./custom-query";
 import { ElementNearContext } from "./element-visibility";
-import { useResultQuery } from "./use-result-data";
+import { ResultCatalogueContext, useColumnValues, useResultQuery } from "./use-result-data";
 
-const read = vi.hoisted(() => ({ args: [] as (readonly unknown[] | null)[] }));
+const read = vi.hoisted(() => ({
+  args: [] as (readonly unknown[] | null)[],
+  roles: { variable: ["onwind"], shedding: "load" },
+}));
 
 // useResultQuery is rendered to markup, so what it asks the record for is what these tests read.
 vi.mock("../../project/lib/record-data", () => ({
@@ -24,7 +27,7 @@ vi.mock("../../project/store/project-store", () => ({
 
 vi.mock("./carrier-roles", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./carrier-roles")>()),
-  useCarrierRoles: () => ({}),
+  useCarrierRoles: () => read.roles,
 }));
 
 const QUERY: CustomQuery = {
@@ -36,8 +39,8 @@ const QUERY: CustomQuery = {
   limit: null,
 };
 
-function Probe() {
-  return <p>{useResultQuery(QUERY, "run").status}</p>;
+function Probe({ thinnedFor }: { thinnedFor?: "area" }) {
+  return <p>{useResultQuery(QUERY, "run", thinnedFor).status}</p>;
 }
 
 function render(isNear: boolean | null) {
@@ -71,5 +74,40 @@ describe("useResultQuery", () => {
   it("asks outside a grid that defers its cells", () => {
     render(null);
     expect(read.args.at(-1), "an element in an editor or a print is always near").not.toBeNull();
+  });
+
+  it("keeps the fewer hours of a chart apart from every hour of its table", () => {
+    renderToStaticMarkup(<Probe />);
+    renderToStaticMarkup(<Probe thinnedFor="area" />);
+    const [every, thinned] = read.args.slice(-2);
+    expect(thinned).not.toEqual(every);
+  });
+});
+
+function Labels() {
+  return <p>{useColumnValues("supply", "carrier", "run")}</p>;
+}
+
+describe("useColumnValues", () => {
+  it("lists the periods of the catalogue without asking for them", () => {
+    const Periods = () => <p>{useColumnValues("supply", "period", "run")?.join(" ")}</p>;
+    const catalogue = { results: [], periods: ["2030", "2040"], tables: [] };
+    const html = renderToStaticMarkup(
+      <ResultCatalogueContext.Provider value={catalogue}>
+        <Periods />
+      </ResultCatalogueContext.Provider>,
+    );
+
+    expect(html).toBe("<p>2030 2040</p>");
+    expect(read.args.at(-1), "no list is asked for").toBeNull();
+  });
+
+  it("asks again once the project's carrier roles changed", () => {
+    renderToStaticMarkup(<Labels />);
+    read.roles = { ...read.roles, shedding: "VOLL" };
+    renderToStaticMarkup(<Labels />);
+
+    const [before, after] = read.args.slice(-2);
+    expect(after).not.toEqual(before);
   });
 });

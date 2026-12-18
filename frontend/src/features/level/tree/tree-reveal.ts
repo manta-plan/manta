@@ -111,6 +111,15 @@ export function shownRowOf(
 export function isMarkedRow(data: TreeNode, pageId: string | null, selection: Selection): boolean {
   const { level } = data;
   if (level === undefined) return false;
+  if (data.selection) {
+    const selected = new Set(selection.locations);
+    return (
+      isLevelOfPageId(level, pageId) &&
+      selection.lines.length === 0 &&
+      selected.size === data.selection.locations.length &&
+      data.selection.locations.every((location) => selected.has(location))
+    );
+  }
   if (isLevelOfPageId(level, pageId)) return true;
   if (data.kind === "location" && level.kind === "location")
     return selection.locations.includes(level.location);

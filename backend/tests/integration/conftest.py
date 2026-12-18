@@ -551,6 +551,9 @@ def chat_app_server(
     `app_server` keeps the chat disabled, which is the default and has tests of its
     own. Started after it, so migrations and example data are already in place.
 
+    The fake model is not Vertex AI, so the app sends it no token and looks up no
+    Google Cloud credentials, whatever credentials the machine has.
+
     One answer at a time, so a test can fill the only slot, and a daily limit low
     enough for a test to reach. That limit is counted per user for as long as the app
     runs, so a test that uses it up must be a file's last one."""
