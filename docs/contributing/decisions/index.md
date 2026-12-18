@@ -53,6 +53,7 @@ This includes a decision made for the MVP and revisited after it.
 
 | ADR | Title | Status |
 | --- | ----- | ------ |
+| [227](0227-playbook-syntax-after-github-actions.md) | Write playbooks in a syntax modelled on GitHub Actions workflows | Proposed |
 | [303](0303-read-and-edit-datarecord-stores-through-one-session-container-per-user-and-project.md) | Read and edit datarecord stores through one session container per user and project | Proposed |
 | [328](0328-serve-the-backend-from-several-workers-that-share-their-limits-through-files.md) | Serve the backend from several workers that share their limits through files | Implemented |
 | [373](0373-keep-registrations-only-in-the-running-session.md) | Keep registrations only in the running session and register them again after a restart | Implemented |
