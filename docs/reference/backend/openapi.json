@@ -3842,11 +3842,6 @@
             "type": "object",
             "title": "Inputs"
           },
-          "default_settings": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Default Settings"
-          },
           "doc": {
             "$ref": "#/components/schemas/PlaybookDoc"
           },
@@ -3864,7 +3859,6 @@
           "name",
           "description",
           "inputs",
-          "default_settings",
           "doc",
           "blocks"
         ],
