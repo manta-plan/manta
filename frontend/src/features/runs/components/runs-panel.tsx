@@ -69,6 +69,7 @@ export function RunsPanel() {
   const selectedStatuses = useRunsStore((s) => s.selectedStatuses);
   const activeSearch = useRunsStore((s) => s.activeSearch);
   const allDrafts = useRunsStore((s) => s.drafts);
+  const draftsSaved = useRunsStore((s) => s.draftsSaved);
   const deleteDraft = useRunsStore((s) => s.deleteDraft);
   const goToPreviousPage = useRunsStore((s) => s.goToPreviousPage);
   const goToNextPage = useRunsStore((s) => s.goToNextPage);
@@ -130,9 +131,13 @@ export function RunsPanel() {
                 <LuFilePen className="text-surface-400 shrink-0" size={14} aria-hidden="true" />
                 <div className="min-w-0 flex-1">
                   <div className="text-surface-50 truncate font-medium">{name}</div>
-                  <div className="text-surface-400 truncate text-[11px]">
-                    {draft.scenarioLabel ? `${draft.scenarioLabel} · ` : ""}
-                    Not saved: lost on reload
+                  <div className="text-surface-300 flex gap-1 text-[11px]">
+                    {draft.scenarioLabel && (
+                      <span className="truncate">{draft.scenarioLabel} ·</span>
+                    )}
+                    <span className="shrink-0">
+                      {draftsSaved ? "Saved in this browser" : "Changes not saved"}
+                    </span>
                   </div>
                 </div>
               </Link>

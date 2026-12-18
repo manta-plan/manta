@@ -2,7 +2,9 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { printDashboard, PRINTING_CLASS } from "./print-dashboard";
+import { showToast } from "../../../utils/toasts";
 import type { Dashboard } from "../data/dashboards";
 import {
   defaultFreezeName,
@@ -14,15 +16,24 @@ import {
   frozenRunLabel,
 } from "./freeze";
 import type { Run } from "./run-source";
+import { formatRunStartedAt } from "../../runs/utils";
+
+vi.mock("../../../utils/toasts", () => ({ showToast: vi.fn() }));
+
+const submittedAt = (number: number) => `2026-11-${String(number).padStart(2, "0")}T09:00:00Z`;
+
+const name = (label: string, number: number) =>
+  `${label}, ${formatRunStartedAt(submittedAt(number))} (1a2b3c4d)`;
 
 const run = (scenario: string, number: number, label: string): Run => ({
   id: `${scenario}/run-${number}`,
   scenario,
   scenarioLabel: label,
   label: `${label} #${number}`,
-  number,
+  block: null,
   playbookName: null,
   shortId: "1a2b3c4d",
+  submittedAt: submittedAt(number),
   finishedAt: null,
   running: false,
 });
@@ -86,9 +97,9 @@ describe("freezing a dashboard", () => {
       frozenAt: "2026-12-05T10:00:00.000Z",
       note: "for the board",
       runLabels: {
-        "base/run-12": "Base #12 (run 1a2b3c4d)",
-        "res/run-3": "High RES #3 (run 1a2b3c4d)",
-        "base/run-11": "Base #11 (run 1a2b3c4d)",
+        "base/run-12": name("Base", 12),
+        "res/run-3": name("High RES", 3),
+        "base/run-11": name("Base", 11),
       },
     });
   });
@@ -117,8 +128,8 @@ describe("the freeze summary", () => {
     expect(freezeSummary(RUNS, live())).toEqual({
       tabs: 2,
       elements: 2,
-      results: ["Base #12 (run 1a2b3c4d)", "Base #11 (run 1a2b3c4d)", "High RES #3 (run 1a2b3c4d)"],
-      comparisons: ["High RES #3 (run 1a2b3c4d)", "latest:none"],
+      results: [name("Base", 12), name("Base", 11), name("High RES", 3)],
+      comparisons: [name("High RES", 3), "latest:none"],
     });
   });
 });
@@ -149,10 +160,8 @@ describe("naming a frozen run", () => {
     const { frozen } = freeze();
     if (!frozen) throw new Error("frozen");
 
-    expect(frozenRunLabel(frozen, RUNS, "base/run-12")).toBe("Base #12 (run 1a2b3c4d)");
-    expect(frozenRunLabel(frozen, [], "base/run-12"), "the run was deleted").toBe(
-      "Base #12 (run 1a2b3c4d)",
-    );
+    expect(frozenRunLabel(frozen, RUNS, "base/run-12")).toBe(name("Base", 12));
+    expect(frozenRunLabel(frozen, [], "base/run-12"), "the run was deleted").toBe(name("Base", 12));
     expect(frozenRunLabel(frozen, [], "other")).toBe("other");
   });
 
@@ -161,8 +170,77 @@ describe("naming a frozen run", () => {
     if (!frozen) throw new Error("frozen");
 
     expect(frozenSummaryText(frozen)).toBe(
-      "Frozen on 5 Dec 2026 with the results of Base #12 (run 1a2b3c4d), High RES #3 (run 1a2b3c4d) and Base #11 (run 1a2b3c4d).",
+      `Frozen on 5 Dec 2026 with the results of ${name("Base", 12)}, ${name("High RES", 3)} and ${name("Base", 11)}.`,
     );
     expect(FROZEN_STORED_NOTE).toContain("stored and stay as they are");
+  });
+});
+
+describe("printing a frozen dashboard", () => {
+  function prepare() {
+    vi.useFakeTimers();
+    const pending = vi.fn(() => ({ length: 1 }));
+    const error = vi.fn((): object | null => null);
+    const remove = vi.fn();
+    const classList = { add: vi.fn(), remove: vi.fn() };
+    vi.stubGlobal("document", {
+      querySelectorAll: pending,
+      querySelector: error,
+      createElement: () => ({ remove }),
+      documentElement: { classList },
+      head: { append: vi.fn() },
+    });
+    const browser = new EventTarget();
+    const print = vi.fn(() => browser.dispatchEvent(new Event("afterprint")));
+    vi.stubGlobal("window", Object.assign(browser, { print }));
+    const controller = new AbortController();
+    const progress = vi.fn();
+    const done = printDashboard(controller.signal, progress);
+    return { pending, error, remove, classList, print, controller, progress, done };
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.clearAllMocks();
+  });
+
+  it("waits beyond 25 seconds for all tabs and prints once their charts settle", async () => {
+    const { pending, progress, done, print, remove, classList } = prepare();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(progress).toHaveBeenLastCalledWith(1);
+    expect(print).not.toHaveBeenCalled();
+    pending.mockReturnValue({ length: 0 });
+    await vi.advanceTimersByTimeAsync(200);
+    expect(progress).toHaveBeenLastCalledWith(0);
+    pending.mockReturnValue({ length: 2 });
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(print).not.toHaveBeenCalled();
+    pending.mockReturnValue({ length: 0 });
+    await vi.advanceTimersByTimeAsync(1_200);
+    await done;
+    expect(print).toHaveBeenCalledTimes(1);
+    expect(classList.remove).toHaveBeenCalledWith(PRINTING_CLASS);
+    expect(remove).toHaveBeenCalledOnce();
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it("cancels a pending export without opening the print dialog", async () => {
+    const { controller, done, print, classList } = prepare();
+    controller.abort();
+    await vi.advanceTimersByTimeAsync(200);
+    await done;
+    expect(print).not.toHaveBeenCalled();
+    expect(classList.add).not.toHaveBeenCalled();
+  });
+
+  it("reports failed elements instead of printing an incomplete tab", async () => {
+    const { pending, error, print, done } = prepare();
+    pending.mockReturnValue({ length: 0 });
+    error.mockReturnValue({});
+    await vi.advanceTimersByTimeAsync(1200);
+    await done;
+    expect(showToast).toHaveBeenCalledWith({ title: expect.stringContaining("failed to load") });
+    expect(print).not.toHaveBeenCalled();
   });
 });

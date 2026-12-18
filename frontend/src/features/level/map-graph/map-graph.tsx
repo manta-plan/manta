@@ -57,7 +57,7 @@ export function MapGraph() {
           <button
             type="button"
             onClick={() => setOpen(false)}
-            aria-label="Close the map and graph"
+            aria-label="Close Map & Graph"
             title="Close"
             className="text-surface-400 hover:bg-surface-700 hover:text-surface-50 focus-visible:ring-accent-500 rounded p-1 outline-none focus-visible:ring-1"
           >

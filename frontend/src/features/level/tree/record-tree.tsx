@@ -25,7 +25,7 @@ import { useProjectStore } from "../../project/store/project-store";
 import { isDropped, readShown, useShownData, useShownHandle } from "../../project/lib/record-data";
 import { useOpenRecordPage, useOpenRecordPageId } from "../../project/lib/use-record-page";
 import { levelOfPageId, levelPageId, type Level } from "../level";
-import { NO_SELECTION, useLevelStore } from "../level-store";
+import { NO_SELECTION, useLevelStore, type Selection } from "../level-store";
 import { usePeriods } from "../periods";
 import { treeCounts, treeLocations } from "./tree-queries";
 import { useLastReady } from "./use-last-ready";
@@ -74,8 +74,8 @@ function useOpenLevel() {
   const openRecordPage = useOpenRecordPage();
   const setSelection = useLevelStore((s) => s.setSelection);
   return useCallback(
-    (level: Level) => {
-      setSelection(NO_SELECTION);
+    (level: Level, selection: Selection = NO_SELECTION) => {
+      setSelection(selection);
       openRecordPage(levelPageId(level));
     },
     [openRecordPage, setSelection],
@@ -93,7 +93,7 @@ function TreeRow({ node, style }: NodeRendererProps<TreeNode>) {
   if (kind === "placeholder")
     return <TreePlaceholderRow node={node.data} style={style} paddingLeft={paddingLeft} />;
 
-  const open = level ? () => openLevel(level) : null;
+  const open = level ? () => openLevel(level, node.data.selection) : null;
   // "n more in the table": opens the level whose table lists them all.
   if (kind === "more") {
     return (
@@ -244,7 +244,9 @@ function orNone(id: string, children: TreeNode[]): TreeNode[] {
 }
 
 export function RecordTree() {
-  const { periods, period } = usePeriods();
+  const { periods, period, awaitingRun } = usePeriods();
+  if (awaitingRun)
+    return <div className="text-surface-400 px-3 py-2 text-[12px]">No run selected</div>;
   if (periods.length > 0 && period === null) return <ShownScenarioNote />;
   return <PeriodTree period={period} />;
 }
@@ -369,7 +371,7 @@ function PeriodTree({ period }: { period: string | null }) {
             if (level) openLevel(level);
             return;
           }
-          activateTreeRow(node, level ? () => openLevel(level) : null);
+          activateTreeRow(node, level ? () => openLevel(level, node.data.selection) : null);
         }}
       >
         {/* Over the tree rather than instead of it, so the tree keeps its

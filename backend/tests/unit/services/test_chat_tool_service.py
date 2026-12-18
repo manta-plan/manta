@@ -335,7 +335,7 @@ def test_list_my_runs_lists_the_users_runs_without_configs_or_paths() -> None:
         "runs": [
             {
                 "run_id": str(run_uuid),
-                "name": "Base case #2",
+                "name": f"Base case ({run_uuid.hex[:8]})",
                 "project": "North Sea Wind",
                 "playbook": "expand",
                 "status": "FAILED",
@@ -861,7 +861,9 @@ def test_get_run_status_names_the_run_and_what_it_was_started_with() -> None:
     run_service.get_run.assert_called_once_with(run_uuid, user=user, stores=stores)
     stores.store_file.assert_called_once_with(run.project_uuid, "store")
     payload = _payload(result)
-    assert payload["name"] == "Cheaper offshore wind #1", "the run is named as the app names it"
+    assert payload["name"] == f"Cheaper offshore wind ({run_uuid.hex[:8]})", (
+        "the run is named by its scenario and short id, as the app names it"
+    )
     assert payload["scenario"] == "Cheaper offshore wind"
     assert payload["inputs"] == {"expansion_mode": "overnight", "period": 2050}
     assert payload["settings"] == {"cluster": {"segments": 730}}

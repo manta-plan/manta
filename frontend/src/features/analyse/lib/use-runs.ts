@@ -7,18 +7,18 @@ import useSWR from "swr";
 import { useParams } from "wouter";
 import { listAllRuns } from "../../runs/api";
 import { useLibraryPlaybooks } from "../../runs/playbook-name";
+import { recordResults, type InspectResult } from "../../project/lib/record-results";
 import { useProjectStore } from "../../project/store/project-store";
 import type { FrozenInfo } from "../data/dashboards";
 import { frozenRunLabel } from "./freeze";
-import { isLatestRef, refScenario, runName } from "./run-refs";
+import { isLatestRef, refScenario, resultName, runName } from "./run-refs";
 import { runsOf, type Run } from "./run-source";
-import { useResultCatalogue } from "./use-result-data";
 
 // How often the page asks the backend for runs that started or finished since it loaded.
 const RUNS_REFRESH_MS = 15_000;
 
 /** The project's runs from the backend; none while they load, or when they cannot be read. */
-function useBackendRuns() {
+export function useBackendRuns() {
   const { projectId } = useParams<{ projectId: string }>();
   const { data } = useSWR(["analyse-runs", projectId], () => listAllRuns(projectId), {
     refreshInterval: RUNS_REFRESH_MS,
@@ -29,21 +29,28 @@ function useBackendRuns() {
 
 /** The runs of the project's record, for the pickers. */
 export function useRuns(): Run[] {
-  const { results } = useResultCatalogue();
   const runs = useBackendRuns();
   const info = useProjectStore((s) => s.record?.info ?? null);
   const playbooks = useLibraryPlaybooks();
   return useMemo(
     () =>
       runsOf({
-        results,
+        results: info ? recordResults(info) : [],
         scenarios: (info?.revisions ?? []).filter((revision) => revision.kind === "scenario"),
         store: info?.id ?? "",
         runs: runs ?? [],
         playbooks,
       }),
-    [results, runs, info, playbooks],
+    [runs, info, playbooks],
   );
+}
+
+/** How the page names a result of the record: see `resultName`. */
+export function useResultName(): (
+  result: Pick<InspectResult, "id" | "label" | "scenarioLabel">,
+) => string {
+  const runs = useRuns();
+  return (result) => resultName(runs, result);
 }
 
 /** How a frozen dashboard names a run reference: the run's name, kept from the freeze if it is gone. */
@@ -53,8 +60,8 @@ export function useFrozenLabel(frozen: FrozenInfo): (ref: string) => string {
 }
 
 /**
- * What a picker shows for a reference: "Latest Base", "Base #12 (Long-term planning, run
- * 1a2b3c4d)", or "None".
+ * What a picker shows for a reference: "Latest Base", "Base, Nov 27, 10:00 (Long-term
+ * planning, 1a2b3c4d)", or "None".
  */
 export function refText(runs: Run[], ref: string | null): string {
   if (ref === null) return "None";

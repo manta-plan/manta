@@ -62,7 +62,7 @@ Like migrations, the target bucket is provisioned automatically on startup (see 
 
 With `EXAMPLE_DATA_SEED=true` (the default in `backend/.env`), startup also:
 
-1. Downloads the example datarecord stores listed in `EXAMPLE_DATA_STORES` (all of them when empty) from the `2026-12-15` folder of the public `manta-public-test-data` bucket, into `s3://manta/example-data/<store>`.
+1. Downloads the example datarecord stores listed in `EXAMPLE_DATA_STORES` (all of them when empty) from the `2026-12-16` folder of the public `manta-public-test-data` bucket, into `s3://manta/example-data/<store>`.
    That belongs to no project, so no run ever writes to it.
    Stores already there are skipped, so only a clean SeaweedFS volume pays for the download.
    Without internet access, the app logs a warning and starts without them.
@@ -82,7 +82,7 @@ The stores, sizes and `base` revisions:
 | `HRV-SVN-aggregated` | 1.9 MB | `73b66d48-cdda-4822-b2e8-94da05279654` |
 | `HRV-SVN-full-res` | 12.9 MB | `9e9ee96a-8af7-466f-9252-aae4646eb664` |
 | `HRV-SVN-full-res-incl-results` | 50.0 MB | `9e9ee96a-8af7-466f-9252-aae4646eb664` |
-| `HRV-SVN-beta` | 94.9 MB | `9e9ee96a-8af7-466f-9252-aae4646eb664` |
+| `HRV-SVN-beta` | 58.8 MB | `9e9ee96a-8af7-466f-9252-aae4646eb664` |
 | `HRV-SVN-full-res-weather-years` | 106.7 MB | `6cb02d4f-8b62-40df-932f-33382b1cc7e4` |
 
 Each store's `store.json` names its revisions under `references`, `base` being the one a run starts from.
@@ -142,14 +142,8 @@ Three tests on the chat branch held fake secrets, and were removed for now:
 The chat sends what its tools return to the chat model, an outside API, so the first two guarded that a user's secrets never leave Manta that way.
 Until they come back, check that behaviour by hand when you change the redaction or a run tool.
 
-The fake values are still in the branch's history, in the commits that added these tests.
-[`.betterleaksignore`](https://github.com/manta-plan/manta/blob/main/.betterleaksignore) at the repo root lists those findings so the history scan passes.
-Each line is one finding's fingerprint, `<commit>:<path>:<rule>:<line>`: it skips that one place in that one commit, so a real secret anywhere else is still caught.
-Never add a line for a new finding; remove the secret instead.
-
-The only real secret the backend needs is the Gemini API key for the chat.
-It goes in your 1password secret manager, never in git.
-A deployed instance needs no key at all: with `CHAT_AUTH_MODE=gcp_service_account` the backend calls Vertex AI with a short-lived token from Application Default Credentials (see [AI chat](../docker/README.md#ai-chat)).
+The chat needs no secret: it signs in to Vertex AI as the VM's service account.
+Its tests replace that sign-in with the fixture `unsigned_chat_requests`, which sends no `Authorization` header, so they need no credentials, real or fake.
 
 ## Testing
 

@@ -40,7 +40,7 @@ from manta.services.results.chat_result import ChatCitationResult, ChatToolResul
 from manta.services.results.doc_ingest_result import DocSearchHit
 from manta.services.results.playbook_result import GetPlaybookResult
 from manta.services.results.run_result import GetRunResult, ListUserRunsResult
-from manta.services.run_service import RUN_LOG_PAGE_SIZE, RunService
+from manta.services.run_service import RUN_ID_LENGTH, RUN_LOG_PAGE_SIZE, RunService
 
 logger = logging.getLogger(__name__)
 
@@ -242,12 +242,14 @@ def _playbook_overview(playbook: GetPlaybookResult) -> dict:
     }
 
 
-def _run_name(label: str | None, number: int | None) -> str | None:
-    """A run as the web app names it, such as "Base case #2": the label of its scenario
-    and its number among that scenario's runs. None for a run with no scenario."""
+def _run_name(label: str | None, run_uuid: UUID) -> str | None:
+    """A run as the web app tells it from the others of its scenario, such as "Base case
+    (1a2b3c4d)": the label of its scenario and the start of its uuid, which the app shows
+    with every run and result. The app also names the time the run was submitted, in the
+    viewer's time zone, which the backend does not know. None for a run with no scenario."""
     if label is None:
         return None
-    return label if number is None else f"{label} #{number}"
+    return f"{label} ({run_uuid.hex[:RUN_ID_LENGTH]})"
 
 
 def _dump(payload: object) -> str:
@@ -320,7 +322,8 @@ class ChatToolService:
                 label="Listing your runs",
                 description=(
                     "Lists the runs the user has already started, newest first: ID, "
-                    "name as the app shows it (scenario and number, e.g. 'Base case #2'), "
+                    "name as the app shows it (scenario and short ID, e.g. 'Base case "
+                    "(1a2b3c4d)'), "
                     "project, playbook, status and when it was created. Only for "
                     "questions about the user's own existing runs."
                 ),
@@ -491,7 +494,7 @@ class ChatToolService:
                 "runs": [
                     {
                         "run_id": run.uuid,
-                        "name": _run_name(run.scenario_label, run.number),
+                        "name": _run_name(run.scenario_label, run.uuid),
                         "project": run.project_name,
                         "playbook": run.playbook,
                         "status": run.status,
@@ -513,7 +516,7 @@ class ChatToolService:
         return _ToolOutput(
             {
                 "run_id": run.uuid,
-                "name": _run_name(scenario, run.number),
+                "name": _run_name(scenario, run.uuid),
                 "scenario": scenario,
                 "playbook": run.playbook,
                 "inputs": run.inputs,
@@ -611,7 +614,7 @@ class ChatToolService:
         return result.run_status, list(lines)
 
     def _get_run(self, run_uuid: UUID, user: AuthenticatedUserResult) -> GetRunResult:
-        """The run with its scenario and number, or without them when the project's
+        """The run with its scenario, or without it when the project's
         stores cannot be read: a status that names no scenario is still an answer. A
         run that is missing or someone else's raises as `RunService.get_run` does."""
         try:
@@ -627,7 +630,7 @@ class ChatToolService:
     def _list_user_runs(
         self, user: AuthenticatedUserResult, limit: int, status_filters: list[str] | None
     ) -> ListUserRunsResult:
-        """The user's runs with their scenarios and numbers, or without them when a
+        """The user's runs with their scenarios, or without them when a
         project's stores cannot be read: a list that names no scenario is still an answer."""
         try:
             return self.run_service.list_user_runs(

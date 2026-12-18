@@ -59,16 +59,16 @@ wheels = [
 
 [[package]]
 name = "datarecord"
-version = "0.1.0a4"
+version = "0.1.0a5"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "duckdb" },
     { name = "mathspec" },
     { name = "pydantic" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/2a/e9/956dcfc96178f1f202413e8de7ebd461a23cf582e8f006a036056977ad9c/datarecord-0.1.0a4.tar.gz", hash = "sha256:713d4b1c10291eef73c07b019f4516d3b2f63d5a04bcdb643da6233155ba4e25", size = 200327, upload-time = "2026-12-14T17:01:08.067Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/58/23/3014b62ce66a6ad3d61c218ffc39dbed4598c9d06da004e7f31f2dcef455/datarecord-0.1.0a5.tar.gz", hash = "sha256:9d0097744c79b408880ff2583f4016b441dd87bc2e3f22a1abb3720255a4280f", size = 201263, upload-time = "2026-12-17T12:50:54.208Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/91/59/49fd5e0f399ef21f450991ed625eec72845378df1608c4ddcef426b29401/datarecord-0.1.0a4-py3-none-any.whl", hash = "sha256:b179bba69d15feb876c983130449a0d6ba8565b9a7b996462f38930b5afb741f", size = 212130, upload-time = "2026-12-14T17:01:06.819Z" },
+    { url = "https://files.pythonhosted.org/packages/5a/a1/f0d9656b159288ef23c0773581d2b79b05e316ab1d1e963ffe5080bba8e9/datarecord-0.1.0a5-py3-none-any.whl", hash = "sha256:ee27a23a3e56a22efcf16b1ea54b7f81bc920fc9ad22290bbc1239dbc2c76f29", size = 212946, upload-time = "2026-12-17T12:50:52.723Z" },
 ]
 
 [package.optional-dependencies]
@@ -205,7 +205,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "annotated-types", specifier = ">=0.6" },
-    { name = "datarecord", extras = ["remote"], marker = "extra == 'run'", specifier = "==0.1.0a4" },
+    { name = "datarecord", extras = ["remote"], marker = "extra == 'run'", specifier = "==0.1.0a5" },
     { name = "jsonschema", specifier = ">=4.18" },
     { name = "lark", specifier = ">=1.2" },
     { name = "pydantic", specifier = ">=2" },

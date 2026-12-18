@@ -69,8 +69,10 @@ def send_chat_messages(
     - `text_delta`: `{"text"}`, the next piece of the answer.
     - `tool_call`: `{"name", "label"}`, a lookup that has started.
     - `tool_result_summary`: `{"name", "ok"}`, that lookup has ended.
-    - `citation`: `{"index", "title", "heading_path", "url"}`, a documentation section
-      the answer can refer to as `[index]`. `url` is relative to the docs root.
+    - `citation`: `{"index", "markers", "title", "heading_path", "url"}`, a
+      documentation section the finished answer cites, once per section. The text
+      cites it as `[n]` for each `n` in `markers`; show it as `[index]`. `url` is
+      relative to the docs root. Sent only right before `usage` and `done`.
     - `usage`: `{"input_tokens", "output_tokens"}`, when the model reports them.
     - `error`: `{"code", "message"}`, with code `model_unavailable`, `timeout` or
       `internal`. Ends the stream.

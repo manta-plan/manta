@@ -63,6 +63,8 @@ def test_get_lists_the_views(api: httpx.Client, registered: str, revisions: Revi
         "p_max_pu",
         "p_nom",
         "p_nom_extendable",
+        "snapshot_weighting_generators",
+        "snapshot_weighting_objective",
     ]
     assert views["static"] == ["static_float", "static_int", "static_bool", "static_str"]
     assert "bus_location" in views["pypsa-eur"]
@@ -152,7 +154,7 @@ def test_a_view_registration_streams_its_steps(register: Register, revisions: Re
     counted = [(s["done"], s["total"]) for s in steps if s["step"] == "summary"]
     total = counted[0][1]
     assert counted == [(done, total) for done in range(total + 1)], "one line per attribute"
-    assert total == 6, "an attribute with stored rows counts once"
+    assert total == 8, "an attribute with stored rows counts once"
     assert all("done" not in s for s in steps if s["step"] != "summary"), steps
     assert last["type"] == "result" and last["result"]["name"] == "steps", last
 

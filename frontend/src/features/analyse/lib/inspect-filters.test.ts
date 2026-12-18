@@ -18,7 +18,7 @@ import {
   weekLabel,
 } from "./inspect-filters";
 import { BUILT_IN_ELEMENT_SPECS } from "./built-in-element-specs";
-import { busConditions } from "./record-result-source";
+import { busConditions } from "./element-sql";
 import { filterItems, itemFilteredBy, tabFilters, elementsUsing } from "./tab-filters";
 import { newFilterItem, presetItem, type FilterItem, type ElementSetItem } from "./element-sets";
 

@@ -22,7 +22,7 @@ It assumes you have read [The parts of Manta](../parts.md).
 
 ## The path of a read
 
-- The web app runs DuckDB in the browser (DuckDB-Wasm), which sends each query over Quack, DuckDB's remote query protocol.
+- The web app runs DuckDB in the browser (DuckDB-Wasm), which sends each query that reads the data record over Quack, DuckDB's remote query protocol.
 - Each query goes to the route `/quack` on the web app's own origin, where the proxy in front of the web app, Caddy, receives it.
 - Caddy sends the request's headers, without the query, to the backend, which checks the user's token and that the user owns the project.
   The backend answers with the address of the project's session, or with 409 when no session is active.
@@ -53,6 +53,8 @@ It assumes you have read [The parts of Manta](../parts.md).
 ## What the web app can and cannot do
 
 - The web app reads the views of the revisions it registered and compares two revisions through a registration of the kind `diff`.
+- For many charts on the Analyse tab, the web app keeps a small table of values that the session has added up.
+  It answers changes of a filter from this table without a query to the session, as [ADR 938](../../contributing/decisions/0938-browser-tables-in-analyse.md) records.
 - A draft scenario made on the Build tab stays in the browser until the user saves it to the project.
   Saving creates a reference from the draft's parent and commits the draft's changes to it as a new revision, through the backend and the session.
 - The web app cannot yet save a draft that adds an entity.

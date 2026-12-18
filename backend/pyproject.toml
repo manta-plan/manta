@@ -5,7 +5,7 @@
 [project]
 name = "manta"
 version = "0.1.0"
-description = "An open-source power systems analyser"
+description = "An open-source platform, designed to make open-source energy modelling tools accessible to all."
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = "==3.14.*"
@@ -17,7 +17,7 @@ dependencies = [
     # which FastAPI evaluates at import time.
     "boto3-stubs[s3]>=1.43.73",
     "cachetools>=7.1.8",
-    "datarecord[remote]==0.1.0a4",
+    "datarecord[remote]==0.1.0a5",
     "docker>=7.2.0",
     "fastapi>=0.141.1",
     # The chat's access token for Vertex AI, from Application Default Credentials.
