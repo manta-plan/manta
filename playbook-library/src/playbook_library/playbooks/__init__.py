@@ -9,8 +9,8 @@ stem of their filename, as a nested playbook step finds its playbook by file. Th
 inside the document is only what people read. The default of each input is in the
 playbook itself.
 
-Reading a playbook from here does not import the blocks it names, so anything driving
-Manta can list and offer them without a modelling environment.
+Reading a playbook from here does not import the blocks it names, so an orchestrator
+can list and offer them without a modelling environment.
 """
 
 from importlib import resources

@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-"""The blocks and playbooks that ship with Manta (PyPSA-based, for now).
+"""Energy modelling blocks and playbooks built on PyPSA.
 
 Importing this package is all it takes for its blocks to become known: they are
 registered by name and location without being imported, so this package works in

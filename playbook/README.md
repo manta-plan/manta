@@ -14,20 +14,24 @@ Each block declares the environment it needs, so one playbook can span environme
 Each step runs in the environment of its block, and its result passes to the next step.
 
 This package is the *framework*: what a block is, what a playbook is, and how to run one.
-It ships no blocks and no playbooks of its own — the ones Manta ships live next door in [`playbook-library`](../playbook-library), which imports this package exactly the way your own library would.
+It ships no blocks and no playbooks of its own.
+The PyPSA blocks and playbooks live next door in [`playbook-library`](../playbook-library), which imports this package exactly the way your own library would.
 
 ## What is deliberately not here
 
 **Nothing about orchestration.** Running a block is a plain method call.
-Everything about *where* and *how* those calls happen in production — containers, schedulers, Prefect — lives in Manta's backend, behind the `BlockRunner` seam described below.
-Nothing in this package imports Prefect, Docker, or Manta, and nothing ever should: that is what lets a modeller write and test a block without knowing anything about Manta's infrastructure, and what lets this package move to its own repository later.
+The orchestrator that drives this package decides *where* and *how* those calls happen in production, such as in containers, under a scheduler or through Prefect.
+It plugs in through the `BlockRunner` protocol described below.
+Nothing in this package imports Prefect, Docker or the application that runs it, and nothing ever should.
+So a modeller can write and test a block without any orchestration infrastructure.
+It also lets this package move to its own repository later.
 
 ## Layout
 
 ```text
 src/playbook/
   blocks/          A block, and everything needed to describe one without running it
-    core.py        RevisionRef, BlockDims, ConfigSchema, MantaBlock
+    core.py        RevisionRef, BlockDims, ConfigSchema, Block
     registry.py    Which blocks exist, and the catalogue that describes them
     environments.py  The environments blocks run in
     run.py         Running a block on its revisions (needs the `run` extra)
@@ -69,7 +73,7 @@ One that only passes revisions along, such as an orchestrator or a web backend, 
 ```python
 from datarecord import Revision
 
-from playbook.blocks import BlockDims, ConfigSchema, MantaBlock
+from playbook.blocks import BlockDims, ConfigSchema, Block
 
 
 class ShrinkConfig(ConfigSchema):
@@ -77,7 +81,7 @@ class ShrinkConfig(ConfigSchema):
     """Number of snapshots to merge into one."""
 
 
-class Shrink(MantaBlock[ShrinkConfig]):
+class Shrink(Block[ShrinkConfig]):
     """Make the model smaller."""
 
     ENV = "pypsa"
@@ -108,7 +112,7 @@ A commit that holds every member of each selected dimension, such as a whole net
 A block lists in `DIMS.excludes` the dimensions it cannot run on, and `run_block` refuses to run it on data that has one.
 A block that writes dimensions or properties sets `DIMS.selectable` to `False`, because the engine can write only attribute values back at the selected members, and `run_block` refuses to run it on any selection.
 
-When Python defines a block class, `MantaBlock` checks that it sets `ENV` and `CONFIG`.
+When Python defines a block class, `Block` checks that it sets `ENV` and `CONFIG`.
 
 A block refuses a setting it does not have, so a misspelt name is an error rather than a silent fall back to the default.
 The block's JSON schema says the same (`additionalProperties: false`), so a process that cannot import the block refuses the setting too.
@@ -398,7 +402,7 @@ class BlockRunner(Protocol):
 
 `execute_playbook` checks and plans the playbook, then walks the plan and passes each block to the runner in turn, with its settings evaluated.
 `step_path` is the step's ids from the outermost playbook inwards, such as `("plan", "expansion_myopic")`.
-Manta's runtime implements this protocol to run every block in its own container.
+An orchestrator can implement this protocol to run each block in its own container, for example.
 This package never learns how.
 
 ## Running one block
@@ -409,11 +413,12 @@ python -m playbook.blocks.run_one <block> --source <your library> \
     [--config '<json>']
 ```
 
-Plain arguments in, ordinary log output, and one final `MANTA_BLOCK_RESULT` line on stdout saying where the output revision landed; the exit code says whether the block succeeded.
+Plain arguments in, ordinary log output, and one final `PLAYBOOK_BLOCK_RESULT` line on stdout saying where the output revision landed; the exit code says whether the block succeeded.
 This is the whole contract between a block and whatever drives it, and the quickest way to try a block you are writing.
 
 `--source` names the library holding the block, since this package ships none itself; `MANTA_BLOCK_SOURCES` says the same thing for a process that takes no arguments.
-Run it inside the environment the block needs — for the blocks Manta ships, that is `pixi run -e pypsa` in [`playbook-library`](../playbook-library).
+Run it inside the environment the block needs.
+For the PyPSA blocks, that is `pixi run -e pypsa` in [`playbook-library`](../playbook-library).
 
 ## Describing every block at once
 
@@ -453,7 +458,7 @@ The fake blocks the tests share are in `blocks/tests/fakes.py` — each fake jus
 Add fakes there rather than registering new ones in a test module: a block name can only be claimed once per process.
 
 A pull request is expected to keep this suite green and to add tests for what it changes.
-If you are adding a real block rather than a framework feature, it belongs in [`playbook-library`](https://github.com/manta-plan/manta/tree/main/playbook-library), which has its own suite and its own instructions.
+If you are adding a real block rather than a framework feature, it belongs in [`playbook-library`](../playbook-library), which has its own suite and its own instructions.
 <!-- --8<-- [end:docs-testing] -->
 
 ## Current limitations

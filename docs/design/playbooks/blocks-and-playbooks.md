@@ -34,12 +34,12 @@ Because the block layer never imports the playbook layer, a block can depend on 
 
 ## The block class
 
-A block is a subclass of [`MantaBlock`](../../reference/playbook/api.md), with its work in a `run` method.
+A block is a subclass of [`Block`](../../reference/playbook/api.md), with its work in a `run` method.
 Everything else a block states about itself is a class attribute: its environment in `ENV`, its settings with their types and defaults (its [configuration](../../user-guide/how-a-project-works.md)) in `CONFIG`, and its dimensions in `DIMS`.
 Tools read these attributes without calling `run`.
 A process can also read them from the catalogue, without importing the class at all.
 
-`MantaBlock` checks a new subclass as soon as Python creates it.
+`Block` checks a new subclass as soon as Python creates it.
 A subclass that implements `run` has to set `ENV` and `CONFIG`.
 A block class that leaves out either raises `BlockDefinitionError` when Python imports it, not partway through a run.
 
