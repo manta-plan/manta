@@ -80,7 +80,7 @@ export function ElementCard({
           </div>
         </div>
         {!isEditingLayout && (
-          <div className="flex min-w-0 items-center gap-2">
+          <div className="flex max-w-full min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1">
             <ElementRunPickers />
             <FilterNote filteredBy={filteredBy} />
             <div data-print="hide" className="contents">

@@ -89,6 +89,26 @@ describe("ElementCard on a frozen dashboard", () => {
     );
   });
 
+  it("puts the comparison under the result in a narrow tile, so the names never overlap", () => {
+    const html = renderFrozenCard();
+    const labels = html.match(/<span class="(text-surface-400 flex[^"]*)">/)?.[1].split(" ");
+    expect(labels, "the result and the comparison wrap to two lines (#894)").toContain("flex-wrap");
+    expect(labels, "the run names never grow past the card").toContain("max-w-full");
+    for (const name of [RESULT, COMPARISON]) {
+      const label = html.match(
+        new RegExp(
+          `<span class="([^"]*)"><span class="shrink-0">(Result|vs)</span>${tagWithTitle(html, name)}`,
+        ),
+      );
+      expect(label, `"Result" or "vs" before ${name} keeps its width`).not.toBeNull();
+      expect(label?.[1].split(" "), `the label of ${name} fits its line`).toContain("max-w-full");
+    }
+    const actions = html.match(/<div class="([^"]*)"><span class="text-surface-400 flex/)?.[1];
+    expect(actions?.split(" "), "the buttons wrap under long names, not over them").toContain(
+      "flex-wrap",
+    );
+  });
+
   it("keeps the info, data and save buttons at full size", () => {
     const buttons = renderFrozenCard().match(/<button[^>]*>/g) ?? [];
     const labels = buttons.map((tag) => tag.match(/aria-label="([^"]*)"/)?.[1]);

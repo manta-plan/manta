@@ -22,16 +22,18 @@ export function RunLabels({
   labelled?: boolean;
 }) {
   return (
-    <span className="text-surface-400 flex min-w-0 items-center gap-1.5 text-[11px]">
+    <span className="text-surface-400 flex max-w-full min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-[11px]">
       {result !== null && (
-        <span className="flex min-w-0 items-center gap-1">
-          Result <RunName label={labelOf(result)} />
+        <span className="flex max-w-full min-w-0 items-center gap-1">
+          <span className="shrink-0">Result</span>
+          <RunName label={labelOf(result)} />
           <AggregationMark result={result} labelled={labelled} />
         </span>
       )}
       {comparison !== null && (
-        <span className="flex min-w-0 items-center gap-1">
-          vs <RunName label={labelOf(comparison)} />
+        <span className="flex max-w-full min-w-0 items-center gap-1">
+          <span className="shrink-0">vs</span>
+          <RunName label={labelOf(comparison)} />
           <AggregationMark result={comparison} labelled={labelled} />
         </span>
       )}
