@@ -123,8 +123,14 @@ class DockerDatarecordSessionLauncher:
         logger.info("Removed datarecord session container %s", ref)
 
     def list(self) -> set[str]:
+        """The containers of all sessions, running or not.
+
+        The listing is sparse: Docker is not asked about each container again, which
+        would fail for one that another process removes in the meantime.
+        """
         containers = self.client.containers.list(
             all=True,
+            sparse=True,
             filters={"label": f"{DATARECORD_SESSION_LABEL}.session", "network": self.network},
         )
         return {container.id for container in containers}
