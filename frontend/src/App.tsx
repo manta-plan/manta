@@ -19,6 +19,8 @@ import { PrivacyPage } from "./features/legal/privacy-page";
 import { recordSWRConfig } from "./features/project/lib/record-data";
 import { ProjectPage } from "./pages/project";
 
+const projectPath = "/project/:projectId/:tab?/:detailId?";
+
 function App() {
   return (
     <>
@@ -39,6 +41,9 @@ function AppRoutes() {
   if (user === null) {
     return (
       <Switch>
+        <Route path={projectPath}>
+          <LoginPage />
+        </Route>
         <Route path="/login">
           <LoginPage />
         </Route>
@@ -72,7 +77,7 @@ function SignedInApp() {
             <Route path="/privacy">
               <PrivacyPage />
             </Route>
-            <Route path="/project/:projectId/:tab?/:detailId?">
+            <Route path={projectPath}>
               <ProjectPage />
             </Route>
             {HOME_ROUTES.map((route) => (
