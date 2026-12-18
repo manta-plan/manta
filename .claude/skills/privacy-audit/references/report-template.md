@@ -5,8 +5,10 @@ SPDX-License-Identifier: CC-BY-4.0
 
 # Report template
 
-Keep the sections in this order. The reader meets the findings first and the reference material later, and the suggestions close the report because they are what someone has to act on.
-Text in `<angle brackets>` is filled in. Everything else is copied as written.
+Keep the sections in this order.
+The reader meets the findings first and the reference material later, and the suggestions close the report because they are what someone has to act on.
+Text in `<angle brackets>` is filled in.
+Everything else is copied as written.
 
 ````markdown
 # Third-party services in Manta: privacy findings
@@ -22,11 +24,12 @@ Not legal advice: the role of each provider (processor or independent controller
 | --- | --- |
 | Created | <YYYY-MM-DD HH:MM TZ> |
 | `main` | [`<short-sha>`](https://github.com/manta-plan/manta/commit/<full-sha>). All code links point to this commit |
-| Live on app.manta-plan.org | `<short-sha>` from `<ref>`, deployed <YYYY-MM-DD>, per GitHub's deployment record for the `app` environment. <whether the `app` branch differs> |
-| Feature branches | the lines added on each of the <n> remote branches not merged into `main` |
+| <label the user gave, such as "Live on app.manta-plan.org"> | [`<short-sha>`](https://github.com/manta-plan/manta/commit/<full-sha>) from `<branch, tag or SHA the user named>`, environment `<environment the user named>`. For a branch not merged into `main`, new services come from the lines it adds, and statuses from the whole commit. <one row per named commit other than `main`> |
+| Deployments | Not verified. This report describes the commits named above, not what runs on any instance |
 | GitHub settings | <which repository and environment variables were read> |
 | Hosting operator | Currently <hoster>, on <cloud>. <planned changes, if the user named any> |
 | Links checked | <date>: <result of the code-link and external-link checks> |
+| Previous report | <only in a refresh, leave the row out of a first report>: `<file name>`, `main` [`<short-sha>`](https://github.com/manta-plan/manta/commit/<full-sha>), <each commit it labelled, as label: `<short-sha>`, or "no labelled commits"> |
 
 ## Summary
 
@@ -38,7 +41,7 @@ Not legal advice: the role of each provider (processor or independent controller
 
 | ID | Change | Was | Now | Why |
 | --- | --- | --- | --- | --- |
-| F3 | <New, Removed, Status, Terms or Corrected> | <earlier value, or "-"> | <new value> | <commit, page or check that shows it> |
+| F3 | <New, Removed, Status, Basis, Terms or Corrected> | <earlier value, or "-"> | <new value> | <commit, page or check that shows it> |
 
 ## User-facing services
 
@@ -70,7 +73,7 @@ These receive no data of the app's users. Data of team members and development d
 <details>
 <summary>Status values</summary>
 
-<the status values below, with the current deployment's facts>
+<the status values below, with each commit labelled in the scan basis and its label>
 
 </details>
 
@@ -100,6 +103,8 @@ These receive no data of the app's users. Data of team members and development d
 | ID | Addressed to | Related | Suggestion |
 | --- | --- | --- | --- |
 | S1 | <roles> | <finding IDs> | <Sentence one records the finding.> <Sentence two names the options; then recommends one.> |
+| S<n> | Deployment maintainers | <IDs of the rows with a deployed status; this row only when a commit is labelled live or test> | The statuses "Deployed (app)" and "Deployed (test)" rest only on the commits labelled live or test in the scan basis (<label: `<short-sha>` for each>), and this report does not verify what runs on any instance. The deployment maintainers can confirm these commits against the running instances or name the commits that run there; confirming them is recommended before the privacy policy relies on a status, because a wrong commit moves a service between "Built" and a deployed status. |
+| S<n> | Deployment maintainers | <IDs of the rows with the status "Built"; this row only when no commit is labelled live or test> | No commit in the scan basis is labelled live or test, so no status goes beyond "Built" and this report does not show what runs on any instance. The deployment maintainers can name the commits that run on each instance; naming them is recommended before the privacy policy relies on a status, because a service with the status "Built" may already run on an instance. |
 ````
 
 ## Columns block
@@ -119,19 +124,27 @@ These receive no data of the app's users. Data of team members and development d
 
 ## Status values
 
-Explain the two deployed states with the facts of the deployment scanned: which branch each kind of instance runs, who deploys it, and in which region it runs.
+Status lists the states of the scanned commits that contain the integration, such as "Deployed (app), Deployed (test)".
+The two deployed states exist only for commits labelled live or test in the scan basis.
+Explain them with the facts of the scan: the label, commit and environment of each, and the zone of that environment.
 
-- **Deployed (app)**: in the commit that GitHub's latest deployment record shows for the instance for real users, whether a release or a hand deployment of `main` put it there. A scheduled workflow runs from `main` even when it acts on `app`.
-- **Deployed (test)**: reaches only the internal test instances, which the team deploys by hand from `main` or any branch. Testers can still enter personal data.
-- **Built**: in `main`, but no deployment ships it.
-- **Feature branch**: only on an unmerged branch. It can still change or be dropped.
+- **Deployed (app)**: in a commit labelled in the scan basis as live on the instance for real users.
+  A scheduled workflow runs from `main` even when it acts on that instance.
+- **Deployed (test)**: in a commit labelled in the scan basis as running on an internal test instance.
+  Testers can still enter personal data.
+- **Built**: in `main`, but in no commit labelled live or test.
+- **Feature branch**: only on a named branch that is not merged into `main`.
+  It can still change or be dropped.
 - **In use**: internal tooling attached to the repository or the team, not to an instance.
-- **Removed**: only in a refresh, for a service that is gone since the previous report. Name the commit.
+- **Removed**: only in a refresh, for a service that is gone since the previous report.
+  Name the commit.
 
 ## Suggestions
 
 - Address each suggestion to a role, never to a person: deployment maintainers, frontend maintainers, chat feature maintainers, the project lead, or the data protection contact.
-- Sentence one records the finding with its evidence. Sentence two names the realistic options and ends, after a semicolon, with the recommendation and its reason.
-- Check every option against the provider's terms before suggesting it. For example, CARTO's basemap terms forbid a server-side tile proxy.
+- Sentence one records the finding with its evidence.
+  Sentence two names the realistic options and ends, after a semicolon, with the recommendation and its reason.
+- Check every option against the provider's terms before suggesting it.
+  For example, CARTO's basemap terms forbid a server-side tile proxy.
 - Say when a suggestion applies to every hoster of the code.
 - End with one suggestion that lists what stays unverified and who should close it.

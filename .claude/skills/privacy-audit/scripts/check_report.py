@@ -4,7 +4,7 @@
 
 """Checks the form of a privacy audit report, and exits with 1 on any failure.
 
-Usage: python check_report.py REPORT.md --hoster "Open Energy Transition" --hoster OET --forbid <project-id>
+Usage: python check_report.py REPORT.md --hoster "Open Energy Transition" --hoster OET --forbid=<project-id> [--forbid=<sheet-id> ...]
 """
 
 import argparse
@@ -14,8 +14,8 @@ from pathlib import Path
 
 PINNED_LINK = re.compile(r"github\.com/manta-plan/manta/(?:blob|tree)/([^/)\s]+)")
 # A sentence ends at . ! ? before a space and a capital, a backtick or a quote, unless the
-# dot ends one of these abbreviations, which the reports use in legal citations.
-SENTENCE_END = re.compile(r"(?<!\bArt)(?<!\be\.g)(?<!\bi\.e)(?<!\bNo)(?<!\bff)(?<!\bLtd)(?<!\bInc)[.!?]\s+(?=[A-Z`\"*])")
+# dot ends one of these abbreviations, which the reports use in legal citations and names.
+SENTENCE_END = re.compile(r"(?<!\bArt)(?<!\be\.g)(?<!\bi\.e)(?<!\bNo)(?<!\bff)(?<!\bLtd)(?<!\bInc)(?<!\bU\.S)(?<!\bvs)[.!?]\s+(?=[A-Z`\"*])")
 
 
 def cells(row: str) -> list[str]:
@@ -62,10 +62,11 @@ def check(lines: list[str], hosters: list[str], forbidden: list[str]) -> list[st
             if header_cells is None:
                 header_cells = len(cells(line))
                 columns = [c.strip() for c in cells(line)]
-            elif re.match(r"\| F\d+ ", line):
-                errors += [f"{n}: {e}" for e in finding_row(dict(zip(columns, cells(line))))]
-            elif len(cells(line)) != header_cells:
-                errors.append(f"{n}: {len(cells(line))} cells, header has {header_cells}")
+            else:
+                if len(cells(line)) != header_cells:
+                    errors.append(f"{n}: {len(cells(line))} cells, header has {header_cells}")
+                if re.match(r"\| F\d+ ", line):
+                    errors += [f"{n}: {e}" for e in finding_row(dict(zip(columns, cells(line))))]
             if in_suggestions and re.match(r"\| S\d+ ", line):
                 count = sentences(cells(line)[-1])
                 if count != 2:
@@ -83,9 +84,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("report", type=Path)
     parser.add_argument("--hoster", action="append", default=[], help="name that may appear only once")
-    parser.add_argument("--forbid", action="append", default=[], help="deployment value that must not appear")
+    parser.add_argument("--forbid", action="append", required=True, help="deployment value that must not appear")
     args = parser.parse_args()
-    errors = check(args.report.read_text().splitlines(), args.hoster, args.forbid)
+    errors = check(args.report.read_text(encoding="utf-8").splitlines(), args.hoster, args.forbid)
     print("\n".join(errors) or "report form ok")
     sys.exit(1 if errors else 0)
 

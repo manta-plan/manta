@@ -42,7 +42,7 @@ The legal definitions follow the GDPR (Regulation (EU) 2016/679), the case law o
 | Virtual machine (VM) | A computer rented from a cloud provider, here Google Cloud, on which an instance runs. |
 | Zone | The Google Cloud location of a VM, which sets the country where its data is stored, such as `us-central1-a` (Iowa, USA) or `europe-north2-a` (Stockholm, Sweden). |
 | Container | An isolated process with its own software, used to run each part of Manta on the VM. Its output goes to the VM's journal (log). |
-| Branch, `main`, `app` | Lines of development in the code repository. `main` holds the merged code, `app` the released code of the instance for real users, and a feature branch work that is not merged yet. |
+| Branch, `main` | Lines of development in the code repository. `main` holds the merged code. A release branch holds the code prepared for a release, and a feature branch holds work that is not merged yet. |
 | Commit | One saved version of the code, named by a hash such as `d5d623d`. |
 | GitHub Actions, workflow, runner | GitHub's automation service. A workflow is an automated job, such as a deployment, and a runner is the GitHub-hosted machine that executes it. |
 | Container registry (GHCR) | GitHub's storage for the built software images that the VMs download. |
