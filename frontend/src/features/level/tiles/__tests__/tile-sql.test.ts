@@ -9,7 +9,11 @@ import type { QueryContext, LevelQueryScope } from "../../level-sql";
 import { inputParts, inputsSql, resultParts, resultsSql } from "../tile-sql";
 
 const handle = new RecordHandle("project", "store", "base", new Map());
-const query = (scope: LevelQueryScope): QueryContext => ({ handle, scope });
+const query = (scope: LevelQueryScope, shedding = "load"): QueryContext => ({
+  handle,
+  scope,
+  roles: { variable: [], shedding },
+});
 
 const generators: Level = { kind: "component", ctype: "Generator" };
 const window = { start: "2030-01-01T00:00:00Z", end: "2030-01-08T00:00:00Z", label: "Week" };
@@ -144,6 +148,16 @@ describe("tile SQL", () => {
       "abs(coalesce(sign, 1)) * capacity AS capacity",
     );
     expect(sql, "the totals read the converted members").toMatch(/AS actual,[\s\S]*?FROM rated m/);
+  });
+
+  it("leaves the shedding generators out of both sides of the capacity factor", () => {
+    const plant = /ctype <> 'Generator' OR \w+\.carrier IS DISTINCT FROM 'VOLL'/g;
+    const estimated = inputsSql(query(scope, "VOLL"), inputParts(generators, false));
+    expect(estimated.match(plant), "capacity by carrier, and the p_max_pu estimate").toHaveLength(
+      2,
+    );
+    const solved = resultsSql(query(scope, "VOLL"), resultParts(generators)!);
+    expect(solved.match(plant), "flows, and generation").toHaveLength(2);
   });
 
   it("qualifies every relation with the handle's prefix", () => {

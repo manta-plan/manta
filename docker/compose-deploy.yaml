@@ -81,8 +81,7 @@ services:
   # it downloads from docs.pypsa.org. Only started with the profile
   # `chat`, which scripts/deploy/vm-deploy.sh sets when the instance has
   # CHAT_ENABLED=true. It calls Vertex AI as the VM's service account, so it
-  # needs no key. The dev stack's own docs-ingest is in compose-dev-chat.yaml,
-  # which a deployment does not use.
+  # needs no key. The local dev stack has no docs-ingest: the chat runs only on a VM.
   docs-ingest:
     profiles: [chat]
     image: ${MANTA_IMAGE_PREFIX:?}/manta-backend:${IMAGE_TAG:?}

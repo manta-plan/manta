@@ -3,12 +3,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useMemo } from "react";
-import { useShownData } from "../../project/lib/record-data";
 import { useProjectStore } from "../../project/store/project-store";
 import { isGroupLevel, isLocationLevel } from "../level";
 import { useLevelPage } from "../level-page-context";
-import { scopeKey } from "../level-sql";
 import { useLevelStore } from "../level-store";
+import { useLevelData } from "../use-level-data";
 import {
   aggregationCaption,
   aggregationLabel,
@@ -42,12 +41,11 @@ export function AttributesView({ inspect }: { inspect: boolean }) {
   const setAttribute = useLevelStore((s) => s.setChartAttribute);
   const setAggregation = useLevelStore((s) => s.setChartAggregation);
   const withBuses = isLocationLevel(level);
+  const isGroup = isGroupLevel(level);
   const manifest = record?.info.manifest;
 
-  const optionsData = useShownData(
-    "level-chart-attributes",
-    scope ? [scopeKey(scope), withBuses] : null,
-    (handle) => loadAttributeOptions({ handle, scope: scope! }, withBuses),
+  const optionsData = useLevelData("level-chart-attributes", scope, [withBuses], (context) =>
+    loadAttributeOptions(context, withBuses),
   );
   const options = useMemo(
     () =>
@@ -75,10 +73,11 @@ export function AttributesView({ inspect }: { inspect: boolean }) {
   const isPicked = picked.length > 0;
 
   const ready = scope && option && option.available && option.n > 0 && aggregation && !isPicked;
-  const chart = useShownData(
+  const chart = useLevelData(
     "level-chart-attribute",
-    ready ? [scopeKey(scope), option.id, aggregation, inspect] : null,
-    (handle) => loadAttributeChart({ handle, scope: scope! }, option!, aggregation!, inspect),
+    scope,
+    ready ? [option.id, aggregation, inspect] : null,
+    (context) => loadAttributeChart(context, option!, aggregation!, inspect),
   );
   const spec = chart.status === "ready" ? chart.data : null;
 
@@ -114,7 +113,7 @@ export function AttributesView({ inspect }: { inspect: boolean }) {
         items={attributeItems}
         onChange={(value) => value !== pickedId && setAttribute(value)}
       />
-      {aggregationItems.length > 0 && (
+      {isGroup && aggregationItems.length > 0 && (
         <ChartSelect
           ariaLabel="Aggregation"
           value={isPicked ? PICKED : aggregation}
@@ -125,8 +124,7 @@ export function AttributesView({ inspect }: { inspect: boolean }) {
     </>
   );
 
-  if (isPicked)
-    return <PickedView inspect={inspect} controls={controls} statisticsOn={isGroupLevel(level)} />;
+  if (isPicked) return <PickedView inspect={inspect} controls={controls} statisticsOn={isGroup} />;
 
   let body;
   if (optionsData.status === "error")
@@ -164,8 +162,8 @@ export function AttributesView({ inspect }: { inspect: boolean }) {
     body = (
       <div className={chart.refreshing ? "opacity-60 transition-opacity" : ""}>
         <Caption>
-          <span className="text-surface-200">{option.id}</span> [{unit}] ·{" "}
-          {aggregationCaption(option, aggregation!)}
+          <span className="text-surface-200">{option.id}</span> [{unit}]
+          {isGroup && ` · ${aggregationCaption(option, aggregation!)}`}
         </Caption>
         <SpecChart spec={spec} height={PLOT_HEIGHT} />
       </div>
@@ -175,7 +173,7 @@ export function AttributesView({ inspect }: { inspect: boolean }) {
   return (
     <DrawerFrame
       mode="attributes"
-      statisticsOn={isGroupLevel(level)}
+      statisticsOn={isGroup}
       controls={controls}
       actions={spec && option && <CsvButton spec={spec} name={option.id.replace(" · ", "-")} />}
     >

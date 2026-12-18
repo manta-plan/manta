@@ -194,7 +194,7 @@ export interface ProjectState {
   // Shows another scenario: the record's per-scenario parts reload, and the
   // tree, drawers and map follow. The one being loaded, until it's shown.
   switchingScenario: string | null;
-  showScenario: (name: string) => void;
+  showScenario: (name: string, options?: { reload?: boolean }) => void;
 
   scenarios: Scenario[];
   scenarioSelection: ScenarioSelection;
@@ -327,7 +327,9 @@ export interface ProjectState {
     parent: string;
     name: string;
     description: string;
+    amend?: boolean;
   }) => DraftScenario;
+  amendScenario: (scenario: string) => void;
   updateDraft: (id: string, patch: { name?: string; description?: string }) => void;
   deleteDraft: (id: string) => void;
   saveDraftChange: (draftId: string, change: DraftChangeInput) => void;

@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { countryName, formatValue } from "./record-format";
+import { countryName, formatRatio, formatValue, ratioTitle } from "./record-format";
 
 describe("formatValue", () => {
   it("shows a year without thousands grouping", () => {
@@ -24,6 +24,20 @@ describe("formatValue", () => {
     expect(formatValue("2020", { name: "build_year", dtype: "int", unit: "a" })).toBe("2020 a");
     expect(formatValue(null, { name: "build_year", dtype: "int", unit: null })).toBe("—");
   });
+});
+
+describe("formatRatio", () => {
+  it.each([
+    [1.2345, "×1.23", false],
+    [null, "—", true],
+    [Number.POSITIVE_INFINITY, "—", true],
+  ])(
+    "shows %s as %s, with a hover text saying why there is none: %s",
+    (ratio, shown, explained) => {
+      expect(formatRatio(ratio)).toBe(shown);
+      expect(ratioTitle(ratio) !== undefined, "only a missing ratio is explained").toBe(explained);
+    },
+  );
 });
 
 describe("countryName", () => {

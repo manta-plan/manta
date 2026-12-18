@@ -142,13 +142,8 @@ Three tests on the chat branch held fake secrets, and were removed for now:
 The chat sends what its tools return to the chat model, an outside API, so the first two guarded that a user's secrets never leave Manta that way.
 Until they come back, check that behaviour by hand when you change the redaction or a run tool.
 
-The fake values are still in the branch's history, in the commits that added these tests.
-[`.betterleaksignore`](https://github.com/manta-plan/manta/blob/main/.betterleaksignore) at the repo root lists those findings so the history scan passes.
-Each line is one finding's fingerprint, `<commit>:<path>:<rule>:<line>`: it skips that one place in that one commit, so a real secret anywhere else is still caught.
-Never add a line for a new finding; remove the secret instead.
-
-The only real secret the backend needs is the Gemini API key for the chat.
-It goes in your 1password secret manager, never in git.
+The chat needs no secret: it signs in to Vertex AI as the VM's service account.
+Its tests replace that sign-in with the fixture `unsigned_chat_requests`, which sends no `Authorization` header, so they need no credentials, real or fake.
 
 ## Testing
 

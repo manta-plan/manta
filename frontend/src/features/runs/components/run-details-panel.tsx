@@ -72,7 +72,7 @@ export function RunDetailsPanel({ state, onRefresh }: RunDetailsPanelProps) {
         {state.steps === null ? null : <RunStepsSection steps={state.steps} />}
         <RunLogsSection
           autoRefreshMs={runDetailsRefreshMs}
-          logClassName="max-h-56"
+          layout="table"
           onRefresh={onRefresh}
           state={state}
           status={state.logs.run_status || detail.status}

@@ -41,7 +41,10 @@ export type GetRunResponse = {
   scenario: string | null;
   /** 1 for the first run of the scenario in the project, counting up in creation order. */
   number: number | null;
-  /** The revision the run wrote, once its results are published; null until then. */
+  /**
+   * The revision the run wrote, once its results are published; null until then. An example
+   * run's is the revision its last step wrote.
+   */
   result_revision_uuid: string | null;
   /** The input values the run was started with, as they were sent. */
   inputs: RunInputs;
@@ -129,9 +132,8 @@ export type RunListItem = {
   playbook: string;
   status: RunStatus;
   startedAt: string;
-  /** The scenario the run started from, and its number among that scenario's runs. */
+  /** The scenario the run started from. */
   scenario: string | null;
-  number: number | null;
   /** How long the run took, or has taken so far when it was read; null before it starts. */
   durationSeconds: number | null;
   trigger: string;
