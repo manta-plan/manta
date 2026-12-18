@@ -71,6 +71,7 @@ import { ResultContext } from "../lib/result-comparison";
 import {
   resolveRef,
   resolveSelection,
+  resultName,
   unresolvedRefs,
   setsOwn,
   type RefField,
@@ -85,7 +86,6 @@ import {
 } from "../lib/use-result-data";
 import { itemLabel } from "../lib/element-library";
 import { showToast } from "../../../utils/toasts";
-import { resultLabel } from "../../project/lib/record-scenarios";
 
 const buttonClassName =
   "border-surface-600 bg-surface-800 text-surface-200 hover:bg-surface-700 focus-visible:border-accent-500 flex h-7 items-center gap-1.5 rounded border px-2 text-[12px] font-medium outline-none disabled:cursor-default disabled:opacity-40 disabled:hover:bg-surface-800";
@@ -483,8 +483,8 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
       resolveRef("result", dashboard, tab, item).ref,
       resolveRef("comparison", dashboard, tab, item).ref,
     );
-    const selectedRun = { id: selected.id, label: resultLabel(selected) };
-    const comparisonRun = compared && { id: compared.id, label: resultLabel(compared) };
+    const selectedRun = { id: selected.id, label: resultName(runs, selected) };
+    const comparisonRun = compared && { id: compared.id, label: resultName(runs, compared) };
     const elementRuns = {
       inherited,
       canCompare: true,

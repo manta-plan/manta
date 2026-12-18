@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import {
   applySettings,
   describeOverride,
+  formatValue,
   isSetByExpression,
   withoutFixed,
   writtenAt,
@@ -22,6 +23,21 @@ const written = {
   },
   preparation: { load_shedding: null },
 };
+
+describe("formatValue", () => {
+  it("shows the solver highs by its own name, HiGHS", () => {
+    expect(formatValue("highs")).toBe("HiGHS");
+  });
+
+  it.each<[string, unknown, string]>([
+    ["another string", "gurobi", "gurobi"],
+    ["a string named like an inherited property", "constructor", "constructor"],
+    ["a number", 168, "168"],
+    ["null", null, "null"],
+  ])("shows %s as it is", (_case, value, expected) => {
+    expect(formatValue(value)).toBe(expected);
+  });
+});
 
 describe("writtenAt", () => {
   it.each<[string, string[], unknown]>([

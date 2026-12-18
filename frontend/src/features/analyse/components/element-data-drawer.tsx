@@ -457,7 +457,8 @@ export function ElementDataButton({
   source = null,
 }: {
   title: string;
-  data: ElementData;
+  /** The table behind the element; null while it loads. */
+  data: ElementData | null;
   source?: ElementDataSource | null;
 }) {
   const drawer = useElementDataDrawer();
@@ -484,7 +485,11 @@ export function ElementDataButton({
       {drawer.isOpen &&
         drawer.target &&
         createPortal(
-          <DataDrawerContent title={title} data={data} source={source} onClose={drawer.close} />,
+          data ? (
+            <DataDrawerContent title={title} data={data} source={source} onClose={drawer.close} />
+          ) : (
+            <div className="text-surface-400 px-3 text-[12px]">Loading…</div>
+          ),
           drawer.target,
         )}
     </>

@@ -117,25 +117,24 @@ export function AttributesTable({
     for (const attribute of attributes) {
       const isResult = results.has(attribute.name);
       const unit = attribute.spec.unit ?? (attribute.name === "p" ? "MW" : "");
-      const value =
-        attribute.seriesRows > 0 ? (
-          <SeriesChip
-            series={{
-              entity,
-              ctype,
-              attribute: attribute.name,
-              bus: attribute.bus,
-              unit: unit || null,
-            }}
-            hours={hours}
-          />
-        ) : (
-          formatValue(attribute.value, {
-            name: attribute.name,
-            dtype: attribute.spec.dtype,
-            unit: null,
-          })
-        );
+      const value = attribute.isSeries ? (
+        <SeriesChip
+          series={{
+            entity,
+            ctype,
+            attribute: attribute.name,
+            bus: attribute.bus,
+            unit: unit || null,
+          }}
+          hours={hours}
+        />
+      ) : (
+        formatValue(attribute.value, {
+          name: attribute.name,
+          dtype: attribute.spec.dtype,
+          unit: null,
+        })
+      );
       const row: AttributeRow = {
         key: `${attribute.name}\n${attribute.bus ?? ""}`,
         attribute: attribute.name,
@@ -144,7 +143,7 @@ export function AttributesTable({
         unit,
         changeable: !isResult && attribute.bus === null && isChangeable(attribute.spec),
         stored: attribute.value,
-        series: attribute.seriesRows > 0,
+        series: attribute.isSeries,
         source: isResult ? "result" : attribute.isDefault ? "default" : "input",
         change:
           !isResult && changes

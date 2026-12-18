@@ -17,14 +17,15 @@ import {
 import { chatRetentionMs } from "../../chat/storage";
 import type { ChatRun, ChatStatus } from "../../chat/types";
 import { RaiAnimated, RaiMascot } from "./rai-mascot";
-import { DOCUMENTATION_URL } from "../../../components/documentation-link";
+import { COMMUNITY_URL, DOCUMENTATION_URL } from "../../../components/documentation-link";
 
 const GREETING = `Hi, I'm Rai, Manta's AI assistant. Ask me about Manta, such as "What is a playbook?", and I'll answer from the documentation and list the pages I used. Or ask about your runs, such as "Why did my last run fail?", and I'll read the run's steps and log and explain them.
 
 In this beta I can only read and explain. We plan to expand my capabilities so that I can draft scenarios, fill in run settings, explain and debug results, and build custom charts for you. I can also integrate with your favorite AI provider, or run on a local model!`;
 
 // Shown when the deployment has chat turned off, and when its status cannot be read.
-const DISABLED_GREETING = "Chat isn't enabled in this deployment.";
+const DISABLED_GREETING =
+  "Rai, the AI assistant, isn't available in this deployment yet. Once it is, you can ask it about Manta and your runs here.";
 
 // The share of the message limit from which the character count shows.
 const COUNTER_FROM = 0.8;
@@ -300,7 +301,7 @@ export function AiChatPanel({
   const hasStarted = messages.length > 0;
   const sendTitle =
     availability === "disabled"
-      ? "Chat isn't enabled in this deployment"
+      ? "The AI assistant isn't available in this deployment"
       : isOutOfQuestions
         ? "No questions left today"
         : isTooLong
@@ -338,6 +339,20 @@ export function AiChatPanel({
                   text={availability === "ready" ? GREETING : DISABLED_GREETING}
                 />
               </p>
+              {availability === "ready" && (
+                <p className="mt-1.5">
+                  You can also ask questions or start a discussion,{" "}
+                  <a
+                    href={COMMUNITY_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-accent-200 hover:text-surface-50 underline underline-offset-2"
+                  >
+                    on our Discourse community
+                  </a>
+                  .
+                </p>
+              )}
               <p className="mt-1.5">
                 <a
                   href={`${DOCUMENTATION_URL}roadmap/ai/`}

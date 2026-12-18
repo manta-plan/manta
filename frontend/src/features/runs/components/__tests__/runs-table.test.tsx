@@ -15,7 +15,6 @@ const run: RunListItem = {
   status: "COMPLETED",
   startedAt: "2026-12-09T10:00:00Z",
   scenario: null,
-  number: null,
   durationSeconds: 60,
   trigger: "Manual",
   owner: "someone",
