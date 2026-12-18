@@ -26,7 +26,6 @@ from manta.config.chat_config import (
     chat_docs_dir,
     chat_docs_sections,
     chat_embed_api,
-    chat_embed_api_key,
     chat_embed_base_url,
     chat_embed_model,
     chat_pypsa_docs_base_url,
@@ -118,7 +117,6 @@ def main() -> None:
             client,
             chat_embed_base_url(),
             chat_embed_model(),
-            chat_embed_api_key(),
             chat_embed_api(),
         )
         started = time.perf_counter()

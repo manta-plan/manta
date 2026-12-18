@@ -40,7 +40,7 @@ dependencies = [
 # `RevisionRef` pointers along, and install plain `playbook`. Keep in step with
 # playbook-library/pixi.toml.
 run = [
-    "datarecord[remote]==0.1.0a4",
+    "datarecord[remote]==0.1.0a5",
 ]
 
 [dependency-groups]

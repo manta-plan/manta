@@ -7,12 +7,13 @@ import json
 from pathlib import Path
 from unittest.mock import MagicMock
 
+import google.auth
 import httpx2
 import pytest
+from google.auth.exceptions import DefaultCredentialsError
 
-from manta.config.chat_config import ChatCredentialsError
+from manta.config.chat_config import get_gcp_access_token
 from manta.entities.doc_chunk import EMBEDDING_DIMENSIONS
-from manta.services import doc_ingest_service as doc_ingest_service_module
 from manta.services.doc_ingest_service import (
     PLANNED_LABEL,
     DocIngestService,
@@ -23,6 +24,8 @@ from manta.services.doc_ingest_service import (
 )
 
 BASE_URL = "http://models.test/v1"
+VERTEX_EMBED_BASE_URL = "https://aiplatform.googleapis.com/v1beta1/projects/test/locations/global"
+
 
 PAGE = """<!--
 SPDX-FileCopyrightText: Manta contributors
@@ -56,9 +59,9 @@ manta run start
 """
 
 
-def _service(handler, api_key: str | None = None, api: str = "openai") -> DocIngestService:
+def _service(handler, api: str = "openai", base_url: str = BASE_URL) -> DocIngestService:
     client = httpx2.Client(transport=httpx2.MockTransport(handler))
-    return DocIngestService(MagicMock(), client, BASE_URL, "bge-m3", api_key, api)
+    return DocIngestService(MagicMock(), client, base_url, "bge-m3", api)
 
 
 def _embeddings(request: httpx2.Request) -> httpx2.Response:
@@ -265,76 +268,15 @@ def test_embed_asks_for_the_stored_vector_size() -> None:
     }, "the request names the size the doc_chunks column stores"
 
 
-def test_embed_sends_the_api_key_only_when_one_is_set(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("CHAT_AUTH_HEADER", "Authorization")
-    seen: list[str | None] = []
-
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        seen.append(request.headers.get("Authorization"))
-        return _embeddings(request)
-
-    _service(handler).embed(["a"])
-    _service(handler, api_key="secret").embed(["a"])
-
-    assert seen == [None, "Bearer secret"]
-
-
-def test_embed_sends_the_api_key_in_the_configured_header(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # Given
-    monkeypatch.setenv("CHAT_AUTH_HEADER", "x-goog-api-key")
-    requests: list[httpx2.Request] = []
-
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        requests.append(request)
-        return _embeddings(request)
-
-    # When
-    _service(handler, api_key="fake-key").embed(["a"])
-
-    # Then
-    headers = requests[0].headers
-    assert headers.get("x-goog-api-key") == "fake-key", "the key goes in the configured header"
-    assert "Authorization" not in headers, "no Bearer header alongside the configured one"
-
-
-def test_embed_asks_for_the_headers_once_per_batch(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Given an auth mode that hands out a new access token on every call
-    tokens = iter(["first-token", "second-token"])
-    asked: list[str | None] = []
-
-    def auth_headers(api_key: str | None) -> dict[str, str]:
-        asked.append(api_key)
-        return {"Authorization": f"Bearer {next(tokens)}"}
-
-    monkeypatch.setattr(doc_ingest_service_module, "chat_auth_headers", auth_headers)
-    seen: list[str | None] = []
-
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        seen.append(request.headers.get("Authorization"))
-        return _embeddings(request)
-
-    # When 20 texts are embedded, which is two batches
-    _service(handler).embed(["x"] * 20)
-
-    # Then
-    assert len(asked) == 2, "the headers are built once per batch, not once per call"
-    assert seen == ["Bearer first-token", "Bearer second-token"], (
-        "each batch carries the token that was current when it was sent"
-    )
-
-
 def test_embed_turns_missing_credentials_into_an_embedding_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given a machine whose credentials cannot give a token
-    def no_credentials(api_key: str | None) -> dict[str, str]:
-        raise ChatCredentialsError("No Google Cloud credentials were found.")
+    # Given a machine without Google Cloud credentials
+    def no_credentials(scopes: list[str]) -> None:
+        raise DefaultCredentialsError("No Google Cloud credentials were found.")
 
-    monkeypatch.setattr(doc_ingest_service_module, "chat_auth_headers", no_credentials)
+    monkeypatch.setattr(google.auth, "default", no_credentials)
+    get_gcp_access_token.cache_clear()
     requests: list[httpx2.Request] = []
 
     def handler(request: httpx2.Request) -> httpx2.Response:
@@ -343,7 +285,7 @@ def test_embed_turns_missing_credentials_into_an_embedding_error(
 
     # When/Then
     with pytest.raises(EmbeddingError, match="No Google Cloud credentials were found"):
-        _service(handler).embed(["a"])
+        _service(handler, api="vertex", base_url=VERTEX_EMBED_BASE_URL).embed(["a"])
     assert requests == [], "the embeddings API is not asked without credentials"
 
 

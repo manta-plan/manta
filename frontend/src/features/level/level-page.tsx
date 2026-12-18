@@ -18,6 +18,7 @@ import { useRuns } from "../analyse/lib/use-runs";
 import { useShownData } from "../project/lib/record-data";
 import { getEntityListItem } from "../project/lib/record-server/queries";
 import type { InspectResult } from "../project/lib/record-results";
+import { isRunResult } from "../project/lib/record-scenarios";
 import { Segmented } from "../../components/segmented";
 import { useElementSize } from "../project/lib/use-element-size";
 import { useOpenRecordPage } from "../project/lib/use-record-page";
@@ -100,7 +101,7 @@ export function LevelPage({
 // ------------------------------------------------------------ Page head
 
 function PageHead() {
-  const { result } = useLevelPage();
+  const { stage, result } = useLevelPage();
   return (
     <header className="border-surface-700 bg-surface-800 flex shrink-0 flex-col gap-1.5 border-b px-4 pt-2.5 pb-3">
       <Breadcrumb />
@@ -110,7 +111,7 @@ function PageHead() {
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <div className="flex min-w-0 flex-[1_1_20rem] items-center gap-3">
           <Title />
-          <CountPill />
+          {(stage === "build" || result) && <CountPill />}
           <SourceNote />
           {result && <AggregationMark result={result.id} labelled />}
         </div>
@@ -145,14 +146,18 @@ function LevelBlocks() {
 
 function PeriodContent() {
   const { error, periods, period } = usePeriods();
-  const { result } = useLevelPage();
+  const { stage, result } = useLevelPage();
+  const hasResults = useProjectStore((s) => s.record?.info.revisions.some(isRunResult));
   if (!error) {
-    if (periods.length === 0 || period !== null) return <LevelBlocks />;
+    const awaitingRun = stage === "inspect" && !result;
+    if (!awaitingRun && (periods.length === 0 || period !== null)) return <LevelBlocks />;
     return (
       <div role="status" className="text-surface-300 m-auto text-center text-[13px]">
         {result
           ? "This run has no results for any investment period."
-          : "Select a run result in the left panel to inspect its investment periods."}
+          : hasResults
+            ? "Select a run in the left panel to inspect its results."
+            : "No results yet. Start a run in the Run tab."}
       </div>
     );
   }
@@ -413,7 +418,7 @@ function ResultRunName({ result }: { result: InspectResult }) {
 function SourceNote() {
   const { stage, result } = useLevelPage();
   const record = useProjectStore((s) => s.record);
-  if (!record) return null;
+  if (!record || (stage === "inspect" && !result)) return null;
   const shown = record.info.revisions.find((revision) => revision.name === record.scenario);
   const inputs = result ? result.scenarioLabel : (shown?.label ?? record.info.label);
   return (

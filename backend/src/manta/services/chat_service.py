@@ -32,7 +32,6 @@ from sqlalchemy.orm import Session
 
 from manta.config.chat_config import (
     ChatCredentialsError,
-    chat_api_key,
     chat_auth_headers,
     chat_base_url,
     chat_daily_message_limit,
@@ -63,6 +62,7 @@ from manta.services.results.chat_result import (
 )
 from manta.services.run_service import RunService
 from manta.services.worker_state import SharedHits, Slots, worker_state_path
+from manta.usage import record_usage
 
 logger = logging.getLogger(__name__)
 
@@ -262,7 +262,6 @@ class ChatService:
         enabled: bool = Depends(chat_enabled),
         base_url: str = Depends(chat_base_url),
         model: str = Depends(chat_model),
-        api_key: str | None = Depends(chat_api_key),
         max_output_tokens: int = Depends(chat_max_output_tokens),
         max_messages: int = Depends(chat_max_messages),
         max_message_chars: int = Depends(chat_max_message_chars),
@@ -283,7 +282,6 @@ class ChatService:
         self.enabled = enabled
         self.base_url = base_url
         self.model = model
-        self.api_key = api_key
         self.max_output_tokens = max_output_tokens
         self.max_messages = max_messages
         self.max_message_chars = max_message_chars
@@ -357,6 +355,7 @@ class ChatService:
             ],
         )
         turn.events = self._stream(turn)
+        record_usage("chat_message")
         return turn
 
     def stream_reply(self, turn: ChatTurn) -> Iterator[ChatEventResult]:
@@ -508,12 +507,13 @@ class ChatService:
         }
         if with_tools:
             payload["tools"] = self.tool_service.definitions()
+        url = f"{self.base_url}/chat/completions"
         try:
             with self.client.stream(
                 "POST",
-                f"{self.base_url}/chat/completions",
+                url,
                 json=payload,
-                headers=chat_auth_headers(self.api_key),
+                headers=chat_auth_headers(url),
                 # The read timeout is per chunk, so the deadline is checked on
                 # every chunk as well.
                 timeout=httpx2.Timeout(seconds_left, connect=min(10, seconds_left)),

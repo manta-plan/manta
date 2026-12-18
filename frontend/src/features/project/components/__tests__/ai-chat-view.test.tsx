@@ -4,7 +4,7 @@
 
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { DOCUMENTATION_URL } from "../../../../components/documentation-link";
+import { COMMUNITY_URL, DOCUMENTATION_URL } from "../../../../components/documentation-link";
 import {
   chatReducer,
   initialChatState,
@@ -343,6 +343,19 @@ describe("AiChatPanel", () => {
     expect(render({ chat })).not.toContain("Retry");
   });
 
+  it("invites to the community forum in the greeting only when chat is ready", () => {
+    const html = render();
+    const link = html.match(/<a [^>]*>on our Discourse community<\/a>/)?.[0] ?? "";
+
+    expect(html).toContain("You can also ask questions or start a discussion,");
+    expect(link, "the greeting links the forum").toContain(`href="${COMMUNITY_URL}"`);
+    expect(link).toContain('target="_blank"');
+    expect(link).toContain('rel="noopener noreferrer"');
+    expect(render({ availability: "disabled" }), "no invitation when chat is off").not.toContain(
+      COMMUNITY_URL,
+    );
+  });
+
   it("names the model in the greeting only when the status has one", () => {
     expect(render(), "the model shows when set").toContain(
       "Running on google/gemini-3.5-flash-lite.",
@@ -358,14 +371,16 @@ describe("AiChatPanel", () => {
   ])("is disabled and says so when %s", (_case, disabledStatus) => {
     const html = render({ availability: "disabled", status: disabledStatus, draft: "Hello" });
 
-    expect(html).toContain("Chat isn&#x27;t enabled in this deployment.");
+    expect(html).toContain(
+      "Rai, the AI assistant, isn&#x27;t available in this deployment yet. Once it is, you can ask it about Manta and your runs here.",
+    );
     expect(html).not.toContain("Coming soon");
     expect(html).not.toContain("Manta&#x27;s AI assistant");
     expect(html).not.toContain("Running on");
     expect(html.match(textarea)?.[0]).toContain('disabled=""');
     expect(html.match(sendButton)?.[0]).toContain('disabled=""');
     expect(html.match(sendButton)?.[0]).toContain(
-      'title="Chat isn&#x27;t enabled in this deployment"',
+      'title="The AI assistant isn&#x27;t available in this deployment"',
     );
     expect(html).not.toContain("questions left today");
   });
@@ -375,7 +390,7 @@ describe("AiChatPanel", () => {
 
     expect(html).toContain("Rai is typing…");
     expect(html).not.toContain("Manta&#x27;s AI assistant");
-    expect(html).not.toContain("Chat isn&#x27;t enabled");
+    expect(html).not.toContain("isn&#x27;t available in this deployment");
     expect(html.match(sendButton)?.[0]).toContain('disabled=""');
   });
 

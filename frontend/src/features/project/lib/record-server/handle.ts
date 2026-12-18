@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { ViewRegistration } from "./api";
-import { serverQuery } from "./client";
+import { fillBrowserTable, serverQuery } from "./client";
 import { serverQueries } from "./batch";
 import { diffPrefix, registerDiff, registerView, registrationPrefix } from "./registrations";
 import { viewName } from "./view-names";
@@ -79,6 +79,11 @@ export class RecordHandle {
 
   serverQuery<T>(sql: string): Promise<T[]> {
     return serverQuery<T>(this.project, sql, this.signal, () => this.registerReads(sql));
+  }
+
+  /** Stores the rows of `sql`, as serverQuery answers it, as the table `name` of the browser's DuckDB. */
+  fillBrowserTable(name: string, sql: string): Promise<void> {
+    return fillBrowserTable(this.project, name, sql, this.signal, () => this.registerReads(sql));
   }
 
   /** The rows of each of `sqls`, in one request: for small plain selects read together. */

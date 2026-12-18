@@ -73,9 +73,12 @@ function periodNumber(period: string): string {
   return Number.isFinite(value) ? String(value) : "NULL::DOUBLE";
 }
 
-/** Whether the record's periods are years, for build_year arithmetic. */
+/** Whether the record's periods are years, for build_year arithmetic; NO_PERIOD is none. */
 function allYears(periods: readonly string[]): boolean {
-  return periods.length > 0 && periods.every((period) => Number.isFinite(Number(period)));
+  return (
+    periods.length > 0 &&
+    periods.every((period) => period !== NO_PERIOD && Number.isFinite(Number(period)))
+  );
 }
 
 /** Whether the record has more than one period and they are years: what "built in" needs to tell periods apart. */

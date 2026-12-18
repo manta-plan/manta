@@ -85,7 +85,8 @@ class GetRunResult(BaseModel):
     result_revision_uuid: UUID | None = None
     """The revision of the record the run wrote: the one its last published result
     reference points to (see `POST /v1/projects/{project_uuid}/runs/{run_uuid}/results`).
-    None until the results are published, and for a run that has none."""
+    None until the results are published, and for a run that has none. A snapshot run's is
+    the revision its last step wrote."""
 
 
 class GetRunSummaryResult(BaseModel):

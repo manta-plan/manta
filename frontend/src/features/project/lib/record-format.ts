@@ -75,7 +75,17 @@ export function formatValue(
 }
 
 // Arrow returns timestamps as epoch milliseconds.
+const hasRatio = (ratio: number | null): ratio is number =>
+  ratio !== null && Number.isFinite(ratio);
+
 // A scenario's after / before, as ×1.3.
 export function formatRatio(ratio: number | null): string {
-  return ratio === null || !Number.isFinite(ratio) ? "—" : `×${Number(ratio.toPrecision(3))}`;
+  return hasRatio(ratio) ? `×${Number(ratio.toPrecision(3))}` : "—";
+}
+
+/** The hover text of a ratio shown as "—": why there is none. */
+export function ratioTitle(ratio: number | null): string | undefined {
+  return hasRatio(ratio)
+    ? undefined
+    : "No ratio: no changed value had a number before it to compare with. That happens when a time series is replaced by one value, or when the value was 0 or not set before.";
 }

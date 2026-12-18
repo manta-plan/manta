@@ -7,14 +7,9 @@ import { RecordHandle } from "../../project/lib/record-server/handle";
 import { viewRegistrationName } from "../../project/lib/record-server/registrations";
 import { BUILT_IN_ELEMENT_SPECS, follow } from "./built-in-element-specs";
 import { BUILT_IN_QUERIES } from "./result-queries";
-import {
-  conditions,
-  elementSql,
-  queryWeight,
-  recordResultSource,
-  reproducingSql,
-  runResultSql,
-} from "./record-result-source";
+import { conditions, elementSql } from "./element-sql";
+import { queryWeight, recordResultSource, reproducingSql } from "./record-result-source";
+import { runResultSql } from "./result-sql";
 import { EMPTY_FILTERS } from "./inspect-filters";
 
 const api = vi.hoisted(() => ({
@@ -91,13 +86,13 @@ describe("the weight of a query", () => {
 
   it("is least for a per-period table, and most for a time series", () => {
     expect(queryWeight(request("capacity", ["carrier"])), "no snapshots to read").toBe(0);
-    expect(queryWeight(request("supply", ["carrier"]))).toBe(1);
-    expect(queryWeight(request("supply", ["snapshot", "carrier"]))).toBe(2);
+    expect(queryWeight(request("supply", ["carrier"]))).toBe(2);
+    expect(queryWeight(request("supply", ["snapshot", "carrier"]))).toBe(3);
   });
 });
 
 describe("element queries", () => {
-  const query = BUILT_IN_ELEMENT_SPECS["weekly-power-balance"].query;
+  const query = BUILT_IN_ELEMENT_SPECS["average-price-per-period"].query;
   const roles = { variable: [], shedding: "VOLL" };
 
   it("asked in one turn by readers with handles of the same revision share one request", async () => {
@@ -127,8 +122,8 @@ describe("element queries", () => {
 
   it("return values in full precision", async () => {
     const rows = [
-      { x: "2030-01-01 00:00", s: "wind", value: 3.0949271, o: 1 },
-      { x: "2030-01-01 00:00", s: "gas", value: 1234.5678, o: 1 },
+      { x: "2030", s: "wind", value: 3.0949271, o: 1 },
+      { x: "2030", s: "gas", value: 1234.5678, o: 1 },
     ];
     vi.spyOn(RecordHandle.prototype, "serverQuery").mockImplementation(async (sql: string) =>
       sql.includes(" AS value") ? rows : [],
@@ -138,7 +133,7 @@ describe("element queries", () => {
     );
 
     const result = await recordResultSource.runQuery(record.withRevision("precise"), {
-      query,
+      query: { ...query, groupBy: ["period", "bus_carrier"] },
       filters: EMPTY_FILTERS,
       roles,
     });
@@ -189,6 +184,26 @@ describe("the SQL of a query over snapshots", () => {
     });
 
     expect(sql).not.toContain("'%-d %b')");
+  });
+});
+
+describe("the step per snapshot", () => {
+  it.each([
+    ["energy_balance", "sum", ["carrier"], false, "adding energies up needs no step between"],
+    ["energy_balance", "sum", ["snapshot", "carrier"], true, "a value per snapshot is asked for"],
+    ["energy_balance", "max", ["carrier"], true, "the largest snapshot needs each one's total"],
+    ["energy_balance", "avg", ["carrier"], true, "the average is over snapshots, not rows"],
+    ["power_balance", "sum", ["carrier"], true, "power averages over the hours"],
+  ] as const)("of %s by %s over %j: %s", (table, aggregate, groupBy, expected, reason) => {
+    const sql = elementSql(
+      BUILT_IN_QUERIES.find((query) => query.name === table)!,
+      {
+        query: { table, aggregate, groupBy: [...groupBy], where: [], orderBy: null, limit: null },
+        filters: EMPTY_FILTERS,
+      },
+    );
+
+    expect(sql.includes("sum(value) AS v"), reason).toBe(expected);
   });
 });
 
