@@ -2581,6 +2581,62 @@ _ALL_STEPS = {
 }
 
 
+@pytest.mark.parametrize("mode", ["overnight", "myopic", "perfect"])
+@pytest.mark.parametrize("period", [2040, "2040"])
+def test_result_selection_reads_only_the_published_steps_dispatched_playbook(
+    monkeypatch, mock_db_class, mode, period
+):
+    project, run, db, client, *_ = _publish_setup(monkeypatch, mock_db_class, "COMPLETED", {})
+    run.playbook = "removed-from-the-library"
+    flow = client.read_flow_run.return_value
+    flow.parameters["inputs"] = {"expansion_mode": mode, "dispatch_period": period}
+    for name, expected in [
+        ("dispatch", {"period": period}),
+        (f"expansion_{mode}", {"period": period} if mode == "overnight" else {}),
+    ]:
+        revision = uuid4()
+        ref = {"revision": revision, "label": "Result", "run": run.uuid, "step": name}
+        service, _ = _publishing_service(db, _store_json(uuid4(), result=ref))
+        result = service.service.get_result_selection(
+            project.uuid, "store", revision, _existing_user(), service.stores
+        )
+        assert result.selection == expected
+        client.read_flow_run.assert_called_once_with(run.prefect_flow_run_id)
+        client.reset_mock()
+
+
+def test_result_selection_rejects_a_step_absent_from_the_executed_plan(monkeypatch, mock_db_class):
+    project, run, db, *_ = _publish_setup(monkeypatch, mock_db_class, "COMPLETED", {})
+    revision = uuid4()
+    ref = {"revision": revision, "label": "Result", "run": run.uuid, "step": "missing"}
+    service, _ = _publishing_service(db, _store_json(uuid4(), result=ref))
+    with pytest.raises(HTTPException, match="No run step") as error:
+        service.service.get_result_selection(
+            project.uuid, "store", revision, _existing_user(), service.stores
+        )
+    assert error.value.status_code == 409
+
+
+def test_example_and_imported_results_do_not_require_prefect(mock_db_class):
+    project = _existing_project()
+    db = mock_db_class(query_results={Project: project})
+    for example in EXAMPLE_RUNS:
+        dispatch = next(step for step in example["steps"] if step["name"] == "dispatch")
+        revision = UUID(dispatch["output"])
+        ref = {"revision": revision, "label": "Result", "run": uuid4(), "step": "dispatch"}
+        service, _ = _publishing_service(db, _store_json(uuid4(), result=ref))
+        selection = service.service.get_result_selection
+        assert selection(
+            project.uuid, example["store"], revision, _existing_user(), service.stores
+        ).selection == {"period": example["inputs"]["dispatch_period"]}
+        assert (
+            selection(
+                project.uuid, example["store"], _REVISION_UUID, _existing_user(), service.stores
+            ).selection
+            is None
+        )
+
+
 @pytest.mark.parametrize(("earlier", "number"), [(0, 1), (2, 3)])
 def test_publish_results_adds_a_reference_for_each_completed_result_step(
     monkeypatch: pytest.MonkeyPatch, mock_db_class, earlier: int, number: int

@@ -51,6 +51,7 @@ from sqlalchemy import desc, func, select
 from sqlalchemy.orm import Session
 
 from manta.config.database_config import get_db_session
+from manta.config.example_data_config import EXAMPLE_RUNS
 from manta.config.run_limit_config import max_concurrent_runs_per_user
 from manta.entities import Project, Run
 from manta.services.datarecord_store_file_service import (
@@ -67,6 +68,7 @@ from manta.services.results.run_result import (
     CachedFromResult,
     CreateRunResult,
     DataRecordResult,
+    GetResultSelectionResult,
     GetRunLogsResult,
     GetRunResult,
     GetRunStepsResult,
@@ -1262,6 +1264,47 @@ class RunService:
         flow_run = _cancel_flow_run(run.prefect_flow_run_id)
         logger.info(f"Run {run.uuid} was stopped by its user (now {_flow_run_status(flow_run)})")
         return self._build_run_result(project.uuid, run, {run.prefect_flow_run_id: flow_run})
+
+    def get_result_selection(
+        self,
+        project_uuid: UUID,
+        store: str,
+        revision_uuid: UUID,
+        user: AuthenticatedUserResult,
+        stores: DatarecordStoreService,
+    ) -> GetResultSelectionResult:
+        """The selection of the step that wrote a published revision, or None for an
+        imported result without a recorded run. Example copies share output revision
+        ids but each project assigns its own run ids."""
+        project = self.user_service.get_owned_project(project_uuid, user)
+        file = stores.store_file(project_uuid, store)
+        if file is None:
+            raise StoreNotFoundError(project_uuid, store)
+        references = [ref for ref in file.references.values() if ref.revision == revision_uuid]
+        if not references:
+            raise HTTPException(status_code=404, detail="No reference matches this revision.")
+        for example in EXAMPLE_RUNS:
+            if example["store"] == store:
+                for step in example["steps"]:
+                    if step["output"] == str(revision_uuid):
+                        return GetResultSelectionResult(selection=step["select"])
+        for reference in references:
+            if reference.run is None:
+                continue
+            run = (
+                self.db.query(Run)
+                .filter(Run.uuid == reference.run, Run.project_id == project.id)
+                .one_or_none()
+            )
+            if run is None:
+                raise HTTPException(status_code=404, detail=f"Run {reference.run} not found")
+            flow = _read_publishable_flow_run(run)
+            planned = plan(_flow_run_playbook(flow), flow.parameters["inputs"])
+            for active in planned.steps:
+                if active.path[-1] == reference.step:
+                    return GetResultSelectionResult(selection=active.select)
+            raise HTTPException(status_code=409, detail="No run step matches this result revision.")
+        return GetResultSelectionResult(selection=None)
 
     def get_run_steps(self, run_uuid: UUID, user: AuthenticatedUserResult) -> GetRunStepsResult:
         run, project = self._get_run_with_project(run_uuid, user)

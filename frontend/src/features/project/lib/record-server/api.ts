@@ -12,6 +12,7 @@ import {
 } from "../../../../api/manta";
 import { TruncatedLineError } from "../../../../api/ndjson";
 import { isObject } from "../../../../utils/jsonObject";
+import type { StepSelection } from "../../../../utils/playbookTypes";
 import { beginProgress, endProgress, updateProgress } from "./progress";
 import type { ProgressCall } from "./progress";
 import type { RecordSchema } from "./types";
@@ -111,6 +112,12 @@ const referencesOf = (project: string, store: string) =>
 export async function listStores(project: string): Promise<StoreSummary[]> {
   return (await getJson<{ items: StoreSummary[] }>(`/v1/projects/${project}/datarecord-stores`))
     .items;
+}
+
+export function getResultSelection(project: string, store: string, revision: string) {
+  return getJson<{ selection: StepSelection | null }>(
+    `${storeOf(project, store)}/datarecord-revisions/${encodeURIComponent(revision)}/selection`,
+  );
 }
 
 export function listRevisions(project: string, store: string): Promise<StoreRevisions> {

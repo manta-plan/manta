@@ -6,6 +6,7 @@ import { useEffect, useMemo } from "react";
 import { useParams, useSearch } from "wouter";
 import { useShownData, useShownHandle } from "../project/lib/record-data";
 import { useRecordPageTab } from "../project/lib/use-record-page";
+import { getResultSelection } from "../project/lib/record-server/api";
 import { sqlString } from "../project/lib/record-server/client";
 import type { RecordHandle } from "../project/lib/record-server/handle";
 import type { Level } from "./level";
@@ -56,7 +57,14 @@ export async function loadPeriods(
       SELECT DISTINCT snapshot.period::VARCHAR AS period
       FROM ${handle.name("attributes.p")}
       WHERE snapshot.timestep IS NOT NULL`);
-    for (const row of rows) solved.add(row.period);
+    const selected =
+      rows.length > 0 && periods.length > 1
+        ? (await getResultSelection(handle.project, handle.store, handle.revision)).selection
+            ?.period
+        : undefined;
+    for (const row of rows) {
+      if (selected === undefined || String(selected) === row.period) solved.add(row.period);
+    }
   }
   return periods.map((span) => ({ ...span, disabled: !solved.has(span.period) }));
 }
