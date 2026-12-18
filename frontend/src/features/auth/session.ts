@@ -5,6 +5,9 @@
 import { useSyncExternalStore } from "react";
 
 import { clearStoredChats } from "../chat/storage";
+import { checkInstance } from "../deployment/instance";
+import { checkVersion } from "../deployment/version";
+import { clearPersistedResults } from "../project/lib/persisted-results";
 import type { RefreshResponse, TokenResponse } from "./types";
 
 // Access token, refresh token and their expiries live under one key so another
@@ -125,12 +128,21 @@ export function startSession(tokens: TokenResponse, remember: boolean) {
   writeStoredSession(remember ? window.localStorage : window.sessionStorage, tokens);
 }
 
+const signOutListeners = new Set<() => void>();
+
+/** Calls `forget` whenever the session of this tab ends, for what a module keeps in memory of it. */
+export function onSignOut(forget: () => void) {
+  signOutListeners.add(forget);
+}
+
 export function clearSession() {
   for (const storage of [window.sessionStorage, window.localStorage]) {
     storage.removeItem(sessionStorageKey);
   }
   // The chat this tab keeps belongs to the user who is leaving.
   clearStoredChats();
+  void clearPersistedResults();
+  signOutListeners.forEach((forget) => forget());
   notifyListeners();
 }
 
@@ -170,6 +182,9 @@ async function runRefresh(staleAccessToken: string): Promise<string | null> {
     body: JSON.stringify({ refresh_token: stored.session.refreshToken }),
   });
 
+  checkInstance(response);
+  checkVersion(response);
+
   if (response.status === 401) {
     // The refresh token is invalid, expired or revoked. Only end the session
     // if it's still the one we tried: the user may have signed in again in
@@ -187,7 +202,7 @@ async function runRefresh(staleAccessToken: string): Promise<string | null> {
   const tokens = (await response.json()) as RefreshResponse;
   // Keycloak issues a new refresh token on every refresh; the old one may stop
   // working once used, so the whole set is replaced. Writing to the storage
-  // the session already lives in keeps the "remember me" choice.
+  // the session already lives in keeps the "stay signed in" choice.
   writeStoredSession(stored.storage, tokens);
 
   return tokens.access_token;

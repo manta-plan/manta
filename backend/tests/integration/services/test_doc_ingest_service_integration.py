@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from manta.entities import DocChunk
 from manta.entities.doc_chunk import EMBEDDING_DIMENSIONS
-from manta.services.doc_ingest_service import DocIngestService
+from manta.services.doc_ingest_service import DocIngestService, DocPage
 
 BACKEND_ENV_FILE = Path(__file__).resolve().parents[3] / ".env"
 
@@ -42,7 +42,9 @@ def embed_calls() -> list[int]:
 
 @pytest.fixture
 def service(
-    vector_db_migrated: None, vector_postgres_service: dict[str, str], embed_calls: list[int]
+    vector_db_migrated: None,
+    vector_postgres_service: dict[str, str],
+    embed_calls: list[int],
 ) -> Iterator[DocIngestService]:
     """A service on the migrated test vector database, with a fake embeddings API.
     Leaves `doc_chunks` empty."""
@@ -61,7 +63,7 @@ def service(
     with Session(engine) as db:
         db.query(DocChunk).delete()
         db.commit()
-        yield DocIngestService(db, client, "http://models.test/v1", "fake-model")
+        yield DocIngestService(db, client, "http://models.test/v1", "fake-model", "openai")
         db.rollback()
         db.query(DocChunk).delete()
         db.commit()
@@ -210,3 +212,56 @@ def test_search_finds_a_chunk_by_an_exact_word_the_embedding_misses(
     # Then
     assert hits[0].url == "user-guide/runs.md#storage"
     assert hits[0].text_rank == 1
+
+
+def _pypsa_page(doc_path: str, markdown: str, version: str = "v1.4.0") -> DocPage:
+    url = f"https://docs.test/{version}/{doc_path}"
+    return DocPage(doc_path, markdown, url, doc_path.split("/", 1)[0], f"{version}:{markdown}")
+
+
+def test_each_source_is_ingested_and_searched_apart(
+    service: DocIngestService, docs_dir: Path
+) -> None:
+    # Given a PyPSA page with the same path as a Manta page has
+    service.ingest(docs_dir, ["user-guide"])
+    pypsa = _pypsa_page("user-guide/runs.md", "# Solving {#solving}\n\nThe solver is HiGHS.\n")
+
+    # When
+    service.ingest_pages("pypsa", [pypsa])
+    again = service.ingest(docs_dir, ["user-guide"])
+
+    # Then
+    assert again.removed_docs == 0, "ingesting Manta's docs leaves the PyPSA pages in place"
+    manta_hits = service.search("Why did the solver stop?", top_k=5)
+    pypsa_hits = service.search("Why did the solver stop?", top_k=5, source="pypsa")
+    assert {hit.url for hit in manta_hits} <= {
+        "user-guide/runs.md#runs",
+        "user-guide/runs.md#storage",
+        "user-guide/login.md#login",
+    }, "a search of Manta's docs returns no PyPSA chunk"
+    assert [hit.url for hit in pypsa_hits] == [
+        "https://docs.test/v1.4.0/user-guide/runs.md#solving"
+    ]
+
+
+def test_a_new_version_replaces_the_pypsa_pages_and_no_pages_removes_them(
+    service: DocIngestService,
+) -> None:
+    # Given
+    service.ingest_pages("pypsa", [_pypsa_page("user-guide/faq/", "# FAQ\n\nThe solver.\n")])
+
+    # When
+    newer = _pypsa_page("user-guide/faq/", "# FAQ\n\nThe solver.\n", version="v1.5.0")
+    replaced = service.ingest_pages("pypsa", [newer])
+
+    # Then
+    assert replaced.embedded_docs == 1
+    urls = [url for (url,) in service.db.query(DocChunk.url).filter(DocChunk.source == "pypsa")]
+    assert urls == ["https://docs.test/v1.5.0/user-guide/faq/#faq"]
+
+    # When
+    removed = service.ingest_pages("pypsa", [])
+
+    # Then
+    assert removed.removed_docs == 1
+    assert service.db.query(DocChunk).filter(DocChunk.source == "pypsa").count() == 0

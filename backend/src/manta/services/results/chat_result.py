@@ -9,6 +9,10 @@ from pydantic import BaseModel
 
 class GetChatStatusResult(BaseModel):
     enabled: bool
+    model: str | None
+    """The chat model's id as `CHAT_MODEL` sets it, e.g. `gemini-3.5-flash-lite`.
+    `None` when chat is disabled."""
+
     max_messages: int
     """The most messages one request may carry, the new one included."""
 
@@ -27,15 +31,28 @@ class GetChatStatusResult(BaseModel):
 class ChatCitationResult(BaseModel):
     """A documentation section the model was given for this answer."""
 
-    event: ClassVar[str] = "citation"
-
     index: int
     """The number the model refers to the section by, from 1, within one answer."""
 
     title: str
     heading_path: str
     url: str
-    """Relative to the docs root, e.g. `user-guide/run.md#start-a-run`."""
+    """Relative to the docs root for Manta's docs, e.g. `user-guide/run.md#start-a-run`,
+    and a full address for the PyPSA documentation."""
+
+
+class ChatCitedSourceResult(ChatCitationResult):
+    """A documentation section the finished answer cites, sent once per section."""
+
+    event: ClassVar[str] = "citation"
+
+    index: int
+    """The number to show for the section, from 1, in the order the answer first
+    cites it."""
+
+    markers: list[int]
+    """The numbers the answer's text cites the section by, ascending. More than one
+    when the model was given the same section twice."""
 
 
 class ChatToolResult(BaseModel):
@@ -94,7 +111,7 @@ ChatEventResult = (
     ChatTextDeltaResult
     | ChatToolCallResult
     | ChatToolResultSummaryResult
-    | ChatCitationResult
+    | ChatCitedSourceResult
     | ChatUsageResult
     | ChatErrorResult
     | ChatDoneResult

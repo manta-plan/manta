@@ -4,7 +4,15 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Tree, type NodeRendererProps, type RowRendererProps, type TreeApi } from "react-arborist";
-import { LuBoxes, LuCircleDot, LuFolder, LuFolderOpen, LuMapPin, LuTag } from "react-icons/lu";
+import {
+  LuBoxes,
+  LuCircleDot,
+  LuFlag,
+  LuFolder,
+  LuFolderOpen,
+  LuMapPin,
+  LuTag,
+} from "react-icons/lu";
 import {
   buildTree,
   findTreeNode,
@@ -17,7 +25,7 @@ import { useProjectStore } from "../../project/store/project-store";
 import { isDropped, readShown, useShownData, useShownHandle } from "../../project/lib/record-data";
 import { useOpenRecordPage, useOpenRecordPageId } from "../../project/lib/use-record-page";
 import { levelOfPageId, levelPageId, type Level } from "../level";
-import { NO_SELECTION, useLevelStore } from "../level-store";
+import { NO_SELECTION, useLevelStore, type Selection } from "../level-store";
 import { usePeriods } from "../periods";
 import { treeCounts, treeLocations } from "./tree-queries";
 import { useLastReady } from "./use-last-ready";
@@ -38,10 +46,11 @@ import {
   type RevealStep,
 } from "./tree-reveal";
 import { loadEntityPlace } from "../scenarios/change-sql";
+import { NO_COUNTRIES, useLocationCountries } from "../map-graph/map-graph-data";
 
 // The record's tree beside its pages (Build and Inspect): Entities › type ›
-// carrier › entity, and Locations › location › bus › entity, built by
-// recordTree.ts, with the "Showing" line and search. Every row is a level:
+// carrier › entity, and Locations › (country ›) location › bus › entity, built by
+// tree-nodes.ts, with the "Showing" line and search. Every row is a level:
 // a click (or Enter) opens it, clears the map's location selection and
 // unfolds the row; the chevron folds. The open level's row stays marked, and
 // so does each location selected on the map. Counts and lists are of the entities
@@ -50,6 +59,7 @@ import { loadEntityPlace } from "../scenarios/change-sql";
 const ICON: Record<Exclude<TreeNodeKind, "category" | "placeholder" | "more">, typeof LuBoxes> = {
   ctype: LuBoxes,
   carrier: LuTag,
+  country: LuFlag,
   location: LuMapPin,
   bus: LuCircleDot,
   entity: LuCircleDot,
@@ -64,8 +74,8 @@ function useOpenLevel() {
   const openRecordPage = useOpenRecordPage();
   const setSelection = useLevelStore((s) => s.setSelection);
   return useCallback(
-    (level: Level) => {
-      setSelection(NO_SELECTION);
+    (level: Level, selection: Selection = NO_SELECTION) => {
+      setSelection(selection);
       openRecordPage(levelPageId(level));
     },
     [openRecordPage, setSelection],
@@ -83,7 +93,7 @@ function TreeRow({ node, style }: NodeRendererProps<TreeNode>) {
   if (kind === "placeholder")
     return <TreePlaceholderRow node={node.data} style={style} paddingLeft={paddingLeft} />;
 
-  const open = level ? () => openLevel(level) : null;
+  const open = level ? () => openLevel(level, node.data.selection) : null;
   // "n more in the table": opens the level whose table lists them all.
   if (kind === "more") {
     return (
@@ -108,6 +118,7 @@ function TreeRow({ node, style }: NodeRendererProps<TreeNode>) {
     <div
       title={node.data.title}
       style={{ ...style, paddingLeft }}
+      data-tour={kind === "ctype" && node.data.name === "Generator" ? "tree-generator" : undefined}
       onClick={() => activateTreeRow(node, open)}
       className={`group flex h-full cursor-pointer items-center gap-1 pr-2 text-[12px] ${isMarked ? "bg-accent-600/25 text-surface-50" : node.isFocused ? "bg-surface-700/40 text-surface-100" : "text-surface-200 hover:bg-surface-700/60"}`}
     >
@@ -233,10 +244,17 @@ function orNone(id: string, children: TreeNode[]): TreeNode[] {
 }
 
 export function RecordTree() {
+  const { periods, period, awaitingRun } = usePeriods();
+  if (awaitingRun)
+    return <div className="text-surface-400 px-3 py-2 text-[12px]">No run selected</div>;
+  if (periods.length > 0 && period === null) return <ShownScenarioNote />;
+  return <PeriodTree period={period} />;
+}
+
+function PeriodTree({ period }: { period: string | null }) {
   const record = useProjectStore((s) => s.record);
   const recordStatus = useProjectStore((s) => s.recordStatus);
   const reconnect = useProjectStore((s) => s.reconnect);
-  const { period } = usePeriods();
   const counts = useLastReady(
     useShownData("tree-counts", period === null ? null : [period], (handle) =>
       treeCounts(handle, period!),
@@ -247,6 +265,7 @@ export function RecordTree() {
       treeLocations(handle, period!),
     ),
   );
+  const countries = useLastReady(useLocationCountries()) ?? NO_COUNTRIES;
   const [containerRef, size] = useElementSize<HTMLDivElement>();
   const [loaded, setLoaded] = useState<Record<string, TreeNode[]>>({});
   const [search, setSearch] = useState("");
@@ -258,8 +277,11 @@ export function RecordTree() {
   const loading = useRef(new Set<string>());
 
   const treeData = useMemo(
-    () => (record && counts && locations ? buildTree(record, counts, locations, loaded) : null),
-    [counts, loaded, locations, record],
+    () =>
+      record && counts && locations
+        ? buildTree(record, counts, locations, loaded, countries)
+        : null,
+    [counts, countries, loaded, locations, record],
   );
   // A location's buses are found in the tree as built, loaded lists included.
   const treeDataRef = useRef(treeData);
@@ -349,7 +371,7 @@ export function RecordTree() {
             if (level) openLevel(level);
             return;
           }
-          activateTreeRow(node, level ? () => openLevel(level) : null);
+          activateTreeRow(node, level ? () => openLevel(level, node.data.selection) : null);
         }}
       >
         {/* Over the tree rather than instead of it, so the tree keeps its

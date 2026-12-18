@@ -13,7 +13,7 @@ import { useInFullscreen } from "../fullscreen/fullscreen-context";
 // The bar over the table: its title, what narrows it (a pick from the other
 // tree, locations picked on the map, column filters; each chip clears its
 // own), the column picker and
-// the full screen button, the column picker and the "Map & graph" toggle
+// the full screen button, the column picker and the "Map & Graph" toggle
 // (not in the full screen dialog).
 
 const chip =
@@ -96,7 +96,7 @@ export function TableBar({
           type="button"
           aria-pressed={isSideOpen}
           onClick={() => setSideOpen(!isSideOpen)}
-          title={isSideOpen ? "Hide the map and graph" : "Show the map and graph"}
+          title={isSideOpen ? "Hide Map & Graph" : "Show Map & Graph"}
           className={`focus-visible:border-accent-500 flex h-7 shrink-0 items-center gap-1.5 rounded border px-2 text-[12px] outline-none ${
             isSideOpen
               ? "border-accent-500 bg-accent-600/15 text-accent-200"
@@ -104,7 +104,7 @@ export function TableBar({
           }`}
         >
           <LuMap size={13} />
-          Map &amp; graph
+          Map &amp; Graph
         </button>
       )}
     </div>

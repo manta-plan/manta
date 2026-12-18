@@ -31,6 +31,21 @@ export type GetRunResponse = {
   playbook: string;
   status: string;
   created_at: string;
+  /** When the run started to execute; null while it is queued. */
+  start_time: string | null;
+  /** When the run reached its final status; null until then. */
+  end_time: string | null;
+  /** The store the run started from and wrote into, and the revision it started from. */
+  data_record: { store_url: string; revision_uuid: string };
+  /** The scenario the run started from; null when its store has no such scenario. */
+  scenario: string | null;
+  /** 1 for the first run of the scenario in the project, counting up in creation order. */
+  number: number | null;
+  /**
+   * The revision the run wrote, once its results are published; null until then. An example
+   * run's is the revision its last step wrote.
+   */
+  result_revision_uuid: string | null;
   /** The input values the run was started with, as they were sent. */
   inputs: RunInputs;
   /** The settings the run was started with, by step path, as they were sent. */
@@ -50,6 +65,13 @@ export type GetRunSummaryResponse = {
   statuses: Record<string, number>;
 };
 
+/** The run and step that computed the output a cached step reused. */
+export type CachedFrom = {
+  run_uuid: string;
+  /** The step's name in that run, which may differ from the cached step's own. */
+  step: string;
+};
+
 export type RunStep = {
   /** The step's id within the run's playbook. */
   name: string;
@@ -60,6 +82,16 @@ export type RunStep = {
    * for the run's inputs), NOT_STARTED, or UNKNOWN (it runs a nested playbook).
    */
   status: string;
+  /**
+   * Whether the step COMPLETED without running its block, because it reused the output of an
+   * earlier run with the same block, settings and input.
+   */
+  cached: boolean;
+  /**
+   * The run that computed the output a cached step reused; null for a step that is not cached,
+   * or whose source run is gone.
+   */
+  cached_from: CachedFrom | null;
   start_time: string | null;
   end_time: string | null;
   /** Why a failed step failed; null for a step that completed or has not run. */
@@ -77,6 +109,7 @@ export type GetRunStepsResponse = {
 
 export type GetRunLogsResponse = {
   uuid: string;
+  /** Each line starts with the time it was logged at, in UTC. */
   logs: string[];
   run_status: string;
 };
@@ -99,6 +132,9 @@ export type RunListItem = {
   playbook: string;
   status: RunStatus;
   startedAt: string;
+  /** The scenario the run started from. */
+  scenario: string | null;
+  /** How long the run took, or has taken so far when it was read; null before it starts. */
   durationSeconds: number | null;
   trigger: string;
   owner: string;

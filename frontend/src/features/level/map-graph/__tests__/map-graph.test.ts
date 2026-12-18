@@ -2,17 +2,19 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { RecordHandle } from "../../../project/lib/record-server/handle";
 import { ALL_ENTITIES } from "../../level";
+import { baseScope, type QueryContext } from "../../level-sql";
 import { busCarrierOrder } from "../graph/graph-data";
-import { shortId } from "../graph/graph-look";
+import { graphViewBox, labelLines } from "../graph/graph-look";
 import {
   LEVEL_PADDING,
   boundsOf,
   cameraBounds,
   locationPoints,
   padBounds,
+  recordBounds,
   selectionBounds,
   type Bounds,
   type LngLat,
@@ -27,12 +29,13 @@ import {
 import { lineSql, regionSql } from "../map/map-shading";
 import { branchWidth } from "../map/map-style";
 import {
-  baseScope,
   highlightOf,
   isMissingRelation,
   levelOnlyScope,
   lineEndsOf,
+  loadLocationCountries,
   mapSummaryOf,
+  mostCommonCountry,
   routePoints,
   type BranchRow,
   type BusRow,
@@ -41,6 +44,11 @@ import {
 import { mapSummaryText } from "../map/map-summary";
 
 const handle = new RecordHandle("project", "store", "rec", new Map());
+const context = (shedding: string): QueryContext => ({
+  handle,
+  scope: { level: ALL_ENTITIES, period: "2030", timeWindow: null },
+  roles: { variable: [], shedding },
+});
 
 const bus = (name: string, location: string, x: number, y: number, carrier = "AC"): BusRow => ({
   bus: name,
@@ -101,6 +109,41 @@ describe("map geometry", () => {
       [3, 5],
     ]);
     expect(boundsOf([])).toBeNull();
+  });
+
+  it("frames every part of the regions and buses beyond their outlines", () => {
+    const island = (x: number, y: number) => [
+      [
+        [x, y],
+        [x + 1, y],
+        [x, y + 1],
+        [x, y],
+      ],
+    ];
+    const record = recordBounds(
+      [[19, 45]],
+      [
+        { geometry: { type: "Polygon", coordinates: island(13, 46) } },
+        { geometry: { type: "MultiPolygon", coordinates: [island(15, 44), island(16, 41)] } },
+      ],
+    );
+    const expected = padBounds(
+      [
+        [13, 41],
+        [19, 47],
+      ],
+      0.04,
+    );
+    expect(record).toEqual(expected);
+  });
+
+  it("keeps the bus extent for a record without regions and skips an empty record", () => {
+    const points: Bounds = [
+      [4, 50],
+      [6, 51],
+    ];
+    expect(recordBounds(points, [])).toEqual(padBounds(points, 0.04));
+    expect(recordBounds([], [])).toBeNull();
   });
 
   it("pads bounds by a share of the larger side, at least min degrees across", () => {
@@ -248,9 +291,27 @@ describe("graph helpers", () => {
     expect(busCarrierOrder([])).toEqual([]);
   });
 
-  it("cuts long ids with an ellipsis", () => {
-    expect(shortId("abcdef", 6)).toBe("abcdef");
-    expect(shortId("abcdefg", 6)).toBe("abcde…");
+  it("keeps the full carrier and neighbouring bus names on separate lines", () => {
+    expect(() => labelLines("AC", 0)).toThrow(RangeError);
+    expect(labelLines("AC", 8)).toEqual(["AC"]);
+    expect(labelLines("Hydrogen Storage", 8)).toEqual(["Hydrogen", " Storage"]);
+    expect(labelLines("virtual_relation/5203281:1-220", 27)).toEqual([
+      "virtual_relation/",
+      "5203281:1-220",
+    ]);
+  });
+
+  it("wraps an unbroken ID without losing its suffix or splitting a code point", () => {
+    expect(labelLines("abc🌍12345", 4)).toEqual(["abc🌍", "1234", "5"]);
+  });
+
+  it("fits labels beyond each edge with padding and preserves an already fitting view", () => {
+    expect(graphViewBox(660, 400, { x: -9, y: -5, width: 713, height: 427 })).toEqual([
+      -19, -15, 733, 447,
+    ]);
+    expect(graphViewBox(660, 400, { x: 20, y: 10, width: 605, height: 370 })).toEqual([
+      0, 0, 660, 400,
+    ]);
   });
 });
 
@@ -388,7 +449,7 @@ describe("layer shading", () => {
     for (const { options } of REGION_SHADING_ROWS) {
       for (const option of options) {
         for (const withResults of [false, true]) {
-          const { sql } = regionSql(handle, option.id, withResults);
+          const { sql } = regionSql(context("load"), option.id, withResults);
           expect(sql.length).toBeGreaterThan(0);
           // Every relation is qualified; none is bare.
           expect(sql.replaceAll(handle.prefix, "rec")).not.toMatch(
@@ -402,16 +463,27 @@ describe("layer shading", () => {
   });
 
   it("reads the optimised capacity only with results", () => {
-    expect(regionSql(handle, "generator-capacity", false).sql).not.toContain("capacity_opt");
-    expect(regionSql(handle, "generator-capacity", true).sql).toContain(
+    expect(regionSql(context("load"), "generator-capacity", false).sql).not.toContain(
+      "capacity_opt",
+    );
+    expect(regionSql(context("load"), "generator-capacity", true).sql).toContain(
       "coalesce(e.capacity_opt, e.capacity)",
     );
-    expect(regionSql(handle, "generator-capacity", true).unit).toBe("MW, optimised");
+    expect(regionSql(context("load"), "generator-capacity", true).unit).toBe("MW, optimised");
     expect(lineSql(handle, "capacity", false).unit).toBe("MVA");
   });
 
+  it.each(["generator-capacity", "generator-utilisation"] as const)(
+    "leaves the shedding generators out of %s",
+    (shading) => {
+      expect(regionSql(context("VOLL"), shading, true).sql).toContain(
+        "e.carrier IS DISTINCT FROM 'VOLL'",
+      );
+    },
+  );
+
   it("reads storage volume from max_hours through the attribute summary", () => {
-    expect(regionSql(handle, "storage-volume", false).sql).toContain(
+    expect(regionSql(context("load"), "storage-volume", false).sql).toContain(
       `${handle.prefix}.attribute_summary`,
     );
   });
@@ -562,5 +634,84 @@ describe("map summary", () => {
       "1 of 1 entities have their own location; siting hidden",
     );
     expect(mapSummaryText(one, true)).toContain("; dashed lines join them to their bus");
+  });
+});
+
+describe("loadLocationCountries", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("maps each location to its buses' most common country, in the handle's revision", async () => {
+    const serverQuery = vi.spyOn(handle, "serverQuery").mockResolvedValueOnce([
+      { location: "HR0 1", country: "HR", buses: 3 },
+      { location: "HR0 1", country: "SI", buses: 1 },
+      { location: "SI0 1", country: "SI", buses: 2 },
+    ]);
+    const countries = await loadLocationCountries(handle);
+    expect(countries).toEqual(
+      new Map([
+        ["HR0 1", "HR"],
+        ["SI0 1", "SI"],
+      ]),
+    );
+    const sql = String(serverQuery.mock.calls[0][0]);
+    expect(sql, "reads the revision's views").toContain(handle.name("manta.bus_location"));
+    expect(sql).toContain(handle.name("properties.bus"));
+    expect(sql, "counts buses per location and country").toContain(
+      "GROUP BY bl.location, b.country",
+    );
+    expect(sql, "skips virtual buses").toContain("NOT bl.virtual");
+    expect(sql, "skips empty countries").toContain("b.country <> ''");
+  });
+
+  it("is empty when no bus has a country", async () => {
+    vi.spyOn(handle, "serverQuery").mockResolvedValueOnce([]);
+    expect(await loadLocationCountries(handle)).toEqual(new Map());
+  });
+
+  it("is empty, not an error, when properties.bus has no country column", async () => {
+    vi.spyOn(handle, "serverQuery").mockRejectedValueOnce(
+      new Error('Binder Error: Referenced column "country" not found in FROM clause!'),
+    );
+    expect(await loadLocationCountries(handle)).toEqual(new Map());
+  });
+
+  it("is empty when DuckDB names the missing column on the bus table", async () => {
+    vi.spyOn(handle, "serverQuery").mockRejectedValueOnce(
+      new Error('Binder Error: Table "b" does not have a column named "country"'),
+    );
+    expect(await loadLocationCountries(handle)).toEqual(new Map());
+  });
+
+  it("throws any other failure, so the read shows as an error", async () => {
+    vi.spyOn(handle, "serverQuery").mockRejectedValueOnce(new Error("Query timed out"));
+    await expect(loadLocationCountries(handle)).rejects.toThrow("Query timed out");
+  });
+});
+
+describe("mostCommonCountry", () => {
+  it("breaks an even split by the code first in alphabetical order", () => {
+    const evenSplit = [
+      { location: "L", country: "SI", buses: 2 },
+      { location: "L", country: "HR", buses: 2 },
+    ];
+    expect(mostCommonCountry(evenSplit), "HR before SI, whatever the row order").toEqual(
+      new Map([["L", "HR"]]),
+    );
+    expect(mostCommonCountry([...evenSplit].reverse())).toEqual(new Map([["L", "HR"]]));
+  });
+
+  it("prefers more buses over the alphabet", () => {
+    expect(
+      mostCommonCountry([
+        { location: "L", country: "HR", buses: 1 },
+        { location: "L", country: "SI", buses: 2 },
+      ]),
+    ).toEqual(new Map([["L", "SI"]]));
+  });
+
+  it("is empty with no rows", () => {
+    expect(mostCommonCountry([])).toEqual(new Map());
   });
 });

@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { useState, type ReactNode } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import {
   LuChevronDown,
   LuChevronRight,
@@ -12,28 +12,38 @@ import {
   LuPackagePlus,
   LuPencil,
   LuPencilLine,
+  LuPlay,
   LuPlus,
+  LuSave,
   LuTrash2,
   LuX,
 } from "react-icons/lu";
 import { SidebarSkeletonBlock } from "../../../components/element-states";
-import { formatRatio } from "../../project/lib/record-format";
-import type { Revision } from "../../project/lib/record-server/types";
+import { formatRatio, ratioTitle } from "../../project/lib/record-format";
+import type { RecordInfo, Revision } from "../../project/lib/record-server/types";
 import { isRunResult, runResultsOf, shortLabel } from "../../project/lib/record-scenarios";
 import { skeletonWidth } from "../../project/lib/skeleton";
+import { scenarioRuns } from "../../analyse/lib/run-source";
+import { useBackendRuns, useRuns } from "../../analyse/lib/use-runs";
+import { usePlaybookName } from "../../runs/playbook-name";
+import { formatRunStartedAt, formatRunSubmittedAt, shortRunId } from "../../runs/utils";
 import { useProjectStore } from "../../project/store/project-store";
 import { SidebarEmptyState } from "../../project/components/sidebar-empty-state";
 import { ConfirmDialog } from "../../../components/confirm-dialog";
+import { hasUnsavableChange, NEW_ENTITY_UNSAVABLE } from "../../project/lib/draft-save";
 import {
   describeNewEntity,
   describeOp,
+  filterScope,
   type DraftChange,
   type DraftScenario,
 } from "../../project/lib/draft-scenarios";
 import { levelPageId, type Level } from "../level";
 import type { DraftFigures } from "./change-sql";
-import { filterWords, opWords, plural } from "./change-wording";
+import { filterWords, listWords, opWords, periodWords, plural } from "./change-wording";
+import { usePeriods } from "../periods";
 import { COMING_SOON_HINT } from "./dialog-parts";
+import { loadDraftBase } from "./save-sql";
 import { beforeAfter, useDraftFigures } from "./use-draft-figures";
 import { useRecordDrafts, useShownDraft } from "../../project/lib/use-shown-draft";
 import { useOpenRecordPage } from "../../project/lib/use-record-page";
@@ -85,6 +95,7 @@ export function RecordScenariosPanel({
   const shownChange = useProjectStore((s) => s.scenarioChange);
   const openScenarioChange = useProjectStore((s) => s.openScenarioChange);
   const showScenario = useProjectStore((s) => s.showScenario);
+  const amendScenario = useProjectStore((s) => s.amendScenario);
   const switchingScenario = useProjectStore((s) => s.switchingScenario);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const recordStatus = useProjectStore((s) => s.recordStatus);
@@ -157,21 +168,25 @@ export function RecordScenariosPanel({
               ? shown
               : undefined;
           const meta =
-            scenario.name === switchingScenario
-              ? "Loading…"
-              : hiddenRunResult
-                ? `› ${shortLabel(info, hiddenRunResult)}`
-                : activeTab === "results"
-                  ? plural(runResults.length, "result", "results")
-                  : parent
-                    ? plural(changes.length, "change", "changes")
-                    : "Base";
+            scenario.name === switchingScenario ? (
+              "Loading…"
+            ) : hiddenRunResult ? (
+              <HiddenResultName info={info} result={hiddenRunResult} />
+            ) : activeTab === "results" ? (
+              ""
+            ) : parent ? (
+              plural(changes.length, "change", "changes")
+            ) : (
+              "Base"
+            );
           return (
             <div key={scenario.name}>
               <div
                 onClick={isBuild ? () => showScenario(scenario.name) : undefined}
                 title={
                   [
+                    scenario.label,
+                    hiddenRunResult?.label,
                     scenario.description,
                     parent && `Starts from ${parent.label}`,
                     isBuild && !isShown && "Click to show it",
@@ -206,10 +221,24 @@ export function RecordScenariosPanel({
                 <LuGitCommitVertical size={13} className="text-accent-400 shrink-0" />
                 <span className="truncate">{scenario.label}</span>
                 <span
-                  className={`ml-auto shrink-0 truncate text-[11px] ${hiddenRunResult ? "text-accent-300" : "text-surface-500"}`}
+                  className={`ml-auto shrink-0 truncate text-[11px] ${hiddenRunResult ? "text-accent-300 max-w-1/2" : "text-surface-500"}`}
                 >
                   {meta}
                 </span>
+                {isBuild && parent && (
+                  <button
+                    type="button"
+                    aria-label="Add changes to this scenario"
+                    title="Add changes to this scenario"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      amendScenario(scenario.name);
+                    }}
+                    className="text-surface-400 hover:bg-surface-600 hover:text-surface-50 focus-visible:text-surface-50 shrink-0 rounded p-0.5 opacity-0 outline-none group-focus-within:opacity-100 group-hover:opacity-100 focus-visible:opacity-100"
+                  >
+                    <LuPlus size={12} />
+                  </button>
+                )}
               </div>
               {isOpen &&
                 activeTab === "changes" &&
@@ -242,49 +271,18 @@ export function RecordScenariosPanel({
                         {change.subjects} {noun}
                         {change.seriesRows > 0 && " · series"}
                       </span>
-                      <span className="text-accent-300 w-10 shrink-0 text-right tabular-nums">
+                      <span
+                        className="text-accent-300 w-10 shrink-0 text-right tabular-nums"
+                        title={ratioTitle(change.ratio)}
+                      >
                         {formatRatio(change.ratio)}
                       </span>
                     </div>
                   );
                 })}
-              {isOpen &&
-                activeTab === "results" &&
-                runResults.map((runResult) => {
-                  const isShownResult = runResult.name === record.scenario;
-                  return (
-                    <div
-                      key={runResult.name}
-                      onClick={() => showScenario(runResult.name)}
-                      title={[
-                        runResult.label,
-                        runResult.description,
-                        !isShownResult && "Click to show it",
-                      ]
-                        .filter(Boolean)
-                        .join("\n")}
-                      className={`flex h-[24px] cursor-pointer items-center gap-1.5 pr-2 pl-9 text-[12px] ${
-                        isShownResult
-                          ? "bg-accent-600/25 text-surface-50"
-                          : "text-surface-200 hover:bg-surface-700/60"
-                      }`}
-                    >
-                      <LuCircleCheck size={12} className="text-ok-500 shrink-0" />
-                      <span className="truncate">{shortLabel(info, runResult)}</span>
-                      <span className="text-surface-500 ml-auto shrink-0 text-[11px]">
-                        {runResult.name === switchingScenario
-                          ? runResult.open
-                            ? "Loading…"
-                            : "Opening…"
-                          : plural(
-                              runResult.results.length,
-                              "result attribute",
-                              "result attributes",
-                            )}
-                      </span>
-                    </div>
-                  );
-                })}
+              {isOpen && activeTab === "results" && (
+                <ScenarioResults info={info} scenario={scenario.name} shown={record.scenario} />
+              )}
               {ownDrafts.map((draft) => (
                 <DraftRows
                   key={draft.id}
@@ -297,6 +295,150 @@ export function RecordScenariosPanel({
           );
         })}
       </div>
+      <SaveNote />
+    </div>
+  );
+}
+
+/**
+ * The run result a closed scenario row says is shown: when its run was submitted and the block
+ * that wrote it, or its own label when the backend knows no run for it.
+ */
+function HiddenResultName({ info, result }: { info: RecordInfo; result: Revision }) {
+  const run = useRuns().find((item) => item.id === result.name);
+  const name = run?.submittedAt
+    ? [formatRunStartedAt(run.submittedAt), run.block].filter(Boolean).join(" › ")
+    : shortLabel(info, result);
+  return `› ${name}`;
+}
+
+/**
+ * A scenario's results on the Results tab: its runs, newest first and closed until clicked, each
+ * over the result of every block it ran. A run is named by when it was submitted, in the
+ * viewer's time zone, with its playbook and the start of its uuid; one the backend does not
+ * know keeps the name its results give it.
+ */
+function ScenarioResults({
+  info,
+  scenario,
+  shown,
+}: {
+  info: RecordInfo;
+  scenario: string;
+  shown: string | null;
+}) {
+  const showScenario = useProjectStore((s) => s.showScenario);
+  const switchingScenario = useProjectStore((s) => s.switchingScenario);
+  const runs = useBackendRuns() ?? [];
+  const playbookNameOf = usePlaybookName();
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const toggle = (key: string) =>
+    setExpanded((current) => {
+      const next = new Set(current);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
+
+  return scenarioRuns(info, scenario, runs).map(({ group, run }) => {
+    const isRunOpen = !group.run || expanded.has(group.key);
+    const hiddenBlock = isRunOpen
+      ? undefined
+      : group.results.find(({ revision }) => revision.name === shown);
+    const detail = run
+      ? `${playbookNameOf(run.playbook)} · ${shortRunId(run.uuid)}`
+      : group.description;
+    return (
+      <Fragment key={group.key}>
+        {group.run && (
+          <button
+            type="button"
+            onClick={() => toggle(group.key)}
+            aria-expanded={isRunOpen}
+            title={
+              [run && `Submitted ${formatRunSubmittedAt(run.created_at)}`, group.description]
+                .filter(Boolean)
+                .join("\n") || undefined
+            }
+            className={`focus-visible:ring-accent-500 flex h-[24px] w-full cursor-pointer items-center gap-1.5 pr-2 pl-5 text-left text-[12px] outline-none focus-visible:ring-1 focus-visible:ring-inset ${
+              hiddenBlock
+                ? "bg-accent-600/10 text-surface-100"
+                : "text-surface-300 hover:bg-surface-700/60"
+            }`}
+          >
+            <span className="text-surface-400 flex w-3 shrink-0 justify-center">
+              {isRunOpen ? <LuChevronDown size={12} /> : <LuChevronRight size={12} />}
+            </span>
+            <LuPlay size={11} className="text-surface-400 shrink-0" />
+            <span className="shrink-0 tabular-nums">
+              {run ? formatRunStartedAt(run.created_at) : group.run}
+            </span>
+            <span
+              className={`ml-auto min-w-0 truncate text-[11px] ${hiddenBlock ? "text-accent-300" : "text-surface-500"}`}
+            >
+              {hiddenBlock ? `› ${hiddenBlock.label}` : detail}
+            </span>
+          </button>
+        )}
+        {isRunOpen &&
+          group.results.map(({ revision: runResult, label }) => {
+            const isShownResult = runResult.name === shown;
+            return (
+              <div
+                key={runResult.name}
+                onClick={() => showScenario(runResult.name)}
+                title={[
+                  !run && runResult.label,
+                  runResult.description,
+                  !isShownResult && "Click to show it",
+                ]
+                  .filter(Boolean)
+                  .join("\n")}
+                className={`flex h-[24px] cursor-pointer items-center gap-1.5 pr-2 text-[12px] ${group.run ? "pl-14" : "pl-9"} ${
+                  isShownResult
+                    ? "bg-accent-600/25 text-surface-50"
+                    : "text-surface-200 hover:bg-surface-700/60"
+                }`}
+              >
+                <LuCircleCheck size={12} className="text-ok-500 shrink-0" />
+                <span className="truncate">{label}</span>
+                {runResult.name === switchingScenario && (
+                  <span className="text-surface-500 ml-auto shrink-0 text-[11px]">
+                    {runResult.open ? "Loading…" : "Opening…"}
+                  </span>
+                )}
+              </div>
+            );
+          })}
+      </Fragment>
+    );
+  });
+}
+
+// What the last save left out: shown under the list until dismissed.
+function SaveNote() {
+  const note = useProjectStore((s) => s.draftSaveNote);
+  const dismiss = useProjectStore((s) => s.dismissDraftSaveNote);
+  if (!note || (note.leftOut === 0 && !note.warning)) return null;
+  return (
+    <div
+      role="status"
+      className="border-surface-700 text-surface-300 flex shrink-0 items-start gap-2 border-t px-3 py-2 text-[11px] leading-4"
+    >
+      <span className="min-w-0 flex-1">
+        Saved “{note.label}”.
+        {note.leftOut > 0 &&
+          ` ${plural(note.leftOut, "entity had", "entities had")} no value to change and ${note.leftOut === 1 ? "was" : "were"} left out.`}
+        {note.warning && ` ${note.warning}`}
+      </span>
+      <button
+        type="button"
+        aria-label="Dismiss"
+        title="Dismiss"
+        onClick={dismiss}
+        className="text-surface-500 hover:text-surface-50 shrink-0 rounded p-0.5 outline-none"
+      >
+        <LuX size={11} />
+      </button>
     </div>
   );
 }
@@ -319,13 +461,24 @@ function DraftRows({
   const [isOpen, setIsOpen] = useState(true);
   const [isDeleting, setIsDeleting] = useState(false);
   const figures = useDraftFigures(draft);
+  const saveDraftToProject = useProjectStore((s) => s.saveDraftToProject);
+  const dismissDraftSave = useProjectStore((s) => s.dismissDraftSave);
+  const save = useProjectStore((s) => s.draftSaves[draft.id]);
+  const { names: periodNames, period } = usePeriods();
+  const saving = save?.saving === true;
+  const unsavable = hasUnsavableChange(draft);
   const count = draft.changes.length;
-  const action = (label: string, Icon: typeof LuPlus, onClick?: () => void) => (
+  const action = (
+    label: string,
+    Icon: typeof LuPlus,
+    onClick?: () => void,
+    unavailable = COMING_SOON_HINT.toLowerCase(),
+  ) => (
     <button
       type="button"
-      aria-label={onClick ? label : `${label} (${COMING_SOON_HINT.toLowerCase()})`}
+      aria-label={onClick ? label : `${label} (${unavailable})`}
       aria-disabled={!onClick || undefined}
-      title={onClick ? label : `${label} (${COMING_SOON_HINT.toLowerCase()})`}
+      title={onClick ? label : `${label} (${unavailable})`}
       onClick={(event) => {
         event.stopPropagation();
         onClick?.();
@@ -338,8 +491,15 @@ function DraftRows({
   return (
     <>
       <div
+        data-tour={isShown ? "shown-draft" : undefined}
         onClick={() => showDraft(draft.id)}
-        title={[draft.description, "A draft, kept in this browser", !isShown && "Click to show it"]
+        title={[
+          draft.description,
+          draft.amend
+            ? `More changes for ${draft.parent}, kept in this browser until saved`
+            : "A draft, kept in this browser",
+          !isShown && "Click to show it",
+        ]
           .filter(Boolean)
           .join("\n")}
         className={`group flex h-[26px] cursor-pointer items-center gap-1.5 pr-2 pl-5 text-[12px] ${isShown ? "bg-accent-600/25 text-surface-50" : "text-surface-200 hover:bg-surface-700/60"}`}
@@ -362,17 +522,78 @@ function DraftRows({
           Draft
         </span>
         <span className="text-surface-500 ml-auto shrink-0 text-[11px] group-focus-within:hidden group-hover:hidden">
-          {plural(count, "change", "changes")}
+          {saving ? "Saving…" : plural(count, "change", "changes")}
         </span>
         <span className="ml-auto hidden shrink-0 items-center gap-0.5 group-focus-within:flex group-hover:flex">
-          {action("Add a change", LuPlus, () => openChangeDialog({ draftId: draft.id }))}
+          {action(
+            "Add a change",
+            LuPlus,
+            saving ? undefined : () => openChangeDialog({ draftId: draft.id }),
+            "saving",
+          )}
           {action("Add an entity", LuPackagePlus)}
-          {action("Rename or describe", LuPencil, () =>
-            openScenarioDialog({ mode: "edit", draftId: draft.id }),
+          {!draft.amend &&
+            action("Rename or describe", LuPencil, () =>
+              openScenarioDialog({ mode: "edit", draftId: draft.id }),
+            )}
+          {action(
+            saving
+              ? "Saving to the project…"
+              : draft.amend
+                ? "Save to the scenario"
+                : "Save to the project",
+            LuSave,
+            unsavable || saving || period === null || count === 0
+              ? undefined
+              : () =>
+                  void saveDraftToProject(draft.id, (handle) =>
+                    loadDraftBase(handle, draft.changes, periodNames, period),
+                  ),
+            saving
+              ? "in progress"
+              : unsavable
+                ? NEW_ENTITY_UNSAVABLE
+                : count === 0
+                  ? "the draft has no changes"
+                  : "reading the period",
           )}
           {action("Delete the draft", LuTrash2, () => setIsDeleting(true))}
         </span>
       </div>
+      {save?.confirm && (
+        <div role="alert" className="text-surface-300 py-1 pr-2 pl-11 text-[11px] leading-4">
+          {save.confirm}{" "}
+          <button
+            type="button"
+            className="text-accent-400 hover:text-accent-300 underline outline-none"
+            onClick={() =>
+              void saveDraftToProject(
+                draft.id,
+                (handle) => loadDraftBase(handle, draft.changes, periodNames, period!),
+                true,
+              )
+            }
+          >
+            Save anyway
+          </button>
+          {" · "}
+          <button
+            type="button"
+            className="text-surface-400 hover:text-surface-200 underline outline-none"
+            onClick={() => dismissDraftSave(draft.id)}
+          >
+            Cancel
+          </button>
+        </div>
+      )}
+      {save?.error && (
+        <div
+          role="alert"
+          className="text-danger-400 py-1 pr-2 pl-11 text-[11px] leading-4 break-words"
+        >
+          Not saved: {save.error}
+        </div>
+      )}
       {isOpen &&
         draft.changes.map((change, index) => (
           <DraftChangeRow
@@ -382,6 +603,7 @@ function DraftRows({
             index={index}
             figures={figures}
             carrierLabel={carrierLabel}
+            tourId={isShown && index === count - 1 ? "new-draft-change" : undefined}
           />
         ))}
       <ConfirmDialog
@@ -401,21 +623,25 @@ function DraftRows({
 
 // One change of a draft: "~ <id> <attr> <old> → <new>" for one entity, a
 // group row "Generator Solar · capital_cost multiply by 1.3 · 296 entities"
-// for a filter, "+ <id> added" for a new entity. A click shows the draft and
-// opens what the change is about (a new entity, not in the scenario yet,
-// opens its dialog); the pencil edits it, the × removes it.
+// for a filter or "12 Generators chosen in the table for 2040 · capital_cost
+// multiply by 1.3 · 12 entities" for a list, "+ <id> added" for a new entity.
+// A click shows the draft and opens what the change is about (a new entity,
+// not in the scenario yet, opens its dialog); the pencil edits it, the ×
+// removes it.
 function DraftChangeRow({
   draft,
   change,
   index,
   figures,
   carrierLabel,
+  tourId,
 }: {
   draft: DraftScenario;
   change: DraftChange;
   index: number;
   figures: DraftFigures | null;
   carrierLabel: (carrier: string) => string;
+  tourId?: string;
 }) {
   const showDraft = useProjectStore((s) => s.showDraft);
   const record = useProjectStore((s) => s.record);
@@ -424,6 +650,7 @@ function DraftChangeRow({
   const openEntityDialog = useProjectStore((s) => s.openEntityDialog);
   const removeDraftChange = useProjectStore((s) => s.removeDraftChange);
   const openRecordPage = useOpenRecordPage();
+  const periodNames = usePeriods().names;
   const unit =
     change.kind === "attribute"
       ? (record?.info.manifest.attributes[change.attribute]?.unit ?? undefined)
@@ -439,7 +666,7 @@ function DraftChangeRow({
     const level: Level =
       target.kind === "entity"
         ? { kind: "entity", entity: target.entity }
-        : target.carrier
+        : target.kind === "filter" && target.carrier
           ? { kind: "carrier", ctype: target.ctype, carrier: target.carrier }
           : { kind: "component", ctype: target.ctype };
     openRecordPage(levelPageId(level));
@@ -471,8 +698,13 @@ function DraftChangeRow({
     );
   } else {
     const matched = figures?.matches[change.id];
-    const group = `${filterWords(change.target, carrierLabel)} · ${change.attribute} ${opWords(change.op, change.value, unit)}`;
-    what = `${group}${matched === undefined ? "" : `\n${plural(matched, "entity", "entities")} in the period shown`}`;
+    const { target } = change;
+    const entities =
+      target.kind === "filter"
+        ? `${filterWords(target, carrierLabel)}${periodWords(filterScope(target), target.periods, periodNames)}`
+        : listWords(target);
+    const group = `${entities} · ${change.attribute} ${opWords(change.op, change.value, unit)}`;
+    what = `${group}${matched === undefined ? "" : `\n${plural(matched, "entity", "entities")}`}`;
     body = (
       <>
         <span className="text-warn-500 shrink-0 font-mono">~</span>
@@ -486,16 +718,18 @@ function DraftChangeRow({
     );
   }
 
+  const saving = useProjectStore((s) => s.draftSaves[draft.id]?.saving === true);
   const action = (label: string, Icon: typeof LuX, onClick: () => void) => (
     <button
       type="button"
       aria-label={label}
-      title={label}
+      title={saving ? `${label} (saving)` : label}
+      disabled={saving}
       onClick={(event) => {
         event.stopPropagation();
         onClick();
       }}
-      className="text-surface-500 hover:bg-surface-600 hover:text-surface-50 focus-visible:text-surface-50 shrink-0 rounded p-0.5 outline-none"
+      className="text-surface-500 hover:bg-surface-600 hover:text-surface-50 focus-visible:text-surface-50 shrink-0 rounded p-0.5 outline-none disabled:cursor-not-allowed disabled:opacity-40"
     >
       <Icon size={11} />
     </button>
@@ -504,6 +738,7 @@ function DraftChangeRow({
     <div
       role="button"
       tabIndex={0}
+      data-tour={tourId}
       onClick={open}
       onKeyDown={(event) => {
         if (event.key === "Enter" && event.target === event.currentTarget) open();
@@ -513,7 +748,7 @@ function DraftChangeRow({
     >
       {body}
       <span
-        className={`flex shrink-0 items-center ${change.kind === "attribute" && change.target.kind === "filter" && figures?.matches[change.id] === undefined ? "ml-auto" : ""}`}
+        className={`flex shrink-0 items-center ${change.kind === "attribute" && change.target.kind !== "entity" && figures?.matches[change.id] === undefined ? "ml-auto" : ""}`}
       >
         {action("Edit the change", LuPencil, edit)}
         {action("Remove the change", LuX, () => removeDraftChange(draft.id, change.id))}

@@ -12,8 +12,9 @@ import {
   type LayerOption,
 } from "./map-layer-store";
 
-// "Map layers": topology and siting on or off, one region shading and one
-// line colouring. Options read from run results are greyed out in Build.
+// "Map layers": topology, siting and country borders on or off, one region
+// shading and one line colouring. Options read from run results are greyed
+// out in Build.
 
 const NEEDS_RESULTS = "Needs results: switch to Inspect";
 
@@ -84,6 +85,7 @@ export function MapLayersPopover({ withResults }: { withResults: boolean }) {
       <Popover.Portal>
         <Popover.Positioner className="z-50 outline-none" side="left" align="start" sideOffset={8}>
           <Popover.Popup
+            data-map-layers-popup=""
             aria-label="Map layers"
             className="border-surface-600 bg-surface-800 text-surface-200 flex w-80 flex-col gap-2 rounded-md border p-3 text-[11px] shadow-2xl shadow-black/50 outline-none"
           >
@@ -105,6 +107,17 @@ export function MapLayersPopover({ withResults }: { withResults: boolean }) {
                   type="checkbox"
                   checked={layers.showSiting}
                   onChange={(event) => layers.setShowSiting(event.target.checked)}
+                  className="accent-accent-500"
+                />
+                Show
+              </label>
+            </Group>
+            <Group title="Country borders" note="with two or more countries">
+              <label className="flex cursor-pointer items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  checked={layers.showCountryBorders}
+                  onChange={(event) => layers.setShowCountryBorders(event.target.checked)}
                   className="accent-accent-500"
                 />
                 Show

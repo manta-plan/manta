@@ -4,11 +4,13 @@
 
 import { useMemo } from "react";
 import { useShownData } from "../../project/lib/record-data";
+import { countryName } from "../../project/lib/record-format";
 import { sqlString } from "../../project/lib/record-server/client";
 import type { RecordHandle } from "../../project/lib/record-server/handle";
 import { parseWktLineString, parseWktPolygonal, type WktPolygonal } from "../../project/lib/wkt";
-import { ALL_ENTITIES, levelPageId, type Level } from "../level";
-import { levelCtes, scopeKey, type QueryContext, type LevelQueryScope } from "../level-sql";
+import { levelPageId, type Level } from "../level";
+import { baseScope, levelCtes, type QueryContext, type LevelQueryScope } from "../level-sql";
+import { useLevelData } from "../use-level-data";
 import { NO_SELECTION, type Selection } from "../level-store";
 
 // What the map and the graph read: the record's places (buses, regions,
@@ -42,18 +44,6 @@ export interface BranchRow {
   location1: string;
   capacity: number | null;
   capacity_opt: number | null;
-}
-
-/** The scope with the level's own filters (and the cross-tree filter) off: what the whole map reads. */
-export function baseScope(scope: LevelQueryScope): LevelQueryScope {
-  return {
-    level: ALL_ENTITIES,
-    period: scope.period,
-    timeWindow: scope.timeWindow,
-    locations: [],
-    lines: [],
-    filter: null,
-  };
 }
 
 /** The level without the map's location selection: what the map frames, so a selection never moves it. */
@@ -122,12 +112,13 @@ function loadBranches(context: QueryContext): Promise<BranchRow[]> {
     );
 }
 
+/** What the whole map reads over a period, whatever the time window. */
+export const periodScope = (scope: LevelQueryScope | null): LevelQueryScope | null =>
+  scope && { ...baseScope(scope), timeWindow: null };
+
 /** Branches between locations, active in the period. */
 export function useBranches(scope: LevelQueryScope | null) {
-  const base = scope && baseScope(scope);
-  return useShownData("side-branches", base ? [base.period] : null, (handle) =>
-    loadBranches({ handle, scope: base! }),
-  );
+  return useLevelData("side-branches", periodScope(scope), [], loadBranches);
 }
 
 // ------------------------------------------------------------ Highlight
@@ -181,9 +172,7 @@ export function useHighlight(
   buses: BusRow[] | null,
   branches: BranchRow[] | null,
 ): Highlight | null {
-  const data = useShownData("side-highlight", scope ? [scopeKey(scope)] : null, (handle) =>
-    loadHighlight({ handle, scope: scope! }),
-  );
+  const data = useLevelData("side-highlight", scope, [], loadHighlight);
   const row = data.status === "ready" ? data.data : null;
   const key = levelPageId(level);
   const locations = scope?.locations ?? NONE;
@@ -330,9 +319,7 @@ function loadSites(context: QueryContext): Promise<SiteRow[] | null> {
 
 /** The scope's entities with a location of their own; null when the record has none to give. */
 export function useSites(scope: LevelQueryScope | null) {
-  return useShownData("side-sites", scope ? [scopeKey(scope)] : null, (handle) =>
-    loadSites({ handle, scope: scope! }),
-  );
+  return useLevelData("side-sites", scope, [], loadSites);
 }
 
 /** A LINESTRING's or MULTILINESTRING's points, parts joined end to end: enough to draw a route. */
@@ -391,9 +378,8 @@ async function loadFocus(context: QueryContext, entity: string): Promise<FocusTa
 
 /** Where the entity the table asked about is: its site, its bus's location, a branch's ends. */
 export function useFocusTarget(scope: LevelQueryScope | null, entity: string | null) {
-  const base = scope && baseScope(scope);
-  return useShownData("side-focus", base && entity ? [base.period, entity] : null, (handle) =>
-    loadFocus({ handle, scope: base! }, entity!),
+  return useLevelData("side-focus", periodScope(scope), entity ? [entity] : null, (context) =>
+    loadFocus(context, entity!),
   );
 }
 
@@ -405,18 +391,73 @@ async function loadAreaName(handle: RecordHandle): Promise<string | null> {
       `SELECT DISTINCT country FROM ${handle.name("properties.bus")} WHERE country IS NOT NULL AND country <> ''`,
     )
     .catch(() => []);
-  if (rows.length !== 1) return null;
-  try {
-    return new Intl.DisplayNames(["en"], { type: "region" }).of(rows[0].country) ?? rows[0].country;
-  } catch {
-    return rows[0].country;
-  }
+  return rows.length === 1 ? countryName(rows[0].country) : null;
 }
 
 /** The record's country, when all its buses are in one ("Belgium"); null otherwise. */
 export function useAreaName(): string | null {
   const data = useShownData("side-area", [], loadAreaName);
   return data.status === "ready" ? data.data : null;
+}
+
+// ------------------------------------------------------------ Countries
+
+/** No location countries: before they are read, or for a record without them. */
+export const NO_COUNTRIES: ReadonlyMap<string, string> = new Map();
+
+/** Whether the read failed because `properties.bus` has no `country` column, not a timeout or the like. */
+function isMissingCountryColumn(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return /column "?country"? (not found|does not exist)|column named "?country"?/i.test(message);
+}
+
+/**
+ * The country most of a location's buses are in, from rows of buses per
+ * location and country; on a tie, the code first in alphabetical order.
+ */
+export function mostCommonCountry(
+  rows: { location: string; country: string; buses: number }[],
+): Map<string, string> {
+  const best = new Map<string, { country: string; buses: number }>();
+  for (const row of rows) {
+    const current = best.get(row.location);
+    if (
+      !current ||
+      row.buses > current.buses ||
+      (row.buses === current.buses && row.country < current.country)
+    )
+      best.set(row.location, row);
+  }
+  return new Map([...best].map(([location, { country }]) => [location, country]));
+}
+
+/**
+ * Each real location's country: the one most of its buses have in
+ * `properties.bus.country`, the code first in alphabetical order on a tie.
+ * Locations without one are left out; a record without the column has
+ * none. Any other failure is thrown.
+ */
+export async function loadLocationCountries(handle: RecordHandle): Promise<Map<string, string>> {
+  try {
+    const rows = await handle.serverQuery<{ location: string; country: string; buses: number }>(
+      `
+    SELECT bl.location, b.country, count(*) AS buses
+    FROM ${handle.name("manta.bus_location")} bl
+    JOIN ${handle.name("properties.bus")} b ON b.bus = bl.bus
+    WHERE b.country IS NOT NULL AND b.country <> '' AND NOT bl.virtual
+    GROUP BY bl.location, b.country
+    ORDER BY bl.location, b.country`,
+    );
+    return mostCommonCountry(rows);
+  } catch (error) {
+    if (!isMissingCountryColumn(error)) throw error;
+    return new Map();
+  }
+}
+
+/** Location to country code, one read per record for the tree and the map. */
+export function useLocationCountries() {
+  return useShownData("side-location-countries", [], loadLocationCountries);
 }
 
 // ------------------------------------------------------------ Summary

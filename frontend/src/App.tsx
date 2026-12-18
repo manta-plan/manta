@@ -7,27 +7,43 @@ import { useEffect } from "react";
 import { Redirect, Route, Switch } from "wouter";
 import { SWRConfig } from "swr";
 import { AppToasts } from "./components/app-toasts";
+import { DeploymentBanner } from "./features/deployment/deployment-banner";
+import { BetaLimitsDialog } from "./features/beta/beta-limits";
 import { useSessionUser } from "./features/auth/session";
+import { ChatProvider } from "./features/project/components/ai-chat-view";
 import { HOME_ROUTES } from "./features/home/routes";
 import { useAppStore } from "./features/home/store";
 import { HomePage } from "./pages/home";
 import { LoginPage } from "./pages/login";
+import { PrivacyPage } from "./features/legal/privacy-page";
 import { recordSWRConfig } from "./features/project/lib/record-data";
 import { ProjectPage } from "./pages/project";
 
 function App() {
-  const isSignedIn = useSessionUser() !== null;
+  return (
+    <>
+      <AppRoutes />
+      <DeploymentBanner />
+    </>
+  );
+}
+
+function AppRoutes() {
+  const user = useSessionUser();
   const theme = useAppStore((state) => state.theme);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
 
-  if (!isSignedIn) {
+  if (user === null) {
     return (
       <Switch>
         <Route path="/login">
           <LoginPage />
+        </Route>
+        <Route path="/privacy">
+          <PrivacyPage />
         </Route>
         <Route>
           <Redirect to="/login" replace />
@@ -37,6 +53,14 @@ function App() {
   }
 
   return (
+    <ChatProvider key={user.claims.sub} userId={user.claims.sub}>
+      <SignedInApp />
+    </ChatProvider>
+  );
+}
+
+function SignedInApp() {
+  return (
     // One cache of record reads for every tab (record-data.ts).
     <SWRConfig value={recordSWRConfig}>
       <Tooltip.Provider delay={400} closeDelay={0}>
@@ -44,6 +68,9 @@ function App() {
           <Switch>
             <Route path="/login">
               <Redirect to="/" replace />
+            </Route>
+            <Route path="/privacy">
+              <PrivacyPage />
             </Route>
             <Route path="/project/:projectId/:tab?/:detailId?">
               <ProjectPage />
@@ -57,6 +84,7 @@ function App() {
               <Redirect to="/" replace />
             </Route>
           </Switch>
+          <BetaLimitsDialog />
         </AppToasts>
       </Tooltip.Provider>
     </SWRConfig>

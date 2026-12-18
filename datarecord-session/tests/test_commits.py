@@ -17,7 +17,7 @@ from uuid import UUID, uuid4
 import duckdb
 import httpx
 import pytest
-from conftest import PERIODS, STORE, Register, Revisions, remote
+from conftest import PERIODS, STORE, Register, Revisions, remote, result
 from datarecord import Workspace
 
 CLAIM_META = {"manta.kind": "scenario", "manta.created_by": "a-user"}
@@ -66,6 +66,9 @@ def set_(name: str, **fields: Any) -> dict[str, Any]:
 
 
 P_NOM = "SELECT entity, value FROM {}.attributes.p_nom ORDER BY ALL"
+SERIES = (
+    "SELECT snapshot.timestep, value FROM {}.attributes.p_max_pu WHERE entity = 'wind' ORDER BY ALL"
+)
 CARRIER = "SELECT entity, carrier FROM {}.properties.entity WHERE entity = 'wind'"
 
 
@@ -104,9 +107,15 @@ CARRIER = "SELECT entity, carrier FROM {}.properties.entity WHERE entity = 'wind
         ),
         (
             STORE,
-            [set_("p_max_pu", at={"entity": "wind", "snapshot": 0}, value=0.5)],
-            "SELECT snapshot, value FROM {}.attributes.p_max_pu WHERE entity = 'wind' ORDER BY ALL",
+            [set_("p_max_pu", at={"entity": "wind", "timestep": 0}, value=0.5)],
+            SERIES,
             [(0, 0.5), (1, 0.8)],
+        ),
+        (
+            STORE,
+            [set_("p_max_pu", at={"entity": "wind", "timestep": [0, 1]}, values=[0.1, 0.2])],
+            SERIES,
+            [(0, 0.1), (1, 0.2)],
         ),
         (
             PERIODS,
@@ -117,8 +126,7 @@ CARRIER = "SELECT entity, carrier FROM {}.properties.entity WHERE entity = 'wind
                     values=[0.1, 0.2],
                 )
             ],
-            "SELECT snapshot.timestep, value FROM {}.attributes.p_max_pu "
-            "WHERE entity = 'wind' ORDER BY ALL",
+            SERIES,
             [(0, 0.1), (1, 0.2)],
         ),
         (
@@ -147,7 +155,8 @@ CARRIER = "SELECT entity, carrier FROM {}.properties.entity WHERE entity = 'wind
         "every-label-covers-earlier",
         "later-label-beside-every-label",
         "series-point",
-        "series-values",
+        "series-timesteps",
+        "series-period-timesteps",
         "connection",
         "property",
         "property-cleared",
@@ -167,7 +176,7 @@ def test_commit_reads_back(
 
     assert response.status_code == 201, response.text
     revision = response.json()["manifest"]["id"]
-    prefix = register("committed", revision, store=store).raise_for_status().json()["prefix"]
+    prefix = result(register("committed", revision, store=store))["prefix"]
     assert remote(quack, query.format(prefix)) == expected
 
 

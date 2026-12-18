@@ -2,6 +2,8 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import type { DraftEntityTarget } from "../../project/lib/draft-scenarios";
+import type { AttributeChangeRequest } from "../scenarios/use-attribute-change";
 import type { ReactNode } from "react";
 import type { ColumnFilter, ColumnSort, PickedSeries } from "../level-store";
 
@@ -15,9 +17,11 @@ export interface TableColumn<R> {
   key: string;
   /** What the header says; hidden columns are remembered by it. */
   header: string;
+  source?: "input" | "result";
   /** The header's tooltip. */
   description?: string;
-  /** 'number' filters by range; 'text' by values or a substring; 'series' by values (a series, a constant, or "—"). */
+  headerHelp?: string;
+  /** 'number' filters by range; 'text' by values or a substring (`*` for any text); 'series' by values (a series, a constant, or "—"). */
   kind: "number" | "text" | "series";
   /** The cell's value for sorting, filtering and statistics. */
   value: (row: R) => CellValue;
@@ -29,6 +33,8 @@ export interface TableColumn<R> {
   cellTitle?: (row: R) => string | undefined;
   /** A series column: the row's series, for "Chart all". */
   series?: (row: R) => PickedSeries | null;
+  /** A cell a pencil can change: the entity's place and the attribute to edit, null for a row that can't be. */
+  edit?: (row: R) => (AttributeChangeRequest & { target: DraftEntityTarget }) | null;
   /** Text only fits so wide: the cell truncates past this many characters. */
   maxChars?: number;
 }
@@ -37,6 +43,21 @@ export interface TableColumn<R> {
 export const SERIES_VALUE = "time series";
 
 export const isEmpty = (value: CellValue) => value === null || value === "";
+
+/**
+ * Whether `text` holds the parts of `pattern` between its `*`, in that order and whatever their
+ * case: "offwind*2050" finds "offwind-dc-2050". A pattern without `*` is a substring.
+ */
+export function holdsInOrder(text: string, pattern: string): boolean {
+  const lower = text.toLowerCase();
+  let from = 0;
+  for (const part of pattern.toLowerCase().split("*")) {
+    const at = lower.indexOf(part, from);
+    if (at < 0) return false;
+    from = at + part.length;
+  }
+  return true;
+}
 
 /** Whether a value passes a column's filter. */
 export function passes(filter: ColumnFilter | undefined, value: CellValue): boolean {
@@ -52,10 +73,7 @@ export function passes(filter: ColumnFilter | undefined, value: CellValue): bool
     case "values":
       return filter.values.includes(value === null ? "" : String(value));
     case "contains":
-      return (
-        !filter.text ||
-        (value !== null && String(value).toLowerCase().includes(filter.text.toLowerCase()))
-      );
+      return !filter.text || (value !== null && holdsInOrder(String(value), filter.text));
   }
 }
 
@@ -90,7 +108,7 @@ export function filterAndSort<R>(
 /** Up to this many distinct text values, a column filters with a checkbox list; past it, with "Contains…". */
 export const MAX_LISTED_VALUES = 40;
 
-/** How a column filters: by range, a checkbox list, or a substring. */
+/** How a column filters: by range, a checkbox list, or a substring (see `holdsInOrder`). */
 export function filterKind<R>(
   column: TableColumn<R>,
   rows: readonly R[],

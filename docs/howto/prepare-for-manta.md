@@ -17,11 +17,11 @@ It requires you to understand your framework's data model and how you orchestrat
 
 !!! warning "Modelling frameworks compatible with Manta today"
 
-    Currently, Manta can only import [PyPSA](https://pypsa.org) models, and can only run blocks using PyPSA.
+    Currently, Manta can only import [PyPSA](https://pypsa.org) models and can only run blocks using PyPSA.
     To prepare a PyPSA model for use in Manta, see [Prepare a PyPSA model for Manta](prepare-pypsa-model.md).
 
     Our goal is to support as many modelling frameworks as the community is willing and able to contribute,
-    mostly via [Block libraries outside this repository](../explanation/planned-changes.md#block-libraries-outside-this-repository).
+    mostly via [Playbook libraries outside this repository](../roadmap/what-manta-will-become.md#playbook-libraries-outside-this-repository).
     We hope this guide will support the community to help us achieve our goal.
 
 ## Map your workflow to the parts of Manta
@@ -41,7 +41,8 @@ This guide has one section for each of the following parts:
 ## Describe your model data as a schema
 
 Manta keeps a project's model, scenarios, and results as layers of tables in one store (a [data record](../user-guide/concepts.md)).
-The [`datarecord`](https://energy-models.github.io/datarecord/) package reads and writes that store, and every table in it follows a schema.
+The [`datarecord`](https://energy-models.github.io/datarecord/) package reads and writes that store.
+Every table in it follows a schema.
 A schema has three kinds of declaration.
 
 | Declaration | What it declares                                                                      | Example                                    |
@@ -101,14 +102,14 @@ For every field of a declaration, see the [schema reference of `datarecord`](htt
 
 A block reads a data record and builds a framework's model from it.
 Once the block run has completed, it then writes its result as a new revision.
-The blocks included in Manta convert from data record to a PyPSA model with a `to_network` helper function, and from a model back to a data record revision with a `write_network` helper function (see [`pypsa_helpers.py`](https://github.com/manta-plan/manta/blob/main/playbook-library/src/playbook_library/pypsa_helpers.py)).
+The blocks included in Manta convert from data record to a PyPSA model with a `to_network` helper function and from a model back to a data record revision with a `write_network` helper function (see [`pypsa_helpers.py`](https://github.com/manta-plan/manta/blob/main/playbook-library/src/playbook_library/pypsa_helpers.py)).
 
 To prepare to have blocks running using your framework, you will need to write the same pair of functions:
 
 - One function writes your framework's model, with its results, to a data record that follows your schema.
 - One function builds your framework's model from that data record.
 
-Keep both functions in one module, and make every step of your workflow read and write its model through them.
+Keep both functions in one module and make every step of your workflow read and write its model through them.
 To check your conversion functions, write a model to a data record, build it again, and solve both models.
 If the two objective values differ, your schema is missing an attribute or a default.
 
@@ -120,16 +121,18 @@ If the two objective values differ, your schema is missing an attribute or a def
 
 ## Split your workflow into blocks
 
-A block is one unit of work in an energy model workflow, and a playbook is blocks chained together into something you can run.
+A block is one unit of work in an energy model workflow.
+A playbook is blocks chained together into something you can run.
 For the blocks and playbooks included in Manta, see [Playbooks and blocks](../user-guide/playbooks.md#playbooks-and-blocks-currently-available-in-manta).
 
 Manta runs each block in a container of its own.
-A block gets one data record and its settings, and it returns a data record.
+A block gets one data record and its settings.
+It returns a data record.
 To understand what to include in a single block, it is important to understand that the data records passed between them build up in layers, e.g.:
 
 - the first block receives a data record with only input data and adds a property (e.g. a time dimension cluster mapping),
 - the next uses that property to aggregate a dimension and then solves the model and adds results,
-- the next takes some of those results (e.g. optimal capacities), fixes them in the math and then solves the model again; this time without aggregating a dimension.
+- the next takes some of those results (e.g. optimal capacities), fixes them in the math, and then solves the model again; this time without aggregating a dimension.
 
 Each time, only the new data being generated should be stored as a data record layer.
 Later blocks can access the entire history of those layers.
@@ -146,7 +149,7 @@ You may need to change some of your steps before they fit:
   A playbook currently starts from a fully built model, with no new, raw data processing steps expected.
   This includes data downloads.
 - If your workflow decides from the data whether a step should run, add that decision as an input of the playbook.
-  Manta works out which blocks run [from the playbook inputs alone](../explanation/blocks-and-playbooks.md#conditions-look-only-at-inputs), before the run starts.
+  Manta works out which blocks run [from the playbook inputs alone](../design/playbooks/blocks-and-playbooks.md#conditions), before the run starts.
 - If your workflow repeats a step until a result converges, keep the loop inside one block.
   A playbook runs each of its steps at most once, in order; specific blocks can be referenced in more than one step.
 
@@ -161,7 +164,7 @@ The time partition block included in Manta shows what one step looks like as a b
 --8<-- "playbook-library/src/playbook_library/time_partition.py:docs-block"
 ```
 
-`TimePartition` groups the snapshots of the revision it gets into clusters, and writes them as a named time aggregation in a new revision.
+`TimePartition` groups the snapshots of the revision it gets into clusters and writes them as a named time aggregation in a new revision.
 Its three class attributes set its environment, its configuration, and the dimension it requires.
 
 To check a block, [run it on its own](https://github.com/manta-plan/manta/blob/main/playbook/README.md#running-one-block) from a data record that represents the output of a prior block (or the input to the playbook, if the first block) and pass the required configuration.
@@ -176,7 +179,8 @@ To prepare, write one configuration for each block as [pydantic](https://docs.py
 
 - List only the settings that the block reads.
   If your workflow has one configuration file for all its steps, split it by block.
-- Give each setting a type and a default, and state the values it accepts.
+- Give each setting a type and a default.
+  State the values it accepts.
 - Write a docstring under each setting that says what it does, its unit, and what `None` means where it accepts `None`.
   Manta shows this text as help next to the setting.
 - If a rule joins two settings, write it as a check in the model.
@@ -188,7 +192,8 @@ To prepare, write one configuration for each block as [pydantic](https://docs.py
 Each block declares the dimensions it requires, the dimensions it adds, and the dimensions it removes.
 Manta follows these declarations along a playbook.
 It refuses the playbook before the run if a block requires a dimension that the model lacks at that point in the playbook.
-`TimePartition` requires `snapshot`, and the myopic capacity expansion block requires `snapshot` and `period`.
+`TimePartition` requires `snapshot`.
+The myopic capacity expansion block requires `snapshot` and `period`.
 
 To prepare, write down for each block which dimensions of your schema it requires, adds, and removes.
 For example, a block that only works on a model with investment periods requires the dimension that contains those periods.
@@ -209,7 +214,7 @@ To prepare, make each block run from a pinned environment:
 
 !!! note "Memory and run time"
 
-    Manta will eventually read the default resource requirements of a block from its declaration, and allow users to override them for a particular run in the web app.
+    Manta will eventually read the default resource requirements of a block from its declaration and allow users to override them for a particular run in the web app.
     Measure the peak memory and the run time of each block on a model of known size, so that you already have those numbers.
 
 ## Check the result

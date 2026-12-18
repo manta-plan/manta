@@ -10,21 +10,30 @@ model refuses the other key. Each model accepts the field names `if_` and `with_
 well as the keys `if` and `with`. Dump a model with `by_alias=True` to write the keys.
 """
 
-import math
+from functools import cache
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
+from annotated_types import Interval
 from pydantic import (
     AfterValidator,
+    AllowInfNan,
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Discriminator,
     Field,
+    FiniteFloat,
+    StrictBool,
     StrictInt,
+    StrictStr,
     StringConstraints,
     Tag,
+    TypeAdapter,
+    ValidationError,
     computed_field,
     model_validator,
 )
+from pydantic_core import ErrorDetails, PydanticCustomError
 
 from playbook.playbooks.expressions import check_expression, check_expressions_in
 
@@ -46,18 +55,62 @@ class _Typed(Strict):
 class StringItem(_Typed):
     type: Literal["string"]
 
+    def value_type(self) -> object:
+        return StrictStr
+
 
 class NumberItem(_Typed):
+    """A number from `minimum` to `maximum`, both inclusive, when they are given."""
+
     type: Literal["number"]
+    minimum: int | FiniteFloat | None = None
+    maximum: int | FiniteFloat | None = None
+
+    @model_validator(mode="after")
+    def _minimum_within_maximum(self) -> "NumberItem":
+        if self.minimum is not None and self.maximum is not None and self.minimum > self.maximum:
+            raise ValueError(
+                f"`minimum` {self.minimum!r} is greater than `maximum` {self.maximum!r}. "
+                f"Swap them, or change one of them."
+            )
+        return self
+
+    def value_type(self) -> object:
+        bounds = Interval(ge=self.minimum, le=self.maximum)
+        return Annotated[float, bounds, AllowInfNan(False)]
+
+
+class IntegerItem(NumberItem):
+    """A whole number from `minimum` to `maximum`, both inclusive, when they are given."""
+
+    type: Literal["integer"]
+    minimum: int | None = None
+    maximum: int | None = None
+
+    def value_type(self) -> object:
+        return Annotated[StrictInt, Interval(ge=self.minimum, le=self.maximum)]
 
 
 class BooleanItem(_Typed):
     type: Literal["boolean"]
 
+    def value_type(self) -> object:
+        return StrictBool
+
+
+def _refuse_bool(value: object) -> object:
+    """Refuse `True` and `False`, which a `Literal` takes as the options `1` and `0`."""
+    if isinstance(value, bool):
+        raise PydanticCustomError("literal_error", "a boolean is not an option")
+    return value
+
 
 class ChoiceItem(_Typed):
     type: Literal["choice"]
     options: list[str | Number] = Field(min_length=1)
+
+    def value_type(self) -> object:
+        return Annotated[Literal[tuple(self.options)], BeforeValidator(_refuse_bool)]
 
 
 class CoordinateItem(_Typed):
@@ -66,31 +119,50 @@ class CoordinateItem(_Typed):
     type: Literal["coordinate"]
     dim: Identifier
 
+    def value_type(self) -> object:
+        return StrictStr | StrictInt
+
 
 ItemSpec = Annotated[
-    StringItem | NumberItem | BooleanItem | ChoiceItem | CoordinateItem,
+    StringItem | NumberItem | IntegerItem | BooleanItem | ChoiceItem | CoordinateItem,
     Field(discriminator="type"),
 ]
 
 
-_ITEM_TYPES: dict[str, type | tuple[type, ...]] = {
-    "string": str,
-    "number": (int, float),
-    "boolean": bool,
-    "coordinate": (str, int),
-}
+@cache
+def _adapter(value_type: object) -> TypeAdapter[Any]:
+    return TypeAdapter(value_type, config=ConfigDict(strict=True))
 
 
-def item_problem(item: ItemSpec, value: object) -> str | None:
-    """Return why `value` does not fit `item`, or None when it fits."""
-    if isinstance(item, ChoiceItem):
-        listed = value in item.options and not isinstance(value, bool)
-        return None if listed else f"{value!r} is not one of {item.options}"
-    wrong_bool = isinstance(value, bool) and item.type in ("number", "coordinate")
-    nan = isinstance(value, float) and math.isnan(value)
-    if wrong_bool or nan or not isinstance(value, _ITEM_TYPES[item.type]):
-        return f"{value!r} is not a {item.type}"
-    return None
+def _message(item: "ItemSpec | ListInput", error: ErrorDetails) -> str:
+    value = error["input"]
+    match item, error["type"]:
+        case ChoiceItem(), "literal_error":
+            return f"{value!r} is not one of {item.options}"
+        case NumberItem(), "greater_than_equal":
+            return f"{value!r} is less than the minimum {item.minimum!r}"
+        case NumberItem(), "less_than_equal":
+            return f"{value!r} is greater than the maximum {item.maximum!r}"
+    article = "an" if item.type[0] in "aeiou" else "a"
+    return f"{value!r} is not {article} {item.type}"
+
+
+def _problem(spec: "ItemSpec | _Input", error: ErrorDetails) -> tuple[tuple[str, ...], str]:
+    entry = tuple(str(part) for part in error["loc"] if isinstance(part, int))
+    item = spec.items if isinstance(spec, ListInput) and entry else spec
+    return entry, _message(item, error)
+
+
+def value_problems(spec: "ItemSpec | _Input", value: object) -> list[tuple[tuple[str, ...], str]]:
+    """Return why `value` does not fit `spec`, each problem with the index of its list entry.
+
+    The index is empty for a problem with the value as a whole.
+    """
+    try:
+        _adapter(spec.value_type()).validate_python(value)
+    except ValidationError as error:
+        return list(dict.fromkeys(_problem(spec, detail) for detail in error.errors()))
+    return []
 
 
 class _Input(_Typed):
@@ -100,12 +172,28 @@ class _Input(_Typed):
     if TYPE_CHECKING:
         default: object
 
+        def value_type(self) -> object: ...
+
     @model_validator(mode="after")
     def _required_has_no_default(self) -> "_Input":
         if self.required and self.default is not None:
             raise ValueError(
                 f"the input is required and has `default` {self.default!r}. "
                 f"Remove `default`, or set `required: false`."
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _default_fits(self) -> "_Input":
+        if self.default is None:
+            return self
+        problems = value_problems(self, self.default)
+        if problems:
+            [(entry, problem), *_] = problems
+            where = "".join(f" entry {index}" for index in entry)
+            raise ValueError(
+                f"`default`{where} does not fit the input: {problem}. "
+                f"Change `default`, or the keys it must fit."
             )
         return self
 
@@ -118,21 +206,16 @@ class NumberInput(NumberItem, _Input):
     default: Number | None = None
 
 
+class IntegerInput(IntegerItem, _Input):
+    default: int | None = None
+
+
 class BooleanInput(BooleanItem, _Input):
     default: bool | None = None
 
 
 class ChoiceInput(ChoiceItem, _Input):
     default: str | Number | None = None
-
-    @model_validator(mode="after")
-    def _default_is_an_option(self) -> "ChoiceInput":
-        if self.default is not None and self.default not in self.options:
-            raise ValueError(
-                f"`default` is {self.default!r}, which is not one of `options` {self.options}. "
-                f"Set `default` to one of them."
-            )
-        return self
 
 
 class CoordinateInput(CoordinateItem, _Input):
@@ -146,20 +229,18 @@ class ListInput(_Input):
     items: ItemSpec
     default: list[Any] | None = None
 
-    @model_validator(mode="after")
-    def _default_fits_items(self) -> "ListInput":
-        for index, entry in enumerate(self.default or []):
-            problem = item_problem(self.items, entry)
-            if problem is not None:
-                raise ValueError(
-                    f"`default` entry {index} does not fit `items`: {problem}. "
-                    f"Change the entry, or `items`."
-                )
-        return self
+    def value_type(self) -> object:
+        return list[self.items.value_type()]
 
 
 ScalarInput = Annotated[
-    StringInput | NumberInput | BooleanInput | ChoiceInput | CoordinateInput | ListInput,
+    StringInput
+    | NumberInput
+    | IntegerInput
+    | BooleanInput
+    | ChoiceInput
+    | CoordinateInput
+    | ListInput,
     Field(discriminator="type"),
 ]
 
@@ -242,7 +323,13 @@ class InitialDataDoc(Strict):
 class PlaybookDoc(Strict):
     """A whole playbook, as written down."""
 
-    name: str
+    name: str = Field(
+        min_length=1,
+        description="The name of the playbook that people read, such as `Capacity expansion`.",
+    )
+    description: str = Field(
+        default="", description="One sentence on what the playbook does, shown beside its name."
+    )
     initial_data: InitialDataDoc = Field(default_factory=InitialDataDoc)
     inputs: dict[Identifier, InputSpec] = Field(
         default_factory=dict, json_schema_extra={"additionalProperties": False}

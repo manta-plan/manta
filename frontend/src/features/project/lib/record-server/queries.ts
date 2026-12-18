@@ -25,24 +25,33 @@ import type {
 // Typed reads of the record, in a revision's registration (its RecordHandle).
 // Every read runs in the session (serverQuery), so only the result travels.
 
-export function getCarriers(handle: RecordHandle): Promise<Carrier[]> {
-  return handle.serverQuery<Carrier>(
-    `SELECT carrier, color, nice_name AS "niceName" FROM ${handle.name("properties.carrier")}`,
-  );
-}
+const carriersSql = (handle: RecordHandle) =>
+  `SELECT carrier, color, nice_name AS "niceName" FROM ${handle.name("properties.carrier")}`;
+const entityCountsSql = (handle: RecordHandle) =>
+  `SELECT ctype, carrier, count(*) AS entities FROM ${handle.name("properties.entity")} GROUP BY ALL ORDER BY ALL`;
+const locationsSql = (handle: RecordHandle) =>
+  `FROM ${handle.name("manta.locations")} ORDER BY location`;
+const locationZonesSql = (handle: RecordHandle) => `FROM ${handle.name("manta.location_zones")}`;
 
-export function getEntityCounts(handle: RecordHandle): Promise<EntityCount[]> {
-  return handle.serverQuery<EntityCount>(
-    `SELECT ctype, carrier, count(*) AS entities FROM ${handle.name("properties.entity")} GROUP BY ALL ORDER BY ALL`,
-  );
-}
-
-export function getLocations(handle: RecordHandle): Promise<Location[]> {
-  return handle.serverQuery<Location>(`FROM ${handle.name("manta.locations")} ORDER BY location`);
-}
-
-export function getLocationZones(handle: RecordHandle): Promise<LocationZone[]> {
-  return handle.serverQuery<LocationZone>(`FROM ${handle.name("manta.location_zones")}`);
+/** What a scenario's page needs at once: its carriers, entity counts, locations and zones, in one request. */
+export async function getSetup(handle: RecordHandle): Promise<{
+  carriers: Carrier[];
+  entityCounts: EntityCount[];
+  locations: Location[];
+  zones: LocationZone[];
+}> {
+  const [carriers, entityCounts, locations, zones] = await handle.serverQueries([
+    carriersSql(handle),
+    entityCountsSql(handle),
+    locationsSql(handle),
+    locationZonesSql(handle),
+  ]);
+  return {
+    carriers: carriers as Carrier[],
+    entityCounts: entityCounts as EntityCount[],
+    locations: locations as Location[],
+    zones: zones as LocationZone[],
+  };
 }
 
 // Entities with where each is: its bus's location, a branch's input location
@@ -107,9 +116,9 @@ export async function getEntity(
       attribute: string;
       bus: string | null;
       constant: string | null;
-      seriesRows: number;
+      isSeries: boolean;
     }>(`
-      SELECT attribute, bus, constant, series_rows AS "seriesRows"
+      SELECT attribute, bus, constant, is_series AS "isSeries"
       FROM ${handle.name("manta.attribute_summary")} WHERE dim = 'entity' AND label = ${id}`),
   ]);
   if (!properties) return null;
@@ -125,7 +134,7 @@ export async function getEntity(
       bus: row.bus,
       value: row.constant,
       isDefault: false,
-      seriesRows: row.seriesRows,
+      isSeries: row.isSeries,
     }));
   for (const name of used) {
     const spec = manifest.attributes[name];
@@ -137,7 +146,7 @@ export async function getEntity(
       bus: null,
       value: fallback == null ? null : String(fallback),
       isDefault: true,
-      seriesRows: 0,
+      isSeries: false,
     });
   }
   attributes.sort(
@@ -147,7 +156,7 @@ export async function getEntity(
 }
 
 function summaryAttributes(
-  rows: { attribute: string; bus: string | null; constant: string | null; seriesRows: number }[],
+  rows: { attribute: string; bus: string | null; constant: string | null; isSeries: boolean }[],
   manifest: Manifest,
 ): EntityAttribute[] {
   return rows
@@ -158,7 +167,7 @@ function summaryAttributes(
       bus: row.bus,
       value: row.constant,
       isDefault: false,
-      seriesRows: row.seriesRows,
+      isSeries: row.isSeries,
     }))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -214,8 +223,8 @@ export async function getScenarioChangeValues(
   scenario: string,
 ): Promise<Map<string, ScenarioChangeValue>> {
   // A scenario without a base, and a run result, change nothing.
-  const prefix = handle.diffs.get(scenario);
-  if (!prefix) return new Map();
+  if (!handle.diffs.has(scenario)) return new Map();
+  const prefix = handle.diff(scenario);
   const rows = await handle.serverQuery<
     ScenarioChangeValue & { attribute: string; dim: string; label: string; bus: string | null }
   >(`
@@ -256,9 +265,9 @@ export async function getLabelDetail(
       attribute: string;
       bus: string | null;
       constant: string | null;
-      seriesRows: number;
+      isSeries: boolean;
     }>(`
-      SELECT attribute, bus, constant, series_rows AS "seriesRows"
+      SELECT attribute, bus, constant, is_series AS "isSeries"
       FROM ${handle.name("manta.attribute_summary")} WHERE dim = ${sqlString(dim)} AND label = ${sqlString(label)}`),
   ]);
   const { [dim]: value, ...properties } = labels[0] ?? {};
@@ -269,9 +278,9 @@ export async function getLabelDetail(
       attribute: string;
       bus: string | null;
       constant: string | null;
-      seriesRows: number;
+      isSeries: boolean;
     }>(`
-      SELECT attribute, bus, constant, series_rows AS "seriesRows"
+      SELECT attribute, bus, constant, is_series AS "isSeries"
       FROM ${handle.name("manta.attribute_summary")} WHERE dim = 'entity' AND label = ${sqlString(entity)} AND bus = ${sqlString(bus)}`);
     return {
       dim,

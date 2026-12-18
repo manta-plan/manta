@@ -4,7 +4,6 @@
 
 import {
   applyChanges,
-  targetMatches,
   type DraftAttributeChange,
   type DraftScenario,
 } from "../../project/lib/draft-scenarios";
@@ -15,20 +14,20 @@ import { formatValue } from "./change-wording";
 import { loadDraftFigures, valueKey, type DraftFigures } from "./change-sql";
 
 // What the Scenarios panel shows beside a draft's changes: how many entities
-// a filter change matches, and a single-entity change's value before and
-// after. Read in the shown handle, so only while the draft's parent is the
+// a filter or list change matches, and a single-entity change's value before
+// and after. Read in the shown handle, so only while the draft's parent is the
 // scenario shown (else null).
 
 export function useDraftFigures(draft: DraftScenario): DraftFigures | null {
   const scenario = useProjectStore((s) => s.record?.scenario ?? null);
-  const { period } = usePeriods();
+  const { names: periodNames, period } = usePeriods();
   const changes = draft.changes.filter((change) => change.kind === "attribute");
   const args =
     draft.parent === scenario && period !== null && changes.length > 0
-      ? [draft.id, JSON.stringify(changes), period]
+      ? [draft.id, JSON.stringify(changes), periodNames.join(","), period]
       : null;
   const figures = useShownData("draft-figures", args, (handle) =>
-    loadDraftFigures(handle, changes, period!),
+    loadDraftFigures(handle, changes, periodNames, period!),
   );
   return figures.status === "ready" ? figures.data : null;
 }
@@ -42,13 +41,12 @@ export function beforeAfter(
 ): { before: string; after: string } | null {
   if (change.target.kind !== "entity" || !figures) return null;
   const stored = figures.values[valueKey(change.target.entity, change.attribute)];
-  if (stored && stored.seriesRows > 0)
+  if (stored && stored.isSeries)
     return change.op === "set"
       ? { before: "series", after: formatValue(change.value) }
       : { before: "series", after: `series ${opText}` };
   // The value as the draft's earlier changes leave it.
-  const { entity, ctype, carrier, location } = change.target;
-  const subject = { entity, ctype, carrier, locations: location ? [location] : [] };
+  const { entity } = change.target;
   const index = draft.changes.indexOf(change);
   const earlier = draft.changes
     .slice(0, index)
@@ -56,7 +54,9 @@ export function beforeAfter(
       (item): item is DraftAttributeChange =>
         item.kind === "attribute" &&
         item.attribute === change.attribute &&
-        targetMatches(item.target, subject),
+        (item.target.kind === "entity"
+          ? item.target.entity === entity
+          : figures.matchedSingles[item.id].includes(entity)),
     );
   const before = applyChanges(stored?.value ?? null, earlier);
   const after = applyChanges(before, [change]);

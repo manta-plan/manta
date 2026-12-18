@@ -15,6 +15,8 @@ from manta.services.auth_service import AuthService
 from manta.services.rate_limiter import RateLimiter
 from manta.services.results.auth_config_result import AuthConfigResult
 from manta.services.results.login_result import LoginResult
+from manta.services.worker_state import SharedHits, worker_state_path
+from manta.usage import record_usage
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -24,8 +26,14 @@ _HOUR_SECONDS = 60 * 60
 @cache
 def _guest_limiters() -> tuple[RateLimiter, RateLimiter]:
     return (
-        RateLimiter(guest_logins_per_client_per_hour(), _HOUR_SECONDS),
-        RateLimiter(guest_logins_per_hour(), _HOUR_SECONDS),
+        RateLimiter(
+            guest_logins_per_client_per_hour(),
+            _HOUR_SECONDS,
+            SharedHits(worker_state_path("guest-logins-per-client")),
+        ),
+        RateLimiter(
+            guest_logins_per_hour(), _HOUR_SECONDS, SharedHits(worker_state_path("guest-logins"))
+        ),
     )
 
 
@@ -61,6 +69,7 @@ def limit_guest_logins(request: Request) -> None:
 def auth_config() -> AuthConfigResult:
     # Unauthenticated by design: the login page reads it before anyone has signed in.
     # It is read at runtime, so one frontend image serves every instance.
+    record_usage("login_page_view")
     return AuthConfigResult(guest_login_enabled=guest_login_enabled())
 
 

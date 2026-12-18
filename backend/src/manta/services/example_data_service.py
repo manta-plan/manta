@@ -6,10 +6,11 @@
 
 TODO: temporary, until projects can get real data in some other way. It is deliberately
 self-contained, so removing it means deleting this module, its config and its callers
-(create_app() and AuthService). That is also why it talks to S3 directly
-rather than through S3FileStorageService: the originals live outside every project,
-which that service rightly refuses to address, and growing it for this alone isn't
-worth it. The resulting duplication of key building and error handling is accepted.
+(main.prepare(), AuthService, and DatarecordStoreService for EXAMPLE_STORE_DESCRIPTIONS).
+That is also why it talks to S3 directly rather than through S3FileStorageService: the
+originals live outside every project, which that service rightly refuses to address, and
+growing it for this alone isn't worth it. The resulting duplication of key building and
+error handling is accepted.
 """
 
 import json
@@ -33,8 +34,8 @@ from manta.config.example_data_config import (
     ADMIN_USERNAME,
     EXAMPLE_DATA_PREFIX,
     EXAMPLE_PROJECT_NAME,
-    EXAMPLE_RUN,
-    EXAMPLE_RUN_SNAPSHOT,
+    EXAMPLE_RUNS,
+    example_run_snapshot,
 )
 from manta.config.s3_config import get_s3_client, s3_bucket_name
 from manta.entities import Project, Run, User
@@ -47,7 +48,7 @@ PUBLIC_OBJECTS_URL = "https://storage.googleapis.com/storage/v1/b/manta-public-t
 """The public bucket of example datarecord stores (the same ones playbook-library's
 own tests run on), listed through Google Cloud Storage's JSON API."""
 
-PUBLIC_DATA_VERSION = "2026-12-09"
+PUBLIC_DATA_VERSION = "2026-12-16"
 """The bucket folder holding the stores written with the pinned datarecord version."""
 
 _PUBLIC_PREFIX = f"{PUBLIC_DATA_VERSION}/"
@@ -146,58 +147,66 @@ class ExampleDataService:
         self.db.commit()
         logger.info("Created project %r (uuid=%s)", project.name, project.uuid)
 
-        if EXAMPLE_RUN["store"] not in self._fill_project(project.uuid):
+        copied = self._fill_project(project.uuid)
+        for run in EXAMPLE_RUNS:
+            if self._example_run_fits(project.uuid, run, copied):
+                self._add_example_run(project, run)
+
+    def _example_run_fits(self, project_uuid: UUID, run: dict, copied: Collection[str]) -> bool:
+        """Whether the project holds the run's store and every revision the run names, which
+        it logs a warning about when not."""
+        if run["store"] not in copied:
             logger.warning(
                 "Example store %r was not copied into project %s, so it gets no example run",
-                EXAMPLE_RUN["store"],
-                project.uuid,
+                run["store"],
+                project_uuid,
             )
-            return
+            return False
         try:
-            missing = self._missing_revisions(project.uuid)
+            missing = self._missing_revisions(project_uuid, run)
         except _S3_ERRORS:
             logger.warning(
                 "Failed to check the example run's revisions in project %s, so it gets no "
                 "example run",
-                project.uuid,
+                project_uuid,
                 exc_info=True,
             )
-            return
+            return False
         if missing:
             logger.warning(
                 "Project %s's copy of example store %r lacks revisions %s, so it gets no "
                 "example run",
-                project.uuid,
-                EXAMPLE_RUN["store"],
+                project_uuid,
+                run["store"],
                 ", ".join(missing),
             )
-            return
-        self._add_example_run(project)
+            return False
+        return True
 
-    def _missing_revisions(self, project_uuid: UUID) -> list[str]:
+    def _missing_revisions(self, project_uuid: UUID, run: dict) -> list[str]:
         """The revisions the example run names, the one it started from and each step's
         output, that have no manifest in the project's copy of its store."""
-        named = {EXAMPLE_RUN["revision"]} | {
-            step["output"] for step in EXAMPLE_RUN["steps"] if step["output"] is not None
+        named = {run["revision"]} | {
+            step["output"] for step in run["steps"] if step["output"] is not None
         }
-        layers = f"{project_uuid}/{EXAMPLE_RUN['store']}/layers"
+        layers = f"{project_uuid}/{run['store']}/layers"
         return sorted(
             revision for revision in named if not self._exists(f"{layers}/{revision}/manifest.json")
         )
 
-    def _add_example_run(self, project: Project) -> None:
+    def _add_example_run(self, project: Project, run: dict) -> None:
         self.db.add(
             Run(
                 project_id=project.id,
-                playbook=EXAMPLE_RUN["playbook"],
-                inputs=EXAMPLE_RUN["inputs"],
-                settings=EXAMPLE_RUN["settings"],
-                created_at=datetime.fromisoformat(EXAMPLE_RUN["created_at"]),
-                snapshot=EXAMPLE_RUN_SNAPSHOT,
+                playbook=run["playbook"],
+                inputs=run["inputs"],
+                settings=run["settings"],
+                created_at=datetime.fromisoformat(run["created_at"]),
+                snapshot=example_run_snapshot(run),
             )
         )
         self.db.commit()
-        logger.info("Added the example run to project %s", project.uuid)
+        logger.info("Added example run %s to project %s", run["revision"], project.uuid)
 
     def copy_to_project(self, project_uuid: UUID, stores: Collection[str] = ()) -> list[str]:
         """Copies the given stores (all downloaded ones when none are given), skipping those

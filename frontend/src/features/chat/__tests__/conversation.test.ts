@@ -29,6 +29,7 @@ beforeEach(() => {
 
 const status: ChatStatus = {
   enabled: true,
+  model: "google/gemini-3.5-flash-lite",
   max_messages: 12,
   max_message_chars: 2000,
   max_history_chars: 6000,
@@ -76,9 +77,30 @@ describe("chatReducer", () => {
         { type: "tool_result_summary", name: "search_docs", ok: true },
         { type: "text_delta", text: "The solver " },
         { type: "text_delta", text: "ran out of memory." },
-        { type: "citation", index: 2, title: "Run", heading_path: "Logs", url: "run.md#logs" },
-        { type: "citation", index: 1, title: "Run", heading_path: "Start", url: "run.md#start" },
-        { type: "citation", index: 1, title: "Run", heading_path: "Start", url: "run.md#start" },
+        {
+          type: "citation",
+          index: 2,
+          markers: [2],
+          title: "Run",
+          heading_path: "Logs",
+          url: "run.md#logs",
+        },
+        {
+          type: "citation",
+          index: 1,
+          markers: [1],
+          title: "Run",
+          heading_path: "Start",
+          url: "run.md#start",
+        },
+        {
+          type: "citation",
+          index: 1,
+          markers: [1],
+          title: "Run",
+          heading_path: "Start",
+          url: "run.md#start",
+        },
         { type: "usage", input_tokens: 10, output_tokens: 5 },
       ),
     );
@@ -94,8 +116,8 @@ describe("chatReducer", () => {
         { name: "search_docs", label: "Searching the docs", state: "done" },
       ],
       citations: [
-        { index: 1, title: "Run", heading_path: "Start", url: "run.md#start" },
-        { index: 2, title: "Run", heading_path: "Logs", url: "run.md#logs" },
+        { index: 1, markers: [1], title: "Run", heading_path: "Start", url: "run.md#start" },
+        { index: 2, markers: [2], title: "Run", heading_path: "Logs", url: "run.md#logs" },
       ],
       note: null,
     });
@@ -247,7 +269,9 @@ describe("buildHistory", () => {
       message("user", "Why did it fail?"),
       message("assistant", "\n\nOut of memory [1].\n", {
         tools: [{ name: "get_run_logs", label: "Checking run logs", state: "done" }],
-        citations: [{ index: 1, title: "Run", heading_path: "Logs", url: "run.md#logs" }],
+        citations: [
+          { index: 1, markers: [1], title: "Run", heading_path: "Logs", url: "run.md#logs" },
+        ],
         note: "The answer reached the length limit and was cut short.",
       }),
     ];

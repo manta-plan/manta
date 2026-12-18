@@ -39,6 +39,7 @@ from manta.config.datarecord_config import get_datarecord_workspace
 from manta.config.datarecord_session_config import (
     get_datarecord_session_http,
     get_datarecord_session_launcher,
+    get_quack_upstreams,
 )
 from manta.config.keycloak_config import get_keycloak_openid, get_signing_keys
 from manta.config.keycloak_signing_keys import SigningKeyCache
@@ -50,6 +51,8 @@ from manta.services.datarecord_session_launcher import (
     DockerDatarecordSessionLauncher,
 )
 from manta.services.example_data_service import ExampleDataService
+from manta.services.quack_upstreams import QuackUpstreams
+from manta.services.worker_state import worker_state_path
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 DOCKER_DIR = REPO_ROOT / "docker"
@@ -165,7 +168,14 @@ def seaweedfs_service(docker_services: DockerCompose) -> dict[str, str | None]:
 @pytest.fixture(scope="session")
 def prefect_service(docker_services: DockerCompose) -> dict[str, str]:
     host, port = docker_services.get_service_host_and_port("prefect-server", 4200)
-    return {"host": host, "port": str(port)}
+    return {
+        "host": host,
+        "port": str(port),
+        "auth_string": os.environ.get(
+            "PREFECT_API_AUTH_STRING",
+            str(dotenv_values(BACKEND_ENV_FILE)["PREFECT_API_AUTH_STRING"]),
+        ),
+    }
 
 
 @pytest.fixture(scope="session")
@@ -420,12 +430,15 @@ def app_env(
         "S3_HOST": seaweedfs_service["host"],
         "S3_PORT": seaweedfs_service["port"],
         "PREFECT_API_URL": f"http://{prefect_service['host']}:{prefect_service['port']}/api",
+        "PREFECT_API_AUTH_STRING": prefect_service["auth_string"],
         "KEYCLOAK_HOST": keycloak_service["host"],
         "KEYCLOAK_PORT": keycloak_service["port"],
         # Only the small store every test needs, instead of all of them.
         "EXAMPLE_DATA_STORES": EXAMPLE_STORE,
         "MANTA_MAX_CONCURRENT_RUNS_PER_USER": str(MAX_CONCURRENT_RUNS_PER_USER),
         "DATARECORD_SESSION_SWEEP": "false",
+        # More than one, so a limit that one worker alone kept shows as a failing test.
+        "APP_WORKERS": "2",
     }
 
 
@@ -434,17 +447,8 @@ def _run_app(env: dict[str, str]) -> Iterator[str]:
     port = _free_port()
     base_url = f"http://127.0.0.1:{port}"
     process = subprocess.Popen(  # noqa: S603 — fixed args, no untrusted input
-        [
-            sys.executable,
-            "-m",
-            "uvicorn",
-            "manta.main:app",
-            "--host",
-            "127.0.0.1",
-            "--port",
-            str(port),
-        ],
-        env=env,
+        [sys.executable, "-m", "manta"],
+        env={**env, "APP_HOST": "127.0.0.1", "APP_PORT": str(port)},
     )
     try:
         _wait_until_healthy(base_url, process)
@@ -547,9 +551,12 @@ def chat_app_server(
     `app_server` keeps the chat disabled, which is the default and has tests of its
     own. Started after it, so migrations and example data are already in place.
 
+    The fake model is not Vertex AI, so the app sends it no token and looks up no
+    Google Cloud credentials, whatever credentials the machine has.
+
     One answer at a time, so a test can fill the only slot, and a daily limit low
-    enough for a test to reach. That limit is counted per user in the app's memory
-    for the whole session, so a test that uses it up must be a file's last one."""
+    enough for a test to reach. That limit is counted per user for as long as the app
+    runs, so a test that uses it up must be a file's last one."""
     env = {
         **app_env,
         "EXAMPLE_DATA_SEED": "false",
@@ -606,10 +613,12 @@ def _routes_in_process(
     signing_keys = SigningKeyCache(fetch_jwks=kc_oidc_client.certs, ttl_seconds=600)
     app = FastAPI()
     app.include_router(v1_router)
+    quack_upstreams = QuackUpstreams(worker_state_path(f"quack-upstreams-{uuid4()}"))
     app.dependency_overrides = {
         get_db_session: db_session,
         get_keycloak_openid: lambda: kc_oidc_client,
         get_signing_keys: lambda: signing_keys,
+        get_quack_upstreams: lambda: quack_upstreams,
         **overrides,
     }
     return app
@@ -662,7 +671,7 @@ def docker_datarecord_session_launcher(
     launcher = _ReachableDockerLauncher(
         docker.from_env(),
         image=datarecord_session_image,
-        network=str(dotenv_values(DOCKER_ENV_TEST_FILE)["MANTA_DOCKER_NETWORK"]),
+        network=str(dotenv_values(DOCKER_ENV_TEST_FILE)["DATARECORD_SESSION_NETWORK"]),
         s3_endpoint="http://seaweedfs:8333",
     )
     yield launcher

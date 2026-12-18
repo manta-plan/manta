@@ -169,6 +169,8 @@ def test_settings_come_from_the_inputs_before_they_are_checked(build_playbook):
 
 
 NUMBER = {"type": "number", "default": 2050}
+PERIOD = {"type": "coordinate", "dim": "period", "default": 2050}
+SCENARIO = {"type": "coordinate", "dim": "scenario", "default": "low"}
 UNEVALUABLE_IF = block("a", **{"if": "${{ inputs.hours > 1 }}"})
 
 
@@ -267,6 +269,21 @@ def inside_2050(member: object) -> dict:
             [],
             id="member",
         ),
+        pytest.param(
+            with_period(steps(block("a", select={"period": "${{ inputs.p }}"}), p=PERIOD)),
+            [],
+            id="coordinate-of-its-dim",
+        ),
+        pytest.param(
+            with_period(
+                steps(
+                    block("a", select={"period": "${{ inputs.p.at }}"}),
+                    p={"type": "dict", "properties": {"at": PERIOD}},
+                )
+            ),
+            [],
+            id="dict-entry-coordinate-of-its-dim",
+        ),
         pytest.param(steps(block("a", select={"period": 2050})), [("dims", ("a",))], id="no-dim"),
         pytest.param(
             with_period(steps(block("a", select={"period": "${{ inputs.p > 1 }}"}), p=NUMBER)),
@@ -278,13 +295,34 @@ def inside_2050(member: object) -> dict:
             [("dims", ("n", "d"))],
             id="another-member-than-around-it",
         ),
-        pytest.param(inside_2050("2050"), [], id="same-member-as-text"),
+        pytest.param(inside_2050(2050), [], id="same-member"),
+        pytest.param(inside_2050("2050"), [("dims", ("n", "d"))], id="text-is-another-member"),
     ],
 )
 def test_a_selected_member_is_checked_against_the_dimensions_and_the_steps_around_it(
     build_playbook, doc, issues
 ):
     assert found(build_playbook(doc), {}) == issues
+
+
+@pytest.mark.parametrize(
+    ("member", "spec", "input_path"),
+    [
+        pytest.param("${{ inputs.p }}", SCENARIO, ("p",), id="input"),
+        pytest.param(
+            "${{ inputs.p.at }}",
+            {"type": "dict", "properties": {"at": SCENARIO}},
+            ("p", "at"),
+            id="dict-entry",
+        ),
+    ],
+)
+def test_selecting_a_coordinate_of_another_dim_is_reported(
+    build_playbook, member, spec, input_path
+):
+    doc = with_period(steps(block("a", select={"period": member}), p=spec))
+    issues = find_playbook_issues(build_playbook(doc), {})
+    assert [(i.kind, i.step_path, i.input_path) for i in issues] == [("dims", ("a",), input_path)]
 
 
 def selecting_2050(*inner: dict) -> dict:
@@ -387,13 +425,14 @@ def test_a_revision_selected_to_a_member_lacks_its_dimension(build_playbook, sel
 @pytest.mark.parametrize(
     ("member", "issues"),
     [
-        pytest.param("2050", [], id="same-member"),
-        pytest.param("2030", [("dims", ("a",))], id="another-member"),
+        pytest.param(2050, [], id="same-member"),
+        pytest.param(2030, [("dims", ("a",))], id="another-member"),
+        pytest.param("2050", [("dims", ("a",))], id="text-is-another-member"),
     ],
 )
 def test_a_step_may_select_again_the_member_its_revision_is_cut_to(build_playbook, member, issues):
     pb = build_playbook(with_period(steps(block("a", select={"period": member}))))
-    found = find_playbook_issues(pb, {}, selection={"period": "2050"})
+    found = find_playbook_issues(pb, {}, selection={"period": 2050})
     assert [(i.kind, i.step_path) for i in found] == issues
 
 

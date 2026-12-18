@@ -4,6 +4,7 @@
 
 import type { Aggregate, CustomQuery, QueryResult } from "./custom-query";
 import type { ValueKind } from "./result-queries";
+import type { CarrierRoles } from "./carrier-roles";
 import type { InspectFilters } from "./inspect-filters";
 import type { RecordHandle } from "../../project/lib/record-server/handle";
 import type { InspectResult } from "../../project/lib/record-results";
@@ -30,6 +31,8 @@ export interface ResultTableInfo {
   builtIn: boolean;
   /** How a new element of this query aggregates `value`: amounts add up, prices and rates average. */
   defaultAggregate: Aggregate;
+  /** The bus and country filters narrow its values, though it has no `bus` column. */
+  followsPlacesInside?: boolean;
 }
 
 /** What there is to analyse: the record's results and periods, and the queries elements read. */
@@ -43,6 +46,10 @@ export interface QueryRequest {
   query: CustomQuery;
   /** The page filters the query's placeholders fill in. */
   filters: InspectFilters;
+  /** The carrier roles the request was keyed and is compiled under; absent, the project's current ones. */
+  roles?: CarrierRoles;
+  /** The chart to keep only the hours for that keep its shape. Read only where `canThin` says the query can be thinned. */
+  thinnedFor?: "area" | "line";
 }
 
 export interface ResultSource {

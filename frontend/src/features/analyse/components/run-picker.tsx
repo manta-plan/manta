@@ -7,15 +7,16 @@ import { Tooltip } from "@base-ui/react/tooltip";
 import { LuCheck, LuChevronDown, LuChevronRight, LuLock, LuLockOpen } from "react-icons/lu";
 import { refText, useRuns } from "../lib/use-runs";
 import {
-  formatRunDate,
   isLatestRef,
   latestRef,
   latestRun,
   newerRun,
   resolveRun,
   runName,
+  runShortName,
 } from "../lib/run-refs";
 import type { Run } from "../lib/run-source";
+import { AggregationMark } from "./aggregation-mark";
 import { ElementTooltipPopup } from "./element-icon-button";
 
 const itemClassName =
@@ -30,11 +31,6 @@ function scenariosOf(runs: Run[]): Scenario[] {
   const seen = new Map<string, Scenario>();
   for (const run of runs) seen.set(run.scenario, { name: run.scenario, label: run.scenarioLabel });
   return [...seen.values()];
-}
-
-function runDetail(run: Run): string {
-  const date = formatRunDate(run.finishedAt);
-  return date ? `${runName(run)} · ${date}` : runName(run);
 }
 
 function ScenarioRow({
@@ -61,14 +57,14 @@ function ScenarioRow({
     <Menu.SubmenuRoot>
       <Menu.SubmenuTrigger className={itemClassName}>
         <span className="min-w-0 flex-1 truncate">{scenario.label}</span>
-        <span className="text-[11px] opacity-70">{runDetail(latest)}</span>
+        <span className="text-[11px] opacity-70">{runShortName(latest)}</span>
         <LuChevronRight size={12} aria-hidden />
       </Menu.SubmenuTrigger>
       <Menu.Portal>
         <Menu.Positioner className="z-50 outline-none" sideOffset={4}>
           <Menu.Popup className="border-surface-600 bg-surface-800 text-surface-100 max-h-72 min-w-52 overflow-y-auto rounded-md border py-1 text-[12px] shadow-2xl shadow-black/50 outline-none">
             <Menu.Item onClick={() => onPick(latestRef(scenario.name))} className={itemClassName}>
-              <span className="min-w-0 flex-1">Latest (now #{latest.number})</span>
+              <span className="min-w-0 flex-1">Latest (now {runShortName(latest)})</span>
               {value === latestRef(scenario.name) && <LuCheck size={12} aria-hidden />}
             </Menu.Item>
             <Menu.Separator className="bg-surface-600 my-1 h-px" />
@@ -79,10 +75,8 @@ function ScenarioRow({
                 onClick={() => onPick(run.id)}
                 className={itemClassName}
               >
-                <span className="min-w-0 flex-1 truncate">#{run.number}</span>
-                <span className="text-[11px] opacity-70">
-                  {run.running ? "running…" : (formatRunDate(run.finishedAt) ?? "")}
-                </span>
+                <span className="min-w-0 flex-1 truncate">{runShortName(run)}</span>
+                {run.running && <span className="text-[11px] opacity-70">running…</span>}
                 {value === run.id && <LuCheck size={12} aria-hidden />}
               </Menu.Item>
             ))}
@@ -114,6 +108,7 @@ export function RunPickerMenu({
   const effective = value === undefined ? (inherited ?? null) : value;
   const isInherited = value === undefined && inheritsFrom !== undefined;
   const scenarios = scenariosOf(runs);
+  const selected = isInherited ? null : resolveRun(runs, effective);
   return (
     <Menu.Root>
       <Menu.Trigger
@@ -127,6 +122,7 @@ export function RunPickerMenu({
         <span className="truncate">{refText(runs, effective)}</span>
         <LuChevronDown size={11} className="shrink-0" aria-hidden />
       </Menu.Trigger>
+      {selected && <AggregationMark result={selected.id} labelled={!inheritsFrom} />}
       <Menu.Portal>
         <Menu.Positioner className="z-50 outline-none" sideOffset={4} align="start">
           <Menu.Popup className="border-surface-600 bg-surface-800 text-surface-100 min-w-56 rounded-md border py-1 text-[12px] shadow-2xl shadow-black/50 outline-none">

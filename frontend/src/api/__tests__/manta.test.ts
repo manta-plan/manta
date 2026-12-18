@@ -4,7 +4,9 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearSession, getValidAccessToken, refreshAccessToken } from "../../features/auth/session";
-import { ApiError, getJson, postStream } from "../manta";
+import { forgetInstance } from "../../features/deployment/instance";
+import { getDeploymentNotice, resetDeploymentNotice } from "../../features/deployment/notice";
+import { ApiError, getJson, postNdjson, postStream, putNdjson } from "../manta";
 
 vi.mock("../../features/auth/session", () => ({
   clearSession: vi.fn(),
@@ -17,6 +19,8 @@ const mockedRefreshAccessToken = vi.mocked(refreshAccessToken);
 const fetchMock = vi.fn<typeof fetch>();
 
 beforeEach(() => {
+  forgetInstance();
+  resetDeploymentNotice();
   vi.resetAllMocks();
   vi.stubGlobal("fetch", fetchMock);
   mockedGetValidAccessToken.mockResolvedValue("token-1");
@@ -70,8 +74,57 @@ describe("postStream", () => {
     fetchMock.mockImplementation(async () => new Response(null, { status: 401 }));
     mockedRefreshAccessToken.mockResolvedValue("token-2");
 
-    await expect(postStream("/v1/chat/x", {})).rejects.toMatchObject({ status: 401 });
+    await expect(postStream("/v1/chat/x", {})).rejects.toMatchObject({
+      status: 401,
+    });
     expect(clearSession).toHaveBeenCalledTimes(1);
+  });
+
+  it("announces a reset when a refused request comes from another instance than the first answer", async () => {
+    fetchMock.mockResolvedValueOnce(
+      Response.json({}, { headers: { "X-Manta-Instance-Id": "instance-1" } }),
+    );
+    await getJson("/v1/projects");
+    fetchMock.mockImplementation(
+      async () =>
+        new Response(null, {
+          status: 401,
+          headers: { "X-Manta-Instance-Id": "instance-2" },
+        }),
+    );
+    mockedRefreshAccessToken.mockResolvedValue("token-2");
+
+    await expect(getJson("/v1/projects")).rejects.toMatchObject({
+      status: 401,
+    });
+
+    expect(getDeploymentNotice()).toBe("instance-reset");
+    expect(clearSession).toHaveBeenCalledTimes(1);
+  });
+
+  it("announces nothing when a refused request comes from the instance that answered first", async () => {
+    fetchMock.mockImplementation(
+      async () =>
+        new Response(null, {
+          status: 401,
+          headers: { "X-Manta-Instance-Id": "instance-1" },
+        }),
+    );
+    mockedRefreshAccessToken.mockResolvedValue("token-2");
+
+    await expect(getJson("/v1/projects")).rejects.toMatchObject({
+      status: 401,
+    });
+
+    expect(getDeploymentNotice()).toBeNull();
+  });
+
+  it("says that Manta is restarting when the request gets no answer", async () => {
+    fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
+
+    await expect(getJson("/v1/projects")).rejects.toThrow("Failed to fetch");
+
+    expect(getDeploymentNotice()).toBe("restarting");
   });
 
   it("throws the server's reason and its Retry-After on a 429", async () => {
@@ -140,7 +193,9 @@ describe("postStream", () => {
       }),
     );
 
-    await expect(postStream("/v1/chat/x", {})).rejects.toMatchObject({ retryAfterSeconds: 45 });
+    await expect(postStream("/v1/chat/x", {})).rejects.toMatchObject({
+      retryAfterSeconds: 45,
+    });
   });
 
   it.each([
@@ -165,7 +220,9 @@ describe("getJson", () => {
   it("still parses the body of a successful response", async () => {
     fetchMock.mockResolvedValue(Response.json({ enabled: true }));
 
-    await expect(getJson("/v1/chat/status")).resolves.toEqual({ enabled: true });
+    await expect(getJson("/v1/chat/status")).resolves.toEqual({
+      enabled: true,
+    });
     expect(sentHeaders(0).get("Authorization")).toBe("Bearer token-1");
   });
 
@@ -176,5 +233,59 @@ describe("getJson", () => {
 
     await expect(getJson("/v1/runs")).resolves.toEqual({ ok: true });
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+});
+
+async function collect(lines: AsyncIterable<unknown>) {
+  const all: unknown[] = [];
+  for await (const line of lines) all.push(line);
+  return all;
+}
+
+describe("postNdjson and putNdjson", () => {
+  it("send as the signed-in user and return the lines of the answer", async () => {
+    fetchMock.mockImplementation(async () => new Response('{"type":"step","step":"start"}\n'));
+
+    const lines = await postNdjson("/v1/x", { a: 1 });
+
+    expect(await collect(lines)).toEqual([{ type: "step", step: "start" }]);
+    const [, init] = fetchMock.mock.calls[0];
+    expect(init?.method).toBe("POST");
+    expect(init?.body).toBe('{"a":1}');
+    expect(sentHeaders(0).get("Authorization")).toBe("Bearer token-1");
+    expect(sentHeaders(0).get("Accept")).toBe("application/x-ndjson");
+
+    await putNdjson("/v1/x", {});
+    expect(fetchMock.mock.calls[1][1]?.method).toBe("PUT");
+  });
+
+  it("refreshes the token on a 401 and sends again", async () => {
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 401 }));
+    fetchMock.mockResolvedValueOnce(new Response('{"n":1}\n'));
+    mockedRefreshAccessToken.mockResolvedValue("token-2");
+
+    expect(await collect(await putNdjson("/v1/x", {}))).toEqual([{ n: 1 }]);
+
+    expect(sentHeaders(1).get("Authorization")).toBe("Bearer token-2");
+  });
+
+  it("throws an ApiError with status and code for a non-200 before any line", async () => {
+    fetchMock.mockResolvedValue(
+      Response.json(
+        {
+          detail: {
+            code: "no_session",
+            message: "The project has no running session.",
+          },
+        },
+        { status: 409 },
+      ),
+    );
+
+    await expect(putNdjson("/v1/x", {})).rejects.toMatchObject({
+      status: 409,
+      code: "no_session",
+      message: "The project has no running session.",
+    });
   });
 });

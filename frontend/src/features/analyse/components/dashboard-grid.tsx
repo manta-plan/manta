@@ -33,6 +33,7 @@ import {
   type LibraryRef,
 } from "../lib/library-drag";
 import { itemLabel } from "../lib/element-library";
+import { ElementNearContext, useHasBeenNear } from "../lib/element-visibility";
 import type { ElementSetItem } from "../lib/element-sets";
 import { InsertMenu } from "./insert-menu";
 
@@ -193,10 +194,12 @@ function GridCell({
   onMove,
   isFirst,
   isLast,
+  isPinned,
   onInsert,
   onChooseFromLibrary,
   isInsertTarget,
   drag,
+  isDeferred,
 }: {
   item: ElementSetItem;
   isEditing: boolean;
@@ -207,12 +210,17 @@ function GridCell({
   onMove: (step: -1 | 1) => void;
   isFirst: boolean;
   isLast: boolean;
+  /** Whether the cell stays at the top while the page scrolls: the filters that open the tab. */
+  isPinned: boolean;
   onInsert: (added: ElementSetItem) => void;
   onChooseFromLibrary: () => void;
   isInsertTarget: boolean;
   drag: ElementDrag;
+  /** Whether the cell's element waits to ask for its data until the cell is near the screen. */
+  isDeferred: boolean;
 }) {
   const cellRef = useRef<HTMLDivElement>(null);
+  const isNear = useHasBeenNear(cellRef, isDeferred);
   const [isOver, setOver] = useState(false);
   const accepts = (data: DataTransfer) =>
     isLibraryDrag(data) || (drag.draggingId !== null && drag.draggingId !== item.id);
@@ -250,9 +258,9 @@ function GridCell({
         isEditing
           ? `outline-1 outline-offset-2 outline-dashed ${isInsertTarget || isOver ? "outline-accent-500" : "outline-surface-500"}`
           : ""
-      } ${drag.draggingId === item.id ? "opacity-40" : ""}`}
+      } ${drag.draggingId === item.id ? "opacity-40" : ""} ${isPinned && !isEditing ? "sticky top-0 z-20" : ""}`}
     >
-      {children}
+      <ElementNearContext.Provider value={isNear}>{children}</ElementNearContext.Provider>
       {isEditing && (
         <>
           <button
@@ -375,6 +383,7 @@ export function DashboardGrid({
   onInsert,
   onChooseFromLibrary,
   drag = NO_DRAG,
+  deferOffscreen = false,
   children,
 }: {
   items: ElementSetItem[];
@@ -387,10 +396,14 @@ export function DashboardGrid({
   onInsert: (beforeId: string, item: ElementSetItem) => void;
   onChooseFromLibrary: (beforeId: string) => void;
   drag?: ElementDrag;
+  /** Whether an element asks for its data only once its cell is near the screen: for a grid on the page, not one that is printed. */
+  deferOffscreen?: boolean;
   children?: ReactNode;
 }) {
   const gridRef = useRef<HTMLDivElement>(null);
   const isLibraryDragging = useLibraryDragging();
+  const leadingFilters = items.findIndex((item) => item.kind !== "filter");
+  const pinnedCount = leadingFilters === -1 ? items.length : leadingFilters;
   return (
     <div
       ref={gridRef}
@@ -404,12 +417,14 @@ export function DashboardGrid({
           key={item.id}
           isFirst={index === 0}
           isLast={index === items.length - 1}
+          isPinned={index < pinnedCount}
           onMove={(step) => onMove(item.id, step)}
           item={item}
           isEditing={isEditing}
           gridRef={gridRef}
           isInsertTarget={insertBeforeId === item.id}
           drag={drag}
+          isDeferred={deferOffscreen}
           onResize={(patch) => onResize(item.id, patch)}
           onRemove={() => onRemove(item.id)}
           onInsert={(added) => onInsert(item.id, added)}

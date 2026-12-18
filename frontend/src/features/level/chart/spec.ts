@@ -84,9 +84,12 @@ export function isPerUnit(unit: string | null | undefined): boolean {
   return unit === "per unit" || unit === "p.u.";
 }
 
-/** Whether a unit is a price or a rate (currency per MWh and the like): never summed. */
+/**
+ * Whether a unit is a price or a rate (€/MWh and the like): never summed. A bare currency, the
+ * word `currency` or a currency symbol such as €, counts as a price.
+ */
 export function isRate(unit: string | null | undefined): boolean {
-  return !!unit && (unit.includes("/") || unit.includes("currency"));
+  return !!unit && /\/|currency|\p{Sc}/u.test(unit);
 }
 
 /** A sum's unit: MW and MWh read better in GW and GWh. */
@@ -153,6 +156,41 @@ export function durationCurve(
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** Where a time axis has no snapshots for a whole calendar month: `index` is the first time after it, `at` halfway across it. */
+export interface TimeGap {
+  index: number;
+  at: number;
+}
+
+const monthIndex = (ms: number) => {
+  const date = new Date(ms);
+  return date.getUTCFullYear() * 12 + date.getUTCMonth();
+};
+
+/** The gaps of a time axis: a jump that skips a whole month, such as Winter's from February to December. */
+export function timeGaps(times: number[]): TimeGap[] {
+  const gaps: TimeGap[] = [];
+  for (let index = 1; index < times.length; index += 1)
+    if (monthIndex(times[index]) - monthIndex(times[index - 1]) > 1)
+      gaps.push({ index, at: (times[index - 1] + times[index]) / 2 });
+  return gaps;
+}
+
+/** [time, value] points with a null point in every gap, so a line breaks there instead of drawing data that isn't. */
+export function gapPoints(
+  times: number[],
+  values: (number | null)[],
+  gaps: TimeGap[],
+): [number, number | null][] {
+  const points: [number, number | null][] = [];
+  let next = 0;
+  times.forEach((time, index) => {
+    if (gaps[next]?.index === index) points.push([gaps[next++].at, null]);
+    points.push([time, values[index] ?? null]);
+  });
+  return points;
+}
 
 /** "1 Jan 09:00" (UTC, as snapshots are stored). */
 export function timeLabel(ms: number): string {

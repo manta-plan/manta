@@ -89,7 +89,7 @@ describe("draft storage", () => {
     expect(loadDrafts().map((item) => item.id)).toEqual(["new"]);
   });
 
-  it("does not throw when the storage refuses a write", () => {
+  it("reports failed writes until the drafts are saved again", () => {
     vi.stubGlobal("window", {
       localStorage: {
         ...storage,
@@ -99,7 +99,14 @@ describe("draft storage", () => {
       },
     });
 
-    expect(() => saveDrafts([draft("a")])).not.toThrow();
+    useRunsStore.setState({ drafts: [draft("a")] });
+    expect(useRunsStore.getState().draftsSaved).toBe(false);
+    expect(loadDrafts()).toEqual([]);
+
+    vi.stubGlobal("window", { localStorage: storage });
+    useRunsStore.setState({ drafts: [draft("a"), draft("b")] });
+    expect(useRunsStore.getState().draftsSaved).toBe(true);
+    expect(loadDrafts().map((item) => item.id)).toEqual(["a", "b"]);
   });
 });
 
@@ -125,7 +132,7 @@ describe("saving from the store", () => {
   it("drops a saved draft whose playbook is gone once the playbooks load", async () => {
     useRunsStore.setState({ drafts: [draft("keep", "project-1", "here"), draft("gone")] });
     vi.mocked(playbooksApi.listPlaybooks).mockResolvedValue({
-      items: [{ name: "here" }],
+      items: [{ id: "here" }],
     } as Awaited<ReturnType<typeof playbooksApi.listPlaybooks>>);
 
     await useRunsStore.getState().loadPlaybooks();
@@ -148,8 +155,8 @@ describe("init for another project", () => {
       projectId: "project-a",
       runsOffset: 20,
       selectedStatuses: ["FAILED"],
-      searchRunId: "x",
-      activeSearchRunId: "x",
+      searchText: "x",
+      activeSearch: "x",
       expandedRunId: "r1",
       expandedRuns: {
         r1: {
@@ -170,7 +177,7 @@ describe("init for another project", () => {
     expect(state.projectId).toBe("project-b");
     expect(state.runsOffset).toBe(0);
     expect(state.selectedStatuses).toEqual([]);
-    expect(state.activeSearchRunId).toBe("");
+    expect(state.activeSearch).toBe("");
     expect(state.expandedRuns).toEqual({});
     expect(vi.mocked(runsApi.listRuns).mock.calls[0][1]).toMatchObject({ offset: 0 });
   });

@@ -3,10 +3,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
+import { DEFAULT_CARRIER_ROLES } from "../../analyse/lib/carrier-roles";
 import { RecordHandle } from "../../project/lib/record-server/handle";
 import {
+  activeInSql,
+  builtInSql,
+  periodScopeSql,
   NO_PERIOD,
   entitiesSql,
+  hasPeriodsSql,
   inPeriod,
   levelConditions,
   levelCtes,
@@ -15,15 +20,26 @@ import {
   selectionCondition,
   spanCondition,
   spanSql,
-  timestepSql,
 } from "../level-sql";
 import { ALL_ENTITIES } from "../level";
 
 const handle = new RecordHandle("project", "store", "base", new Map());
 
 describe("level SQL", () => {
+  it("asks one snapshot whether its struct has a period field", () => {
+    expect(hasPeriodsSql("dimensions.snapshot")).toBe(
+      "SELECT list_contains(struct_keys(snapshot), 'period') AS periods FROM dimensions.snapshot LIMIT 1",
+    );
+  });
+
   it("scopes an entity to the investment period by build year and lifetime", () => {
     expect(entitiesSql(handle, "2040")).toContain("coalesce(s.build_year, 0) <= 2040 AND 2040 <");
+  });
+
+  it("gives one-ports PyPSA's sign and branches none", () => {
+    expect(entitiesSql(handle, "2030"), "sign is NULL for links, lines and transformers").toMatch(
+      /CASE WHEN e\.ctype IN \('Generator', 'StorageUnit', 'Store', 'Load'\)\s+THEN coalesce\(e\.sign, .*\) END AS sign/,
+    );
   });
 
   it("makes every entity active when the period is not a number", () => {
@@ -94,7 +110,7 @@ describe("level SQL", () => {
     expect(condition).toContain("snapshot.timestep < '2030-01-08T00:00:00Z'::TIMESTAMP");
   });
 
-  it("reads a plain datetime snapshot, with no period, as the timestep itself", () => {
+  it("reads a snapshot over timestep alone by its timestep, with no period", () => {
     expect(spanCondition("snapshot", NO_PERIOD, null)).toBe("true");
     const window = {
       start: "2030-01-01T00:00:00Z",
@@ -104,12 +120,9 @@ describe("level SQL", () => {
     };
     const condition = spanCondition("snapshot", NO_PERIOD, window);
     expect(condition).toBe(
-      "snapshot >= '2030-01-01T00:00:00Z'::TIMESTAMP AND snapshot < '2030-01-08T00:00:00Z'::TIMESTAMP AND month(snapshot) IN (1)",
+      "snapshot.timestep >= '2030-01-01T00:00:00Z'::TIMESTAMP AND snapshot.timestep < '2030-01-08T00:00:00Z'::TIMESTAMP AND month(snapshot.timestep) IN (1)",
     );
     expect(condition).not.toContain(".period");
-    expect(condition).not.toContain(".timestep");
-    expect(timestepSql("t.snapshot", NO_PERIOD)).toBe("t.snapshot");
-    expect(timestepSql("t.snapshot", "2030")).toBe("t.snapshot.timestep");
   });
 
   it("counts every entity as active when the record has no periods", () => {
@@ -135,7 +148,7 @@ describe("level SQL", () => {
 
   it("qualifies every relation with the handle's prefix", () => {
     const scope = { level: ALL_ENTITIES, period: "2030", timeWindow: null };
-    const sql = levelCtes({ handle, scope });
+    const sql = levelCtes({ handle, scope, roles: DEFAULT_CARRIER_ROLES });
     expect(sql).toContain(`${handle.prefix}.properties.entity`);
     expect(sql).toContain(`${handle.prefix}.attribute_summary`);
     expect(sql).toContain(`${handle.prefix}."pypsa-eur".branches`);
@@ -146,5 +159,78 @@ describe("level SQL", () => {
     const a = { level: ALL_ENTITIES, period: "2030", timeWindow: null };
     expect(scopeKey(a)).not.toBe(scopeKey({ ...a, period: "2040" }));
     expect(scopeKey(a)).not.toBe(scopeKey({ ...a, locations: ["x"] }));
+  });
+
+  it.each([
+    [
+      ["2050"],
+      "((e.extendable AND e.build_year_unset) OR (e.build_year > 2040 AND e.build_year <= 2050 AND 2050 < e.build_year + e.lifetime))",
+    ],
+    [
+      ["2030"],
+      "((e.extendable AND e.build_year_unset) OR (e.build_year = 2030 AND 2030 < e.build_year + e.lifetime))",
+    ],
+    [
+      ["2040"],
+      "((e.extendable AND e.build_year_unset) OR (e.build_year > 2030 AND e.build_year <= 2040 AND 2040 < e.build_year + e.lifetime))",
+    ],
+    [
+      ["2030", "2050"],
+      "((e.extendable AND e.build_year_unset) OR (e.build_year = 2030 AND 2030 < e.build_year + e.lifetime) OR (e.build_year > 2040 AND e.build_year <= 2050 AND 2050 < e.build_year + e.lifetime))",
+    ],
+    [
+      ["before"],
+      "(NOT (e.extendable AND e.build_year_unset) AND e.build_year < 2030 AND 2030 < e.build_year + e.lifetime)",
+    ],
+    [
+      ["before", "2040"],
+      "((e.extendable AND e.build_year_unset) OR (e.build_year > 2030 AND e.build_year <= 2040 AND 2040 < e.build_year + e.lifetime) OR (NOT (e.extendable AND e.build_year_unset) AND e.build_year < 2030 AND 2030 < e.build_year + e.lifetime))",
+    ],
+    [[], "false"],
+  ])(
+    "matches what is built in %j and still active in it, before the first period apart",
+    (selected, condition) => {
+      expect(builtInSql(["2030", "2040", "2050"], selected)).toBe(condition);
+    },
+  );
+
+  it.each([
+    [[NO_PERIOD], [NO_PERIOD]],
+    [["a", "b"], ["b"]],
+    [["2030"], ["2030"]],
+  ])(
+    "matches every entity for periods %j, as none can be told apart by build year",
+    (periods, selected) => {
+      expect(builtInSql(periods, selected)).toBe("true");
+    },
+  );
+
+  it("matches every entity active in a record without periods", () => {
+    expect(activeInSql([NO_PERIOD], [NO_PERIOD])).toBe("true");
+  });
+
+  it.each(["built", "active"] as const)(
+    "matches what is active in the one period of a record with one, for %s",
+    (scope) => {
+      expect(periodScopeSql(scope, ["2030"], ["2030"])).toBe(
+        "(e.build_year <= 2030 AND 2030 < e.build_year + e.lifetime)",
+      );
+    },
+  );
+
+  it("refuses a period the record doesn't have", () => {
+    expect(() => builtInSql(["2030", "2040"], ["2050"])).toThrow("2050");
+    expect(() => activeInSql(["2030", "2040"], ["2050"])).toThrow("2050");
+  });
+
+  it.each([
+    [["2040"], "(e.build_year <= 2040 AND 2040 < e.build_year + e.lifetime)"],
+    [
+      ["2030", "2050"],
+      "((e.build_year <= 2030 AND 2030 < e.build_year + e.lifetime) OR (e.build_year <= 2050 AND 2050 < e.build_year + e.lifetime))",
+    ],
+    [[], "false"],
+  ])("matches what is active in %j", (selected, condition) => {
+    expect(activeInSql(["2030", "2040", "2050"], selected)).toBe(condition);
   });
 });

@@ -7,16 +7,32 @@ import { sqlString } from "./record-server/client";
 import type { RecordHandle } from "./record-server/handle";
 
 // Draft scenarios: made on the Build tab, kept in the browser per project
-// until the backend can write them into the record as layers. A draft starts
+// until they are saved to the project (see draft-save). A draft starts
 // from one of the record's scenarios (its parent) and lists changes to its
 // inputs, applied in order: an attribute changed (`set` on an attribute, for
-// one entity or those matching some properties, in the vocabulary of
-// datarecord's editing API) or a new entity. See `toChangeSet` for what the
-// backend is handed.
+// one entity, a list of entities or those matching some properties, in the
+// vocabulary of datarecord's editing API) or a new entity. See `toChangeSet`
+// for what the backend is handed.
 
 export type DraftChangeOp = "set" | "multiply" | "add";
 
-/** One entity, or every entity of a ctype matching a carrier and a location (either optional). */
+/**
+ * Which entities of a filter's periods it matches: those built in one of them (see `builtInSql`),
+ * for an investment attribute such as capital_cost, or those active in one of them (see
+ * `activeInSql`), for an operational one such as p_max_pu.
+ */
+export type PeriodScope = "built" | "active";
+
+/**
+ * One entity, a fixed list of entities, or every entity of a ctype matching a carrier and a
+ * location (either optional). A list holds the names of the rows a table showed, in their order,
+ * and the investment period the table showed them in (none when the record has no periods); it
+ * applies to each entity whole, in every period. A filter holds the investment periods it applies
+ * to, as text (`[""]` when the record has none, `BEFORE_PERIODS` for what was built before the
+ * first), and matches the entities its `scope` puts in one of them. A filter without periods
+ * (made before they were kept) takes the period shown; without a scope (made before it was
+ * kept), it matches as "active", as it did then, and changes the whole of a time series.
+ */
 export type DraftChangeTarget =
   | {
       kind: "entity";
@@ -25,7 +41,42 @@ export type DraftChangeTarget =
       carrier: string | null;
       location: string | null;
     }
-  | { kind: "filter"; ctype: string; carrier: string | null; location: string | null };
+  | {
+      kind: "entities";
+      entities: string[];
+      ctype: string;
+      period?: string;
+    }
+  | {
+      kind: "filter";
+      ctype: string;
+      carrier: string | null;
+      location: string | null;
+      periods?: string[];
+      scope?: PeriodScope;
+    };
+
+export type DraftEntityTarget = Extract<DraftChangeTarget, { kind: "entity" }>;
+export type DraftListTarget = Extract<DraftChangeTarget, { kind: "entities" }>;
+export type DraftFilterTarget = Extract<DraftChangeTarget, { kind: "filter" }>;
+/** A target whose entities are read from the record: a list or a filter. */
+export type DraftGroupTarget = DraftListTarget | DraftFilterTarget;
+
+/** The periods a filter applies to: the ones it holds, else `shown`. */
+export function filterPeriods(target: DraftFilterTarget, shown: string): string[] {
+  return target.periods ?? [shown];
+}
+
+export const filterScope = (target: DraftFilterTarget): PeriodScope => target.scope ?? "active";
+
+/** The scope an attribute's change takes by default: "built" for what an investment decides, else "active". */
+export function defaultScope(attribute: string): PeriodScope {
+  return /^(capital_cost|overnight_cost|lifetime|build_year|[pse]_nom(_min|_max|_mod)?)$/.test(
+    attribute,
+  )
+    ? "built"
+    : "active";
+}
 
 export interface DraftAttributeChange {
   id: string;
@@ -64,6 +115,8 @@ export interface DraftScenario {
   parent: string;
   name: string;
   description: string;
+  /** Saved onto its parent scenario as more commits, not as a scenario of its own. */
+  amend?: boolean;
   changes: DraftChange[];
   createdAt: string;
   updatedAt: string;
@@ -74,13 +127,26 @@ export interface DraftScenario {
 /**
  * What the backend is handed to make a draft a scenario: a new layer whose
  * parent is `parent`, applying `changes` in order. `where` holds the entity,
- * or the properties an entity must match (all of them); `op` is applied to
- * the parent's value (a time series value by value).
+ * the entities (each changed whole, in every period), or the properties an
+ * entity must match (all of them, with the investment periods it is built in
+ * or active in, as `scope` says); `op` is applied to the parent's value (a
+ * time series value by value, only in the snapshots of `periods` when `scope`
+ * is "active"). A filter without a scope matches as "active" and changes a
+ * whole time series.
  */
 export type ScenarioChangeSetItem =
   | {
       attribute: string;
-      where: { entity: string } | { ctype: string; carrier?: string; location?: string };
+      where:
+        | { entity: string }
+        | { entities: string[] }
+        | {
+            ctype: string;
+            carrier?: string;
+            location?: string;
+            periods?: string[];
+            scope?: PeriodScope;
+          };
       op: DraftChangeOp;
       value: number;
     }
@@ -127,11 +193,15 @@ export function toChangeSet(draft: DraftScenario): ScenarioChangeSet {
         where:
           target.kind === "entity"
             ? { entity: target.entity }
-            : {
-                ctype: target.ctype,
-                ...(target.carrier ? { carrier: target.carrier } : {}),
-                ...(target.location ? { location: target.location } : {}),
-              },
+            : target.kind === "entities"
+              ? { entities: target.entities }
+              : {
+                  ctype: target.ctype,
+                  ...(target.carrier ? { carrier: target.carrier } : {}),
+                  ...(target.location ? { location: target.location } : {}),
+                  ...(target.periods ? { periods: target.periods } : {}),
+                  ...(target.scope ? { scope: target.scope } : {}),
+                },
         op,
         value,
       };
@@ -140,23 +210,6 @@ export function toChangeSet(draft: DraftScenario): ScenarioChangeSet {
 }
 
 // ------------------------------------------------------------------ Matching
-
-/** What a change is matched against: an entity, with where it is. */
-export interface DraftSubject {
-  entity: string;
-  ctype: string;
-  carrier: string | null;
-  locations: string[];
-}
-
-export function targetMatches(target: DraftChangeTarget, subject: DraftSubject): boolean {
-  if (target.kind === "entity") return target.entity === subject.entity;
-  return (
-    target.ctype === subject.ctype &&
-    (target.carrier === null || target.carrier === subject.carrier) &&
-    (target.location === null || subject.locations.includes(target.location))
-  );
-}
 
 /** A constant value after the changes; null where it can't be told (no value before, or none set). */
 export function applyChanges(
@@ -174,9 +227,9 @@ export function applyChanges(
 
 /** An attribute's constant value, as a number; null for a series or a non-number. */
 export function numericValue(
-  attribute: Pick<EntityAttribute, "value" | "seriesRows"> | undefined,
+  attribute: Pick<EntityAttribute, "value" | "isSeries"> | undefined,
 ): number | null {
-  if (!attribute || attribute.seriesRows > 0 || attribute.value === null) return null;
+  if (!attribute || attribute.isSeries || attribute.value === null) return null;
   const number = Number(attribute.value);
   return Number.isFinite(number) ? number : null;
 }
@@ -220,15 +273,24 @@ function stored(): Record<string, DraftScenario[]> {
   }
 }
 
+/**
+ * A change as stored by an earlier version: without a kind (before new entities), or with a
+ * filter that held the one period it was counted in (before it held the periods it applies to;
+ * without a scope it matches those active in them and changes a whole time series, as it did then).
+ */
+function storedChange(change: DraftChange): DraftChange {
+  const kinded: DraftChange = change.kind
+    ? change
+    : { ...(change as Omit<DraftAttributeChange, "kind">), kind: "attribute" };
+  if (kinded.kind !== "attribute" || kinded.target.kind !== "filter") return kinded;
+  const { period, ...target } = kinded.target as DraftFilterTarget & { period?: string };
+  return period === undefined ? kinded : { ...kinded, target: { ...target, periods: [period] } };
+}
+
 export function loadProjectDrafts(projectId: string): DraftScenario[] {
-  // Drafts saved before new entities had attribute changes without a kind.
   return (stored()[projectId] ?? []).map((draft) => ({
     ...draft,
-    changes: draft.changes.map((change) =>
-      change.kind
-        ? change
-        : { ...(change as Omit<DraftAttributeChange, "kind">), kind: "attribute" as const },
-    ),
+    changes: draft.changes.map(storedChange),
   }));
 }
 
@@ -386,6 +448,8 @@ export interface ChangeDialogSeed {
   change?: DraftAttributeChange;
   target?: DraftChangeTarget;
   attribute?: string;
+  op?: DraftChangeOp;
+  value?: string;
 }
 
 /** What the New entity dialog opens with: a draft to add to (else it asks), a new entity to edit, or what to prefill. */

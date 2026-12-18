@@ -7,6 +7,10 @@ import { FormSelect } from "../../../components/form-select";
 import { withKey } from "../../../utils/jsonObject";
 import { humanize } from "../../../utils/jsonSchema";
 import type { InputSpec, RunInputs } from "../../../utils/playbookTypes";
+import { CoordinatePicker } from "../../playbook-config/coordinate-picker";
+import { boundProblem } from "../../playbook-config/inputs";
+import { formatValue } from "../../playbook-config/overrides";
+import type { RecordHandle } from "../../project/lib/record-server/handle";
 import { toSentence } from "../run-draft";
 
 const labelClassName = "text-surface-400 text-[11px] font-medium";
@@ -18,6 +22,8 @@ type PlaybookInputsFormProps = {
   specs: Record<string, InputSpec>;
   value: RunInputs;
   onChange: (value: RunInputs) => void;
+  /** The revision of the run's data record, whose labels a coordinate input offers; null while it is not known. */
+  record: RecordHandle | null;
   /** Keeps element ids unique between the forms on a page. */
   idPrefix: string;
   /** The message of the issue with an input, by the input's name. */
@@ -35,6 +41,7 @@ export function PlaybookInputsForm({
   specs,
   value,
   onChange,
+  record,
   idPrefix,
   issues = {},
   className = "grid gap-3",
@@ -48,10 +55,11 @@ export function PlaybookInputsForm({
       {Object.entries(specs).map(([name, spec]) => (
         <InputField
           id={`${idPrefix}.${name}`}
-          issue={issues[name] ?? null}
+          issue={issues[name] ?? boundProblem(spec, value[name])}
           key={name}
           name={name}
           onChange={(next) => onChange(withKey(value, name, next))}
+          record={record}
           spec={spec}
           value={value[name]}
         />
@@ -67,12 +75,13 @@ type InputFieldProps = {
   value: unknown;
   /** undefined removes the input, so its default applies. */
   onChange: (value: unknown) => void;
+  record: RecordHandle | null;
   issue: string | null;
 };
 
-function InputField({ id, name, spec, value, onChange, issue }: InputFieldProps) {
+function InputField({ id, name, spec, value, onChange, record, issue }: InputFieldProps) {
   const label = humanize(name);
-  const placeholder = spec.default === null ? "" : String(spec.default);
+  const placeholder = spec.default === null ? "" : formatValue(spec.default);
   const mark = spec.required ? <span className="ml-2 font-normal">required</span> : null;
   const footer = (
     <>
@@ -117,23 +126,40 @@ function InputField({ id, name, spec, value, onChange, issue }: InputFieldProps)
       <FormSelect
         ariaLabel={label}
         onValueChange={(next) => onChange(spec.options.find((option) => String(option) === next))}
-        options={spec.options.map((option) => ({ label: String(option), value: String(option) }))}
+        options={spec.options.map((option) => ({
+          label: formatValue(option),
+          value: String(option),
+        }))}
         placeholder="Select a value"
         value={chosen === null || chosen === undefined ? null : String(chosen)}
       />
     );
-  } else if (spec.type === "number") {
+  } else if (spec.type === "number" || spec.type === "integer") {
     field = (
       <input
         className={inputClassName}
         id={id}
+        max={spec.maximum ?? undefined}
+        min={spec.minimum ?? undefined}
         onChange={(event) =>
           onChange(event.target.value === "" ? undefined : Number(event.target.value))
         }
         placeholder={placeholder}
-        step="any"
+        step={spec.type === "integer" ? 1 : "any"}
         type="number"
         value={typeof value === "number" ? value : ""}
+      />
+    );
+  } else if (spec.type === "coordinate") {
+    field = (
+      <CoordinatePicker
+        className={inputClassName}
+        dim={spec.dim}
+        id={id}
+        onChange={onChange}
+        placeholder={placeholder}
+        record={record}
+        value={value}
       />
     );
   } else {

@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import { useEffect } from "react";
 import useSWR, {
   unstable_serialize,
   type Cache,
@@ -12,6 +13,8 @@ import useSWR, {
 import type { RecordHandle } from "./record-server/handle";
 import { isRunResult } from "./record-scenarios";
 import { useProjectStore } from "../store/project-store";
+import { Dropped, queued, want } from "./read-queue";
+import { persistedRead } from "./persisted-results";
 
 // Reads from the datarecord session, cached through SWR, for every tab: one cache
 // (`<SWRConfig value={recordSWRConfig}>` at the app's root) of the most
@@ -89,7 +92,7 @@ export const recordSWRConfig = { provider: () => cache };
 /** An SWR read as Loaded. */
 export function toLoaded<T>({ data, error }: { data?: T; error?: unknown }): Loaded<T> {
   if (data !== undefined) return { status: "ready", data };
-  if (error !== undefined)
+  if (error !== undefined && !(error instanceof Dropped))
     return { status: "error", error: error instanceof Error ? error.message : String(error) };
   return { status: "loading" };
 }
@@ -134,6 +137,15 @@ async function rereadIfReloaded<T>(
  * Something read in `handle`, cached under its project and revision. `args`
  * says which; null for either skips. Not refreshed on focus or reconnect,
  * and not retried on error, unless `options` says otherwise.
+ *
+ * A `queued` read waits its turn behind the other queued reads (the session
+ * answers one at a time), and is dropped if no mounted reader wants it by then
+ * (see read-queue.ts): `error` is then left undefined, and the read starts
+ * again if a reader comes back to it.
+ *
+ * A `persisted` read is also kept in the browser, under the project, store and revision of `handle`
+ * and the read's name and `args`, and answered from there before it is queued (see
+ * persisted-results.ts). Only for what a solved result's registration answers.
  */
 export function useRecordData<T>(
   name: string,
@@ -141,13 +153,34 @@ export function useRecordData<T>(
   args: readonly unknown[] | null,
   read: (handle: RecordHandle) => Promise<T>,
   options?: SWRConfiguration,
+  queueWeight: number | null = null,
+  persisted = false,
 ): SWRResponse<T> {
-  return useSWR(recordKey(name, handle, args), () => rereadIfReloaded(handle!, read), {
-    revalidateOnFocus: false,
-    revalidateOnReconnect: false,
-    shouldRetryOnError: false,
-    ...options,
-  });
+  const key = recordKey(name, handle, args);
+  const serialized = queueWeight !== null && key !== null ? unstable_serialize(key) : null;
+  const response = useSWR(
+    key,
+    () => {
+      const run = () =>
+        serialized === null
+          ? rereadIfReloaded(handle!, read)
+          : queued(serialized, () => rereadIfReloaded(handle!, read), queueWeight!);
+      return persisted ? persistedRead(`${handle!.store}\n${unstable_serialize(key)}`, run) : run();
+    },
+    {
+      revalidateOnFocus: false,
+      revalidateOnReconnect: false,
+      shouldRetryOnError: false,
+      ...options,
+    },
+  );
+  useEffect(() => (serialized === null ? undefined : want(serialized)), [serialized]);
+  const isDropped = response.error instanceof Dropped;
+  const { mutate } = response;
+  useEffect(() => {
+    if (isDropped) void mutate();
+  }, [isDropped, mutate]);
+  return isDropped ? { ...response, error: undefined } : response;
 }
 
 // The Build tab: reads of the shown revision.

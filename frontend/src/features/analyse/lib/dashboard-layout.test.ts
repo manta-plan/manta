@@ -10,10 +10,12 @@ import {
   placeItem,
   itemColumns,
   itemHeight,
+  itemScrollDelta,
+  GRID_GAP_PX,
   nextWidth,
   snapHeight,
 } from "./dashboard-layout";
-import { newNoteItem } from "./element-sets";
+import { newNoteItem, presetItem } from "./element-sets";
 
 describe("dashboard layout", () => {
   it("keeps widths within 2 to 12 columns", () => {
@@ -41,6 +43,15 @@ describe("dashboard layout", () => {
     expect(itemHeight({ ...note, height: 333 })).toBe(330);
   });
 
+  it("defaults a single-number built-in element to a third of the width", () => {
+    expect(itemColumns(presetItem("renewable-share-last-period")), "a number is a third").toBe(4);
+    expect(itemColumns(presetItem("capacity-per-period")), "a chart is the full width").toBe(12);
+    expect(itemColumns({ ...presetItem("total-cost"), cols: 6 }), "its own width wins").toBe(6);
+    expect(itemColumns(presetItem("not-an-element")), "an unknown element is the full width").toBe(
+      12,
+    );
+  });
+
   it("announces the size", () => {
     expect(describeSize(6, null)).toBe("6 of 12 columns × fit to content");
     expect(describeSize(12, 240)).toBe("12 of 12 columns × 240 px");
@@ -54,6 +65,31 @@ describe("dashboard layout", () => {
     expect(moveItem(items, a.id, -1), "first item cannot move earlier").toBe(items);
     expect(moveItem(items, c.id, 1), "last item cannot move later").toBe(items);
     expect(moveItem(items, "missing", 1), "unknown id changes nothing").toBe(items);
+  });
+});
+
+describe("scrolling to a new element", () => {
+  const pane = { top: 200, bottom: 900 };
+
+  it("brings a distant chart and its editor into the dashboard pane", () => {
+    const chart = { top: 3463, bottom: 4007 };
+    const delta = itemScrollDelta(pane, chart);
+    expect(chart.bottom - delta).toBe(pane.bottom - GRID_GAP_PX);
+    expect(chart.top - delta).toBeGreaterThan(pane.top);
+  });
+
+  it("reveals a new filter above the current position", () => {
+    const filter = { top: -2800, bottom: -2400 };
+    expect(filter.top - itemScrollDelta(pane, filter)).toBe(pane.top + GRID_GAP_PX);
+  });
+
+  it("keeps the start of an editor visible when it is taller than the pane", () => {
+    const editor = { top: 1300, bottom: 2100 };
+    expect(editor.top - itemScrollDelta(pane, editor)).toBe(pane.top + GRID_GAP_PX);
+  });
+
+  it("leaves a visible insertion in place", () => {
+    expect(itemScrollDelta(pane, { top: 320, bottom: 480 })).toBe(0);
   });
 });
 

@@ -7,27 +7,32 @@ import type { Dashboard, DashboardTab, FrozenInfo } from "../data/dashboards";
 import { frozenSummaryText } from "../lib/freeze";
 import { formatRunDate } from "../lib/run-refs";
 import { useFrozenLabel } from "../lib/use-runs";
+import { AggregationMark } from "./aggregation-mark";
 
-/** `Result Base #12 vs High RES #3` as read-only text, where a live dashboard has pickers. */
+/** The result's name, then `vs` the comparison's, as read-only text, where a live dashboard has pickers. */
 export function RunLabels({
   result,
   comparison,
   labelOf,
+  labelled = false,
 }: {
   result: string | null;
   comparison: string | null;
   labelOf: (ref: string) => string;
+  labelled?: boolean;
 }) {
   return (
     <span className="text-surface-400 flex items-center gap-1.5 text-[11px]">
       {result !== null && (
-        <span>
+        <span className="flex items-center gap-1">
           Result <span className="text-surface-100 font-medium">{labelOf(result)}</span>
+          <AggregationMark result={result} labelled={labelled} />
         </span>
       )}
       {comparison !== null && (
-        <span>
+        <span className="flex items-center gap-1">
           vs <span className="text-surface-100 font-medium">{labelOf(comparison)}</span>
+          <AggregationMark result={comparison} labelled={labelled} />
         </span>
       )}
     </span>
@@ -81,7 +86,12 @@ export function FrozenRunBar({ dashboard, frozen }: { dashboard: Dashboard; froz
       className="border-surface-700 text-surface-400 flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b px-5 py-1.5 text-[11px]"
     >
       <span className="text-surface-300 font-medium">This dashboard shows</span>
-      <RunLabels result={dashboard.result} comparison={dashboard.comparison} labelOf={labelOf} />
+      <RunLabels
+        result={dashboard.result}
+        comparison={dashboard.comparison}
+        labelOf={labelOf}
+        labelled
+      />
       <span className="ml-auto min-w-0 truncate text-right" title={frozenSummaryText(frozen)}>
         {frozenSummaryText(frozen)}
       </span>

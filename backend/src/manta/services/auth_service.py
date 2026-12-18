@@ -9,6 +9,7 @@ import threading
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import Depends
@@ -35,6 +36,7 @@ from manta.services.errors import AuthenticationError, BackendError
 from manta.services.example_data_service import ExampleDataService
 from manta.services.results.authenticated_user_result import AuthenticatedUserResult
 from manta.services.results.login_result import LoginResult
+from manta.usage import record_usage
 
 logger = logging.getLogger(__name__)
 
@@ -161,6 +163,12 @@ def authenticated_user(
         raise
 
 
+def access_token_expiry(kc_client: KeycloakOpenID, token: str) -> float:
+    """When `token` expires, in seconds since the epoch. Only for a token that
+    `authenticated_user` accepted: its claims are read here without a second check."""
+    return float(kc_client.decode_token(token, validate=False)["exp"])
+
+
 class AuthService:
     def __init__(
         self,
@@ -175,14 +183,19 @@ class AuthService:
         self.kc_admin = kc_admin
 
     def login(self, username: str, password: str) -> LoginResult:
-        with _translate_keycloak_errors():
-            token = self.kc_client.token(username, password)
-            # Keycloak issued this token to us directly, so its claims need no validation.
-            claims = self.kc_client.decode_token(token["access_token"], validate=False)
+        try:
+            with _translate_keycloak_errors():
+                token = self.kc_client.token(username, password)
+                # Keycloak issued this token to us directly, so its claims need no validation.
+                claims = self.kc_client.decode_token(token["access_token"], validate=False)
+        except AuthenticationError:
+            record_usage("login_failed")
+            raise
         user = self._find_or_create_user(
             claims.get("preferred_username", username), claims["sub"], claims["iss"]
         )
-        self._sync_user_data_with_idp(user, claims)
+        self._sync_with_idp_and_mark_seen(user, claims, signed_in=True)
+        record_usage("login", kind="user")
         return LoginResult(
             access_token=token["access_token"],
             expires_in=token["expires_in"],
@@ -201,7 +214,7 @@ class AuthService:
         try:
             user = _find_user_by_credentials(self.db, claims["sub"], claims["iss"])
             if user is not None:
-                self._sync_user_data_with_idp(user, claims)
+                self._sync_with_idp_and_mark_seen(user, claims, signed_in=False)
         except SQLAlchemyError:
             # Keycloak has already issued the new tokens, and may have revoked the
             # old refresh token, so they must reach the caller: losing them would
@@ -257,12 +270,14 @@ class AuthService:
             with _translate_keycloak_errors():
                 token = self.kc_client.token(username, password)
                 idp_source = well_known(self.kc_client)["issuer"]
-            self._create_user(username, idp_subject, idp_source)
+            user = self._create_user(username, idp_subject, idp_source)
+            self._mark_seen(user, signed_in=True)
         except Exception:
             # Don't leave behind a Keycloak account nobody can use.
             self._delete_keycloak_user(idp_subject)
             raise
 
+        record_usage("login", kind="guest")
         return LoginResult(
             access_token=token["access_token"],
             expires_in=token["expires_in"],
@@ -278,15 +293,26 @@ class AuthService:
             user = self._create_user(username, idp_subject, idp_source)
         return user
 
-    def _sync_user_data_with_idp(self, user: User, claims: dict[str, Any]) -> None:
-        changed = False
+    def _sync_with_idp_and_mark_seen(
+        self, user: User, claims: dict[str, Any], *, signed_in: bool
+    ) -> None:
+        """Copies the claims the user caches onto `user` and stores them together with
+        the times `_mark_seen` sets. The copy has no method of its own, so that no caller
+        can make it without the commit that saves it."""
         for field, claim in _SYNCED_CLAIMS.items():
             value = claims.get(claim)
             if value is not None and getattr(user, field) != value:
                 setattr(user, field, value)
-                changed = True
-        if changed:
-            self.db.commit()
+        self._mark_seen(user, signed_in=signed_in)
+
+    def _mark_seen(self, user: User, *, signed_in: bool) -> None:
+        """Stores that `user` is using the app now, and that they signed in now when
+        `signed_in`. The two times are what the active users are counted from."""
+        now = datetime.now(UTC)
+        user.last_seen_at = now
+        if signed_in:
+            user.last_login_at = now
+        self.db.commit()
 
     def _create_user(self, username: str, idp_subject: str, idp_source: str) -> User:
         user = self._add_user(username, idp_subject, idp_source)

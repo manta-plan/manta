@@ -2,8 +2,10 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import { injection } from "../../project/lib/record-server/power-sql";
 import type { Level } from "../level";
 import {
+  isPlant,
   levelConditions,
   levelCtes,
   spanCondition,
@@ -94,13 +96,20 @@ function hoursCtes({ handle, scope }: QueryContext): string {
 
 const json = (expression: string) => `to_json(${expression})::VARCHAR`;
 
-/** The inputs query: counts, capacity by type and carrier, and the parts `parts` asks for. */
+/** The members with their capacities in MW (MWh for stores): one rated in kW has PyPSA's `sign` 1e-3, and a capacity is a size, so only the sign's magnitude counts. */
+const RATED = `SELECT * REPLACE (
+        abs(coalesce(sign, 1)) * capacity AS capacity,
+        abs(coalesce(sign, 1)) * capacity_opt AS capacity_opt
+      ) FROM members`;
+
+/** The inputs query: counts, capacity by type and carrier, and the parts `parts` asks for. Capacity leaves out the shedding generators. */
 export function inputsSql(context: QueryContext, parts: InputParts): string {
   const summary = context.handle.name("manta.attribute_summary");
   const span = (column: string) =>
     spanCondition(column, context.scope.period, context.scope.timeWindow);
   const ctes = [
     levelCtes(context),
+    `rated AS (${RATED})`,
     `level_all AS (${levelAllSql(context.scope)})`,
     // asset_status is optional in a record: read through JSON so a record without it reads NULL.
     `status AS (SELECT entity, json_extract_string(to_json(p), '$.asset_status') AS status FROM ${context.handle.name("properties.entity")} p)`,
@@ -126,9 +135,10 @@ export function inputsSql(context: QueryContext, parts: InputParts): string {
                arg_max(m.entity, m.capacity) AS largest, max(m.capacity) AS largest_capacity,
                arg_max(m.entity, coalesce(m.capacity_opt, m.capacity)) AS largest_actual,
                max(coalesce(m.capacity_opt, m.capacity)) AS largest_actual_capacity
-        FROM members m
+        FROM rated m
         LEFT JOIN status s USING (entity)
         LEFT JOIN ${context.handle.name("properties.carrier")} c ON c.carrier = m.carrier
+        WHERE ${isPlant(context, "m")}
         GROUP BY m.ctype, m.carrier
       ) g) AS groups`,
   ];
@@ -152,7 +162,7 @@ export function inputsSql(context: QueryContext, parts: InputParts): string {
       sized AS (
         SELECT m.entity, m.ctype, m.capacity, coalesce(m.capacity_opt, m.capacity) AS actual,
                a.max_hours, a.length, a.efficiency_store, a.efficiency_dispatch, k.kv
-        FROM members m LEFT JOIN attrs a USING (entity) LEFT JOIN bus_kv k ON k.bus = m.bus
+        FROM rated m LEFT JOIN attrs a USING (entity) LEFT JOIN bus_kv k ON k.bus = m.bus
       )`);
     columns.push(
       `(SELECT ${json(`{
@@ -176,7 +186,7 @@ export function inputsSql(context: QueryContext, parts: InputParts): string {
 
   if (parts.entity) {
     columns.push(`(SELECT ${json(`{
-        entity: m.entity, ctype: m.ctype, carrier: m.carrier, name: c.nice_name, color: c.color,
+        entity: m.entity, ctype: m.ctype, sign: m.sign, carrier: m.carrier, name: c.nice_name, color: c.color,
         bus: m.bus, location: m.location, location1: m.location1,
         cap_attribute: m.cap_attribute, capacity: m.capacity, capacity_opt: m.capacity_opt, status: st.status,
         max_hours: z.max_hours, length: z.length
@@ -193,10 +203,10 @@ export function inputsSql(context: QueryContext, parts: InputParts): string {
       loads AS (SELECT entity FROM members WHERE ctype = 'Load'),
       load_points AS (
         SELECT a.entity, a.snapshot, a.value FROM ${pSet} a JOIN loads USING (entity)
-        WHERE a.snapshot IS NOT NULL AND ${span("a.snapshot")}
+        WHERE a.snapshot.timestep IS NOT NULL AND ${span("a.snapshot")}
         UNION ALL
         SELECT a.entity, s.snapshot, a.value FROM ${pSet} a JOIN loads USING (entity) CROSS JOIN span s
-        WHERE a.snapshot IS NULL
+        WHERE a.snapshot.timestep IS NULL
       ),
       load_weighted AS (SELECT p.entity, p.snapshot, p.value, w.w FROM load_points p JOIN weights w ON w.snapshot = p.snapshot),
       load_total AS (SELECT snapshot, any_value(w) AS w, sum(value) AS value FROM load_weighted GROUP BY snapshot),
@@ -216,16 +226,16 @@ export function inputsSql(context: QueryContext, parts: InputParts): string {
   if (parts.capacityFactor) {
     const pMaxPu = context.handle.name("attributes.p_max_pu");
     ctes.push(`
-      gens AS (SELECT entity, capacity FROM members WHERE ctype = 'Generator'),
+      gens AS (SELECT entity, capacity FROM rated WHERE ctype = 'Generator' AND ${isPlant(context, "rated")}),
       pu_mean AS (
         SELECT entity, any_value(mean_pu) AS mean_pu FROM (
           SELECT a.entity, sum(a.value * w.w) / nullif(sum(w.w), 0) AS mean_pu
           FROM ${pMaxPu} a JOIN gens g USING (entity) JOIN weights w ON w.snapshot = a.snapshot
-          WHERE a.snapshot IS NOT NULL AND ${span("a.snapshot")}
+          WHERE a.snapshot.timestep IS NOT NULL AND ${span("a.snapshot")}
           GROUP BY a.entity
           UNION ALL
           SELECT a.entity, any_value(a.value) FROM ${pMaxPu} a JOIN gens g USING (entity)
-          WHERE a.snapshot IS NULL GROUP BY a.entity
+          WHERE a.snapshot.timestep IS NULL GROUP BY a.entity
         ) GROUP BY entity
       )`);
     columns.push(
@@ -298,7 +308,8 @@ export function resultParts(level: Level): ResultParts | null {
 /**
  * The run result query: per type, the flow at each member's first bus summed
  * over the window's weighted hours (out, in and both ways), and the parts
- * `parts` asks for.
+ * `parts` asks for, all without the shedding generators, as
+ * the capacity they are divided by.
  */
 export function resultsSql(context: QueryContext, parts: ResultParts): string {
   const span = (column: string) =>
@@ -308,12 +319,12 @@ export function resultsSql(context: QueryContext, parts: ResultParts): string {
     levelCtes(context),
     hoursCtes(context),
     `flows AS (
-      SELECT m.ctype, a.value AS v, w.w
+      SELECT m.ctype, ${injection("m", "a.value")} AS v, w.w
       FROM ${p} a
       JOIN ${context.handle.name("properties.connection")} c ON c.connection = a.connection
       JOIN members m ON m.entity = c.connection.entity AND m.bus = c.bus
       JOIN weights w ON w.snapshot = a.snapshot
-      WHERE m.ctype <> 'Load' AND ${span("a.snapshot")}
+      WHERE m.ctype <> 'Load' AND ${isPlant(context, "m")} AND ${span("a.snapshot")}
     )`,
   ];
   const columns = [
@@ -326,16 +337,16 @@ export function resultsSql(context: QueryContext, parts: ResultParts): string {
   if (parts.generators) {
     const pMaxPu = context.handle.name("attributes.p_max_pu");
     ctes.push(`
-      g AS (SELECT entity, bus, coalesce(capacity_opt, capacity) AS cap FROM members WHERE ctype = 'Generator'),
+      g AS (SELECT entity, bus, sign, sign * coalesce(capacity_opt, capacity) AS cap FROM members WHERE ctype = 'Generator' AND ${isPlant(context, "members")}),
       gp AS (
-        SELECT a.connection.entity AS entity, a.snapshot, a.value FROM ${p} a JOIN g ON g.entity = a.connection.entity
+        SELECT a.connection.entity AS entity, a.snapshot, g.sign * a.value AS value FROM ${p} a JOIN g ON g.entity = a.connection.entity
         WHERE ${span("a.snapshot")}
       ),
       pms AS (
         SELECT a.entity, a.snapshot, a.value FROM ${pMaxPu} a JOIN g USING (entity)
-        WHERE a.snapshot IS NOT NULL AND ${span("a.snapshot")}
+        WHERE a.snapshot.timestep IS NOT NULL AND ${span("a.snapshot")}
       ),
-      pmc AS (SELECT a.entity, any_value(a.value) AS value FROM ${pMaxPu} a JOIN g USING (entity) WHERE a.snapshot IS NULL GROUP BY a.entity),
+      pmc AS (SELECT a.entity, any_value(a.value) AS value FROM ${pMaxPu} a JOIN g USING (entity) WHERE a.snapshot.timestep IS NULL GROUP BY a.entity),
       gx AS (
         SELECT g.cap, coalesce(gp.value, 0) AS p, coalesce(pms.value, pmc.value, 1) AS pu,
                pms.value IS NOT NULL AS variable, pr.value AS price, w.w
@@ -358,7 +369,7 @@ export function resultsSql(context: QueryContext, parts: ResultParts): string {
   }
 
   if (parts.stores) {
-    columns.push(`(SELECT ${json("{energy: sum(a.value * w.w)}")}
+    columns.push(`(SELECT ${json("{energy: sum(abs(m.sign) * a.value * w.w)}")}
         FROM ${context.handle.name("attributes.e")} a
         JOIN members m ON m.entity = a.entity AND m.ctype = 'Store'
         JOIN weights w ON w.snapshot = a.snapshot

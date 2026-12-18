@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import { DialogSupportActions } from "./dialog-support-actions";
 import { Dialog } from "@base-ui/react/dialog";
 
 interface ConfirmDialogProps {
@@ -14,6 +15,8 @@ interface ConfirmDialogProps {
   confirmLabel?: string;
   confirmingLabel?: string;
   confirmDisabled?: boolean;
+  /** The button that closes the dialog and does nothing. */
+  cancelLabel?: string;
 }
 
 export function ConfirmDialog({
@@ -26,6 +29,7 @@ export function ConfirmDialog({
   confirmLabel = "Remove",
   confirmingLabel = "Removing...",
   confirmDisabled = false,
+  cancelLabel = "Cancel",
 }: ConfirmDialogProps) {
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
@@ -37,11 +41,12 @@ export function ConfirmDialog({
             {description}
           </Dialog.Description>
           <div className="mt-5 flex justify-end gap-2">
+            <DialogSupportActions />
             <Dialog.Close
               disabled={isConfirming}
               className="text-surface-300 hover:bg-surface-700 hover:text-surface-50 h-8 rounded px-3 text-[12px] font-medium outline-none disabled:opacity-50"
             >
-              Cancel
+              {cancelLabel}
             </Dialog.Close>
             <button
               type="button"

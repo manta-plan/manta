@@ -9,7 +9,9 @@ from datetime import timedelta
 from types import SimpleNamespace
 from uuid import uuid4
 
+import docker
 import pytest
+from docker.errors import ImageNotFound
 from prefect.client.schemas.objects import StateType
 from prefect.exceptions import ObjectAlreadyExists
 
@@ -22,14 +24,44 @@ def _stack_env(monkeypatch: pytest.MonkeyPatch) -> None:
         "MANTA_DOCKER_NETWORK": "manta-test_default",
         "MANTA_JOB_S3_ENDPOINT": "http://seaweedfs:8333",
         "PREFECT_API_URL": "http://prefect-server:4200/api",
+        "PREFECT_API_AUTH_STRING": "user:secret",
         "S3_ACCESS_KEY": "key",
         "S3_SECRET_KEY": "secret",
         "MANTA_BLOCK_LOGGERS": "playbook_library",
         "MANTA_BLOCK_SOURCES": "playbook_library",
         "MANTA_BLOCK_TIMEOUT_SECONDS": "600",
         "MANTA_PLAYBOOK_TIMEOUT_SECONDS": "1800",
+        "MANTA_BLOCK_MEMORY_LIMIT_MB": "0",
+        "MANTA_BLOCK_CPU_LIMIT": "0",
+        "MANTA_ENV_IMAGES": "pypsa=block-prefect-runtime:pypsa",
     }.items():
         monkeypatch.setenv(name, value)
+
+
+_LOCAL_IMAGES = {
+    "block-prefect-runtime:pypsa": SimpleNamespace(id="sha256:built", attrs={"RepoDigests": []}),
+    "ghcr.io/manta/block:abc": SimpleNamespace(
+        id="sha256:pulled",
+        attrs={"RepoDigests": ["ghcr.io/other@sha256:other", "ghcr.io/manta/block@sha256:pinned"]},
+    ),
+    "ghcr.io/manta/retagged:abc": SimpleNamespace(
+        id="sha256:retagged", attrs={"RepoDigests": ["ghcr.io/other@sha256:other"]}
+    ),
+}
+"""The images the Docker daemon has, by tag: one built here, one pulled from a registry,
+and one pulled under another repository and tagged here."""
+
+
+class _FakeImages:
+    def get(self, tag: str) -> SimpleNamespace:
+        if tag not in _LOCAL_IMAGES:
+            raise ImageNotFound(f"No such image: {tag}")
+        return _LOCAL_IMAGES[tag]
+
+
+@pytest.fixture(autouse=True)
+def _docker_daemon(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(docker, "from_env", lambda: SimpleNamespace(images=_FakeImages()))
 
 
 class _FakePrefectClient:
@@ -145,6 +177,7 @@ def test_a_block_container_is_told_how_to_report_back_and_where_records_live() -
 
     # Then: the flow run reports its own state (no worker can do it for it)...
     assert env["PREFECT_API_URL"] == "http://prefect-server:4200/api"
+    assert env["PREFECT_API_AUTH_STRING"] == "user:secret", "the API requires a login"
     # ...ships the modelling framework's own logging, which Prefect would
     # otherwise ignore (it captures only its own loggers and what is printed)...
     assert env["PREFECT_LOGGING_EXTRA_LOGGERS"] == "playbook_library"
@@ -163,6 +196,7 @@ def test_a_block_container_is_told_nothing_else() -> None:
     # database, the identity provider, or anything else this stack holds.
     assert set(_defaults(deploy.docker_job_template())["env"]) == {
         "PREFECT_API_URL",
+        "PREFECT_API_AUTH_STRING",
         "PREFECT_LOGGING_EXTRA_LOGGERS",
         "MANTA_BLOCK_SOURCES",
         "MANTA_BLOCK_TIMEOUT_SECONDS",
@@ -170,6 +204,81 @@ def test_a_block_container_is_told_nothing_else() -> None:
         "AWS_SECRET_ACCESS_KEY",
         "AWS_ENDPOINT_URL",
     }
+
+
+def test_a_block_container_has_no_limits_when_both_are_zero() -> None:
+    # When
+    template = deploy.docker_job_template()
+    defaults = _defaults(template)
+
+    # Then: Docker is given no memory, swap or CPU limit, and the block no thread count
+    assert defaults.get("mem_limit") is None, "zero must not reach Docker as a memory limit"
+    assert defaults.get("memswap_limit") is None, "zero must not reach Docker as a swap limit"
+    assert defaults.get("container_create_kwargs") is None, "zero must not become a CPU limit"
+    assert "OMP_NUM_THREADS" not in defaults["env"], "no CPU limit, so no thread count"
+
+
+def test_a_block_container_is_held_to_the_memory_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Given
+    monkeypatch.setenv("MANTA_BLOCK_MEMORY_LIMIT_MB", "12288")
+
+    # When
+    defaults = _defaults(deploy.docker_job_template())
+
+    # Then: in MiB, as Docker spells them, and with no swap on top
+    assert defaults["mem_limit"] == "12288m"
+    assert defaults["memswap_limit"] == "12288m", "swap limit above the memory limit allows swap"
+    assert defaults.get("container_create_kwargs") is None, "a memory limit sets no CPU limit"
+
+
+@pytest.mark.parametrize(
+    ("cpu_limit", "nano_cpus", "threads"),
+    [("4", 4_000_000_000, "4"), ("2.5", 2_500_000_000, "2"), ("0.5", 500_000_000, "1")],
+    ids=["whole", "fraction", "below-one"],
+)
+def test_a_block_container_is_held_to_the_cpu_limit_and_told_how_many_threads_fit(
+    monkeypatch: pytest.MonkeyPatch, cpu_limit: str, nano_cpus: int, threads: str
+) -> None:
+    # Given
+    monkeypatch.setenv("MANTA_BLOCK_CPU_LIMIT", cpu_limit)
+
+    # When
+    defaults = _defaults(deploy.docker_job_template())
+
+    # Then: Docker gets the limit as it is, the block the whole CPUs of it, at least one
+    assert defaults["container_create_kwargs"] == {"nano_cpus": nano_cpus}
+    assert defaults["env"]["OMP_NUM_THREADS"] == threads
+    assert defaults.get("mem_limit") is None, "a CPU limit sets no memory limit"
+
+
+def test_the_block_limits_default_to_none(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Given
+    monkeypatch.delenv("MANTA_BLOCK_MEMORY_LIMIT_MB", raising=False)
+    monkeypatch.delenv("MANTA_BLOCK_CPU_LIMIT", raising=False)
+
+    # When / Then
+    assert config.block_memory_limit_mb() == 0
+    assert config.block_cpu_limit() == 0
+    assert config.job_limits() == {}
+
+
+@pytest.mark.parametrize(
+    "setting", ["MANTA_BLOCK_MEMORY_LIMIT_MB", "MANTA_BLOCK_CPU_LIMIT"], ids=["memory", "cpu"]
+)
+def test_a_block_limit_below_zero_stops_the_deploy(
+    monkeypatch: pytest.MonkeyPatch, setting: str
+) -> None:
+    # Given: a limit Docker would refuse for every block, once a run had started
+    monkeypatch.setenv(setting, "-1")
+    client = _prefect_client(monkeypatch)
+    monkeypatch.setattr(deploy, "deploy", lambda flow, name, pool: "deployment-id")
+
+    # When / Then: the provisioner fails, naming the setting, before touching a pool
+    with pytest.raises(config.InvalidBlockLimitError) as exc_info:
+        deploy.main()
+    assert setting in str(exc_info.value)
+    assert client.created == {}
+    assert client.updated == {}
 
 
 def test_the_playbooks_pool_name_has_dropped_orchestrator_language(
@@ -233,7 +342,7 @@ def test_only_the_playbooks_pool_is_limited(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setenv("MANTA_PLAYBOOKS_POOL", "manta-playbooks")
     monkeypatch.setenv("MANTA_MAX_CONCURRENT_PLAYBOOK_RUNS", "3")
     client = _prefect_client(monkeypatch)
-    monkeypatch.setattr(deploy, "deploy", lambda flow, name, pool: "deployment-id")
+    monkeypatch.setattr(deploy, "deploy", lambda flow, name, pool, **_: "deployment-id")
 
     # When
     deploy.main()
@@ -282,7 +391,7 @@ def test_a_playbook_timeout_that_is_not_larger_than_the_block_timeout_stops_the_
     monkeypatch.setenv("MANTA_BLOCK_TIMEOUT_SECONDS", "600")
     monkeypatch.setenv("MANTA_PLAYBOOK_TIMEOUT_SECONDS", playbook_timeout)
     client = _prefect_client(monkeypatch)
-    monkeypatch.setattr(deploy, "deploy", lambda flow, name, pool: "deployment-id")
+    monkeypatch.setattr(deploy, "deploy", lambda flow, name, pool, **_: "deployment-id")
 
     # When / Then: the provisioner fails, naming both settings, before touching a pool
     with pytest.raises(config.InvalidTimeoutsError) as exc_info:
@@ -319,7 +428,7 @@ def test_a_heartbeat_interval_prefect_does_not_accept_stops_the_deploy(
     # Given
     monkeypatch.setenv("MANTA_PLAYBOOK_HEARTBEAT_SECONDS", "29")
     client = _prefect_client(monkeypatch)
-    monkeypatch.setattr(deploy, "deploy", lambda flow, name, pool: "deployment-id")
+    monkeypatch.setattr(deploy, "deploy", lambda flow, name, pool, **_: "deployment-id")
 
     # When / Then: the provisioner fails, naming the setting, before touching anything
     with pytest.raises(config.InvalidHeartbeatError) as exc_info:
@@ -580,7 +689,7 @@ def test_a_deploy_registers_every_automation_before_it_has_any_flow_run_watched(
     monkeypatch.setenv("MANTA_PLAYBOOK_HEARTBEAT_TIMEOUT_SECONDS", "120")
     client = _prefect_client(monkeypatch)
     client.flow_runs = {"run-playbook": [_unfinished_run()]}
-    monkeypatch.setattr(deploy, "deploy", lambda flow, name, pool: "deployment-id")
+    monkeypatch.setattr(deploy, "deploy", lambda flow, name, pool, **_: "deployment-id")
     automations_at_each_event: list[int] = []
     monkeypatch.setattr(
         flows,
@@ -599,3 +708,76 @@ def test_a_deploy_registers_every_automation_before_it_has_any_flow_run_watched(
     }
     # ...and all exist by the time a run is announced to them, or they never see it.
     assert automations_at_each_event == [3]
+
+
+@pytest.mark.parametrize(
+    ("tag", "pinned"),
+    [
+        ("block-prefect-runtime:pypsa", "sha256:built"),
+        ("ghcr.io/manta/block:abc", "ghcr.io/manta/block@sha256:pinned"),
+        ("ghcr.io/manta/retagged:abc", "sha256:retagged"),
+    ],
+    ids=["built-here", "pulled", "retagged"],
+)
+def test_an_image_is_pinned_to_its_registry_digest_else_its_local_id(tag: str, pinned: str) -> None:
+    assert deploy.pinned_image(tag) == pinned
+
+
+def test_the_playbook_worker_gets_every_environment_image_pinned(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Given
+    monkeypatch.setenv(
+        "MANTA_ENV_IMAGES", "pypsa=block-prefect-runtime:pypsa,other=ghcr.io/manta/block:abc"
+    )
+    _prefect_client(monkeypatch)
+    deployed: dict[str, dict | None] = {}
+    monkeypatch.setattr(
+        deploy,
+        "deploy",
+        lambda flow, name, pool, job_variables=None: deployed.update({name: job_variables}),
+    )
+
+    # When
+    deploy.main()
+
+    # Then: in the format MANTA_ENV_IMAGES takes, which `exec_image` reads in that worker
+    assert deployed == {
+        "run-block": None,
+        "run-playbook": {
+            "env": {
+                "MANTA_ENV_IMAGES": ("pypsa=sha256:built,other=ghcr.io/manta/block@sha256:pinned")
+            }
+        },
+    }
+
+
+def test_an_image_the_docker_daemon_does_not_have_stops_the_deploy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Given
+    monkeypatch.setenv("MANTA_ENV_IMAGES", "pypsa=block-prefect-runtime:missing")
+    client = _prefect_client(monkeypatch)
+
+    # When / Then: before a pool is touched
+    with pytest.raises(ImageNotFound, match="block-prefect-runtime:missing"):
+        deploy.main()
+    assert client.created == {}
+    assert client.updated == {}
+
+
+def test_a_deployment_is_given_its_job_variables() -> None:
+    # Given
+    created: dict = {}
+
+    def to_deployment(**options):
+        created.update(options)
+        return SimpleNamespace(apply=lambda: "deployment-id")
+
+    variables = {"env": {"MANTA_ENV_IMAGES": "pypsa=sha256:built"}}
+
+    # When
+    deploy.deploy(SimpleNamespace(to_deployment=to_deployment), "run-playbook", "pool", variables)
+
+    # Then
+    assert created["job_variables"] == variables

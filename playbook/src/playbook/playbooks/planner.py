@@ -117,10 +117,12 @@ def _plan_step(step: Step, scope: Scope, path: tuple[str, ...]) -> Planned:
 
 
 def _selection(select: Mapping[str, object]) -> Selection:
-    """Each member of `select` as text, refusing one that is neither text nor a whole number."""
+    """Each member of `select` as given, refusing one that is neither text nor a whole number."""
+    selection: Selection = {}
     for dim, member in select.items():
         if isinstance(member, bool) or not isinstance(member, str | int):
             raise ExpressionError(
                 f"selects {member!r} of {dim!r}, but a member is text or a whole number"
             )
-    return {dim: str(member) for dim, member in select.items()}
+        selection[dim] = member
+    return selection

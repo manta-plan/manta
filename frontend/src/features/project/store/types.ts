@@ -26,6 +26,8 @@ import type {
   ScenarioMutation,
   ScenarioRule,
 } from "../data/scenarios";
+import type { DraftBase } from "../lib/draft-expansion";
+import type { DraftSaveNote, DraftSaveState } from "./slices/draft-slice";
 import type {
   ChangeDialogSeed,
   DraftChangeInput,
@@ -92,6 +94,11 @@ export interface InsertTarget {
   dashboardId: string;
   tabId: string;
   beforeItemId: string | null;
+}
+
+export interface FreshItem {
+  id: string;
+  scrollIntoView: boolean;
 }
 
 export interface CreateScenarioInput {
@@ -192,7 +199,7 @@ export interface ProjectState {
   // Shows another scenario: the record's per-scenario parts reload, and the
   // tree, drawers and map follow. The one being loaded, until it's shown.
   switchingScenario: string | null;
-  showScenario: (name: string) => void;
+  showScenario: (name: string, options?: { reload?: boolean }) => void;
 
   scenarios: Scenario[];
   scenarioSelection: ScenarioSelection;
@@ -253,8 +260,8 @@ export interface ProjectState {
   setFooterHint: (hint: string | null) => void;
   isElementsPanelOpen: boolean;
   setElementsPanelOpen: (isOpen: boolean) => void;
-  freshItemId: string | null;
-  setFreshItemId: (id: string | null) => void;
+  freshItem: FreshItem | null;
+  setFreshItem: (item: FreshItem | null) => void;
   insertTarget: InsertTarget | null;
   setInsertTarget: (target: InsertTarget | null) => void;
   /** Makes and selects "Untitled dashboard", with one tab, in edit mode. */
@@ -325,11 +332,23 @@ export interface ProjectState {
     parent: string;
     name: string;
     description: string;
+    amend?: boolean;
   }) => DraftScenario;
+  amendScenario: (scenario: string) => void;
   updateDraft: (id: string, patch: { name?: string; description?: string }) => void;
   deleteDraft: (id: string) => void;
   saveDraftChange: (draftId: string, change: DraftChangeInput) => void;
   removeDraftChange: (draftId: string, changeId: string) => void;
+  // Saving a draft as a scenario of the project: `read` gets the draft's parent's values.
+  draftSaves: Record<string, DraftSaveState>;
+  draftSaveNote: DraftSaveNote | null;
+  dismissDraftSaveNote: () => void;
+  dismissDraftSave: (id: string) => void;
+  saveDraftToProject: (
+    id: string,
+    read: (handle: RecordHandle) => Promise<DraftBase>,
+    confirmed?: boolean,
+  ) => Promise<void>;
   // The draft the Build tab shows (over its parent, which the record shows).
   shownDraftId: string | null;
   showDraft: (id: string) => void;

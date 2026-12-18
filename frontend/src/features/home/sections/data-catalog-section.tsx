@@ -7,16 +7,21 @@ import type { StoreSummary } from "../../project/lib/record-server/api";
 import { SidebarSkeletonBlock } from "../../../components/element-states";
 import { skeletonWidth } from "../../project/lib/skeleton";
 import { HomeCard, HomeSectionFrame } from "../components/home-primitives";
+import { StoreDescription } from "../components/store-description";
 import { SectionHeader } from "../components/section-header";
 import { useProjects, useProjectStores } from "../lib/home-data";
 import type { HomeData } from "../lib/home-data";
+import { descriptionText } from "../lib/description-links";
 
 type ProjectStore = StoreSummary & { project: string };
 
 function StoreRow({ store }: { store: ProjectStore }) {
   return (
-    <tr className="border-surface-700 hover:bg-surface-800/60 border-b last:border-0">
-      <td className="px-4 py-2.5" title={store.description || undefined}>
+    <tr className="border-surface-700 hover:bg-surface-800/60 border-b align-top last:border-0">
+      <td
+        className="px-4 py-2.5"
+        title={store.description ? descriptionText(store.description) : undefined}
+      >
         <span className="text-surface-50 flex items-center gap-2">
           <LuDatabase size={14} className="text-accent-400 shrink-0" />
           {store.label}
@@ -26,7 +31,9 @@ function StoreRow({ store }: { store: ProjectStore }) {
         )}
       </td>
       <td className="text-surface-300 px-4 py-2.5">{store.project}</td>
-      <td className="text-surface-300 px-4 py-2.5">{store.description ?? "—"}</td>
+      <td className="text-surface-300 w-1/2 px-4 py-2.5 leading-5 wrap-break-word">
+        {store.description ? <StoreDescription description={store.description} /> : "—"}
+      </td>
     </tr>
   );
 }

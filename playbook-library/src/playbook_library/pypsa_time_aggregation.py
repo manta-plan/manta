@@ -10,7 +10,7 @@ is clustered to the representative snapshots and solved. Its results are then ex
 to every snapshot of the record by the rules in `time_aggregation`.
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 import numpy as np
 import pandas as pd
@@ -20,15 +20,23 @@ from datarecord.schema.schema import cast_declared
 from datarecord.tools.pypsa import PyPSA
 from duckdb import CaseExpression, DuckDBPyConnection, DuckDBPyRelation
 from duckdb import ColumnExpression as col
+from duckdb import ConstantExpression as lit
 from duckdb import FunctionExpression as fn
 from duckdb.sqltypes import DuckDBPyType
 from playbook.blocks.core import DataRecordError
 from playbook.blocks.run import NarrowedRevision
 
+from playbook_library.pypsa_load_shedding import (
+    MARGINAL_COST_SHED,
+    P_SHED,
+    load_buses,
+    with_load_shed,
+)
 from playbook_library.time_aggregation import (
     Overlay,
     TimeAxis,
     TimeLabels,
+    apportioned,
     checked_clusters,
     cluster_members,
     cluster_starts,
@@ -41,7 +49,7 @@ from playbook_library.time_aggregation import (
 )
 
 PYPSA_TIME = TimeAxis("snapshot", "timestep", "period")
-"""The time axis of a record with investment periods, whose snapshots are structs."""
+"""The time axis of a record the PyPSA tool writes, whose snapshots are structs."""
 
 
 def unnarrowed(rev: Revision | NarrowedRevision) -> RecordLike:
@@ -75,28 +83,18 @@ def _with_period(rev: Revision | NarrowedRevision) -> RecordLike:
 
 
 def has_periods(schema: Schema) -> bool:
-    """Whether a record of `schema` has investment periods, so `snapshot` is a multi-dim."""
-    return PYPSA_TIME.dim in schema.multi_dimensions
-
-
-def pypsa_time(schema: Schema) -> TimeAxis:
-    """Return the time axis of a record of `schema`.
-
-    Without investment periods, a time aggregation refers to `snapshot` itself.
-    """
-    if has_periods(schema):
-        return PYPSA_TIME
-    return TimeAxis(PYPSA_TIME.dim, PYPSA_TIME.dim, None)
+    """Whether a record of `schema` has investment periods, so `snapshot` is over `period`."""
+    return PYPSA_TIME.period in schema.over(PYPSA_TIME.dim)
 
 
 def snapshot_labels(schema: Schema, column: pd.Series) -> pd.Series:
     """Return the snapshots in `column`, read from a record of `schema`, as PyPSA labels them.
 
-    A record with investment periods stores a snapshot as a struct, which PyPSA labels by
-    the tuple `(period, timestep)`. Any other snapshot is its timestep already.
+    PyPSA labels a snapshot by the tuple `(period, timestep)` in a record with investment
+    periods, and by its timestep in any other.
     """
     if not has_periods(schema):
-        return column
+        return column.map(lambda s: s["timestep"], na_action="ignore")
     return column.map(lambda s: (s["period"], s["timestep"]), na_action="ignore")
 
 
@@ -110,14 +108,15 @@ def _typed(
 
 
 def _packed(schema: Schema, frame: pd.DataFrame, labels: Sequence[str]) -> pd.DataFrame:
-    """Return `frame` with the snapshots in columns `labels` as structs, if `schema` has periods."""
+    """Return `frame` with the snapshots in columns `labels` as the structs `schema` has."""
     if not has_periods(schema):
-        return frame
-    structs = {
-        c: frame[c].map(lambda s: {"period": s[0], "timestep": s[1]}, na_action="ignore")
-        for c in labels
-    }
-    return frame.assign(**structs)
+        packed = {c: frame[c].map(lambda s: {"timestep": s}, na_action="ignore") for c in labels}
+    else:
+        packed = {
+            c: frame[c].map(lambda s: {"period": s[0], "timestep": s[1]}, na_action="ignore")
+            for c in labels
+        }
+    return frame.assign(**packed)
 
 
 def snapshot_rows(
@@ -136,9 +135,8 @@ def snapshot_axis(schema: Schema, con: DuckDBPyConnection, frame: pd.DataFrame) 
 
     It reverses `snapshot_frame` over the columns of the `snapshot` axis of `schema`.
     """
-    axis = pypsa_time(schema)
-    aggregations = time_aggregations(schema, axis)
     if has_periods(schema):
+        aggregations = time_aggregations(schema, PYPSA_TIME)
         frame = frame.assign(
             **{n: frame[n].map(lambda s: s[1], na_action="ignore") for n in aggregations}
         )
@@ -150,15 +148,15 @@ def snapshot_frame(record: RecordLike) -> pd.DataFrame:
 
     Snapshots, and the representatives of time aggregations, are labelled as by
     `snapshot_labels`. Each snapshot also has its `period` and `timestep`. Without
-    investment periods, every snapshot has `period` 0 and is its own timestep.
+    investment periods, every snapshot has `period` 0.
     """
     schema = record.schema
     rel = time_relation(record, PYPSA_TIME)
-    if not has_periods(schema):
-        frame = rel.df()
-        return frame.assign(period=0, timestep=frame["snapshot"])
-    period = col("snapshot")["period"]
     timestep = col("snapshot")["timestep"]
+    if not has_periods(schema):
+        columns = [timestep.alias(c) if c == "snapshot" else col(c) for c in rel.columns]
+        return rel.select(*columns, lit(0).alias("period"), timestep.alias("timestep")).df()
+    period = col("snapshot")["period"]
     pairs = {"snapshot": fn("row", period, timestep)}
     pairs |= {
         n: CaseExpression(col(n).isnotnull(), fn("row", period, col(n)))
@@ -176,8 +174,86 @@ def series_frame(record: RecordLike, attribute: str) -> pd.DataFrame:
     return frame.assign(snapshot=snapshot_labels(record.schema, frame["snapshot"]))
 
 
-PYPSA_LABELS = TimeLabels(pypsa_time, snapshot_frame, snapshot_axis)
+PYPSA_LABELS = TimeLabels(PYPSA_TIME, snapshot_frame, snapshot_axis)
 """How PyPSA labels the snapshots of a record, read as a frame and stored back."""
+
+
+def _shed_frame(n: pypsa.Network, labelled: RecordLike, whole: RecordLike) -> pd.DataFrame:
+    """Return the load shed at each bus and snapshot of `whole`, labelled as by `snapshot_labels`.
+
+    `labelled` is the record `n` was built from, its snapshots labelled as in `whole`. At
+    a snapshot of `n`, it is the shed of `n`, and none where `n` has no series of it.
+    Elsewhere it is the shed `whole` holds, and none where `whole` holds none. It has rows
+    only at the buses of `n` with a load (`load_buses`).
+    """
+    frame = _held_frame(n, labelled)
+    labels = pd.Series(frame["snapshot"].to_numpy(), index=_network_snapshots(n, frame))
+    buses = load_buses(n)
+    own = n.c.buses.dynamic[P_SHED] if P_SHED in n.c.buses.dynamic else pd.DataFrame()
+    own = own.reindex(index=n.snapshots, columns=buses, fill_value=0.0)
+    snapshots = pd.Index(labels.loc[n.snapshots].to_list(), tupleize_cols=False, name="snapshot")
+    shed = own.set_axis(snapshots).rename_axis(columns="bus").stack().rename("value").reset_index()
+    if P_SHED in whole.schema.attributes:
+        stored = series_frame(whole, P_SHED)[shed.columns]
+        shed = pd.concat([stored, shed]).drop_duplicates(["snapshot", "bus"], keep="last")
+    grid = pd.DataFrame({"snapshot": snapshot_frame(whole)["snapshot"]})
+    grid = grid.merge(pd.DataFrame({"bus": buses}), how="cross")
+    return grid.merge(shed, on=["snapshot", "bus"], how="left").fillna({"value": 0.0})
+
+
+def _shed_cost_frame(n: pypsa.Network, labelled: RecordLike, whole: RecordLike) -> pd.DataFrame:
+    """Return the cost of shedding load at each bus and investment period of `whole`.
+
+    `labelled` is the record `n` was built from. In the periods of `n` it is the cost of
+    `n`, if `n` has one, and elsewhere the cost `whole` holds. A row `whole` holds for every
+    period is repeated at each, so that no cost stands beside another for the same period.
+    Without investment periods, `period` is None.
+    """
+    columns = ["period", "bus", "value"]
+    every, solved = [None], [None]
+    if has_periods(whole.schema):
+        every = snapshot_frame(whole)["period"].unique()
+        solved = _held_frame(n, labelled)["period"].unique()
+    costs = pd.DataFrame(columns=columns)
+    if MARGINAL_COST_SHED in whole.schema.attributes:
+        stored = series_frame(whole, MARGINAL_COST_SHED)[columns]
+        shared = stored["period"].isna()
+        spread = stored[shared].drop(columns="period")
+        spread = pd.DataFrame({"period": every}).merge(spread, how="cross")
+        costs = pd.concat([spread, stored[~shared]])
+    if MARGINAL_COST_SHED in n.c.buses.static:
+        own = n.c.buses.static.loc[load_buses(n), MARGINAL_COST_SHED]
+        own = own.rename("value").rename_axis("bus").reset_index()
+        costs = pd.concat([costs, pd.DataFrame({"period": solved}).merge(own, how="cross")])
+    return costs.drop_duplicates(["period", "bus"], keep="last")
+
+
+def network_record(
+    n: pypsa.Network, parent: Revision | NarrowedRevision, base: RecordLike, results_only: bool
+) -> RecordLike:
+    """Return `n` as `PyPSA.to_datarecord` presents it over `base`, with the load shed of `n`.
+
+    `base` is the record of `parent` that `n` is written over. The load shed is the
+    attribute `p_shed`, at every bus with a load and snapshot of the record `unnarrowed`
+    gives, if `n` has the bus series of it or `base` declares it. Like the results of `n`,
+    it replaces that of `parent` only at the snapshots of `n`, so a step narrowed along
+    another dimension than `period` cannot write it. Its cost is the attribute
+    `marginal_cost_shed`, as `_shed_cost_frame` gives it, if `n` or that record has one.
+    """
+    con = parent.store.workspace.con
+    shedding = P_SHED in n.c.buses.dynamic or P_SHED in base.schema.attributes
+    whole = unnarrowed(parent) if shedding else base
+    source = PyPSA.to_datarecord(n, con, results_only=results_only, base=base)
+    if not shedding:
+        return source
+    labelled = _with_period(parent) if results_only else whole
+    shed = _shed_frame(n, labelled, whole)
+    added = {P_SHED: snapshot_rows(source.schema, con, shed, ["snapshot"])}
+    if MARGINAL_COST_SHED in n.c.buses.static or MARGINAL_COST_SHED in whole.schema.attributes:
+        period = source.schema.duck_type(source.schema.dimensions["period"])
+        costs = _shed_cost_frame(n, labelled, whole)
+        added[MARGINAL_COST_SHED] = _typed(con, costs, {"period": period})
+    return with_load_shed(source, added)
 
 
 def _network_snapshots(n: pypsa.Network, frame: pd.DataFrame) -> pd.Index:
@@ -213,7 +289,7 @@ def cluster_network(n: pypsa.Network, rev: Revision, name: str) -> pypsa.Network
     """
     base = _with_period(rev)
     frame = _held_frame(n, base)
-    representatives = checked_clusters(frame, name, pypsa_time(base.schema))
+    representatives = checked_clusters(frame, name, PYPSA_TIME)
     snapshots = _network_snapshots(n, frame)
     positions = pd.Index(frame["snapshot"]).get_indexer(representatives)
     snapshot_map = pd.Series(list(snapshots[positions]), index=snapshots)
@@ -314,8 +390,10 @@ def write_expanded_results(
     name: str,
     multi_investment_periods: bool,
     left_out: Sequence[str] = (),
+    meta: Mapping[str, object] | None = None,
 ) -> Revision:
-    """Store the results of `n_c` at every snapshot of `rev`, as one child revision of it.
+    """Store the results of `n_c` at every snapshot of `rev`, as one child revision of it,
+    with `meta` as its revision's meta.
 
     `n_c` is the network of `rev`, or some investment periods of it, or the one period a
     step narrowed `rev` to, clustered by
@@ -333,14 +411,19 @@ def write_expanded_results(
       own at the cluster's end. It moves in step with the store weightings. A cluster starts where
       PyPSA starts it: wrapped, at the initial state or carried over. An inactive cluster
       keeps the state PyPSA reports there.
+    - A bus sheds load (`p_shed`) in step with its demand, `p_set` times minus `sign`
+      summed over its active loads and clipped at 0. The shed is scaled by that demand
+      over its unweighted cluster mean, the mean PyPSA clusters `p_set` by, so a bus sheds
+      at most its own demand, and none where that mean is 0.
     - Any other series, flows and duals alike, is held over its cluster.
     - An asset in `left_out`, which the solve left out, draws no demand and starts each
       cluster empty, so it keeps the zero flows and states `n_c` gives it.
 
     Held flows and uncapped generation keep the weighted energy of each cluster. PyPSA
     averages `p_set` and `p_max_pu` unweighted. So only with uniform weightings within a
-    cluster does the cap never bind and the expanded dispatch balance per cluster. The
-    expanded dispatch never balances at each snapshot.
+    cluster does the cap never bind, shed load keep the energy of each cluster, and the
+    expanded dispatch balance per cluster. The expanded dispatch never balances at each
+    snapshot.
 
     Raises `NotImplementedError` for a stochastic network. Raises `ValueError` if `rev`
     has no valid `snapshot.<name>`, or `n_c` is not clustered by it.
@@ -350,20 +433,23 @@ def write_expanded_results(
     con = rev.store.workspace.con
     base = _with_period(rev)
     frame = _held_frame(n_c, base)
-    axis = pypsa_time(base.schema)
-    checked_clusters(frame, name, axis)
+    checked_clusters(frame, name, PYPSA_TIME)
     leads = frame[cluster_starts(frame, name)]
     if not n_c.snapshots.equals(_network_snapshots(n_c, leads)):
         raise ValueError(f"The network is not clustered by snapshot.{name}")
-    results = PyPSA.to_datarecord(n_c, con, results_only=True, base=rev.record)
+    results = network_record(n_c, rev, rev.record, results_only=True)
     weightings = ("snapshot_weighting_generators", "snapshot_weighting_stores")
     snapshots = snapshot_frame(base)
     weight, progress = (_weighting(base, snapshots, attribute) for attribute in weightings)
-    clusters = cluster_members(snapshots, name, weight, progress, axis)
+    clusters = cluster_members(snapshots, name, weight, progress, PYPSA_TIME)
     members = snapshot_rows(base.schema, con, clusters, ["snapshot", "rep"])
     dropped = con.from_df(pd.DataFrame({"entity": list(left_out)}, dtype=str))
     demand = _series_of(base, "p_set", "Load").join(dropped, "entity", how="anti")
     profile = _series_of(base, "p_max_pu", "Generator")
+    loads = n_c.loads.loc[n_c.loads["active"], ["bus", "sign"]].rename_axis("entity")
+    by_bus = demand.join(con.from_df(loads.reset_index()), "entity")
+    keys = "bus, snapshot, scenario"
+    bus_demand = by_bus.aggregate(f"{keys}, greatest(sum(-sign * value), 0) AS value", keys)
     capacities = n_c.generators["p_nom_opt"].rename("value").rename_axis("entity")
     capacity = con.from_df(capacities.reset_index())
     held_snapshots = snapshot_rows(base.schema, con, frame[["snapshot"]], ["snapshot"])
@@ -381,10 +467,12 @@ def write_expanded_results(
             previous = _starts(n_c, unsolved, attribute, leads, multi_investment_periods)
             previous.loc[previous["entity"].isin(left_out), "previous"] = 0.0
             starts = snapshot_rows(base.schema, con, previous, ["snapshot"])
-            return interpolated(rel, members, starts, axis)
+            return interpolated(rel, members, starts, PYPSA_TIME)
         if attribute == "p":
-            return shaped(rel, members, demand, profile, capacity, axis)
-        return held(rel, members, axis)
+            return shaped(rel, members, demand, profile, capacity, PYPSA_TIME)
+        if attribute == P_SHED:
+            return apportioned(rel, members, bus_demand, "bus", PYPSA_TIME)
+        return held(rel, members, PYPSA_TIME)
 
     attributes = LazyRelations(tuple(results.attributes), expanded)
-    return rev.store.commit(Overlay(results, attributes=attributes), parent=rev)
+    return rev.store.commit(Overlay(results, attributes=attributes), parent=rev, meta=meta)

@@ -41,6 +41,8 @@ import {
 import type { MeasureMode } from "../../../project/lib/measure";
 import { useProjectStore } from "../../../project/store/project-store";
 import type { BasemapId, ToolId } from "../../../project/store/types";
+import { useBasemapKeys, useEsriCopyright } from "../../../basemap/api";
+import { cartoRequests, esriAttribution, esriImagery } from "../../../basemap/basemap";
 import { levelPageId } from "../../level";
 import { useLevelPage } from "../../level-page-context";
 import { NO_SELECTION, useLevelStore } from "../../level-store";
@@ -51,12 +53,15 @@ import {
   useBuses,
   useFocusTarget,
   levelOnlyScope,
+  NO_COUNTRIES,
   useHighlight,
+  useLocationCountries,
   useRegions,
   useRoutes,
   useSites,
   type RegionRow,
 } from "../map-graph-data";
+import { NO_BORDERS, countryBorders } from "./country-borders";
 import { fliesTo, mapClick, selectionClick, type ClickLayer } from "./location-click";
 import {
   LEVEL_PADDING,
@@ -64,29 +69,33 @@ import {
   cameraBounds,
   locationPoints,
   padBounds,
+  recordBounds,
   selectionBounds,
+  type Bounds,
   type LngLat,
 } from "./map-geo";
 import { MapLayersPopover } from "./map-layers-popover";
 import { MapLegend, type LegendSpec } from "./map-legends";
 import { needsResults, rampColor, regionShadingLabel, useMapLayerStore } from "./map-layer-store";
 import { useLineColouring, useRegionShading, type LayerValues } from "./map-shading";
-import { BASEMAP_STYLE, COLORS, branchWidth, diamondIcon, drawDiamond } from "./map-style";
+import { COLORS, basemapStyle, branchWidth, diamondIcon, drawDiamond } from "./map-style";
 import { useBoxSelect } from "./use-box-select";
 
 // Map & graph's map: bus regions (onshore solid, offshore dashed and
-// fainter), location points, lines between locations and located entities,
-// over a CARTO or Esri basemap. The level highlights its members' buses and
-// lines (the far ends grey); at a location, bus or entity the map zooms to
-// them. A click selects a location or a line (lit like the level, and what
-// the table, tiles and chart show), Ctrl/⌘+click adds or removes one, a
-// click on a site opens it and one on empty map clears the selection;
-// Shift+drag and "Select locations" select locations by box.
+// fainter) under each country's border, location points, lines between
+// locations and located entities, over a CARTO or Esri basemap. The level
+// highlights its members' buses and lines (the far ends grey); at a
+// location, bus or entity the map zooms to them. A click selects a
+// location or a line (lit like the level, and what the table, tiles and
+// chart show), Ctrl/⌘+click adds or removes one, a click on a site opens
+// it and one on empty map clears the selection; Shift+drag and "Select
+// locations" select locations by box.
 
 const LAYER = {
   regionFill: "level-regions-fill",
   regionLine: "level-regions-line",
   regionLineOffshore: "level-regions-line-offshore",
+  countryBorders: "level-countries-line",
   branches: "level-branches",
   branchHit: "level-branches-hit",
   branchHover: "level-branches-hover",
@@ -102,6 +111,7 @@ const LAYER = {
   labels: "level-labels",
 };
 const NO_REGIONS: RegionRow[] = [];
+const FIT_OPTIONS = { padding: 16, maxZoom: 12 };
 const PULSE_SOURCE = "level-pulse-source";
 const ZOOMABLE = new Set(["location", "bus", "entity"]);
 const CLICK_LAYERS: ClickLayer[] = [
@@ -169,8 +179,21 @@ export function LevelMap() {
   const mapFocus = useLevelStore((s) => s.mapFocus);
   const setMapFocus = useLevelStore((s) => s.setMapFocus);
   const layers = useMapLayerStore();
+  const basemapKeys = useBasemapKeys();
+  const esriKey = basemapKeys?.esri_api_key ?? null;
+  const cartoKey = basemapKeys?.carto_api_key ?? null;
+  const imagery = useMemo(() => esriImagery(esriKey), [esriKey]);
+  const imageryCopyright = useEsriCopyright(
+    basemapKeys !== undefined && basemap === "satellite" ? imagery.metadata : null,
+  );
+  const mapStyle = useMemo(
+    () => basemapStyle(basemap, imagery.tiles, esriAttribution(imageryCopyright)),
+    [basemap, imagery, imageryCopyright],
+  );
+  const transformRequest = useMemo(() => cartoRequests(cartoKey), [cartoKey]);
 
   const mapRef = useRef<MapRef>(null);
+  const recordFrame = useRef<{ bounds: Bounds; zoom: number } | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const [isLoaded, setIsLoaded] = useState(false);
   const [isHovering, setIsHovering] = useState(false);
@@ -195,7 +218,19 @@ export function LevelMap() {
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
-    const observer = new ResizeObserver(() => mapRef.current?.resize());
+    const observer = new ResizeObserver(() => {
+      const map = mapRef.current;
+      if (!map) return;
+      map.resize({ resizing: true });
+      const frame = recordFrame.current;
+      if (frame && (map.isMoving() || frame.zoom === map.getZoom())) {
+        map.fitBounds(
+          frame.bounds,
+          { ...FIT_OPTIONS, duration: 0 },
+          { recordBounds: frame.bounds },
+        );
+      }
+    });
     observer.observe(container);
     return () => observer.disconnect();
   }, []);
@@ -212,6 +247,8 @@ export function LevelMap() {
   const buses = busesData.status === "ready" ? busesData.data : null;
   const regionsData = useRegions();
   const regions = regionsData.status === "ready" ? regionsData.data : NO_REGIONS;
+  const countriesData = useLocationCountries();
+  const countries = countriesData.status === "ready" ? countriesData.data : NO_COUNTRIES;
   const branchesData = useBranches(scope);
   const branches = branchesData.status === "ready" ? branchesData.data : null;
   const routesData = useRoutes();
@@ -294,6 +331,11 @@ export function LevelMap() {
         }),
       ),
     [regions, highlight, shading, shadeScale],
+  );
+
+  const borderFeatures = useMemo(
+    () => (layers.showCountryBorders ? countryBorders(regions, countries) : NO_BORDERS),
+    [layers.showCountryBorders, regions, countries],
   );
 
   const lineScale = useMemo(() => scaleOf(colouring), [colouring]);
@@ -458,9 +500,9 @@ export function LevelMap() {
   // ---------------------------------------------------------- Fit
 
   const allBounds = useMemo(() => {
-    const found = boundsOf(points.values());
-    return found && padBounds(found, 0.04);
-  }, [points]);
+    if (busesData.status === "loading" || regionsData.status === "loading") return null;
+    return recordBounds(points.values(), regions);
+  }, [points, regions, busesData.status, regionsData.status]);
 
   const levelBounds = useMemo(() => {
     if (!zoomable) return null;
@@ -528,7 +570,11 @@ export function LevelMap() {
     const map = mapRef.current;
     if (!isLoaded || !map || !wanted) return;
     setIsManual(false);
-    map.fitBounds(wanted, { padding: 16, duration: 600, maxZoom: 12 });
+    map.fitBounds(
+      wanted,
+      { ...FIT_OPTIONS, duration: 600 },
+      { recordBounds: wanted === allBounds ? wanted : null },
+    );
     // wanted is rebuilt each render; wantedKey says when it changed.
   }, [isLoaded, wantedKey, refit]);
 
@@ -542,7 +588,7 @@ export function LevelMap() {
     );
     if (flyToSelection === 0 || !map || !bounds) return;
     setIsManual(false);
-    map.fitBounds(bounds, { padding: 16, duration: 600, maxZoom: 12 });
+    map.fitBounds(bounds, { ...FIT_OPTIONS, duration: 600 });
     // Only on a click's request: a selection changed elsewhere, or data arriving, never moves the camera.
   }, [flyToSelection]);
 
@@ -555,6 +601,14 @@ export function LevelMap() {
     setFit("all");
     setRefit((n) => n + 1);
   }, [appFocus, setMapFocus]);
+
+  const onMove = (event: ViewStateChangeEvent & { recordBounds?: Bounds | null }) => {
+    if ("resizing" in event) return;
+    recordFrame.current = event.recordBounds
+      ? { bounds: event.recordBounds, zoom: event.viewState.zoom }
+      : null;
+    setViewState(event.viewState);
+  };
 
   const onMoveStart = (event: ViewStateChangeEvent) => {
     // A move the user started (wheel, drag), not a fit.
@@ -695,273 +749,316 @@ export function LevelMap() {
 
   return (
     <div ref={containerRef} className="relative h-full w-full">
-      <Map
-        ref={mapRef}
-        {...viewState}
-        onMove={(event) => setViewState(event.viewState)}
-        onMoveStart={onMoveStart}
-        onLoad={() => setIsLoaded(true)}
-        onMouseMove={onMouseMove}
-        onMouseLeave={() => {
-          setCursorPosition(null);
-          setIsHovering(false);
-          setHoveredLine(null);
-        }}
-        onClick={onClick}
-        boxZoom={false}
-        dragPan={!layers.isSelecting}
-        doubleClickZoom={!measureMode}
-        interactiveLayerIds={interactive}
-        cursor={
-          measureMode || layers.isSelecting ? "crosshair" : isHovering ? "pointer" : undefined
-        }
-        mapStyle={BASEMAP_STYLE[basemap]}
-        attributionControl={false}
-        style={{ width: "100%", height: "100%" }}
-      >
-        <Source id="level-regions" type="geojson" data={regionFeatures}>
-          <Layer
-            id={LAYER.regionFill}
-            type="fill"
-            paint={{ "fill-color": ["get", "fill"], "fill-opacity": ["get", "fillOpacity"] }}
-          />
-          <Layer
-            id={LAYER.regionLine}
-            type="line"
-            filter={["!", ["get", "offshore"]]}
-            paint={{
-              "line-color": ["get", "stroke"],
-              "line-opacity": ["get", "strokeOpacity"],
-              "line-width": ["get", "width"],
-            }}
-          />
-          <Layer
-            id={LAYER.regionLineOffshore}
-            type="line"
-            filter={["get", "offshore"]}
-            paint={{
-              "line-color": ["get", "stroke"],
-              "line-opacity": ["*", 0.75, ["get", "strokeOpacity"]],
-              "line-width": ["get", "width"],
-              "line-dasharray": [3, 2],
-            }}
-          />
-        </Source>
-
-        <Source id="level-branches" type="geojson" data={branchFeatures}>
-          <Layer
-            id={LAYER.branches}
-            type="line"
-            layout={{
-              "line-cap": "round",
-              "line-join": "round",
-              visibility: showLines ? "visible" : "none",
-            }}
-            paint={{
-              "line-color": ["get", "color"],
-              "line-width": ["get", "width"],
-              "line-opacity": ["get", "opacity"],
-            }}
-          />
-          <Layer
-            id={LAYER.branchSelected}
-            type="line"
-            filter={["in", ["get", "entity"], ["literal", selectedLines]]}
-            layout={{
-              "line-cap": "round",
-              "line-join": "round",
-              visibility: showLines && selectedLines.length > 0 ? "visible" : "none",
-            }}
-            paint={{
-              "line-color": COLORS.halo,
-              "line-width": ["+", ["get", "width"], 2],
-              "line-opacity": 0.9,
-            }}
-          />
-          <Layer
-            id={LAYER.branchHover}
-            type="line"
-            filter={["==", ["get", "entity"], hovered ?? ""]}
-            layout={{
-              "line-cap": "round",
-              "line-join": "round",
-              visibility: hovered ? "visible" : "none",
-            }}
-            paint={{
-              "line-color": COLORS.halo,
-              "line-width": ["+", ["get", "width"], 2],
-              "line-opacity": 0.9,
-            }}
-          />
-          {/* Transparent but still hit by queries: MapLibre tests a line against its width, not its opacity.
-              A few px wider than the drawn line, so a click beside a line reaches the polygon under it. */}
-          <Layer
-            id={LAYER.branchHit}
-            type="line"
-            layout={{
-              "line-cap": "round",
-              "line-join": "round",
-              visibility: showLines ? "visible" : "none",
-            }}
-            paint={{ "line-width": ["+", ["get", "width"], 4], "line-opacity": 0 }}
-          />
-        </Source>
-
-        {routeFeatures && (
-          <Source id="level-route" type="geojson" data={routeFeatures}>
+      {basemapKeys !== undefined && (
+        <Map
+          ref={mapRef}
+          {...viewState}
+          onMove={onMove}
+          onMoveStart={onMoveStart}
+          trackResize={false}
+          onLoad={() => setIsLoaded(true)}
+          onMouseMove={onMouseMove}
+          onMouseLeave={() => {
+            setCursorPosition(null);
+            setIsHovering(false);
+            setHoveredLine(null);
+          }}
+          onClick={onClick}
+          boxZoom={false}
+          dragPan={!layers.isSelecting}
+          doubleClickZoom={!measureMode}
+          interactiveLayerIds={interactive}
+          cursor={
+            measureMode || layers.isSelecting ? "crosshair" : isHovering ? "pointer" : undefined
+          }
+          mapStyle={mapStyle}
+          transformRequest={transformRequest}
+          attributionControl={false}
+          style={{ width: "100%", height: "100%" }}
+        >
+          <Source id="level-regions" type="geojson" data={regionFeatures}>
             <Layer
-              id={LAYER.routeHalo}
+              id={LAYER.regionFill}
+              type="fill"
+              paint={{ "fill-color": ["get", "fill"], "fill-opacity": ["get", "fillOpacity"] }}
+            />
+            <Layer
+              id={LAYER.regionLine}
               type="line"
-              layout={{ "line-cap": "round" }}
+              filter={["!", ["get", "offshore"]]}
+              paint={{
+                "line-color": ["get", "stroke"],
+                "line-opacity": ["get", "strokeOpacity"],
+                "line-width": ["get", "width"],
+              }}
+            />
+            <Layer
+              id={LAYER.regionLineOffshore}
+              type="line"
+              filter={["get", "offshore"]}
+              paint={{
+                "line-color": ["get", "stroke"],
+                "line-opacity": ["*", 0.75, ["get", "strokeOpacity"]],
+                "line-width": ["get", "width"],
+                "line-dasharray": [3, 2],
+              }}
+            />
+          </Source>
+
+          <Source id="level-countries" type="geojson" data={borderFeatures}>
+            <Layer
+              id={LAYER.countryBorders}
+              type="line"
+              layout={{ visibility: layers.showCountryBorders ? "visible" : "none" }}
+              paint={{
+                "line-color":
+                  basemap === "vector-light" ? COLORS.countryBorder : COLORS.countryBorderOnDark,
+                "line-width": 2.5,
+              }}
+            />
+          </Source>
+
+          <Source id="level-branches" type="geojson" data={branchFeatures}>
+            <Layer
+              id={LAYER.branches}
+              type="line"
+              layout={{
+                "line-cap": "round",
+                "line-join": "round",
+                visibility: showLines ? "visible" : "none",
+              }}
+              paint={{
+                "line-color": ["get", "color"],
+                "line-width": ["get", "width"],
+                "line-opacity": ["get", "opacity"],
+              }}
+            />
+            <Layer
+              id={LAYER.branchSelected}
+              type="line"
+              filter={["in", ["get", "entity"], ["literal", selectedLines]]}
+              layout={{
+                "line-cap": "round",
+                "line-join": "round",
+                visibility: showLines && selectedLines.length > 0 ? "visible" : "none",
+              }}
               paint={{
                 "line-color": COLORS.halo,
-                "line-width": 10,
-                "line-opacity": 0.28,
-                "line-blur": 1.5,
+                "line-width": ["+", ["get", "width"], 2],
+                "line-opacity": 0.9,
               }}
             />
             <Layer
-              id={LAYER.routeStroke}
+              id={LAYER.branchHover}
               type="line"
-              layout={{ "line-cap": "round" }}
-              paint={{ "line-color": COLORS.halo, "line-width": 3.5, "line-opacity": 0.95 }}
+              filter={["==", ["get", "entity"], hovered ?? ""]}
+              layout={{
+                "line-cap": "round",
+                "line-join": "round",
+                visibility: hovered ? "visible" : "none",
+              }}
+              paint={{
+                "line-color": COLORS.halo,
+                "line-width": ["+", ["get", "width"], 2],
+                "line-opacity": 0.9,
+              }}
+            />
+            {/* Transparent but still hit by queries: MapLibre tests a line against its width, not its opacity.
+              A few px wider than the drawn line, so a click beside a line reaches the polygon under it. */}
+            <Layer
+              id={LAYER.branchHit}
+              type="line"
+              layout={{
+                "line-cap": "round",
+                "line-join": "round",
+                visibility: showLines ? "visible" : "none",
+              }}
+              paint={{ "line-width": ["+", ["get", "width"], 4], "line-opacity": 0 }}
             />
           </Source>
-        )}
 
-        <Source id="level-site-links" type="geojson" data={siteFeatures.links}>
-          <Layer
-            id={LAYER.siteLinks}
-            type="line"
-            paint={{
-              "line-color": ["get", "color"],
-              "line-width": ["case", ["get", "focused"], 2, 1.1],
-              "line-opacity": [
-                "interpolate",
-                ["linear"],
-                ["zoom"],
-                SITE_CLUSTER_MAX_ZOOM - 2,
-                ["case", ["get", "focused"], 1, 0.12],
-                SITE_CLUSTER_MAX_ZOOM + 1,
-                ["case", ["get", "focused"], 1, 0.75],
-              ],
-              "line-dasharray": [3, 2.5],
-            }}
-          />
-        </Source>
+          {routeFeatures && (
+            <Source id="level-route" type="geojson" data={routeFeatures}>
+              <Layer
+                id={LAYER.routeHalo}
+                type="line"
+                layout={{ "line-cap": "round" }}
+                paint={{
+                  "line-color": COLORS.halo,
+                  "line-width": 10,
+                  "line-opacity": 0.28,
+                  "line-blur": 1.5,
+                }}
+              />
+              <Layer
+                id={LAYER.routeStroke}
+                type="line"
+                layout={{ "line-cap": "round" }}
+                paint={{ "line-color": COLORS.halo, "line-width": 3.5, "line-opacity": 0.95 }}
+              />
+            </Source>
+          )}
 
-        <Source id="level-points" type="geojson" data={pointFeatures}>
-          <Layer
-            id={LAYER.points}
-            type="circle"
-            layout={{ visibility: layers.showTopology ? "visible" : "none" }}
-            paint={{
-              "circle-radius": ["match", ["get", "state"], "on", 4.5, "end", 3.6, 2.6],
-              "circle-color": [
-                "match",
-                ["get", "state"],
-                "on",
-                COLORS.accent,
-                "end",
-                COLORS.farEnd,
-                COLORS.muted,
-              ],
-              "circle-opacity": ["match", ["get", "state"], "off", 0.7, 1],
-              "circle-stroke-width": 1.2,
-              "circle-stroke-color": nodeStroke,
-            }}
-          />
-          <Layer
-            id={LAYER.labels}
-            type="symbol"
-            filter={["==", ["get", "state"], "on"]}
-            layout={{
-              visibility: showLabels ? "visible" : "none",
-              "text-field": ["get", "label"],
-              "text-size": 11,
-              "text-offset": [0.6, -0.6],
-              "text-anchor": "bottom-left",
-            }}
-            paint={{
-              "text-color": basemap === "vector-light" ? "#1f2937" : "#e5e7eb",
-              "text-halo-color": basemap === "vector-light" ? "#ffffff" : "#000000",
-              "text-halo-width": 1.5,
-            }}
-          />
-        </Source>
+          <Source id="level-site-links" type="geojson" data={siteFeatures.links}>
+            <Layer
+              id={LAYER.siteLinks}
+              type="line"
+              paint={{
+                "line-color": ["get", "color"],
+                "line-width": ["case", ["get", "focused"], 2, 1.1],
+                "line-opacity": [
+                  "interpolate",
+                  ["linear"],
+                  ["zoom"],
+                  SITE_CLUSTER_MAX_ZOOM - 2,
+                  ["case", ["get", "focused"], 1, 0.12],
+                  SITE_CLUSTER_MAX_ZOOM + 1,
+                  ["case", ["get", "focused"], 1, 0.75],
+                ],
+                "line-dasharray": [3, 2.5],
+              }}
+            />
+          </Source>
 
-        <Source
-          id="level-sites"
-          type="geojson"
-          data={siteFeatures.diamonds}
-          cluster
-          clusterRadius={32}
-          clusterMaxZoom={SITE_CLUSTER_MAX_ZOOM}
-        >
-          <Layer
-            id={LAYER.clusters}
-            type="circle"
-            filter={["has", "point_count"]}
-            paint={{
-              "circle-color": "#2456aa",
-              "circle-radius": ["step", ["get", "point_count"], 10, 10, 13, 100, 16],
-              "circle-stroke-color": "#fff",
-              "circle-stroke-width": 1,
-            }}
-          />
-          <Layer
-            id="level-site-cluster-count"
-            type="symbol"
-            filter={["has", "point_count"]}
-            layout={{
-              "text-field": ["to-string", ["get", "point_count_abbreviated"]],
-              "text-size": 11,
-              "text-allow-overlap": true,
-              "text-ignore-placement": true,
-            }}
-            paint={{ "text-color": "#fff" }}
-          />
-          <Layer
-            id={LAYER.sites}
-            type="symbol"
-            filter={["!", ["has", "point_count"]]}
-            layout={SITE_LAYOUT}
-          />
-        </Source>
+          <Source id="level-points" type="geojson" data={pointFeatures}>
+            <Layer
+              id={LAYER.points}
+              type="circle"
+              layout={{ visibility: layers.showTopology ? "visible" : "none" }}
+              paint={{
+                "circle-radius": ["match", ["get", "state"], "on", 4.5, "end", 3.6, 2.6],
+                "circle-color": [
+                  "match",
+                  ["get", "state"],
+                  "on",
+                  COLORS.accent,
+                  "end",
+                  COLORS.farEnd,
+                  COLORS.muted,
+                ],
+                "circle-opacity": ["match", ["get", "state"], "off", 0.7, 1],
+                "circle-stroke-width": 1.2,
+                "circle-stroke-color": nodeStroke,
+              }}
+            />
+            <Layer
+              id={LAYER.labels}
+              type="symbol"
+              filter={["==", ["get", "state"], "on"]}
+              layout={{
+                visibility: showLabels ? "visible" : "none",
+                "text-field": ["get", "label"],
+                "text-size": 11,
+                "text-offset": [0.6, -0.6],
+                "text-anchor": "bottom-left",
+              }}
+              paint={{
+                "text-color": basemap === "vector-light" ? "#1f2937" : "#e5e7eb",
+                "text-halo-color": basemap === "vector-light" ? "#ffffff" : "#000000",
+                "text-halo-width": 1.5,
+              }}
+            />
+          </Source>
 
-        <Source id="level-focused-site" type="geojson" data={siteFeatures.focused}>
-          <Layer id={LAYER.focusedSite} type="symbol" layout={SITE_LAYOUT} />
-        </Source>
-
-        {pulseAt && (
           <Source
-            id={PULSE_SOURCE}
+            id="level-sites"
             type="geojson"
-            data={collection([
-              {
-                type: "Feature" as const,
-                properties: { pulse: 0, color: pulseColor },
-                geometry: point(pulseAt),
-              },
-            ])}
+            data={siteFeatures.diamonds}
+            cluster
+            clusterRadius={32}
+            clusterMaxZoom={SITE_CLUSTER_MAX_ZOOM}
           >
             <Layer
-              id={LAYER.pulse}
+              id={LAYER.clusters}
               type="circle"
+              filter={["has", "point_count"]}
               paint={{
-                "circle-radius": ["+", 9, ["*", ["get", "pulse"], 10]],
-                "circle-color": "rgba(0, 0, 0, 0)",
-                "circle-stroke-width": 2.2,
-                "circle-stroke-color": ["get", "color"],
-                "circle-stroke-opacity": ["-", 1, ["*", ["get", "pulse"], 0.65]],
+                "circle-color": "#2456aa",
+                "circle-radius": ["step", ["get", "point_count"], 10, 10, 13, 100, 16],
+                "circle-stroke-color": "#fff",
+                "circle-stroke-width": 1,
               }}
             />
+            <Layer
+              id="level-site-cluster-count"
+              type="symbol"
+              filter={["has", "point_count"]}
+              layout={{
+                "text-field": ["to-string", ["get", "point_count_abbreviated"]],
+                "text-size": 11,
+                "text-allow-overlap": true,
+                "text-ignore-placement": true,
+              }}
+              paint={{ "text-color": "#fff" }}
+            />
+            <Layer
+              id={LAYER.sites}
+              type="symbol"
+              filter={["!", ["has", "point_count"]]}
+              layout={SITE_LAYOUT}
+            />
           </Source>
-        )}
 
-        {measureMode && <MeasureTool key={measureMode} mode={measureMode} onExit={exitMeasure} />}
-        <AttributionControl position="bottom-left" compact />
-      </Map>
+          <Source id="level-focused-site" type="geojson" data={siteFeatures.focused}>
+            <Layer id={LAYER.focusedSite} type="symbol" layout={SITE_LAYOUT} />
+          </Source>
+
+          {pulseAt && (
+            <Source
+              id={PULSE_SOURCE}
+              type="geojson"
+              data={collection([
+                {
+                  type: "Feature" as const,
+                  properties: { pulse: 0, color: pulseColor },
+                  geometry: point(pulseAt),
+                },
+              ])}
+            >
+              <Layer
+                id={LAYER.pulse}
+                type="circle"
+                paint={{
+                  "circle-radius": ["+", 9, ["*", ["get", "pulse"], 10]],
+                  "circle-color": "rgba(0, 0, 0, 0)",
+                  "circle-stroke-width": 2.2,
+                  "circle-stroke-color": ["get", "color"],
+                  "circle-stroke-opacity": ["-", 1, ["*", ["get", "pulse"], 0.65]],
+                }}
+              />
+            </Source>
+          )}
+
+          <div
+            className={`pointer-events-none absolute top-2 left-2 z-10 flex items-start gap-1.5 font-sans leading-normal ${measureMode ? "@container right-14 flex-wrap" : "max-w-[60%] flex-col"}`}
+          >
+            {mapFocus && (
+              <div className="bg-surface-800/95 text-surface-100 pointer-events-auto flex max-w-full items-center gap-1 rounded border border-sky-400/60 py-0.5 pr-0.5 pl-1.5 text-[11px] shadow-lg">
+                <LuMapPin size={12} className="shrink-0 text-sky-400" />
+                <span className="truncate font-mono" title={mapFocus.entity}>
+                  {mapFocus.entity}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setMapFocus(null)}
+                  aria-label="Clear map focus"
+                  title="Back to this level's view"
+                  className="text-surface-400 hover:bg-surface-700 hover:text-surface-50 focus-visible:ring-accent-500 rounded p-0.5 outline-none focus-visible:ring-1"
+                >
+                  <LuX size={12} />
+                </button>
+              </div>
+            )}
+            {legends.map((spec) => (
+              <MapLegend key={spec.name} spec={spec} />
+            ))}
+            {measureMode && (
+              <MeasureTool key={measureMode} mode={measureMode} onExit={exitMeasure} />
+            )}
+          </div>
+          <AttributionControl position="bottom-left" compact />
+        </Map>
+      )}
 
       {box && (
         <div
@@ -970,30 +1067,6 @@ export function LevelMap() {
           style={{ left: box.left, top: box.top, width: box.width, height: box.height }}
         />
       )}
-
-      {/* Top left: the focused entity, then one legend per colour layer. */}
-      <div className="pointer-events-none absolute top-2 left-2 z-10 flex max-w-[60%] flex-col items-start gap-1.5">
-        {mapFocus && (
-          <div className="bg-surface-800/95 text-surface-100 pointer-events-auto flex max-w-full items-center gap-1 rounded border border-sky-400/60 py-0.5 pr-0.5 pl-1.5 text-[11px] shadow-lg">
-            <LuMapPin size={12} className="shrink-0 text-sky-400" />
-            <span className="truncate font-mono" title={mapFocus.entity}>
-              {mapFocus.entity}
-            </span>
-            <button
-              type="button"
-              onClick={() => setMapFocus(null)}
-              aria-label="Clear map focus"
-              title="Back to this level's view"
-              className="text-surface-400 hover:bg-surface-700 hover:text-surface-50 focus-visible:ring-accent-500 rounded p-0.5 outline-none focus-visible:ring-1"
-            >
-              <LuX size={12} />
-            </button>
-          </div>
-        )}
-        {legends.map((spec) => (
-          <MapLegend key={spec.name} spec={spec} />
-        ))}
-      </div>
 
       <Toolbar.Root
         orientation="vertical"

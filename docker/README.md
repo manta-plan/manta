@@ -8,8 +8,8 @@ SPDX-License-Identifier: CC-BY-4.0
 
 Local development services, run via [Docker Compose](https://docs.docker.com/compose/).
 
-**Not meant for production.** These compose files are for local dev only — no restart policy (crashes should be visible, not silently healed), default credentials, no backups/replication.
-Production deployment is a separate, not-yet-addressed concern.
+**Not meant for production.** The `compose-dev-*.yaml` files are for local dev only: no restart policy (crashes should be visible, not silently healed), default credentials, no backups/replication.
+The internal test deployment layers `compose-deploy.yaml` on them (see [Deployed instances](#deployed-instances)), but it is still a prototype with no backups, not a production deployment.
 
 ## Usage
 
@@ -36,16 +36,10 @@ To run the backend on the host instead (`uv run manta`), stop its container firs
 The frontend container is on port 80 and `pnpm dev` on 5173, so the two can run side by side.
 
 The app is then at <http://localhost> (port 80, `FRONTEND_PORT`).
-A deploy runs:
-
-```bash
-cd docker
-
-docker compose --env-file ../backend/.env -f compose-dev-fullstack.yaml up --build
-```
 
 The frontend container's Caddy sends every `/quack` request to the user's datarecord session, after the backend's check, so the browser reaches it on the frontend's own origin.
-Caddy reaches the session containers by name, so the frontend must stay on `${MANTA_DOCKER_NETWORK}` (`manta_default`, the compose project's network).
+Caddy reaches the session containers by name, so the frontend must stay on `${DATARECORD_SESSION_NETWORK}` (`manta_sessions`, a network of the compose project).
+A session container reaches only the object store, the backend, and the frontend on that network, and not Prefect, Postgres, or Keycloak.
 The app calls the session on its own origin, over the page's own protocol, so a plain-HTTP deploy (a VM by IP) works as is, and a domain gets HTTPS from Caddy.
 No CORS settings are needed.
 
@@ -53,14 +47,17 @@ No CORS settings are needed.
 
 A deployed instance doesn't build anything.
 `compose-deploy.yaml` is layered on `compose-dev-fullstack.yaml` by `scripts/deploy/vm-deploy.sh`: it runs the images that CI pushed to GHCR (`MANTA_IMAGE_PREFIX` and `IMAGE_TAG` pick which) and adds restart policies.
-See the root README's "Internal test deployment".
+See [Test deployment](../docs/contributing/test-deployment.md).
 
 On a deployed instance only the frontend's Caddy publishes ports, 80 and 443.
 `compose-deploy.yaml` drops the dev files' published ports for Postgres,
-SeaweedFS, Prefect, Keycloak and the backend, which use
+the vector Postgres, SeaweedFS, Prefect, Keycloak and the backend, which use
 default credentials; the services still reach each other over the compose
 network. Check it on the VM with `docker ps`: only `frontend` shows `->` port
 mappings.
+
+The Prefect API requires the login in `PREFECT_API_AUTH_STRING`.
+The default in `backend/.env` is public, so set a deployed instance's own as a GitHub secret of that name (see [Instance settings](../docs/contributing/test-deployment.md#instance-settings)).
 
 `BIND_IP` sets the host address Caddy publishes on. It defaults to `0.0.0.0`
 (every interface), so local runs and deployments behave as before when it is
@@ -97,15 +94,16 @@ Set `QUACK_PROXY_URL` if the frontend is published on another port.
 - **seaweedfs** — S3-compatible object storage (see [S3FileStorageService](../backend/src/manta/services/s3_file_storage_service.py)), running via SeaweedFS's own `mini` command (single-container master+volume+filer+S3+Admin UI, purpose-built for dev/small-scale use).
   Once running, the Admin UI (bucket/object browser, cluster status) is at `http://localhost:23646` by default (`SEAWEEDFS_ADMIN_PORT` in [`backend/.env`](../backend/.env)).
 - **prefect-server** — workflow orchestration, backed by its own Postgres database (not SQLite).
-  UI at [localhost:4200](http://localhost:4200).
+  UI at [localhost:4200](http://localhost:4200), which asks for the login in `PREFECT_API_AUTH_STRING` (`prefect:prefect` in [`backend/.env`](../backend/.env)).
 - **keycloak** - identity provider, you can access it with bootstrap credentials via [localhost:8080](http://localhost:8080)
 - **datarecord-session-image-builder** (in `compose-dev-backend.yaml`) builds the image `${DATARECORD_SESSION_IMAGE}` of the [datarecord session](../datarecord-session/README.md) and exits.
-  From that image the backend container starts a session per user and project on `${MANTA_DOCKER_NETWORK}`, through the Docker socket.
-  A backend on the host cannot reach those containers by name.
-  The backend stops a session that has not been used for `${DATARECORD_SESSION_MAX_IDLE_MINUTES}` (`10`) and removes session containers on `${MANTA_DOCKER_NETWORK}` that no active session points to (`DATARECORD_SESSION_SWEEP=false` turns both off).
-- **ollama** and **ollama-init** (in `compose-dev-chat.yaml`) — embed the docs and the chat's questions with `bge-m3`.
-  Claude answers the chat; Ollama does no chat.
-- **docs-ingest** (in `compose-dev-chat.yaml`) — brings the docs index in line with `docs/` on every `up`, then exits.
+  From that image the backend container starts a session per user and project on `${DATARECORD_SESSION_NETWORK}`, through the Docker socket.
+  A backend on the host cannot reach those containers by name, so its attempt to open a session ends with `The datarecord session did not become healthy`.
+  Without the image, as after `compose-dev-services.yaml` alone, the attempt ends with `The backend failed to continue the stream`.
+  The backend stops a session that has not been used for `${DATARECORD_SESSION_MAX_IDLE_MINUTES}` (`10`) and removes session containers on `${DATARECORD_SESSION_NETWORK}` that no active session points to (`DATARECORD_SESSION_SWEEP=false` turns both off).
+  Each session container can have a memory limit, `${DATARECORD_SESSION_MEMORY_LIMIT_MB}` in MiB, and a CPU limit, `${DATARECORD_SESSION_CPU_LIMIT}` in CPUs (`0` is no limit).
+  `backend/.env` sets 1536 MiB and 1 CPU.
+  The backend reads them when it starts, so a changed limit applies to the sessions started after a restart of the backend.
 
 ### Upgrading from the single pgvector Postgres
 
@@ -113,57 +111,67 @@ Earlier versions of this branch ran `postgres` on the pgvector image, with `doc_
 Remove that volume once, which wipes local dev data: `docker volume rm manta_postgres-data`.
 Otherwise the backend fails on startup, because the app database's migration history names a revision that has moved to the vector database.
 
+### Upgrading from the Ollama embeddings
+
+Earlier versions of this branch embedded the docs with `bge-m3` on an `ollama` service.
+The next deployment replaces that index by itself, page by page, because the embedding model has changed (see [Chat docs index](#chat-docs-index)).
+The table, its 1024-dimension vector column, and its index stay as they are, so no migration runs.
+The model volume is left behind, and you can remove it by hand: `docker volume rm manta_ollama-models`.
+
 ## AI chat
 
-The chat runs on Claude Haiku, through Anthropic's OpenAI-compatible API (`CHAT_BASE_URL` and `CHAT_MODEL` in [`backend/.env`](../backend/.env)).
-The API key is never written to a file.
-[`backend/chat.op.env`](../backend/chat.op.env) holds only a 1Password reference, and `op run` puts the key in `CHAT_API_KEY` for the one command it starts.
-This needs the [1Password CLI](https://developer.1password.com/docs/cli/) signed in (`op signin`).
-Without a key the chat answers `model_unavailable`.
+The chat runs on Google Gemini, through Vertex AI.
+[`backend/.env`](../backend/.env) sets the two models:
 
-`compose-dev-chat.yaml` is layered on `compose-dev-backend.yaml`, so start the stack with:
+| Job | Model | Settings |
+| --- | --- | --- |
+| Answers the chat | `google/gemini-3.5-flash-lite` | `CHAT_BASE_URL`, `CHAT_MODEL` |
+| Embeds the docs and the questions, at 1024 dimensions | `gemini-embedding-2` | `CHAT_EMBED_BASE_URL`, `CHAT_EMBED_MODEL` |
 
-```bash
-cd docker
-op run --env-file=../backend/chat.op.env -- docker compose --env-file ../backend/.env -f compose-dev-backend.yaml -f compose-dev-chat.yaml up --build
-```
+The chat model's base URL is Vertex AI's OpenAI-compatible API, `https://aiplatform.googleapis.com/v1/projects/<project>/locations/global/endpoints/openapi`, and its model name takes the prefix `google/`.
+Vertex AI does not serve `gemini-embedding-2` through that API, so the embeddings use Vertex AI's own `:embedContent` call, which `CHAT_EMBED_API=vertex` selects, at `https://aiplatform.googleapis.com/v1beta1/projects/<project>/locations/global`, with no `google/` prefix on the model.
+That call takes one text, so the ingest sends one request for each chunk.
+Vertex AI serves the model in the location `global` only.
+Replace `<project>` in both URLs with a Google Cloud project that has the Vertex AI API enabled.
 
-For a backend on the host, start it the same way:
+The backend and `manta-ingest-docs` sign every request to Vertex AI with a short-lived token from Google's Application Default Credentials, so the chat needs no API key.
+They send the token only to `aiplatform.googleapis.com` and its regional hosts, over HTTPS: a request to any other base URL goes unsigned.
+The credentials are those of the VM's service account, so the chat runs only on a deployed instance.
+The local stack does not call Vertex AI, and keeps the chat off.
 
-```bash
-cd backend
-op run --env-file=chat.op.env -- uv run manta
-```
-
-`load_dotenv()` does not override a variable that is already set, so the key from `op run` wins over the empty `CHAT_API_KEY=` in `backend/.env`.
+To try the chat on your branch, deploy the branch to a VM in a project that has Vertex AI access, such as `manta-dev`, with the chat turned on.
+[Test deployment](../docs/contributing/test-deployment.md#ai-chat) has the roles the VM needs and the settings of an instance with the chat.
+`compose-deploy.yaml` has the `docs-ingest` service, which runs on every deployment of an instance with `CHAT_ENABLED=true`.
 
 ### Chat docs index
 
 `manta-ingest-docs ingest` splits each docs page into chunks, embeds them, and stores them in `doc_chunks` on `vector-postgres`.
 It keeps a SHA-256 hash of each page and the name of the embedding model with its chunks.
 A page with the same hash and model is skipped, a new or changed page is embedded again in its own transaction, and the chunks of a removed page are deleted.
-A change of `CHAT_EMBED_MODEL` therefore embeds every page again by itself.
+A change of `CHAT_EMBED_MODEL` therefore embeds every page again by itself, and replaces the rows of the earlier model.
 Only a change to the chunking code needs `--force`.
 
-The `docs-ingest` service runs it on every `up`.
-To run it by hand, from `docker/`:
+The index holds two sources, which are ingested and searched apart: Manta's own docs, and the user guide of the PyPSA documentation.
+The chat searches the second one through its `search_pypsa_docs` tool, to explain PyPSA terms such as the attribute `p_nom_opt`.
+`ingest` and `status` download the PyPSA pages from `https://docs.pypsa.org/<version>/` on every run, and the hash of each page decides whether it is embedded, so a run with no new PyPSA version embeds none of them.
+If the download fails, the ingest of Manta's own docs still completes, the stored PyPSA chunks stay as they are, and the command exits with an error.
 
-```bash
-# Sync after editing the docs.
-docker compose --env-file ../backend/.env -f compose-dev-backend.yaml -f compose-dev-chat.yaml run --rm docs-ingest
-# List the new, changed and removed pages, embedding nothing.
-docker compose --env-file ../backend/.env -f compose-dev-backend.yaml -f compose-dev-chat.yaml run --rm docs-ingest uv run --no-sync manta-ingest-docs status
-# Embed every page again, after a change to the chunking.
-docker compose --env-file ../backend/.env -f compose-dev-backend.yaml -f compose-dev-chat.yaml run --rm docs-ingest uv run --no-sync manta-ingest-docs ingest --force
-```
+| Variable                   | Default               | Meaning                                                                                              |
+| -------------------------- | --------------------- | ---------------------------------------------------------------------------------------------------- |
+| `CHAT_PYPSA_DOCS_VERSION`  | `v1.4.0`              | The version of the PyPSA documentation, which follows the PyPSA version that `playbook-library/pixi.lock` locks. Set it to empty to index no PyPSA documentation and to take the tool away from the chat. |
+| `CHAT_PYPSA_DOCS_SECTIONS` | `user-guide`          | The paths below the version that are indexed. The API reference and the examples are left out, and so is any page that is a rendered Jupyter notebook. |
+| `CHAT_PYPSA_DOCS_EXCLUDED` | `user-guide/plotting` | Paths below those sections that are left out.                                                        |
+| `CHAT_PYPSA_DOCS_BASE_URL` | `https://docs.pypsa.org` | The site the pages are downloaded from. A citation links to docs.pypsa.org even when this names a mirror. |
 
-`docs-ingest` mounts `docs/` read-only, so an edited page needs no image rebuild.
-On the host, with `ollama` and `vector-postgres` running:
+After an upgrade of PyPSA in `playbook-library`, a unit test of the backend fails until the default of `CHAT_PYPSA_DOCS_VERSION` in `chat_config.py` names the new version.
+The next ingest then replaces every PyPSA page with the one of that version.
+The PyPSA documentation is licensed CC-BY-4.0, and each answer that uses it cites the page as a source.
+The search needs pgvector 0.8 or later, which `pgvector/pgvector:pg17` has.
 
-```bash
-cd backend
-uv run manta-ingest-docs ingest
-```
+`manta-ingest-docs` asks the model for 1024 dimensions, the size of the `doc_chunks.embedding` column.
+If the model returns another size, the ingest stops with an error.
+
+The `docs-ingest` service runs it on every deployment of an instance with the chat on, from the `docs/` folder of the deployed commit.
 
 ## Testing
 

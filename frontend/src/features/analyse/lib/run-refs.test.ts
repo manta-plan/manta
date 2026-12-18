@@ -12,17 +12,28 @@ import {
   resolveRef,
   resolveRun,
   resolveSelection,
+  resultName,
+  runName,
+  runShortName,
   summaryLine,
   unresolvedRefs,
   withRef,
 } from "./run-refs";
 import type { Run } from "./run-source";
+import { formatRunStartedAt } from "../../runs/utils";
+
+const SUBMITTED_AT = "2026-11-26T08:15:00Z";
+const SUBMITTED = formatRunStartedAt(SUBMITTED_AT);
 
 const run = (scenario: string, number: number, extra: Partial<Run> = {}): Run => ({
   id: `${scenario}/run-${number}`,
   scenario,
   scenarioLabel: scenario === "base" ? "Base" : "High wind",
-  number,
+  label: `${scenario} ${number}`,
+  block: null,
+  playbookName: "Long-term planning",
+  shortId: "1a2b3c4d",
+  submittedAt: SUBMITTED_AT,
   finishedAt: null,
   running: false,
   ...extra,
@@ -70,19 +81,19 @@ describe("resolveRef", () => {
 describe("runs", () => {
   it("resolves latest to the newest finished run, skipping one still running", () => {
     const runs = [...RUNS, run("base", 3, { running: true })];
-    expect(latestRun(runs, "base")?.number).toBe(2);
-    expect(resolveRun(runs, "latest:base")?.number).toBe(2);
+    expect(latestRun(runs, "base")?.id).toBe("base/run-2");
+    expect(resolveRun(runs, "latest:base")?.id).toBe("base/run-2");
   });
 
   it("moves a latest reference when a run finishes", () => {
     const before = [...RUNS, run("base", 3, { running: true })];
     const after = [...RUNS, run("base", 3)];
-    expect(resolveRun(before, "latest:base")?.number).toBe(2);
-    expect(resolveRun(after, "latest:base")?.number).toBe(3);
+    expect(resolveRun(before, "latest:base")?.id).toBe("base/run-2");
+    expect(resolveRun(after, "latest:base")?.id).toBe("base/run-3");
   });
 
   it("resolves a locked reference to its run, even when newer ones exist", () => {
-    expect(resolveRun(RUNS, "base/run-1")?.number).toBe(1);
+    expect(resolveRun(RUNS, "base/run-1")?.id).toBe("base/run-1");
     expect(resolveRun(RUNS, "gone")).toBeNull();
     expect(resolveRun(RUNS, null)).toBeNull();
   });
@@ -91,6 +102,60 @@ describe("runs", () => {
     expect(newerRun(RUNS, "base/run-1")?.id).toBe("base/run-2");
     expect(newerRun(RUNS, "base/run-2")).toBeNull();
     expect(newerRun(RUNS, "latest:base")).toBeNull();
+  });
+});
+
+describe("run names", () => {
+  const unwritten = run("base", 1, {
+    playbookName: null,
+    shortId: null,
+    label: "Base, seeded",
+  });
+  it.each([
+    [
+      "a Manta run by scenario, submit time and playbook",
+      run("base", 14),
+      `Base, ${SUBMITTED} (Long-term planning, 1a2b3c4d)`,
+      `${SUBMITTED} (Long-term planning, 1a2b3c4d)`,
+    ],
+    [
+      "one block's result of a run with the block as well",
+      run("base", 14, { block: "Rolling horizon dispatch" }),
+      `Base, ${SUBMITTED} (Long-term planning, Rolling horizon dispatch, 1a2b3c4d)`,
+      `${SUBMITTED} (Long-term planning, Rolling horizon dispatch, 1a2b3c4d)`,
+    ],
+    [
+      "a run with no playbook name by scenario and submit time",
+      run("base", 14, { playbookName: null }),
+      `Base, ${SUBMITTED} (1a2b3c4d)`,
+      `${SUBMITTED} (1a2b3c4d)`,
+    ],
+    [
+      "a result no Manta run wrote by its scenario and label, within its scenario by its label",
+      unwritten,
+      "Base: Base, seeded",
+      "Base, seeded",
+    ],
+  ])("names %s", (_, item, name, short) => {
+    expect(runName(item)).toBe(name);
+    expect(runShortName(item)).toBe(short);
+  });
+});
+
+describe("resultName", () => {
+  it.each([
+    [
+      "its run's name when the runs list it",
+      { id: "base/run-1", label: "Run #1 (step: Dispatch)", scenarioLabel: "Base" },
+      `Base, ${SUBMITTED} (Long-term planning, 1a2b3c4d)`,
+    ],
+    [
+      "its label after its scenario's when the runs do not list it",
+      { id: "base/other", label: "Myopic", scenarioLabel: "Base" },
+      "Base: Myopic",
+    ],
+  ])("names a result by %s", (_, result, name) => {
+    expect(resultName(RUNS, result)).toBe(name);
   });
 });
 
@@ -152,24 +217,24 @@ describe("summary", () => {
   });
 
   it("describes a followed and a locked reference", () => {
-    expect(describeRef(RUNS, "latest:base")).toBe("Latest Base run, now Base #2");
-    expect(describeRef(RUNS, "base/run-1")).toBe("Base #1");
+    const name = `Base, ${SUBMITTED} (Long-term planning, 1a2b3c4d)`;
+    expect(describeRef(RUNS, "latest:base")).toBe(`Latest Base run, now ${name}`);
+    expect(describeRef(RUNS, "base/run-1")).toBe(name);
     expect(describeRef(RUNS, "latest:other")).toBe("Latest other run, none yet");
     expect(describeRef(RUNS, null)).toBe("nothing");
   });
 
   it("reads as one line, naming what tabs and elements set", () => {
-    expect(summaryLine(RUNS, dashboard())).toBe(
-      "Latest Base run, now Base #2 · compared with nothing",
-    );
+    const line = `Latest Base run, now Base, ${SUBMITTED} (Long-term planning, 1a2b3c4d) · compared with nothing`;
+    expect(summaryLine(RUNS, dashboard())).toBe(line);
     const set = withRef(dashboard(), { tabId: "t1" }, "result", "latest:wind");
-    expect(summaryLine(RUNS, set)).toBe(
-      "Latest Base run, now Base #2 · compared with nothing · 1 tab sets its own",
-    );
+    expect(summaryLine(RUNS, set)).toBe(`${line} · 1 tab sets its own`);
   });
 
   it("puts the finish date after the run when the source knows it", () => {
     const dated = [run("base", 14, { finishedAt: "2026-11-27T10:00:00Z" })];
-    expect(describeRef(dated, "latest:base")).toBe("Latest Base run, now Base #14 (27 Nov 2026)");
+    expect(describeRef(dated, "latest:base")).toBe(
+      `Latest Base run, now Base, ${SUBMITTED} (Long-term planning, 1a2b3c4d), finished 27 Nov 2026`,
+    );
   });
 });

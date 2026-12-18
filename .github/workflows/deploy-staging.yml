@@ -1,0 +1,50 @@
+# SPDX-FileCopyrightText: Manta contributors
+#
+# SPDX-License-Identifier: CC0-1.0
+
+name: Deploy staging
+
+# Deploys every push to a release branch, `release/mvp-beta-*`, to
+# staging.manta-plan.org, through deploy.yml. Creating such a branch is a push
+# too, so a new release branch reaches staging by itself.
+#
+# Every deployment from here deletes the instance's data and its user accounts
+# first, so staging starts each time as a new instance does. A deployment to
+# staging that someone starts by hand, with the Deploy workflow, resets only
+# what its form ticks.
+#
+# The GCP project, the zone and the machine type are fixed here, not taken
+# from the repository variables. Usage is in
+# docs/contributing/test-deployment.md, under "The staging instance".
+#
+# A push runs the workflow file of the pushed branch, so a release branch
+# must contain this file.
+
+on:
+  push:
+    branches: ["release/mvp-beta-*"]
+
+permissions:
+  # Write, though nothing here tags: deploy.yml's tag job asks for it, and
+  # GitHub refuses the whole run when a called job asks for more than its
+  # caller has, even a job that is skipped.
+  contents: write
+  id-token: write
+  packages: write
+
+jobs:
+  deploy:
+    name: Deploy to staging.manta-plan.org
+    # A fork can have a branch of this name too, and nothing to deploy it to.
+    if: ${{ github.repository == 'manta-plan/manta' }}
+    uses: ./.github/workflows/deploy.yml
+    with:
+      # The VM and subdomain: staging.manta-plan.org.
+      vm_name: staging
+      gcp_project: manta-mvp-beta
+      gcp_zone: us-central1-b
+      machine_type: c4-highmem-4
+      ref: ${{ github.sha }}
+      reset_data: true
+      reset_accounts: true
+    secrets: inherit

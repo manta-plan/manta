@@ -64,7 +64,10 @@ A project has four tabs, switched from the header or with the keys `1` to `4` (`
 | Analyse | `/project/:id/analyse[/:reportId]` | Dashboards of elements over the record and its run results                    |
 
 `/project/:id` opens Build.
-On Build and Inspect the sidebar holds the Scenarios panel over the Record tree, and the main area is a **level page** (`src/features/level/`): the page head (breadcrumb, title, period switch, time window), stat tiles, a split of Table and Map & graph, and the chart drawer.
+On Inspect, the page head and a prompt appear until you select a run in the Scenarios panel.
+The Record tree shows "No run selected" while it waits for your choice.
+On Build and on Inspect with a run selected, the sidebar holds the Scenarios panel above the Record tree.
+The main area is a **level page** (`src/features/level/`) with the page head (breadcrumb, title, period switch, time window), stat tiles, a split of Table and Map & graph, and the chart drawer.
 Clicking a row of the Record tree, a tile or a table cell opens the page of that level; each of the table, the Map & graph and the chart drawer opens full screen.
 Every read of the record goes through `src/features/project/lib/record-server/` (`RecordHandle.name()` names the relations) and the SQL modules next to each block (`level-sql.ts`, `tiles/tile-sql.ts`, `table/table-queries.ts`, `chart/chart-sql.ts`, `map-graph/map/map-shading.ts`, `scenarios/change-sql.ts`).
 
@@ -117,7 +120,7 @@ Set these up first, in order.
 
 1. **Backend stack.** Start SeaweedFS, Postgres, Keycloak, Prefect and the backend (see [backend/README.md](../backend/README.md) and [docker/README.md](../docker/README.md)).
    With `EXAMPLE_DATA_SEED=true` (the default in `backend/.env`), startup downloads the example data records into `s3://manta/example-data/<store>`.
-   It also creates the `manta-admin` user and its "Example project" (`33b9abe3-2f25-4824-89e2-5a3d93671b6c`), then copies every record into `s3://manta/33b9abe3-2f25-4824-89e2-5a3d93671b6c/<store>`.
+   It also creates the `manta-admin` user and its project "Croatia & Slovenia future energy plan" (`33b9abe3-2f25-4824-89e2-5a3d93671b6c`), then copies every record into `s3://manta/33b9abe3-2f25-4824-89e2-5a3d93671b6c/<store>`.
    See [Example data](../backend/README.md#example-data).
 
 2. **Frontend container.** It serves the app and its Caddy checks and forwards `/quack` to the user's datarecord session.
@@ -130,14 +133,14 @@ Set these up first, in order.
    The backend starts the session containers itself, from the image the `datarecord-session-image-builder` service builds.
 
 3. **Data records in every project's S3 path.** A run reads its data record from `s3://manta/<project_uuid>/<store>`.
-   - The "Example project" already has copies of every record (step 1).
-   - Every newly registered user also gets an "Example project" of their own, when `EXAMPLE_PROJECT_FOR_NEW_USERS=true` (the default).
+   - The example project already has copies of every record (step 1).
+   - Every newly registered user also gets their own copy of the example project when `EXAMPLE_PROJECT_FOR_NEW_USERS=true` (the default).
    - For any other project, create the path `s3://manta/<project_uuid>/` and copy the records into it, following the same layout as the backend.
      For example, `s3://manta/example-data/HRV-SVN-aggregated` goes to `s3://manta/<project_uuid>/HRV-SVN-aggregated`.
      You can browse and upload in the SeaweedFS dashboard at <http://localhost:23646>.
 
 4. **Check in the app.** With the records in the project's S3 path, the data catalogue lists the project's stores.
-   The project opens the store it names, else `HRV-SVN-full-res-incl-results`, else its first.
+   The project opens the store it names, else `HRV-SVN-beta`, else its first.
    Create a run, pick a playbook, and run it.
    The run uses the data record the project opens.
    If the app shows a data error, the datarecord session did not start, or `/quack` does not reach the frontend's Caddy.

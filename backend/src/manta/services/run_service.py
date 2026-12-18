@@ -4,10 +4,11 @@
 
 import json
 import logging
+from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
-from urllib.parse import urlparse
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any
 from uuid import UUID, uuid4
 
 from fastapi import Depends, HTTPException, status
@@ -30,12 +31,16 @@ from prefect.client.schemas.filters import (
     FlowRunFilterStateType,
     LogFilter,
     LogFilterFlowRunId,
+    TaskRunFilter,
+    TaskRunFilterId,
 )
-from prefect.client.schemas.objects import TERMINAL_STATES, FlowRun, StateType
+from prefect.client.schemas.objects import TERMINAL_STATES, FlowRun, Log, StateType
 from prefect.deployments import run_deployment
 from prefect.exceptions import ObjectNotFound
 from prefect.states import Cancelling
 from runner.flows import (
+    CACHED_FROM_TAG_PREFIX,
+    CACHED_STATE_NAME,
     OUTPUT_ARTIFACT_KEY,
     PLAYBOOK_DEPLOYMENT,
     TIMED_OUT_STATE_NAME,
@@ -46,6 +51,7 @@ from sqlalchemy import desc, func, select
 from sqlalchemy.orm import Session
 
 from manta.config.database_config import get_db_session
+from manta.config.example_data_config import EXAMPLE_RUNS
 from manta.config.run_limit_config import max_concurrent_runs_per_user
 from manta.entities import Project, Run
 from manta.services.datarecord_store_file_service import (
@@ -54,12 +60,15 @@ from manta.services.datarecord_store_file_service import (
     StoreFile,
     StoreReference,
 )
+from manta.services.datarecord_store_service import STORE_NAME
 from manta.services.errors import AuthorizationError, StoreNotFoundError
 from manta.services.playbook_service import PlaybookService
 from manta.services.results.authenticated_user_result import AuthenticatedUserResult
 from manta.services.results.run_result import (
+    CachedFromResult,
     CreateRunResult,
     DataRecordResult,
+    GetResultSelectionResult,
     GetRunLogsResult,
     GetRunResult,
     GetRunStepsResult,
@@ -73,6 +82,7 @@ from manta.services.results.run_result import (
 )
 from manta.services.s3_file_storage_service import S3FileStorageService
 from manta.services.user_service import UserService
+from manta.usage import record_usage
 
 if TYPE_CHECKING:
     from manta.services.datarecord_store_service import DatarecordStoreService
@@ -94,6 +104,10 @@ RUN_LOG_PAGE_SIZE = 200
 """The most log lines one read of a run's logs returns. It is also the most Prefect
 returns for a read that names no limit, and it is named here so that a change to the
 Prefect server's settings cannot change what the endpoint returns."""
+
+PREFECT_PAGE_SIZE = 200
+"""The most flow runs or artifacts one read asks Prefect for, which is also the most it
+returns for a read that names no limit."""
 
 _RUN_LIMIT_LOCK_CLASS = 1
 """The first key of the advisory lock that admits one of a user's run requests at a time;
@@ -124,7 +138,7 @@ class PrefectUnavailableError(Exception):
 
 
 def ensure_prefect_ready() -> None:
-    """Called once at app startup (see main.create_app()) — confirms the
+    """Called once at app startup (see main.prepare()) — confirms the
     configured Prefect API (PREFECT_API_URL) is actually reachable, the same
     way S3FileStorageService.ensure_bucket_exists() confirms S3 is."""
     with get_client(sync_client=True) as client:
@@ -213,17 +227,24 @@ def _cancel_flow_run(flow_run_id: UUID) -> FlowRun:
     )
 
 
+def _log_line(log: Log) -> str:
+    """A log message behind the time it was logged at, in UTC to the second:
+    `[2026-12-09 08:07:59 UTC] Solving the model`. A message of several lines, such as a
+    traceback, has the time on its first line only."""
+    return f"[{log.timestamp.astimezone(UTC):%Y-%m-%d %H:%M:%S} UTC] {log.message}"
+
+
 def _read_flow_run_logs(flow_run_id: UUID, offset: int) -> list[str]:
-    """The messages of one flow run's own log, oldest first: at most RUN_LOG_PAGE_SIZE
-    of them, starting after the first `offset`. The log of a child flow run is not part
-    of it."""
+    """The lines of one flow run's own log, oldest first, each as `_log_line` writes it:
+    at most RUN_LOG_PAGE_SIZE of them, starting after the first `offset`. The log of a
+    child flow run is not part of it."""
     with get_client(sync_client=True) as client:
         logs = client.read_logs(
             log_filter=LogFilter(flow_run_id=LogFilterFlowRunId(any_=[flow_run_id])),
             limit=RUN_LOG_PAGE_SIZE,
             offset=offset,
         )
-        return [log.message for log in logs]
+        return [_log_line(log) for log in logs]
 
 
 def _read_block_runs(client, flow_run_id: UUID) -> list[FlowRun]:
@@ -233,6 +254,17 @@ def _read_block_runs(client, flow_run_id: UUID) -> list[FlowRun]:
             parent_flow_run_id=FlowRunFilterParentFlowRunId(any_=[flow_run_id])
         )
     )
+
+
+def _read_all_pages[T](read: Callable[..., list[T]], **filters: Any) -> list[T]:
+    """Everything the Prefect client method `read` returns for `filters`, read a page at
+    a time."""
+    items: list[T] = []
+    while True:
+        page = read(**filters, limit=PREFECT_PAGE_SIZE, offset=len(items))
+        items.extend(page)
+        if len(page) < PREFECT_PAGE_SIZE:
+            return items
 
 
 def _read_flow_run_with_block_runs(flow_run_id: UUID) -> tuple[FlowRun, list[FlowRun]]:
@@ -287,6 +319,75 @@ def _flow_run_status(flow_run: FlowRun) -> str:
     return state.type.value
 
 
+def _flow_run_times(flow_run: FlowRun) -> tuple[datetime | None, datetime | None]:
+    """When a flow run started to execute and when it ended.
+
+    Prefect gives a flow run that ends without having run, such as one stopped or
+    failed while still queued, its end time as its start time too. Such a run never
+    started, so it gets no start time here."""
+    start_time, end_time = flow_run.start_time, flow_run.end_time
+    if end_time is not None and start_time == end_time:
+        return None, end_time
+    return start_time, end_time
+
+
+def _flow_run_cached(flow_run: FlowRun) -> bool:
+    """Whether a block run reused the output of an earlier run with the same block,
+    settings and input instead of running its block. Prefect has no state type for it:
+    the runner completes such a run in a state named CACHED_STATE_NAME."""
+    state = flow_run.state
+    return (
+        state is not None and state.type == StateType.COMPLETED and state.name == CACHED_STATE_NAME
+    )
+
+
+def _cached_source_id(block_run: FlowRun) -> UUID | None:
+    """The id of the block run that computed the output a cached block run reused, from
+    the tag the runner records it in. None for a block run cached before the runner
+    recorded it."""
+    sources = [
+        tag.removeprefix(CACHED_FROM_TAG_PREFIX)
+        for tag in block_run.tags
+        if tag.startswith(CACHED_FROM_TAG_PREFIX)
+    ]
+    if not sources:
+        return None
+    [source] = sources
+    return UUID(source)
+
+
+def _read_source_block_runs(block_run_ids: list[UUID]) -> dict[UUID, tuple[UUID, str]]:
+    """The playbook flow run and the step name of each of the block runs `block_run_ids`,
+    by block run id. Leaves out a block run Prefect no longer has.
+
+    A block run's parent is a task run of its playbook's flow run, as `run_deployment`
+    links one (see runner.flows.PrefectBlockRunner).
+    """
+    with get_client(sync_client=True) as client:
+        block_runs = client.read_flow_runs(
+            flow_run_filter=FlowRunFilter(id=FlowRunFilterId(any_=block_run_ids))
+        )
+        parent_ids = [block_run.parent_task_run_id for block_run in block_runs]
+        task_runs = client.read_task_runs(
+            task_run_filter=TaskRunFilter(
+                id=TaskRunFilterId(any_=[parent for parent in parent_ids if parent is not None])
+            )
+        )
+    playbook_run_ids = {
+        task_run.id: task_run.flow_run_id
+        for task_run in task_runs
+        if task_run.flow_run_id is not None
+    }
+    return {
+        block_run.id: (
+            playbook_run_ids[block_run.parent_task_run_id],
+            block_run.parameters["step_name"],
+        )
+        for block_run in block_runs
+        if block_run.parent_task_run_id in playbook_run_ids
+    }
+
+
 def _flow_run_data_record(flow_run: FlowRun) -> DataRecordResult:
     # TODO(post-MVP): a shortcut for the MVP — the revision a run started from is read
     # back from the parameters Prefect stored on its flow run, since Manta doesn't
@@ -334,6 +435,8 @@ class _Snapshot:
         return [
             RunStepResult.model_validate(
                 {
+                    "cached": False,
+                    "cached_from": None,
                     **{key: value for key, value in step.items() if key != "logs"},
                     "output": None if step["output"] is None else self.record(step["output"]),
                 }
@@ -341,9 +444,25 @@ class _Snapshot:
             for step in self.data["steps"]
         ]
 
+    def result_revision(self) -> UUID | None:
+        """The revision the run's last step wrote, which stands for the run's results as a
+        published result does for a run of the project's own. The record the snapshot came
+        with names those results after the run that first wrote them, not after this one."""
+        outputs = [step["output"] for step in self.data["steps"] if step["output"] is not None]
+        return UUID(outputs[-1]) if outputs else None
+
+    def times(self) -> tuple[datetime | None, datetime | None]:
+        """When the run started and ended. A snapshot has the times of its steps
+        only, so these are the start of its first step and the end of its last."""
+        steps = self.steps()
+        starts = [step.start_time for step in steps if step.start_time is not None]
+        ends = [step.end_time for step in steps if step.end_time is not None]
+        return min(starts, default=None), max(ends, default=None)
+
     def logs(self, step_name: str | None, offset: int) -> list[str]:
         """One page of the recorded log of the playbook's own flow run, or of `step_name`'s
-        block run, as `_read_flow_run_logs` pages a log in Prefect."""
+        block run, as `_read_flow_run_logs` pages a log in Prefect. The lines are as
+        recorded, without the time `_log_line` puts before a line read from Prefect."""
         if step_name is None:
             lines = self.data["logs"]
         else:
@@ -396,6 +515,7 @@ def _build_run_step_result(
     active_step_names: set[str],
     block_runs_by_step_name: dict[str, FlowRun],
     outputs: dict[UUID, DataRecordResult],
+    cached_from: dict[UUID, CachedFromResult],
 ) -> RunStepResult:
     block = step.block.name if isinstance(step, BlockStep) else None
     block_run = block_runs_by_step_name.get(step.id) if block is not None else None
@@ -416,6 +536,8 @@ def _build_run_step_result(
         name=step.id,
         block=block,
         status=status,
+        cached=block_run is not None and _flow_run_cached(block_run),
+        cached_from=cached_from.get(block_run.id) if block_run is not None else None,
         start_time=block_run.start_time if block_run is not None else None,
         end_time=block_run.end_time if block_run is not None else None,
         output=outputs.get(block_run.id) if block_run is not None else None,
@@ -430,15 +552,25 @@ def _block_title(block: str) -> str:
     return block.replace("_", " ").capitalize()
 
 
+def _run_scenario(
+    recorded: str | None, kinds: dict[str, str | None], revision: UUID, file: StoreFile
+) -> str | None:
+    """The scenario a run is numbered and published under: the one it recorded while that is
+    still a scenario reference of `file`, else the one `_scenario_reference` finds."""
+    if recorded in file.references and kinds.get(recorded) != RESULT_KIND:
+        return recorded
+    return _scenario_reference(kinds, revision, file)
+
+
 def _scenario_reference(
     kinds: dict[str, str | None], revision: UUID, file: StoreFile
 ) -> str | None:
     """The name of the scenario reference of `file` that points to `revision`, or None.
 
     A reference is a scenario unless its effective kind is `result`: its own `kind`, else
-    the `manta.kind` of its revision, as `kinds` gives them by name. A run does not record
-    the scenario it started from, so when several scenarios share the revision the root
-    `base` is chosen, then the alphabetically first name."""
+    the `manta.kind` of its revision, as `kinds` gives them by name. It is for a run that did
+    not record the scenario it started from, so when several scenarios share the revision
+    the root `base` is chosen, then the alphabetically first name."""
     candidates = [
         name
         for name, reference in file.references.items()
@@ -483,6 +615,22 @@ def _normalize_status_filters(status_filters: list[str] | None) -> set[str] | No
     return normalized_status_filters or None
 
 
+def _matches_search(run_result: GetRunResult, search: str | None) -> bool:
+    """Whether `search` is in the run's UUID, its playbook, its scenario, the name of its
+    data record or a member the record is narrowed to, whatever the case. Every run matches
+    no search."""
+    needle = (search or "").strip().casefold()
+    data_record = run_result.data_record
+    searched = [
+        str(run_result.uuid),
+        run_result.playbook,
+        run_result.scenario or "",
+        data_record.store_url.rstrip("/").rsplit("/", 1)[-1],
+        *data_record.selection.values(),
+    ]
+    return any(needle in text.casefold() for text in searched)
+
+
 def _build_run_summary(run_results: list[GetRunResult]) -> GetRunSummaryResult:
     statuses: dict[str, int] = {}
 
@@ -515,7 +663,14 @@ class RunService:
         store_url: str,
         revision_uuid: UUID,
         user: AuthenticatedUserResult,
+        scenario: str | None = None,
+        stores: DatarecordStoreService | None = None,
     ) -> CreateRunResult:
+        """Starts a run of `playbook` from `revision_uuid` of the store at `store_url`.
+
+        `scenario` is the scenario of that store the revision is the current one of, which
+        the run keeps as its own. It is checked against the store, which is passed in, not
+        injected."""
         project = self.user_service.get_owned_project(project_uuid, user)
 
         # Before a run is minted or anything is dispatched, so inputs and settings that
@@ -523,6 +678,10 @@ class RunService:
         # later inside a block's container.
         self.playbook_service.raise_for_config_issues(playbook, inputs, settings)
         self._raise_for_record_issues(project, store_url, revision_uuid)
+        if scenario is not None:
+            self._raise_for_scenario_issues(
+                project, store_url, revision_uuid, scenario, user, stores
+            )
 
         self._raise_if_at_run_limit(user)
 
@@ -550,6 +709,7 @@ class RunService:
             playbook=playbook,
             inputs=inputs,
             settings=settings,
+            scenario=scenario,
         )
         self.db.add(run)
         try:
@@ -564,6 +724,7 @@ class RunService:
         logger.info(
             f"Created run {run.uuid} for project {project.uuid} (prefect_flow_run_id={flow_run.id})"
         )
+        record_usage("run_created", playbook=playbook)
 
         return CreateRunResult(
             uuid=run.uuid,
@@ -584,18 +745,45 @@ class RunService:
                 detail=f"Revision {revision_uuid} not found in {store_url!r}",
             )
 
+    def _raise_for_scenario_issues(
+        self,
+        project: Project,
+        store_url: str,
+        revision_uuid: UUID,
+        scenario: str,
+        user: AuthenticatedUserResult,
+        stores: DatarecordStoreService | None,
+    ) -> None:
+        """Raises a 422 unless `scenario` is a scenario reference of the store, other than
+        a result, that points to `revision_uuid`: the run would be named after a scenario
+        it did not start from."""
+        store = self._project_store_name(project, store_url)
+        references = {
+            reference.name: reference
+            for reference in stores.list_revisions(project.uuid, store, user).references
+        }
+        reference = references.get(scenario)
+        if reference is None or reference.kind == RESULT_KIND:
+            raise HTTPException(
+                status_code=422,
+                detail=f"{scenario!r} is not a scenario of store {store!r}",
+            )
+        if reference.revision != revision_uuid:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Scenario {scenario!r} no longer points to revision {revision_uuid}",
+            )
+
     def _project_store_name(self, project: Project, store_url: str) -> str:
         """The name of the store at `store_url`. A run writes its revisions into it, so it
-        must be one of the project's own."""
-        url = urlparse(store_url)
-        project_prefix = f"/{project.uuid}/"
-        if (
-            url.scheme != "s3"
-            or url.netloc != self.storage.bucket
-            or not url.path.startswith(project_prefix)
-        ):
+        must be one of the project's own: a folder directly under the project's, with a
+        name a store may have. That refuses a URL that starts in the project's folder and
+        leaves it again with `..`, because the object store resolves such a path."""
+        project_root = f"s3://{self.storage.bucket}/{project.uuid}/"
+        store = store_url.removeprefix(project_root).rstrip("/")
+        if not store_url.startswith(project_root) or not STORE_NAME.fullmatch(store):
             raise AuthorizationError(detail="data record store is not in the project's storage")
-        return url.path.removeprefix(project_prefix).rstrip("/")
+        return store
 
     def _raise_if_at_run_limit(self, user: AuthenticatedUserResult) -> None:
         """Raises a 429 while the user has as many active runs as
@@ -656,19 +844,36 @@ class RunService:
         offset: int,
         status_filters: list[str] | None,
         user: AuthenticatedUserResult,
+        scenario: str | None = None,
+        stores: DatarecordStoreService | None = None,
+        search: str | None = None,
     ) -> ListRunsResult:
+        """A page of the project's runs that have one of `status_filters` and match `search`
+        (see _matches_search), newest first, or oldest first by `number` when `scenario`
+        names one. The summary counts all the project's runs. Without `stores` the runs carry
+        the scenario they were created with, but no number, and none of a run created without
+        one; only a snapshot run carries a result revision. The store service is passed in,
+        not injected."""
         project = self.user_service.get_owned_project(project_uuid, user)
 
         runs = self._list_project_runs(project.id)
         flow_runs = self._read_project_flow_runs(runs)
         normalized_status_filters = _normalize_status_filters(status_filters)
         run_results = self._build_run_results(project.uuid, runs, flow_runs)
+        if stores is not None:
+            run_results = self._place_runs(project, run_results, user, stores)
         filtered_run_results = [
             run_result
             for run_result in run_results
-            if normalized_status_filters is None
-            or run_result.status.upper() in normalized_status_filters
+            if (
+                normalized_status_filters is None
+                or run_result.status.upper() in normalized_status_filters
+            )
+            and (scenario is None or run_result.scenario == scenario)
+            and _matches_search(run_result, search)
         ]
+        if scenario is not None:
+            filtered_run_results.sort(key=lambda run_result: run_result.number or 0)
         paginated_run_results = filtered_run_results[offset : offset + limit]
 
         return ListRunsResult(
@@ -680,12 +885,19 @@ class RunService:
         )
 
     def list_user_runs(
-        self, user: AuthenticatedUserResult, limit: int, status_filters: list[str] | None = None
+        self,
+        user: AuthenticatedUserResult,
+        limit: int,
+        status_filters: list[str] | None = None,
+        stores: DatarecordStoreService | None = None,
     ) -> ListUserRunsResult:
         """The user's newest runs over all their projects, newest first.
 
         With `status_filters`, only the newest `_USER_RUNS_STATUS_SCAN` runs are
-        looked through, so an older run with that status is not found."""
+        looked through, so an older run with that status is not found. Without `stores`
+        the runs carry no scenario, scenario label or number; with it, every run of each
+        project with a listed run is read, as `get_run` does. The store service is passed
+        in, not injected."""
         projects = {
             project.id: project
             for project in self.db.query(Project).filter(Project.owner_id == user.id).all()
@@ -700,20 +912,84 @@ class RunService:
         )
         flow_runs = self._read_project_flow_runs(runs)
 
-        items = [
-            UserRunResult(
-                uuid=run.uuid,
-                project_uuid=projects[run.project_id].uuid,
-                project_name=projects[run.project_id].name,
-                playbook=run.playbook,
-                status=_run_status(run, flow_runs),
-                created_at=run.created_at,
+        items = []
+        for run in runs:
+            project = projects[run.project_id]
+            start_time, end_time = self._run_times(run, project.uuid, flow_runs)
+            items.append(
+                UserRunResult(
+                    uuid=run.uuid,
+                    project_uuid=project.uuid,
+                    project_name=project.name,
+                    playbook=run.playbook,
+                    status=_run_status(run, flow_runs),
+                    created_at=run.created_at,
+                    start_time=start_time,
+                    end_time=end_time,
+                )
             )
-            for run in runs
-        ]
         if normalized_status_filters is not None:
             items = [item for item in items if item.status.upper() in normalized_status_filters]
-        return ListUserRunsResult(items=items[:limit])
+        items = items[:limit]
+        if stores is not None:
+            items = self._place_user_runs(items, projects, flow_runs, user, stores)
+        return ListUserRunsResult(items=items)
+
+    def _place_user_runs(
+        self,
+        items: list[UserRunResult],
+        projects: dict[int, Project],
+        flow_runs: dict[UUID, FlowRun],
+        user: AuthenticatedUserResult,
+        stores: DatarecordStoreService,
+    ) -> list[UserRunResult]:
+        """`items` with the scenario, its label and the number of each run, placed by
+        `_place_runs` among all the runs of its project. Only projects with a listed run
+        are read, and only the flow runs missing from `flow_runs` are read from Prefect."""
+        placements: dict[UUID, dict] = {}
+        listed_uuids = {item.uuid for item in items}
+        listed_project_uuids = {item.project_uuid for item in items}
+        for project in projects.values():
+            if project.uuid not in listed_project_uuids:
+                continue
+            runs = self._list_project_runs(project.id)
+            missing = [
+                flow_run_id for flow_run_id in _flow_run_ids(runs) if flow_run_id not in flow_runs
+            ]
+            project_flow_runs = {**flow_runs, **_read_flow_runs(missing)}
+            results = self._build_run_results(project.uuid, runs, project_flow_runs)
+            listed = [
+                result
+                for result in self._place_runs(project, results, user, stores)
+                if result.uuid in listed_uuids
+            ]
+            labels = self._scenario_labels(project, listed, stores)
+            for result in listed:
+                placements[result.uuid] = {
+                    "scenario": result.scenario,
+                    "scenario_label": labels.get(result.uuid),
+                    "number": result.number,
+                }
+        return [item.model_copy(update=placements[item.uuid]) for item in items]
+
+    def _scenario_labels(
+        self, project: Project, results: list[GetRunResult], stores: DatarecordStoreService
+    ) -> dict[UUID, str]:
+        """The label of the scenario each placed run of `results` started from, by run.
+        Reads the store file of each store once more, after `_place_runs` read it."""
+        files: dict[str, StoreFile | None] = {}
+        labels: dict[UUID, str] = {}
+        for result in results:
+            if result.scenario is None:
+                continue
+            store_url = result.data_record.store_url
+            if store_url not in files:
+                store = self._project_store_name(project, store_url)
+                files[store_url] = stores.store_file(project.uuid, store)
+            file = files[store_url]
+            if file is not None and result.scenario in file.references:
+                labels[result.uuid] = file.references[result.scenario].label
+        return labels
 
     def owns_run(self, run_uuid: UUID, user: AuthenticatedUserResult) -> bool:
         """Whether the run exists and is the user's. Reads the database only, so it
@@ -755,8 +1031,11 @@ class RunService:
 
     def delete_flow_runs(self, project: Project, user: AuthenticatedUserResult) -> None:
         """Deletes the Prefect flow run of each of the project's runs, together with the
-        block flow runs dispatched under it. A flow run that is already gone is skipped,
-        so a retry after a partial failure picks up where it stopped."""
+        block flow runs dispatched under it and the artifacts they published, which
+        Prefect keeps after their flow run is gone: each step's output and its entry in
+        the step cache (see runner.flows.CACHE_ARTIFACT_PREFIX). A flow run or artifact
+        that is already gone is skipped, so a retry after a partial failure picks up
+        where it stopped."""
         self.user_service.ensure_project_owner(project, user)
 
         flow_run_ids = _flow_run_ids(self._list_project_runs(project.id))
@@ -764,12 +1043,20 @@ class RunService:
             return
         with get_client(sync_client=True) as client:
             for flow_run_id in flow_run_ids:
-                block_runs = client.read_flow_runs(
-                    flow_run_filter=FlowRunFilter(
-                        parent_flow_run_id=FlowRunFilterParentFlowRunId(any_=[flow_run_id])
-                    )
+                children = FlowRunFilterParentFlowRunId(any_=[flow_run_id])
+                block_runs = _read_all_pages(
+                    client.read_flow_runs,
+                    flow_run_filter=FlowRunFilter(parent_flow_run_id=children),
                 )
-                for doomed_id in [*(block_run.id for block_run in block_runs), flow_run_id]:
+                doomed_ids = [*(block_run.id for block_run in block_runs), flow_run_id]
+                of_doomed = ArtifactFilterFlowRunId(any_=doomed_ids)
+                artifacts = _read_all_pages(
+                    client.read_artifacts, artifact_filter=ArtifactFilter(flow_run_id=of_doomed)
+                )
+                for artifact in artifacts:
+                    with suppress(ObjectNotFound):
+                        client.delete_artifact(artifact.id)
+                for doomed_id in doomed_ids:
                     with suppress(ObjectNotFound):
                         client.delete_flow_run(doomed_id)
 
@@ -784,11 +1071,54 @@ class RunService:
     def _read_project_flow_runs(self, runs: list[Run]) -> dict[UUID, FlowRun]:
         return _read_flow_runs(_flow_run_ids(runs))
 
+    def _read_cached_from(
+        self, project_id: int, block_runs: list[FlowRun]
+    ) -> dict[UUID, CachedFromResult]:
+        """The run and step that computed the output each cached block run reused, by
+        block run id. Leaves out a block run whose source is gone, or is not a run of the
+        project `project_id`, which its user may not open."""
+        source_ids = {
+            block_run.id: source
+            for block_run in block_runs
+            if _flow_run_cached(block_run) and (source := _cached_source_id(block_run)) is not None
+        }
+        if not source_ids:
+            return {}
+        sources = _read_source_block_runs(list(set(source_ids.values())))
+        playbook_run_ids = {playbook_run_id for playbook_run_id, _ in sources.values()}
+        run_uuids = dict(
+            self.db.execute(
+                select(Run.prefect_flow_run_id, Run.uuid).where(
+                    Run.project_id == project_id, Run.prefect_flow_run_id.in_(playbook_run_ids)
+                )
+            ).all()
+        )
+        cached_from = {}
+        for block_run_id, source_id in source_ids.items():
+            if source_id not in sources:
+                continue
+            playbook_run_id, step = sources[source_id]
+            if playbook_run_id in run_uuids:
+                cached_from[block_run_id] = CachedFromResult(
+                    run_uuid=run_uuids[playbook_run_id], step=step
+                )
+        return cached_from
+
     def _snapshot(self, run: Run, project_uuid: UUID) -> _Snapshot | None:
         if run.snapshot is None:
             return None
         store_url = f"s3://{self.storage.bucket}/{project_uuid}/{run.snapshot['store']}"
         return _Snapshot(run.snapshot, store_url)
+
+    def _run_times(
+        self, run: Run, project_uuid: UUID, flow_runs: dict[UUID, FlowRun]
+    ) -> tuple[datetime | None, datetime | None]:
+        """When a run started and ended: as its snapshot recorded, or else as Prefect
+        has it."""
+        snapshot = self._snapshot(run, project_uuid)
+        if snapshot is None:
+            return _flow_run_times(flow_runs[run.prefect_flow_run_id])
+        return snapshot.times()
 
     def _build_run_results(
         self, project_uuid: UUID, runs: list[Run], flow_runs: dict[UUID, FlowRun]
@@ -799,11 +1129,14 @@ class RunService:
         self, project_uuid: UUID, run: Run, flow_runs: dict[UUID, FlowRun]
     ) -> GetRunResult:
         snapshot = self._snapshot(run, project_uuid)
+        result_revision = None
         if snapshot is None:
             flow_run = flow_runs[run.prefect_flow_run_id]
             data_record, status = _flow_run_data_record(flow_run), _flow_run_status(flow_run)
         else:
             data_record, status = snapshot.record(snapshot.data["revision"]), snapshot.status
+            result_revision = snapshot.result_revision()
+        start_time, end_time = self._run_times(run, project_uuid, flow_runs)
         return GetRunResult(
             uuid=run.uuid,
             project_uuid=project_uuid,
@@ -811,9 +1144,75 @@ class RunService:
             inputs=run.inputs,
             settings=run.settings,
             data_record=data_record,
+            scenario=run.scenario,
             status=status,
             created_at=run.created_at,
+            start_time=start_time,
+            end_time=end_time,
+            result_revision_uuid=result_revision,
         )
+
+    def _place_runs(
+        self,
+        project: Project,
+        results: list[GetRunResult],
+        user: AuthenticatedUserResult,
+        stores: DatarecordStoreService,
+    ) -> list[GetRunResult]:
+        """`results` with the scenario, number and result revision of each run, read from
+        the stores the runs started from. A run keeps the scenario it was created with while
+        the store still has that scenario. Otherwise, as for a run that recorded none, the
+        scenario is the one that points to its revision now, so a run in a store the project
+        does not have, or from a revision no scenario points to, has none of them. A run
+        the store publishes no result for keeps the result revision it came with, which is
+        the one a snapshot run's last step wrote (see `_Snapshot.result_revision`)."""
+        scenarios: dict[UUID, tuple[str, str]] = {}
+        result_revisions: dict[UUID, UUID] = {}
+        for store_url in {result.data_record.store_url for result in results}:
+            try:
+                store = self._project_store_name(project, store_url)
+            except AuthorizationError:
+                continue
+            file = stores.store_file(project.uuid, store)
+            if file is None:
+                continue
+            kinds = {
+                reference.name: reference.kind
+                for reference in stores.list_revisions(project.uuid, store, user).references
+            }
+            for result in results:
+                if result.data_record.store_url != store_url:
+                    continue
+                scenario = _run_scenario(
+                    result.scenario, kinds, result.data_record.revision_uuid, file
+                )
+                if scenario is not None:
+                    scenarios[result.uuid] = (store_url, scenario)
+                published = [
+                    reference.revision
+                    for reference in file.references.values()
+                    if reference.run == result.uuid
+                ]
+                if published:
+                    result_revisions[result.uuid] = published[-1]
+        counts: dict[tuple[str, str], int] = {}
+        numbers: dict[UUID, int] = {}
+        for result in sorted(results, key=lambda result: result.created_at):
+            key = scenarios.get(result.uuid)
+            if key is not None:
+                counts[key] = numbers[result.uuid] = counts.get(key, 0) + 1
+        return [
+            result.model_copy(
+                update={
+                    "scenario": scenarios[result.uuid][1] if result.uuid in scenarios else None,
+                    "number": numbers.get(result.uuid),
+                    "result_revision_uuid": result_revisions.get(
+                        result.uuid, result.result_revision_uuid
+                    ),
+                }
+            )
+            for result in results
+        ]
 
     def _get_run_with_project(
         self, run_uuid: UUID, user: AuthenticatedUserResult
@@ -829,9 +1228,27 @@ class RunService:
 
         return run, project
 
-    def get_run(self, run_uuid: UUID, user: AuthenticatedUserResult) -> GetRunResult:
+    def get_run(
+        self,
+        run_uuid: UUID,
+        user: AuthenticatedUserResult,
+        stores: DatarecordStoreService | None = None,
+    ) -> GetRunResult:
+        """One run. Without `stores` it carries the scenario it was created with but no number,
+        and no result revision unless it is a snapshot run:
+        the number counts the project's other runs, so with `stores` they are all read.
+        The store service is passed in, not injected."""
         run, project = self._get_run_with_project(run_uuid, user)
-        return self._build_run_result(project.uuid, run, self._read_project_flow_runs([run]))
+        if stores is None:
+            return self._build_run_result(project.uuid, run, self._read_project_flow_runs([run]))
+        runs = self._list_project_runs(project.id)
+        placed = self._place_runs(
+            project,
+            self._build_run_results(project.uuid, runs, self._read_project_flow_runs(runs)),
+            user,
+            stores,
+        )
+        return next(result for result in placed if result.uuid == run_uuid)
 
     def cancel_run(self, run_uuid: UUID, user: AuthenticatedUserResult) -> GetRunResult:
         """Asks Prefect to cancel the run, and returns the run as it is then: `CANCELLED`
@@ -848,6 +1265,47 @@ class RunService:
         logger.info(f"Run {run.uuid} was stopped by its user (now {_flow_run_status(flow_run)})")
         return self._build_run_result(project.uuid, run, {run.prefect_flow_run_id: flow_run})
 
+    def get_result_selection(
+        self,
+        project_uuid: UUID,
+        store: str,
+        revision_uuid: UUID,
+        user: AuthenticatedUserResult,
+        stores: DatarecordStoreService,
+    ) -> GetResultSelectionResult:
+        """The selection of the step that wrote a published revision, or None for an
+        imported result without a recorded run. Example copies share output revision
+        ids but each project assigns its own run ids."""
+        project = self.user_service.get_owned_project(project_uuid, user)
+        file = stores.store_file(project_uuid, store)
+        if file is None:
+            raise StoreNotFoundError(project_uuid, store)
+        references = [ref for ref in file.references.values() if ref.revision == revision_uuid]
+        if not references:
+            raise HTTPException(status_code=404, detail="No reference matches this revision.")
+        for example in EXAMPLE_RUNS:
+            if example["store"] == store:
+                for step in example["steps"]:
+                    if step["output"] == str(revision_uuid):
+                        return GetResultSelectionResult(selection=step["select"])
+        for reference in references:
+            if reference.run is None:
+                continue
+            run = (
+                self.db.query(Run)
+                .filter(Run.uuid == reference.run, Run.project_id == project.id)
+                .one_or_none()
+            )
+            if run is None:
+                raise HTTPException(status_code=404, detail=f"Run {reference.run} not found")
+            flow = _read_publishable_flow_run(run)
+            planned = plan(_flow_run_playbook(flow), flow.parameters["inputs"])
+            for active in planned.steps:
+                if active.path[-1] == reference.step:
+                    return GetResultSelectionResult(selection=active.select)
+            raise HTTPException(status_code=409, detail="No run step matches this result revision.")
+        return GetResultSelectionResult(selection=None)
+
     def get_run_steps(self, run_uuid: UUID, user: AuthenticatedUserResult) -> GetRunStepsResult:
         run, project = self._get_run_with_project(run_uuid, user)
         snapshot = self._snapshot(run, project.uuid)
@@ -860,12 +1318,16 @@ class RunService:
         planned = plan(playbook, flow_run.parameters["inputs"])
         active_step_names = {step.path[-1] for step in planned.steps}
         block_runs_by_step_name = _latest_block_runs_by_step_name(block_runs)
-        outputs = _read_block_run_outputs(list(block_runs_by_step_name.values()))
+        latest_block_runs = list(block_runs_by_step_name.values())
+        outputs = _read_block_run_outputs(latest_block_runs)
+        cached_from = self._read_cached_from(run.project_id, latest_block_runs)
 
         return GetRunStepsResult(
             uuid=run.uuid,
             steps=[
-                _build_run_step_result(step, active_step_names, block_runs_by_step_name, outputs)
+                _build_run_step_result(
+                    step, active_step_names, block_runs_by_step_name, outputs, cached_from
+                )
                 for step in playbook.steps
             ],
             run_status=_flow_run_status(flow_run),
@@ -933,19 +1395,15 @@ class RunService:
             if reference.run == run_uuid
         }
         if not published:
-            kinds = {
-                reference.name: reference.kind
-                for reference in stores.list_revisions(project.uuid, store, user).references
-            }
-            base = _scenario_reference(kinds, record.revision_uuid, file)
-            if base is None:
+            placed = self.get_run(run_uuid, user, stores)
+            if placed.scenario is None or placed.number is None:
                 raise HTTPException(
                     status_code=409,
                     detail=f"Revision {record.revision_uuid} the run started from is not a "
                     f"scenario reference of store {store!r}",
                 )
             new = self._result_references(
-                run, flow_run, project, store, base, file.references[base].label
+                run, placed.number, flow_run, project, store, placed.scenario
             )
             added = store_files.add_references(project.uuid, store, new) if new else {}
             published = {
@@ -957,7 +1415,7 @@ class RunService:
         )
 
     def _result_references(
-        self, run: Run, flow_run: FlowRun, project: Project, store: str, base: str, base_label: str
+        self, run: Run, number: int, flow_run: FlowRun, project: Project, store: str, base: str
     ) -> dict[str, StoreReference]:
         """The references for the completed result steps of the run, by name."""
         with get_client(sync_client=True) as client:
@@ -965,8 +1423,9 @@ class RunService:
         block_runs_by_step_name = _latest_block_runs_by_step_name(block_runs)
         outputs = _read_block_run_outputs(list(block_runs_by_step_name.values()))
         short_id = run.uuid.hex[:RUN_ID_LENGTH]
+        playbook = _flow_run_playbook(flow_run)
         references = {}
-        for step in _flow_run_playbook(flow_run).steps:
+        for step in playbook.steps:
             if not isinstance(step, BlockStep) or step.block.name not in RESULT_BLOCKS:
                 continue
             block_run = block_runs_by_step_name.get(step.id)
@@ -978,8 +1437,8 @@ class RunService:
             references[f"{base}/{step.id}-{short_id}"] = StoreReference(
                 revision=output.revision_uuid,
                 base=base,
-                label=f"{base_label}: {_block_title(step.block.name)} (run {short_id})",
-                description="",
+                label=f"Run #{number} (step: {_block_title(step.block.name)})",
+                description=f"{playbook.name}, run {short_id}",
                 kind=RESULT_KIND,
                 run=run.uuid,
                 step=step.id,

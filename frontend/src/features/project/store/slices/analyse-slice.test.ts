@@ -139,6 +139,26 @@ describe("tabs", () => {
 });
 
 describe("elements", () => {
+  it("discards a pending scroll when leaving the tab or dashboard", () => {
+    const { dashboard, tabId } = created();
+    const { addTab, setActiveTab, setFreshItem, selectDashboard } = store.getState();
+    addTab(dashboard.id);
+    const item = { id: newNoteItem().id, scrollIntoView: true };
+    setFreshItem(item);
+    setActiveTab(dashboard.id, tabId);
+    expect(store.getState().freshItem).toBeNull();
+
+    setFreshItem(item);
+    selectDashboard(null);
+    expect(store.getState().freshItem).toBeNull();
+  });
+
+  it("forgets a pending scroll when loading dashboards again", async () => {
+    store.getState().setFreshItem({ id: newFilterItem().id, scrollIntoView: true });
+    await store.getState().loadProjectDashboards("project-1");
+    expect(store.getState().freshItem).toBeNull();
+  });
+
   it("are added at the end, or before another element", () => {
     const { dashboard, tabId } = created();
     const [a, b, c] = [presetItem("load"), presetItem("curtailment"), newNoteItem()];
@@ -388,7 +408,11 @@ describe("freezing a dashboard", () => {
     id: `base/r${number}`,
     scenario: "base",
     scenarioLabel: "Base",
-    number,
+    label: `Base #${number}`,
+    block: null,
+    playbookName: null,
+    shortId: "1a2b3c4d",
+    submittedAt: "2026-12-04T09:00:00Z",
     finishedAt: null,
     running: false,
   });
@@ -449,6 +473,20 @@ describe("freezing a dashboard", () => {
 
     expect(copy?.name.length).toBe(MAX_NAME_LENGTH);
     expect(copy?.name.endsWith(" (copy)")).toBe(true);
+  });
+
+  it("duplicates a frozen dashboard whose built-in parent was removed, naming the copy after the frozen one", () => {
+    const { dashboard } = created();
+    const frozen = frozenOf(dashboard.id);
+    store.getState().replaceDashboard({
+      ...frozen,
+      frozen: { ...frozen.frozen!, parentId: "system-overview" },
+    });
+
+    const copy = store.getState().duplicateFrozenAsLive(frozen.id);
+
+    expect(copy?.frozen).toBeUndefined();
+    expect(copy?.name).toBe("Board (copy)");
   });
 
   it("duplicates as a live dashboard named after the parent, runs still locked", () => {

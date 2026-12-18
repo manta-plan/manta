@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import { DialogSupportActions } from "../../../components/dialog-support-actions";
 import type { ReactNode } from "react";
 import { Dialog } from "@base-ui/react/dialog";
 
@@ -29,7 +30,10 @@ export function ChangeDialogShell({
     <Dialog.Root open={open} onOpenChange={(next) => !next && onClose()}>
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 z-40 bg-black/50" />
-        <Dialog.Popup className="border-surface-600 bg-surface-800 fixed top-1/2 left-1/2 z-40 flex max-h-[calc(100vh-64px)] w-[520px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-lg border shadow-2xl shadow-black/50 outline-none">
+        <Dialog.Popup
+          data-tour="change-dialog"
+          className="border-surface-600 bg-surface-800 fixed top-1/2 left-1/2 z-40 flex max-h-[calc(100vh-64px)] w-[520px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-lg border shadow-2xl shadow-black/50 outline-none"
+        >
           <div className="px-5 pt-5">
             <Dialog.Title className="text-surface-50 text-[14px] font-semibold">
               {title}
@@ -43,6 +47,7 @@ export function ChangeDialogShell({
           <div className="flex min-h-0 flex-col gap-3 overflow-y-auto px-5 py-4">{children}</div>
           {notice}
           <div className="border-surface-700 flex items-center gap-2 border-t px-5 py-3">
+            <DialogSupportActions />
             {footer}
           </div>
         </Dialog.Popup>

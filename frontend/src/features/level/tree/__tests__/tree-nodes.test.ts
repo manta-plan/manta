@@ -24,6 +24,7 @@ import {
   buildTree,
   busNodeId,
   carrierNodeId,
+  countryNodeId,
   ctypeNodeId,
   loadChildren,
   locationNodeId,
@@ -32,6 +33,7 @@ import {
 } from "../tree-nodes";
 import { contains } from "../tree-queries";
 import { activateTreeRow } from "../tree-actions";
+import { NO_COUNTRIES } from "../../map-graph/map-graph-data";
 import type { NodeApi } from "react-arborist";
 
 const record = {
@@ -123,6 +125,69 @@ describe("buildTree", () => {
     const loaded: TreeNode[] = [{ id: "x", name: "x", kind: "bus" }];
     const [, withLoaded] = buildTree(record, counts, locations, { [loc.id]: loaded });
     expect(withLoaded.children![0].children).toEqual(loaded);
+  });
+});
+
+describe("buildTree by country", () => {
+  const withNone = [...locations, { location: "XX 0", entities: 5 }];
+  const twoCountries = new Map([
+    ["BE0 0", "SI"],
+    ["BE1 0", "HR"],
+    ["BE2 0", "HR"],
+  ]);
+  const [, locs] = buildTree(record, counts, withNone, {}, twoCountries);
+
+  it("groups locations under countries sorted by name, with no country last", () => {
+    expect(locs.detail, "Locations still counts locations").toBe("4");
+    expect(locs.children?.map((node) => [node.id, node.name, node.title, node.detail])).toEqual([
+      [countryNodeId("HR"), "Croatia", "HR", "3"],
+      [countryNodeId("SI"), "Slovenia", "SI", "4"],
+      [countryNodeId(null), "(no country)", undefined, "5"],
+    ]);
+  });
+
+  it("keeps the region sort and pill inside a country", () => {
+    expect(locs.children![0].children?.map((node) => [node.id, node.pill])).toEqual([
+      [locationNodeId("BE1 0"), "N"],
+      [locationNodeId("BE2 0"), "S"],
+    ]);
+  });
+
+  it("opens Locations with just the selected country's locations and no previous lines", () => {
+    const [croatia, slovenia, unknown] = locs.children!;
+    expect(croatia.level).toEqual({ kind: "all-locations" });
+    expect(croatia.selection).toEqual({ locations: ["BE1 0", "BE2 0"], lines: [] });
+    expect(slovenia.selection).toEqual({ locations: ["BE0 0"], lines: [] });
+    expect(unknown.selection).toEqual({ locations: ["XX 0"], lines: [] });
+    expect(croatia.lazy).toBeUndefined();
+    expect(locs.selection).toBeUndefined();
+  });
+
+  it("leaves the tree unchanged with one country, with or without locations lacking one", () => {
+    const flat = buildTree(record, counts, withNone, {});
+    const oneCountry = new Map([
+      ["BE0 0", "HR"],
+      ["BE1 0", "HR"],
+      ["BE2 0", "HR"],
+    ]);
+    expect(buildTree(record, counts, withNone, {}, oneCountry)).toEqual(flat);
+    expect(buildTree(record, counts, withNone, {}, new Map([["BE0 0", "HR"]]))).toEqual(flat);
+  });
+
+  it("is flat before the countries arrive, then groups the same location rows", () => {
+    const [, before] = buildTree(record, counts, withNone, {}, NO_COUNTRIES);
+    const locationIds = (nodes: TreeNode[]): string[] =>
+      nodes.flatMap((node) =>
+        node.kind === "location" ? [node.id] : locationIds(node.children ?? []),
+      );
+    expect(
+      before.children?.map((node) => node.kind),
+      "no countries yet: locations sit right under Locations",
+    ).toEqual(["location", "location", "location", "location"]);
+    expect(
+      new Set(locationIds(locs.children ?? [])),
+      "grouping keeps each location's id, so open folders and the marked row carry over",
+    ).toEqual(new Set(locationIds(before.children ?? [])));
   });
 });
 

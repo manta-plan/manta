@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { useState } from "react";
+import { useEffect, useState, type ReactElement } from "react";
 import { Dialog } from "@base-ui/react/dialog";
 import { useLocation } from "wouter";
 import clsx from "clsx";
@@ -49,7 +49,9 @@ const CATEGORIES: { value: FeedbackCategory; label: string; placeholder: string 
 export function FeedbackDialog({
   open,
   onOpenChange,
+  trigger,
 }: {
+  trigger?: ReactElement;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
@@ -65,6 +67,19 @@ export function FeedbackDialog({
   // While the snip overlay or editor is up, the dialog hides and must ignore
   // the outside-press / Escape closes they would otherwise trigger.
   const overlayActive = isSelecting || isEditing;
+
+  useEffect(() => {
+    if (!overlayActive) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      setIsSelecting(false);
+      setIsEditing(false);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [overlayActive]);
 
   const activeCategory = CATEGORIES.find((c) => c.value === category) ?? CATEGORIES[0];
   const canSend = message.trim().length > 0 && !isSending && !isPreparingImage;
@@ -140,15 +155,17 @@ export function FeedbackDialog({
 
   return (
     <Dialog.Root open={open} onOpenChange={handleOpenChange} modal={!overlayActive}>
+      {trigger && <Dialog.Trigger render={trigger} />}
       <Dialog.Portal>
         <Dialog.Backdrop
+          forceRender
           data-capture-exclude
-          className={clsx("fixed inset-0 z-40 bg-black/50", overlayActive && "invisible")}
+          className={clsx("fixed inset-0 z-[70] bg-black/50", overlayActive && "invisible")}
         />
         <Dialog.Popup
           data-capture-exclude
           className={clsx(
-            "border-surface-600 bg-surface-800 fixed top-1/2 left-1/2 z-40 w-[440px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 rounded-lg border p-5 shadow-2xl shadow-black/50 outline-none",
+            "border-surface-600 bg-surface-800 fixed top-1/2 left-1/2 z-[70] w-[440px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 rounded-lg border p-5 shadow-2xl shadow-black/50 outline-none",
             overlayActive && "invisible",
           )}
         >
@@ -216,7 +233,16 @@ export function FeedbackDialog({
                 />
                 <span className="text-surface-500 text-[11px]">
                   Please don't include personal data, such as names, email addresses or passwords,
-                  in your message or screenshot.
+                  in your message or screenshot. See our{" "}
+                  <a
+                    href="/privacy"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="hover:text-surface-300 underline"
+                  >
+                    privacy policy
+                  </a>
+                  .
                 </span>
               </label>
 
@@ -282,8 +308,13 @@ export function FeedbackDialog({
                   className="accent-accent-600"
                 />
                 <span className="min-w-0 truncate">
-                  Include current page{" "}
-                  <span className="text-surface-500 font-mono text-[11px]">{location}</span>
+                  Include current page
+                  {location !== "/" && (
+                    <>
+                      {" "}
+                      <span className="text-surface-500 font-mono text-[11px]">{location}</span>
+                    </>
+                  )}
                 </span>
               </label>
 
@@ -327,23 +358,23 @@ export function FeedbackDialog({
             </form>
           )}
         </Dialog.Popup>
+        {isSelecting && (
+          <RegionSelector
+            onSelect={(rect) => void handleSelect(rect)}
+            onCancel={() => setIsSelecting(false)}
+          />
+        )}
+        {isEditing && image && (
+          <ScreenshotEditor
+            src={image.previewUrl}
+            onCancel={() => setIsEditing(false)}
+            onDone={(file) => {
+              setIsEditing(false);
+              void attachImage(file);
+            }}
+          />
+        )}
       </Dialog.Portal>
-      {isSelecting && (
-        <RegionSelector
-          onSelect={(rect) => void handleSelect(rect)}
-          onCancel={() => setIsSelecting(false)}
-        />
-      )}
-      {isEditing && image && (
-        <ScreenshotEditor
-          src={image.previewUrl}
-          onCancel={() => setIsEditing(false)}
-          onDone={(file) => {
-            setIsEditing(false);
-            void attachImage(file);
-          }}
-        />
-      )}
     </Dialog.Root>
   );
 }
@@ -369,20 +400,23 @@ function ZoomPanImage({ src, alt }: { src: string; alt: string }) {
 }
 
 /** Plain header icon button + dialog, for page headers outside the project toolbar. */
-export function FeedbackButton() {
+export function FeedbackButton({ tourId }: { tourId?: string }) {
   const [open, setOpen] = useState(false);
   return (
-    <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="text-surface-300 hover:bg-surface-700 hover:text-surface-50 flex h-7 w-7 items-center justify-center rounded transition-colors"
-        aria-label="Send feedback"
-        title="Send feedback"
-      >
-        <LuMessageSquareText size={15} />
-      </button>
-      <FeedbackDialog open={open} onOpenChange={setOpen} />
-    </>
+    <FeedbackDialog
+      open={open}
+      onOpenChange={setOpen}
+      trigger={
+        <button
+          type="button"
+          className="text-surface-300 hover:bg-surface-700 hover:text-surface-50 flex h-7 w-7 items-center justify-center rounded transition-colors"
+          aria-label="Send feedback"
+          title="Send feedback"
+          data-tour={tourId}
+        >
+          <LuMessageSquareText size={15} />
+        </button>
+      }
+    />
   );
 }

@@ -3,7 +3,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { BUILT_IN_QUERIES, compileQuerySql, resolveSnapshotParts } from "./result-queries";
+import {
+  BUILT_IN_QUERIES,
+  checkOutput,
+  compileQuerySql,
+  resolveSnapshotParts,
+} from "./result-queries";
 
 describe("resolveSnapshotParts", () => {
   const sql =
@@ -15,26 +20,92 @@ describe("resolveSnapshotParts", () => {
     );
   });
 
-  it("reads a plain timestamp as the timestep, with the empty period, when it has none", () => {
-    expect(resolveSnapshotParts(sql, false)).toBe("'' NULL::DOUBLE '' snapshot");
+  it("reads the timestep field, with the empty period, when it has none", () => {
+    expect(resolveSnapshotParts(sql, false)).toBe("'' NULL::DOUBLE '' snapshot.timestep");
+  });
+});
+
+describe("checkOutput", () => {
+  const snapshotProblem = (type: string) =>
+    checkOutput(
+      [
+        { name: "snapshot", type },
+        { name: "value", type: "DOUBLE" },
+      ],
+      "power",
+    ).problems.some((problem) => problem.startsWith("`snapshot`"));
+
+  it.each([
+    "STRUCT(timestep TIMESTAMP)",
+    "STRUCT(period BIGINT, timestep TIMESTAMP)",
+    'STRUCT("period" BIGINT, "timestep" TIMESTAMP)',
+  ])("accepts a snapshot of type %s", (type) => {
+    expect(snapshotProblem(type)).toBe(false);
+  });
+
+  it.each(["TIMESTAMP", "STRUCT(timestep TIMESTAMP, period BIGINT)"])(
+    "refuses a snapshot of type %s",
+    (type) => {
+      expect(snapshotProblem(type)).toBe(true);
+    },
+  );
+});
+
+describe("the weighting of averages", () => {
+  const check = (...names: string[]) =>
+    checkOutput(
+      ["value", ...names].map((name) => ({ name, type: "DOUBLE" })),
+      "power",
+    );
+
+  it.each(["duration", "weight"])("reads %s as the weighting, not as a dimension", (name) => {
+    expect(check("bus", name)).toMatchObject({ columns: ["bus"], weighting: name, problems: [] });
+  });
+
+  it("refuses two weightings", () => {
+    expect(check("duration", "weight").problems).toHaveLength(1);
   });
 });
 
 describe("built-in queries", () => {
   it.each(BUILT_IN_QUERIES.map((query) => [query.name, query]))(
-    "%s reads no snapshot field for a record without investment periods",
+    "%s reads no snapshot period for a record without investment periods",
     (_name, query) => {
-      const without = compileQuerySql(`SELECT * FROM ${query.name}`, "rec", undefined, false);
-      expect(without).not.toMatch(/snapshot\.(period|timestep)/);
+      const without = compileQuerySql(`SELECT * FROM ${query.name}`, "rec", new Set(), false);
+      expect(without).not.toMatch(/snapshot\.period/);
       expect(without).not.toContain("@");
-      const withPeriods = compileQuerySql(`SELECT * FROM ${query.name}`, "rec", undefined, true);
+      const withPeriods = compileQuerySql(`SELECT * FROM ${query.name}`, "rec", new Set(), true);
       expect(withPeriods).not.toContain("@");
     },
   );
 
+  it.each(BUILT_IN_QUERIES.map((query) => [query.name, query]))(
+    "%s selects every column it declares",
+    (_name, query) => {
+      for (const column of [...query.columns, query.weighting ?? "value"])
+        expect(query.sql, `${query.name} declares ${column}`).toMatch(
+          new RegExp(`\\b${column}\\b`),
+        );
+    },
+  );
+
   it("counts every active entity in the one empty period when there are no periods", () => {
-    const sql = compileQuerySql("SELECT * FROM capacity", "rec", undefined, false);
+    const sql = compileQuerySql("SELECT * FROM capacity", "rec", new Set(), false);
     expect(sql).toContain("y.period IS NULL");
     expect(sql).toContain("SELECT DISTINCT NULL::DOUBLE AS period FROM");
+  });
+});
+
+describe("an attribute that only some results declare", () => {
+  const read = (declared: string[]) =>
+    BUILT_IN_QUERIES.filter(({ name }) =>
+      /attributes\.(p_shed|marginal_cost_shed)/.test(
+        compileQuerySql(`SELECT * FROM ${name}`, "rec", new Set(declared), true),
+      ),
+    );
+
+  it("is read where the result declares it, and never elsewhere", () => {
+    expect(read(["p_shed", "marginal_cost_shed"])).not.toEqual([]);
+    expect(read([])).toEqual([]);
   });
 });

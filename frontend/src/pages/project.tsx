@@ -9,7 +9,11 @@ import { levelOfPageId } from "../features/level/level";
 import { AnalyseOverview } from "../features/analyse/components/analyse-overview";
 import { DataWorkspace } from "../features/analyse/components/data-workspace";
 import { DashboardWorkspace } from "../features/analyse/components/dashboard-workspace";
-import { builtInDashboardById } from "../features/analyse/data/dashboards";
+import {
+  BUILT_IN_DASHBOARDS,
+  builtInDashboardById,
+  isRetiredBuiltInDashboard,
+} from "../features/analyse/data/dashboards";
 import { dataPageOf, isDataPageId } from "../features/analyse/lib/data-pages";
 import { RecordPages } from "../features/level/record-pages";
 import { ProjectLayout } from "../features/project/components/project-layout";
@@ -24,6 +28,7 @@ import { isRunResult, writeScenarioToUrl } from "../features/project/lib/record-
 import { startProjectTabTour } from "../features/project/lib/project-tab-tours";
 import { useProjectStore } from "../features/project/store/project-store";
 import { RunsView } from "../features/runs/components/runs-view";
+import { useBetaLimitsDue } from "../features/beta/beta-limits-seen";
 import { markTourSeen, nextProjectFirstUseTour, useTourUserId } from "../features/tours/first-use";
 import { enterTourPage, isTourRunning, leaveTourPage } from "../features/tours/tour-runner";
 
@@ -105,6 +110,8 @@ export function ProjectPage() {
       dashboards.some((dashboard) => dashboard.id === detailId)
     ) {
       if (selectedDashboardId !== detailId) selectDashboard(detailId);
+    } else if (isRetiredBuiltInDashboard(detailId)) {
+      setLocation(projectAnalyseHref(projectId, BUILT_IN_DASHBOARDS[0].id));
     } else {
       setLocation(projectAnalyseHref(projectId));
     }
@@ -126,8 +133,9 @@ export function ProjectPage() {
 
   const tourUserId = useTourUserId();
   const isTabReadyForTour = recordStatus === "ready";
+  const isBetaLimitsDue = useBetaLimitsDue();
   useEffect(() => {
-    if (!tourUserId || !isTabReadyForTour) return;
+    if (!tourUserId || !isTabReadyForTour || isBetaLimitsDue) return;
     if (isTourRunning() || useProjectStore.getState().isWelcomeDialogOpen) return;
     const due = nextProjectFirstUseTour(tourUserId, activeTab);
     if (due === "project") {
@@ -135,7 +143,7 @@ export function ProjectPage() {
     } else if (due !== null) {
       startProjectTabTour(due, () => markTourSeen(tourUserId, due));
     }
-  }, [activeTab, isTabReadyForTour, openWelcomeDialog, tourUserId]);
+  }, [activeTab, isBetaLimitsDue, isTabReadyForTour, openWelcomeDialog, tourUserId]);
 
   // /project/:id, and any tab that isn't one, opens Build (keeping `?scenario=`).
   if (!tab || !TABS.includes(tab)) {

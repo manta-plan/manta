@@ -13,7 +13,7 @@
 # backend/.env, and the images are pulled from a registry, where
 # .github/workflows/publish-images.yml pushed them tagged with the commit SHA.
 #
-#   scripts/deploy/gcp-ssh.sh 'sudo bash -s -- --repo <url> --sha <sha> --site-host <host> --image-prefix <prefix> [--bind-ip <ip>] [--reset-data]' \
+#   scripts/deploy/gcp-ssh.sh 'sudo bash -s -- --repo <url> --sha <sha> --site-host <host> --image-prefix <prefix> [--bind-ip <ip>] [--reset-data [--reset-accounts]]' \
 #     < scripts/deploy/vm-deploy.sh
 #
 # --image-prefix is the registry path the images share (ghcr.io/manta-plan),
@@ -45,9 +45,16 @@
 # without a service account has nothing to send them with, so the script skips
 # all of this there. This script is the only writer of /etc/docker/daemon.json.
 #
-# --reset-data also deletes the data volumes (database, stored files, Keycloak
-# users), so the instance starts from scratch. It keeps caddy-data: Let's
-# Encrypt issues at most 5 certificates for the same name a week.
+# On an instance with CHAT_ENABLED=true in /etc/manta/instance.env, the script
+# also starts docs-ingest (the profile `chat` in docker/compose-deploy.yaml),
+# which brings the docs index of the AI chat in line with the commit's docs/.
+#
+# --reset-data also deletes the instance's data: the stored files, the docs
+# index of the chat, and every database except Keycloak's. Keycloak's holds the
+# user accounts and the admin login, so the same people can sign in afterwards.
+# With --reset-accounts as well, the accounts go too and the instance starts
+# from scratch. Both keep caddy-data: Let's Encrypt issues at most 5
+# certificates for the same name a week.
 #
 # This script comes from the branch the workflow runs from, not from the commit
 # being deployed. The commit must include docker/compose-deploy.yaml.
@@ -60,23 +67,35 @@ SITE_HOST=""
 IMAGE_PREFIX=""
 IMAGE_TAG=""
 BIND_IP=0.0.0.0
-# Compose's project name (`name:` in compose-dev-fullstack.yaml) and the
-# volume that holds Caddy's certificates.
+# Compose's project name (`name:` in compose-dev-fullstack.yaml), the volume
+# that holds Caddy's certificates, and the volume of the Postgres that the
+# backend, Prefect and Keycloak share.
 PROJECT=manta
 CADDY_VOLUME=caddy-data
+POSTGRES_VOLUME=postgres-data
 INSTANCE_ENV=/etc/manta/instance.env
 OPS_AGENT_CONFIG=/etc/google-cloud-ops-agent/config.yaml
 DOCKER_DAEMON_CONFIG=/etc/docker/daemon.json
 JOURNALD_CONFIG=/etc/systemd/journald.conf.d/manta.conf
 
+# Whether the instance has the AI chat on, which is what starts docs-ingest
+# (the profile `chat` in docker/compose-deploy.yaml).
+chat_enabled() {
+  [ -f "$INSTANCE_ENV" ] && grep -qx "CHAT_ENABLED='true'" "$INSTANCE_ENV"
+}
+
 # Variables set here take precedence over backend/.env, whose SITE_ADDRESS
 # (empty, plain HTTP) is only right for a local run.
 compose() {
-  local env_files=(--env-file backend/.env)
+  local env_files=(--env-file backend/.env) profiles=""
   if [ -f "$INSTANCE_ENV" ]; then
     env_files+=(--env-file "$INSTANCE_ENV")
   fi
-  FRONTEND_PORT=$PORT \
+  if chat_enabled; then
+    profiles=chat
+  fi
+  COMPOSE_PROFILES=$profiles \
+    FRONTEND_PORT=$PORT \
     FRONTEND_HTTPS_PORT=$HTTPS_PORT \
     SITE_ADDRESS=$SITE_HOST \
     BIND_IP=$BIND_IP \
@@ -98,15 +117,57 @@ diagnostics() {
   compose logs --no-color --tail 50 frontend || true
 }
 
-# Deletes the stack's volumes except Caddy's certificates. Run after `down`.
-delete_data_volumes() {
-  local volume
+# delete_volumes_except <name>...: deletes the stack's volumes, except those
+# whose name in the compose files is given. Run after `down`.
+delete_volumes_except() {
+  local volume name
   for volume in $(docker volume ls --quiet --filter "label=com.docker.compose.project=$PROJECT"); do
-    if [ "$(docker volume inspect --format '{{ index .Labels "com.docker.compose.volume" }}' "$volume")" != "$CADDY_VOLUME" ]; then
+    name=$(docker volume inspect --format '{{ index .Labels "com.docker.compose.volume" }}' "$volume")
+    if [[ " $* " == *" $name "* ]]; then
+      echo "    kept $volume"
+    else
       docker volume rm "$volume" >/dev/null
       echo "    deleted $volume"
     fi
   done
+}
+
+# Starts Postgres alone and waits until it takes connections over TCP. On an
+# empty volume the image first runs docker/conf/postgres-init on a server that
+# listens on its socket only, so an answer over TCP means the databases exist.
+start_postgres_alone() {
+  compose up --detach --no-build postgres
+  local _
+  for _ in $(seq 1 60); do
+    if compose exec -T postgres sh -c 'pg_isready --quiet --host 127.0.0.1 --username "$POSTGRES_USER" --dbname postgres'; then
+      return 0
+    fi
+    sleep 2
+  done
+  echo "Postgres did not take connections within 2 minutes, so its databases were not reset." >&2
+  return 1
+}
+
+# Empties the shared Postgres except for Keycloak's database, which holds the
+# user accounts and the admin login. It drops every other database, then
+# creates the backend's and Prefect's again, empty, as docker/conf/postgres-init
+# does on an empty volume: a new script there needs its database here too.
+# Run while Postgres is the only service up. The names come from backend/.env,
+# through the container's environment.
+reset_databases_except_accounts() {
+  compose exec -T postgres sh -s <<'EOF'
+set -eu
+sql() {
+  psql --set ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres --no-align --tuples-only --command "$1"
+}
+for database in $(sql "SELECT datname FROM pg_database WHERE NOT datistemplate AND datname NOT IN ('postgres', '$KC_DB_URL_DATABASE')"); do
+  sql "DROP DATABASE \"$database\" WITH (FORCE)" >/dev/null
+  echo "    emptied the database $database"
+done
+sql "CREATE DATABASE \"$POSTGRES_DB\"" >/dev/null
+sql "CREATE DATABASE \"$PREFECT_DB_NAME\" OWNER \"$PREFECT_DB_USER\"" >/dev/null
+echo "    kept the database $KC_DB_URL_DATABASE"
+EOF
 }
 
 # Installs Docker (with Compose), git and curl from Docker's own apt repository,
@@ -215,10 +276,25 @@ check_monitoring() {
   fi
 }
 
+# Warns when the docs index of the chat could not be brought in line with
+# docs/. Does not fail the deployment: the instance itself is up by then, and
+# the chat answers from the index of the previous deployment.
+check_docs_ingest() {
+  local container="${PROJECT}-docs-ingest-1" code status=0
+  code=$(timeout 600 docker wait "$container" 2>/dev/null) || status=$?
+  if [ "$status" = 124 ]; then
+    echo "::warning::docs-ingest did not finish within 10 minutes on this VM, so the chat's docs index may be out of date. Its output is in: docker logs $container"
+  elif [ "$status" != 0 ]; then
+    echo "::warning::docs-ingest has no container to wait for on this VM, so the chat's docs index was not updated. Check that the docs-ingest service started: docker ps -a --filter name=$container"
+  elif [ "$code" != 0 ]; then
+    echo "::warning::docs-ingest failed on this VM (exit code $code), so the chat's docs index is out of date. When its output names a 403, the VM's service account lacks roles/aiplatform.user or the cloud-platform scope (see docs/contributing/test-deployment.md, under \"AI chat\"). The output is in: docker logs $container"
+  fi
+}
+
 # Everything lives in a function, called on the last line: the script arrives
 # on stdin, and a command that reads stdin would otherwise swallow the rest.
 main() {
-  local repo="" sha="" reset_data=false
+  local repo="" sha="" reset_data=false reset_accounts=false
   while [ $# -gt 0 ]; do
     case "$1" in
       --repo) repo=$2 && shift 2 ;;
@@ -227,11 +303,16 @@ main() {
       --image-prefix) IMAGE_PREFIX=$2 && shift 2 ;;
       --bind-ip) BIND_IP=$2 && shift 2 ;;
       --reset-data) reset_data=true && shift ;;
+      --reset-accounts) reset_accounts=true && shift ;;
       *) echo "Unknown argument: $1" >&2 && exit 2 ;;
     esac
   done
   if [ -z "$repo" ] || [ -z "$sha" ] || [ -z "$SITE_HOST" ] || [ -z "$IMAGE_PREFIX" ]; then
-    echo "Usage: vm-deploy.sh --repo <url> --sha <sha> --site-host <host> --image-prefix <prefix> [--bind-ip <ip>] [--reset-data]" >&2
+    echo "Usage: vm-deploy.sh --repo <url> --sha <sha> --site-host <host> --image-prefix <prefix> [--bind-ip <ip>] [--reset-data [--reset-accounts]]" >&2
+    exit 2
+  fi
+  if [ "$reset_accounts" = true ] && [ "$reset_data" = false ]; then
+    echo "--reset-accounts deletes the accounts together with the data, so it needs --reset-data as well." >&2
     exit 2
   fi
   IMAGE_TAG=$sha
@@ -259,7 +340,7 @@ main() {
   if [ ! -f docker/conf/ops-agent.yaml ]; then
     echo "==> This commit predates the monitoring setup, so the deployment leaves monitoring as it is"
   elif ! has_service_account; then
-    echo "==> This VM has no service account, so the deployment sets up no monitoring (see the README, under \"Monitoring\")"
+    echo "==> This VM has no service account, so the deployment sets up no monitoring (see docs/contributing/test-deployment.md, under \"Monitoring\")"
   else
     monitoring=true
     setup_ops_agent
@@ -269,14 +350,20 @@ main() {
   # restart alone and a missing image takes nothing down.
   echo "==> Pulling images"
   if ! compose pull; then
-    echo "Could not pull the images for $sha. Either the Deploy workflow's images job did not publish them, or the GHCR packages are private (they must be public: see the README, under \"Internal test deployment\")." >&2
+    echo "Could not pull the images for $sha. Either the Deploy workflow's images job did not publish them, or the GHCR packages are private (they must be public: see docs/contributing/test-deployment.md, under \"How a deployment works\")." >&2
     exit 1
   fi
 
-  if [ "$reset_data" = true ]; then
-    echo "==> Stopping the stack and deleting its data (keeping $CADDY_VOLUME)"
+  if [ "$reset_data" = true ] && [ "$reset_accounts" = true ]; then
+    echo "==> Stopping the stack and deleting its data and its user accounts"
     compose down --remove-orphans
-    delete_data_volumes
+    delete_volumes_except "$CADDY_VOLUME"
+  elif [ "$reset_data" = true ]; then
+    echo "==> Stopping the stack and deleting its data, except the user accounts"
+    compose down --remove-orphans
+    delete_volumes_except "$CADDY_VOLUME" "$POSTGRES_VOLUME"
+    start_postgres_alone
+    reset_databases_except_accounts
   else
     echo "==> Stopping the stack"
     compose down --remove-orphans
@@ -312,6 +399,9 @@ main() {
       docker image prune --all --force >/dev/null
       if [ "$monitoring" = true ]; then
         check_monitoring
+      fi
+      if chat_enabled; then
+        check_docs_ingest
       fi
       echo "==> Deployed $sha"
       return 0

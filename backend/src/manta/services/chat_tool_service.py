@@ -14,9 +14,11 @@ quoted data.
 import json
 import logging
 import re
+from collections import deque
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
@@ -24,15 +26,22 @@ from fastapi import Depends, HTTPException
 from playbook.playbooks import BlockStepDoc, PlaybookDoc, PlaybookStepDoc
 from pydantic import AfterValidator, BaseModel, Field, ValidationError
 
-from manta.config.chat_config import chat_rag_min_score, chat_rag_top_k
+from manta.config.chat_config import (
+    chat_pypsa_docs_version,
+    chat_rag_min_score,
+    chat_rag_top_k,
+)
 from manta.config.s3_config import s3_bucket_name
+from manta.entities.doc_chunk import MANTA_SOURCE, PYPSA_SOURCE
+from manta.services.datarecord_store_service import DatarecordStoreService
 from manta.services.doc_ingest_service import DocIngestService
 from manta.services.playbook_service import PlaybookService
 from manta.services.results.authenticated_user_result import AuthenticatedUserResult
 from manta.services.results.chat_result import ChatCitationResult, ChatToolResult
 from manta.services.results.doc_ingest_result import DocSearchHit
 from manta.services.results.playbook_result import GetPlaybookResult
-from manta.services.run_service import RunService
+from manta.services.results.run_result import GetRunResult, ListUserRunsResult
+from manta.services.run_service import RUN_ID_LENGTH, RUN_LOG_PAGE_SIZE, RunService
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +51,9 @@ a guessed ID does not show whether a run exists."""
 
 _MAX_LISTED_RUNS = 20
 _MAX_LOG_LINES = 200
+_MAX_LOG_PAGES = 50
+"""How many pages of a log a tool reads to reach its end: 10,000 lines."""
+
 _MAX_DOC_QUERY_CHARS = 300
 _MAX_DOC_HITS = 8
 _TRUNCATED = "\n[truncated]"
@@ -96,6 +108,13 @@ class _RunArguments(BaseModel):
 
 
 class _RunLogsArguments(_RunArguments):
+    step: str | None = Field(
+        default=None,
+        description=(
+            "A step of the run, to get the log of that step's block, which is where a "
+            "solver writes. Leave out for the playbook's own log."
+        ),
+    )
     tail: Annotated[int, AfterValidator(_clamp(1, _MAX_LOG_LINES))] = Field(
         default=50,
         description="How many of the last log lines.",
@@ -103,8 +122,14 @@ class _RunLogsArguments(_RunArguments):
     )
 
 
+class _NoArguments(BaseModel):
+    pass
+
+
 class _ConfigSchemaArguments(BaseModel):
-    playbook: str = Field(description="The playbook's name, e.g. the `playbook` of a run.")
+    playbook: str = Field(
+        description="The playbook's id, e.g. `capacity-expansion` or the `playbook` of a run."
+    )
     step: str | None = Field(
         default=None,
         description="A step of the playbook, to get the settings of that step.",
@@ -206,6 +231,35 @@ def _step_overview(step: BlockStepDoc | PlaybookStepDoc, playbook: GetPlaybookRe
     return {"step": step.id, "playbook": _playbook_name(step), "runs_if": runs_if}
 
 
+def _playbook_overview(playbook: GetPlaybookResult) -> dict:
+    """What tells one playbook from another: what each input means and what each
+    top-level step runs."""
+    return {
+        "playbook": playbook.id,
+        "name": playbook.name,
+        "description": playbook.description,
+        "inputs": {name: spec.description for name, spec in playbook.inputs.items()},
+        "steps": [_step_overview(step, playbook) for step in playbook.doc.steps],
+    }
+
+
+def _run_name(label: str | None, run_uuid: UUID) -> str | None:
+    """A run as the web app tells it from the others of its scenario, such as "Base case
+    (1a2b3c4d)": the label of its scenario and the start of its uuid, which the app shows
+    with every run and result. The app also names the time the run was submitted, in the
+    viewer's time zone, which the backend does not know. None for a run with no scenario."""
+    if label is None:
+        return None
+    return f"{label} ({run_uuid.hex[:RUN_ID_LENGTH]})"
+
+
+def _seconds(start: datetime | None, end: datetime | None) -> int | None:
+    """How long something ran, or None when it has not both started and ended."""
+    if start is None or end is None:
+        return None
+    return round((end - start).total_seconds())
+
+
 def _dump(payload: object) -> str:
     # `</` is escaped so no text in a result can close the tag it is quoted in.
     return json.dumps(payload, ensure_ascii=False, default=str).replace("</", "<\\/")
@@ -232,13 +286,16 @@ class ChatToolService:
         run_service: RunService = Depends(),
         playbook_service: PlaybookService = Depends(),
         doc_ingest_service: DocIngestService = Depends(),
+        stores: DatarecordStoreService = Depends(),
         bucket: str = Depends(s3_bucket_name),
         rag_top_k: int = Depends(chat_rag_top_k),
         rag_min_score: float = Depends(chat_rag_min_score),
+        pypsa_docs_version: str | None = Depends(chat_pypsa_docs_version),
     ) -> None:
         self.run_service = run_service
         self.playbook_service = playbook_service
         self.doc_ingest_service = doc_ingest_service
+        self.stores = stores
         self.rag_top_k = rag_top_k
         self.rag_min_score = rag_min_score
         # An object's HTTP address on the object store, which names the bucket first.
@@ -267,16 +324,19 @@ class ChatToolService:
                 # Public documentation, which shows example paths and dev defaults.
                 redact=False,
             ),
+            *self._pypsa_docs_tools(pypsa_docs_version),
             ChatTool(
                 name="list_my_runs",
                 label="Listing your runs",
                 description=(
                     "Lists the runs the user has already started, newest first: ID, "
-                    "project, playbook, status and when it was created. Only for "
-                    "questions about the user's own existing runs."
+                    "name as the app shows it (scenario and short ID, e.g. 'Base case "
+                    "(1a2b3c4d)'), project, playbook id and name, status, when it was "
+                    "created and how many seconds it ran. Only for questions about the "
+                    "user's own existing runs."
                 ),
                 arguments=_ListMyRunsArguments,
-                max_chars=4_000,
+                max_chars=8_000,
                 failure_message="Runs unavailable",
                 handler=self._list_my_runs,
             ),
@@ -284,11 +344,12 @@ class ChatToolService:
                 name="get_run_status",
                 label="Checking run status",
                 description=(
-                    "Gets one run's status, its playbook, its timings, the step it is "
-                    "at and the message of any failed step."
+                    "Gets one run's status, its name as the app shows it, its scenario, "
+                    "its playbook's id and name, the inputs and settings it was started "
+                    "with, its timings, the step it is at and the message of any failed step."
                 ),
                 arguments=_RunArguments,
-                max_chars=2_000,
+                max_chars=6_000,
                 failure_message="Run status unavailable",
                 handler=self._get_run_status,
             ),
@@ -307,11 +368,29 @@ class ChatToolService:
             ChatTool(
                 name="get_run_logs",
                 label="Checking run logs",
-                description="Gets the last lines of one run's log.",
+                description=(
+                    "Gets the last lines of one run's log. With `step`, the log of that "
+                    "step's block: what the solver printed, such as whether it found an "
+                    "optimum and its objective. Without, the playbook's own log, which "
+                    "says which steps ran."
+                ),
                 arguments=_RunLogsArguments,
                 max_chars=16_000,
                 failure_message="Logs unavailable",
                 handler=self._get_run_logs,
+            ),
+            ChatTool(
+                name="list_playbooks",
+                label="Listing the playbooks",
+                description=(
+                    "Lists every playbook a run can execute: its name, what each of its "
+                    "inputs means and what each of its steps runs. Use it to say which "
+                    "playbooks exist or which one fits a question."
+                ),
+                arguments=_NoArguments,
+                max_chars=8_000,
+                failure_message="Playbooks unavailable",
+                handler=self._list_playbooks,
             ),
             ChatTool(
                 name="get_config_schema",
@@ -412,23 +491,25 @@ class ChatToolService:
 
     def _list_my_runs(self, call: _ToolCall) -> _ToolOutput:
         arguments = call.arguments
-        result = self.run_service.list_user_runs(
-            user=call.user,
-            limit=arguments.limit,
-            status_filters=[arguments.status] if arguments.status else None,
+        result = self._list_user_runs(
+            call.user, arguments.limit, [arguments.status] if arguments.status else None
         )
         if not result.items:
             # A bare empty list reads to a small model as "nothing came back".
             return _ToolOutput({"runs": [], "note": "The user has no runs that match."})
+        playbook_names = self._playbook_names()
         return _ToolOutput(
             {
                 "runs": [
                     {
                         "run_id": run.uuid,
+                        "name": _run_name(run.scenario_label, run.uuid),
                         "project": run.project_name,
                         "playbook": run.playbook,
+                        "playbook_name": playbook_names.get(run.playbook),
                         "status": run.status,
                         "created_at": run.created_at,
+                        "seconds": _seconds(run.start_time, run.end_time),
                     }
                     for run in result.items
                 ]
@@ -438,14 +519,20 @@ class ChatToolService:
     def _get_run_status(self, call: _ToolCall) -> _ToolOutput:
         run_uuid = self._run_uuid(call)
         with _run_not_found():
-            run = self.run_service.get_run(run_uuid, user=call.user)
+            run = self._get_run(run_uuid, call.user)
             steps = self.run_service.get_run_steps(run_uuid, user=call.user).steps
         starts = [step.start_time for step in steps if step.start_time is not None]
         ends = [step.end_time for step in steps if step.end_time is not None]
+        scenario = self._scenario_label(run)
         return _ToolOutput(
             {
                 "run_id": run.uuid,
+                "name": _run_name(scenario, run.uuid),
+                "scenario": scenario,
                 "playbook": run.playbook,
+                "playbook_name": self._playbook_names().get(run.playbook),
+                "inputs": run.inputs,
+                "settings": run.settings,
                 "status": run.status,
                 "created_at": run.created_at,
                 "first_step_started_at": min(starts, default=None),
@@ -473,13 +560,13 @@ class ChatToolService:
                         "step": step.name,
                         "block": step.block,
                         "status": step.status,
+                        "cached": step.cached,
+                        "cached_from": (
+                            step.cached_from.model_dump() if step.cached_from is not None else None
+                        ),
                         "started_at": step.start_time,
                         "ended_at": step.end_time,
-                        "seconds": (
-                            round((step.end_time - step.start_time).total_seconds())
-                            if step.start_time is not None and step.end_time is not None
-                            else None
-                        ),
+                        "seconds": _seconds(step.start_time, step.end_time),
                         "message": step.message,
                     }
                     for step in result.steps
@@ -489,20 +576,105 @@ class ChatToolService:
 
     def _get_run_logs(self, call: _ToolCall) -> _ToolOutput:
         run_uuid = self._run_uuid(call)
+        step = call.arguments.step
         with _run_not_found():
-            result = self.run_service.get_run_logs(run_uuid, user=call.user)
+            if step is not None:
+                self._require_step(run_uuid, step, call.user)
+            run_status, tail = self._log_tail(run_uuid, step, call.arguments.tail, call.user)
         # The end of a log says why a run stopped, so when the cap is hit it is the
         # oldest lines that go. Counted after redaction, which is what gets sent.
         lines: list[str] = []
         room = call.max_chars - _MIN_OUTPUT_CHARS
-        for line in reversed(result.logs[-call.arguments.tail :]):
+        for line in reversed(tail):
             room -= len(_dump(_redact(line, self._redactions))) + 2
             if room < 0:
                 break
             lines.append(line)
         lines.reverse()
+        payload = {"run_id": run_uuid, "step": step, "run_status": run_status, "last_lines": lines}
+        if step is not None and not lines:
+            payload["note"] = "This step has written no log: it has not started or was skipped."
+        return _ToolOutput(payload)
+
+    def _require_step(self, run_uuid: UUID, step: str, user: AuthenticatedUserResult) -> None:
+        """Fails with the steps the run has when `step` is not one of them, so the model
+        can ask again with a name that exists."""
+        names = [item.name for item in self.run_service.get_run_steps(run_uuid, user=user).steps]
+        if step not in names:
+            raise _ToolFailedError(f"Step not found. The steps are: {', '.join(names)}.")
+
+    def _log_tail(
+        self, run_uuid: UUID, step: str | None, tail: int, user: AuthenticatedUserResult
+    ) -> tuple[str, list[str]]:
+        """The run's status and the last `tail` lines of its log, or of the log of `step`.
+
+        A log is read a page at a time from its start, so reaching its end takes every
+        page: at most `_MAX_LOG_PAGES` of them, after which the lines are the last of
+        what was read."""
+        lines: deque[str] = deque(maxlen=tail)
+        for page in range(_MAX_LOG_PAGES):
+            result = self.run_service.get_run_logs(
+                run_uuid, user=user, step=step, offset=page * RUN_LOG_PAGE_SIZE
+            )
+            lines.extend(result.logs)
+            if len(result.logs) < RUN_LOG_PAGE_SIZE:
+                break
+        return result.run_status, list(lines)
+
+    def _get_run(self, run_uuid: UUID, user: AuthenticatedUserResult) -> GetRunResult:
+        """The run with its scenario, or without it when the project's
+        stores cannot be read: a status that names no scenario is still an answer. A
+        run that is missing or someone else's raises as `RunService.get_run` does."""
+        try:
+            return self.run_service.get_run(run_uuid, user=user, stores=self.stores)
+        except HTTPException as error:
+            if error.status_code in (403, 404):
+                raise
+            logger.warning("Chat tools could not place a run: HTTP %s", error.status_code)
+        except Exception as error:
+            logger.warning("Chat tools could not place a run: %s", type(error).__name__)
+        return self.run_service.get_run(run_uuid, user=user)
+
+    def _list_user_runs(
+        self, user: AuthenticatedUserResult, limit: int, status_filters: list[str] | None
+    ) -> ListUserRunsResult:
+        """The user's runs with their scenarios, or without them when a
+        project's stores cannot be read: a list that names no scenario is still an answer."""
+        try:
+            return self.run_service.list_user_runs(
+                user=user, limit=limit, status_filters=status_filters, stores=self.stores
+            )
+        except Exception as error:
+            logger.warning("Chat tools could not place the runs: %s", type(error).__name__)
+        return self.run_service.list_user_runs(
+            user=user, limit=limit, status_filters=status_filters
+        )
+
+    def _scenario_label(self, run: GetRunResult) -> str | None:
+        """The label of the scenario the run started from, which is what the web app
+        shows, or its name when the store file has no such reference. None for a run
+        with no scenario."""
+        if run.scenario is None:
+            return None
+        store = run.data_record.store_url.rstrip("/").rsplit("/", 1)[-1]
+        file = self.stores.store_file(run.project_uuid, store)
+        reference = file.references.get(run.scenario) if file is not None else None
+        return reference.label if reference is not None else run.scenario
+
+    def _playbook_names(self) -> dict[str, str]:
+        """The name users see of each playbook, by id. A run of a playbook the library
+        no longer has is not in it."""
+        return {item.id: item.name for item in self.playbook_service.list_playbooks().items}
+
+    def _list_playbooks(self, call: _ToolCall) -> _ToolOutput:
+        ids = [item.id for item in self.playbook_service.list_playbooks().items]
         return _ToolOutput(
-            {"run_id": result.uuid, "run_status": result.run_status, "last_lines": lines}
+            {
+                "playbooks": [
+                    _playbook_overview(self.playbook_service.get_playbook(id_)) for id_ in ids
+                ],
+                "note": "Call get_config_schema for an input's options or a step's settings.",
+            }
         )
 
     def _get_config_schema(self, call: _ToolCall) -> _ToolOutput:
@@ -512,13 +684,19 @@ class ChatToolService:
         except HTTPException as error:
             if error.status_code != 404:
                 raise
-            names = ", ".join(item.name for item in self.playbook_service.list_playbooks().items)
-            raise _ToolFailedError(f"Playbook not found. The playbooks are: {names}.") from None
+            ids = ", ".join(
+                f"{item.id} ({item.name})" for item in self.playbook_service.list_playbooks().items
+            )
+            raise _ToolFailedError(
+                f"Playbook {arguments.playbook!r} not found. The playbook ids are: {ids}."
+            ) from None
 
         if arguments.step is None:
             return _ToolOutput(
                 {
-                    "playbook": playbook.name,
+                    "playbook": playbook.id,
+                    "name": playbook.name,
+                    "description": playbook.description,
                     "inputs": {
                         name: spec.model_dump(mode="json", exclude_none=True)
                         for name, spec in playbook.inputs.items()
@@ -541,7 +719,7 @@ class ChatToolService:
         block = playbook.blocks[step.block]
         return _ToolOutput(
             {
-                "playbook": playbook.name,
+                "playbook": playbook.id,
                 "step": step.id,
                 "block": step.block,
                 "summary": block.summary,
@@ -551,16 +729,53 @@ class ChatToolService:
             }
         )
 
+    def _pypsa_docs_tools(self, version: str | None) -> list[ChatTool]:
+        """The search of the PyPSA documentation, or no tool when the instance
+        indexes no version of it."""
+        if version is None:
+            return []
+        return [
+            ChatTool(
+                name="search_pypsa_docs",
+                label="Searching the PyPSA documentation",
+                description=(
+                    f"Searches the documentation of PyPSA {version.removeprefix('v')}, the "
+                    "modelling framework Manta's runs use, and returns numbered passages. "
+                    "Use it to explain a PyPSA term that appears in a setting, a result or "
+                    "a log: an attribute such as 'p_nom_opt' or 'marginal_cost', a "
+                    "component such as 'Link' or 'StorageUnit', or a term of the "
+                    "optimisation such as 'unit commitment'. Search for the term itself. "
+                    "It knows nothing about Manta."
+                ),
+                arguments=_SearchDocsArguments,
+                max_chars=12_000,
+                failure_message="PyPSA docs search unavailable",
+                handler=self._search_pypsa_docs,
+                redact=False,
+            )
+        ]
+
     def _search_docs(self, call: _ToolCall) -> _ToolOutput:
+        return self._search(call, MANTA_SOURCE, title_prefix="", name="documentation")
+
+    def _search_pypsa_docs(self, call: _ToolCall) -> _ToolOutput:
+        return self._search(call, PYPSA_SOURCE, title_prefix="PyPSA: ", name="PyPSA documentation")
+
+    def _search(self, call: _ToolCall, source: str, title_prefix: str, name: str) -> _ToolOutput:
+        """The passages of one source that match the query, each with its citation.
+        `title_prefix` goes before the page title of every citation, so the user
+        sees whose documentation a source is from."""
         arguments = call.arguments
-        hits = self.doc_ingest_service.search(arguments.query, top_k=arguments.k or self.rag_top_k)
+        hits = self.doc_ingest_service.search(
+            arguments.query, top_k=arguments.k or self.rag_top_k, source=source
+        )
         passages: list[dict] = []
         citations: list[ChatCitationResult] = []
         room = call.max_chars - _MIN_OUTPUT_CHARS
         # Vector search always returns its nearest chunks, however far away they
         # are, so an off-topic question still has hits. Those score too low.
         for hit in [hit for hit in hits if hit.score >= self.rag_min_score]:
-            citation = self._citation(call.citation_offset + len(citations) + 1, hit)
+            citation = self._citation(call.citation_offset + len(citations) + 1, hit, title_prefix)
             passage = {**citation.model_dump(), "content": hit.content}
             room -= len(_dump(passage)) + 2
             if room < 0:
@@ -573,16 +788,14 @@ class ChatToolService:
             passages.append(passage)
             citations.append(citation)
         if not passages:
-            return _ToolOutput(
-                {"passages": [], "note": "The documentation has nothing on this. Say so."}
-            )
+            return _ToolOutput({"passages": [], "note": f"The {name} has nothing on this. Say so."})
         return _ToolOutput({"passages": passages}, citations)
 
-    def _citation(self, index: int, hit: DocSearchHit) -> ChatCitationResult:
+    def _citation(self, index: int, hit: DocSearchHit, title_prefix: str) -> ChatCitationResult:
         return ChatCitationResult(
             index=index,
             # The page's own title is the outermost heading of every chunk on it.
-            title=hit.heading_path.split(" > ")[0] or hit.doc_path,
+            title=title_prefix + (hit.heading_path.split(" > ")[0] or hit.doc_path),
             heading_path=hit.heading_path,
             url=hit.url,
         )

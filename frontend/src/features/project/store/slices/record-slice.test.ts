@@ -18,6 +18,7 @@ const api = vi.hoisted(() => ({
   listRevisions: vi.fn(),
   putRegistration: vi.fn(),
   openSession: vi.fn(),
+  onSessionOpened: vi.fn(() => () => {}),
 }));
 vi.mock("../../lib/record-server/api", () => api);
 vi.mock(
@@ -55,6 +56,7 @@ const revisionsOf = (project: string): StoreRevisions => {
       parent: name === "root" ? null : id("root"),
       status: "committed" as const,
       kind: null,
+      meta: {},
     })),
     references: [scenario("x", "root"), scenario("root", null), scenario("y", "root")],
   };
@@ -117,6 +119,20 @@ describe("the record slice", () => {
     ).toEqual([]);
   });
 
+  it("stops showing a draft when its parent scenario is asked for", async () => {
+    const get = createStore();
+    get().loadRecord("p1", "s");
+    await until(() => get().recordStatus === "ready", "the record loaded");
+    get().showScenario("x");
+    await until(() => get().record?.scenario === "x", "x is shown");
+    get().shownDraftId = "draft-1";
+
+    get().showScenario("x");
+
+    expect(get().shownDraftId, "the draft of x is no longer shown").toBeNull();
+    expect(get().record!.scenario).toBe("x");
+  });
+
   it("keeps the revisions a refresh found while a scenario switch was under way", async () => {
     const get = createStore();
     get().loadRecord("p1", "s");
@@ -130,7 +146,13 @@ describe("the record slice", () => {
     );
     api.listRevisions.mockImplementation(async (project: string) => {
       const found = revisionsOf(project);
-      found.revisions.push({ id: "p1-run", parent: "p1-root", status: "committed", kind: null });
+      found.revisions.push({
+        id: "p1-run",
+        parent: "p1-root",
+        status: "committed",
+        kind: null,
+        meta: {},
+      });
       found.references.push({
         name: "run",
         kind: "result",
@@ -153,6 +175,177 @@ describe("the record slice", () => {
       "the refresh's run stays",
     ).toContain("run");
     expect(revisions.find((revision) => revision.name === "x")?.open).toBe(true);
+  });
+
+  it("counts attributes written by the opened result, even when its scenario has the same views", async () => {
+    const get = createStore();
+    api.listRevisions.mockImplementation(async (project: string) => {
+      const found = revisionsOf(project);
+      found.references[0] = { ...found.references[0], name: "run", kind: "result" };
+      return found;
+    });
+    api.putRegistration.mockImplementation(
+      async (_project: string, name: string, request: RegistrationRequest) => ({
+        ...registration(name, request),
+        views: { attributes: ["p", "p_nom_opt", "p_max_pu"] },
+        manifest: {
+          schema: {},
+          files: {
+            attributes:
+              name === viewRegistrationName("counts-x") ? ["p", "p_nom_opt"] : ["p_max_pu"],
+          },
+        },
+      }),
+    );
+    get().loadRecord("counts", "s");
+    await until(() => get().recordStatus === "ready", "the record loaded");
+    const result = () => get().record!.info.revisions.find((item) => item.name === "run");
+    expect(result()?.open).toBe(false);
+    get().showScenario("run");
+    await until(() => get().record?.scenario === "run", "the result opened");
+    expect(result()).toMatchObject({ open: true, results: ["p", "p_nom_opt"] });
+    get().showScenario("root");
+    await until(() => get().record?.scenario === "root", "the scenario reopened");
+    expect(result()?.results).toEqual(["p", "p_nom_opt"]);
+  });
+
+  it("reads the shown scenario again when a refresh finds its reference moved", async () => {
+    const get = createStore();
+    get().loadRecord("p1", "s");
+    await until(() => get().recordStatus === "ready", "the record loaded");
+    get().showScenario("x");
+    await until(() => get().record?.scenario === "x", "x is shown");
+    api.listRevisions.mockImplementation(async (project: string) => {
+      const found = revisionsOf(project);
+      found.revisions.push({
+        id: "p1-x2",
+        parent: "p1-x",
+        status: "committed",
+        kind: null,
+        meta: {},
+      });
+      found.references = found.references.map((reference) =>
+        reference.name === "x" ? { ...reference, revision: "p1-x2" } : reference,
+      );
+      return found;
+    });
+
+    await get().refreshRevisions();
+    await until(() => get().record?.handle.revision === "p1-x2", "x is read at its new revision");
+
+    expect(get().record!.scenario).toBe("x");
+    expect(get().record!.info.revisions.find((revision) => revision.name === "x")?.id).toBe(
+      "p1-x2",
+    );
+  });
+
+  it("opens the new revision of a scenario whose switch began before the refresh found it", async () => {
+    const get = createStore();
+    get().loadRecord("p1", "s");
+    await until(() => get().recordStatus === "ready", "the record loaded");
+    const held = deferred<void>();
+    api.putRegistration.mockImplementation(
+      async (_project: string, name: string, request: RegistrationRequest) => {
+        if (name === viewRegistrationName("p1-x")) await held.promise;
+        return registration(name, request);
+      },
+    );
+    api.listRevisions.mockImplementation(async (project: string) => {
+      const found = revisionsOf(project);
+      found.revisions.push({
+        id: "p1-x2",
+        parent: "p1-x",
+        status: "committed",
+        kind: null,
+        meta: {},
+      });
+      found.references = found.references.map((reference) =>
+        reference.name === "x" ? { ...reference, revision: "p1-x2" } : reference,
+      );
+      return found;
+    });
+
+    get().showScenario("x");
+    await get().refreshRevisions();
+    held.resolve();
+    await until(() => get().record?.handle.revision === "p1-x2", "x is read at its new revision");
+
+    expect(get().record!.scenario).toBe("x");
+    expect(get().switchingScenario).toBeNull();
+  });
+
+  it("gives a run result what every step of its run merged before it solved", async () => {
+    const get = createStore();
+    get().loadRecord("p1", "s");
+    await until(() => get().recordStatus === "ready", "the record loaded");
+    api.listRevisions.mockImplementation(async (project: string) => {
+      const found = revisionsOf(project);
+      const step = (id: string, parent: string, meta: Record<string, unknown>) =>
+        ({ id, parent, status: "committed", kind: null, meta }) as const;
+      found.revisions.push(
+        step("p1-cluster", "p1-root", {}),
+        step("p1-expansion", "p1-cluster", {
+          manta: { aggregation: { snapshot: "seg_730", bus: "country" } },
+        }),
+      );
+      found.references.push({
+        name: "run",
+        kind: "result",
+        revision: "p1-expansion",
+        base: "root",
+        label: "run",
+        description: null,
+      });
+      return found;
+    });
+
+    await get().refreshRevisions();
+
+    const revisions = get().record!.info.revisions;
+    expect(revisions.find((revision) => revision.name === "run")?.aggregation).toEqual({
+      snapshot: ["seg_730"],
+      bus: ["country"],
+    });
+    expect(
+      revisions.find((revision) => revision.name === "x")?.aggregation,
+      "a scenario is no solve",
+    ).toBeNull();
+  });
+
+  it("registers the diff of a scenario that a refresh found, so its changes can be read", async () => {
+    const get = createStore();
+    get().loadRecord("p1", "s");
+    await until(() => get().recordStatus === "ready", "the record loaded");
+    expect(get().record!.handle.diffs.has("z"), "z does not exist yet").toBe(false);
+    api.listRevisions.mockImplementation(async (project: string) => {
+      const found = revisionsOf(project);
+      found.revisions.push({
+        id: "p1-z",
+        parent: "p1-root",
+        status: "committed",
+        kind: null,
+        meta: {},
+      });
+      found.references.push({
+        name: "z",
+        kind: "scenario",
+        revision: "p1-z",
+        base: "root",
+        label: "z",
+        description: null,
+      });
+      return found;
+    });
+
+    await get().refreshRevisions();
+
+    expect(get().record!.handle.diffs.has("z"), "z has a diff registration").toBe(true);
+    expect(
+      api.putRegistration.mock.calls.some(
+        ([, , request]) => request.kind === "diff" && request.after === "p1-z",
+      ),
+      "the diff of z was registered",
+    ).toBe(true);
   });
 
   it("keeps the record asked for last when an earlier load answers late", async () => {

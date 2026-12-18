@@ -16,7 +16,10 @@
 		request_body @commit {
 			max_size 10MB
 		}
-		reverse_proxy {$BACKEND_URL}
+		# Each NDJSON line of a progress stream goes on as it arrives.
+		reverse_proxy {$BACKEND_URL} {
+			flush_interval -1
+		}
 	}
 
 	# Quack traffic of the user's datarecord session. The app's Quack secret adds
@@ -50,6 +53,11 @@
 	# SPA shell.
 	handle {
 		root * /srv
+		# The files under /assets have a hash in their name and never change. Every
+		# other page, index.html above all, is checked again on each load, so a
+		# refresh after a deployment loads the new bundle and not a cached one.
+		@revalidated not path /assets/*
+		header @revalidated Cache-Control no-cache
 		try_files {path} /index.html
 		file_server
 	}

@@ -4,20 +4,18 @@
 
 import { createContext, useContext, useMemo } from "react";
 import { isPlaceholderCondition, type CustomQuery, type QueryResult } from "./custom-query";
+import { useCarrierRoles } from "./carrier-roles";
 import { useInspectFilters, type InspectFilters } from "./inspect-filters";
 import { resultSource, type QueryRequest, type ResultCatalogue } from "./result-source";
 import type { InspectResult } from "../../project/lib/record-results";
-import {
-  loadColumnValues,
-  loadCountries,
-  queryTableInfo,
-  reproducingSql,
-} from "./record-result-source";
+import { loadColumnValues, loadBusCarriers, loadCountries } from "./column-values";
+import { queryTableInfo, queryWeight, reproducingSql } from "./record-result-source";
 import { BUILT_IN_QUERIES } from "./result-queries";
 import { useRecordData } from "../../project/lib/record-data";
 import type { RecordHandle } from "../../project/lib/record-server/handle";
 import { recordResults } from "../../project/lib/record-results";
 import { useProjectStore } from "../../project/store/project-store";
+import { useIsElementNear } from "./element-visibility";
 
 // How the Analyse tab reads result data: through SWR, in the app's one record
 // cache (recordData.ts), like Build and Inspect. A solved result never
@@ -32,7 +30,9 @@ function errorMessage(error: unknown) {
 /**
  * Something read from one result's registration, cached for good under the
  * result's revision of the loaded record. `args` says which; null for either
- * skips. With `keepPrevious`, the last key's data stays while the next loads.
+ * skips. With `keepPrevious`, the last key's data stays while the next loads. The answer is also
+ * kept in the browser for the next visit (see persisted-results.ts) unless `isPersisted` is false:
+ * for what is not just the result's data, such as a read that reports how long it took.
  */
 export function useResultRead<T>(
   name: string,
@@ -40,13 +40,20 @@ export function useResultRead<T>(
   args: readonly unknown[] | null,
   read: (handle: RecordHandle) => Promise<T>,
   keepPrevious = false,
+  queueWeight: number | null = null,
+  isPersisted = true,
 ) {
   const recordHandle = useProjectStore((s) => s.record?.handle ?? null);
   const handle = recordHandle && result ? recordHandle.withRevision(result.revision) : null;
-  return useRecordData(`analyse-${name}`, handle, args, read, {
-    revalidateIfStale: false,
-    keepPreviousData: keepPrevious,
-  });
+  return useRecordData(
+    `analyse-${name}`,
+    handle,
+    args,
+    read,
+    { revalidateIfStale: false, keepPreviousData: keepPrevious },
+    queueWeight,
+    isPersisted,
+  );
 }
 
 // ------------------------------------------------------------ Catalogue
@@ -132,26 +139,46 @@ function followedFilters(request: QueryRequest): Partial<InspectFilters> {
   return {
     ...(placeholders.has("buses")
       ? { buses: request.filters.buses, countries: request.filters.countries }
-      : {}),
+      : placeholders.has("countries")
+        ? { countries: request.filters.countries }
+        : {}),
     // Snapshot labels carry their period only while no single period is picked.
     ...(placeholders.has("period") || request.query.groupBy.includes("snapshot")
       ? { period: request.filters.period }
       : {}),
     ...(placeholders.has("carriers") ? { carriers: request.filters.carriers } : {}),
+    ...(placeholders.has("time_range") ? { timeRange: request.filters.timeRange } : {}),
+    ...(placeholders.has("week") ? { week: request.filters.week } : {}),
+    ...(placeholders.has("month") ? { month: request.filters.month } : {}),
+    ...(placeholders.has("bus_carriers") ? { busCarriers: request.filters.busCarriers } : {}),
   };
 }
 
 /**
  * The answer to one query of one result, under the page's filters. Pass null
  * for either to skip it, e.g. when nothing is being compared. The previous
- * answer stays on screen while a changed query loads.
+ * answer stays on screen while a changed query loads. An element that is not
+ * near the screen yet (see element-visibility.ts) waits, and shows as loading. `thinnedFor` asks for
+ * fewer hours (see QueryRequest).
  */
-export function useResultQuery(query: CustomQuery | null, resultId: string | null): QueryState {
+export function useResultQuery(
+  query: CustomQuery | null,
+  resultId: string | null,
+  thinnedFor?: QueryRequest["thinnedFor"],
+): QueryState {
   const { filters } = useInspectFilters();
   const result = useCatalogueResult(resultId);
-  const request: QueryRequest | null = query ? { query, filters } : null;
+  const roles = useCarrierRoles(useProjectStore((s) => s.record?.handle.project ?? null));
+  const isNear = useIsElementNear();
+  const request: QueryRequest | null =
+    query && isNear ? { query, filters, roles, thinnedFor } : null;
   const args = request
-    ? [JSON.stringify(request.query), JSON.stringify(followedFilters(request))]
+    ? [
+        JSON.stringify(request.query),
+        JSON.stringify(followedFilters(request)),
+        JSON.stringify(roles),
+        ...(thinnedFor ? [`thinned ${thinnedFor}`] : []),
+      ]
     : null;
   const { data, error, isLoading, mutate } = useResultRead(
     "query",
@@ -159,6 +186,7 @@ export function useResultQuery(query: CustomQuery | null, resultId: string | nul
     args,
     (handle) => resultSource.runQuery(handle, request!),
     true,
+    request ? queryWeight(request) : null,
   );
   return useMemo((): QueryState => {
     // This request's failure comes first: `data` may be the previous query's, kept while this one loaded.
@@ -173,11 +201,12 @@ export function useResultQuery(query: CustomQuery | null, resultId: string | nul
 export function useReproducingSql(query: CustomQuery, resultId: string | null) {
   const { filters } = useInspectFilters();
   const result = useCatalogueResult(resultId);
-  const request: QueryRequest = { query, filters };
+  const roles = useCarrierRoles(useProjectStore((s) => s.record?.handle.project ?? null));
+  const request: QueryRequest = { query, filters, roles };
   const { data, error } = useResultRead(
     "sql",
     result,
-    [JSON.stringify(query), JSON.stringify(followedFilters(request))],
+    [JSON.stringify(query), JSON.stringify(followedFilters(request)), JSON.stringify(roles)],
     (handle) => reproducingSql(handle, request),
   );
   return { sql: data, error: error === undefined ? null : errorMessage(error) };
@@ -197,10 +226,15 @@ export function useColumnValues(
   const catalogue = useContext(ResultCatalogueContext);
   const result =
     catalogue?.results.find((item) => item.id === resultId) ?? catalogue?.results[0] ?? null;
-  const { data } = useResultRead("values", result, column ? [queryName, column] : null, (handle) =>
-    loadColumnValues(handle, queryName, column!),
+  const roles = useCarrierRoles(useProjectStore((s) => s.record?.handle.project ?? null));
+  const isPeriod = column === "period";
+  const { data } = useResultRead(
+    "values",
+    result,
+    column && !isPeriod ? [queryName, column, JSON.stringify(roles)] : null,
+    (handle) => loadColumnValues(handle, queryName, column!, roles),
   );
-  return data ?? null;
+  return (isPeriod ? catalogue?.periods : data) ?? null;
 }
 
 // Both results' queries as one state: loading until both answer, failing if either does.
@@ -220,11 +254,39 @@ export function combineStates(primary: QueryState, compared: QueryState | null):
   };
 }
 
-/** The countries of the record's buses in a result, read when first asked; null while loading (or if it failed). */
-export function useCountries(resultId: string | null, enabled = true): string[] | null {
+/** A list read from the record for a picker: loading, failed with a way to retry, or ready. */
+export type ListState =
+  | { status: "loading" }
+  | { status: "error"; error: string; retry: () => void }
+  | { status: "ready"; values: string[] };
+
+function listState(read: {
+  data: string[] | undefined;
+  error: unknown;
+  mutate: () => unknown;
+}): ListState {
+  if (read.data) return { status: "ready", values: read.data };
+  if (read.error !== undefined)
+    return {
+      status: "error",
+      error: errorMessage(read.error),
+      retry: () => void read.mutate(),
+    };
+  return { status: "loading" };
+}
+
+/** The carriers of the record's buses in a result, read when first asked. */
+export function useBusCarriers(resultId: string | null, enabled = true): ListState {
   const catalogue = useContext(ResultCatalogueContext);
   const result =
     catalogue?.results.find((item) => item.id === resultId) ?? catalogue?.results[0] ?? null;
-  const { data } = useResultRead("countries", result, enabled ? [] : null, loadCountries);
-  return data ?? null;
+  return listState(useResultRead("busCarriers", result, enabled ? [] : null, loadBusCarriers));
+}
+
+/** The countries of the record's buses in a result, read when first asked. */
+export function useCountries(resultId: string | null, enabled = true): ListState {
+  const catalogue = useContext(ResultCatalogueContext);
+  const result =
+    catalogue?.results.find((item) => item.id === resultId) ?? catalogue?.results[0] ?? null;
+  return listState(useResultRead("countries", result, enabled ? [] : null, loadCountries));
 }

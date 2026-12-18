@@ -7,15 +7,19 @@ import type { SubmitEvent } from "react";
 import { useState } from "react";
 import useSWR from "swr";
 import { FiAlertCircle, FiCheck, FiRefreshCw, FiUser } from "react-icons/fi";
-import { ApiError } from "../api/manta";
+import { Link } from "wouter";
 import { getAuthConfig, login, loginAsGuest } from "../features/auth/api";
 import { AuthButton } from "../features/auth/components/auth-button";
 import { AuthTextField } from "../features/auth/components/auth-text-field";
 import { MantaLogo } from "../features/auth/components/manta-logo";
+import { getGuestSignInErrorMessage, getSignInErrorMessage } from "../features/auth/sign-in-errors";
 
 // The photo's average color, so the page never flashes from the app
 // background to the photo once it loads on a slow network.
 const authBackgroundColor = "#42645e";
+
+const betaSignUpUrl =
+  "https://docs.google.com/forms/d/1a3C9lAmR_fnGccWKxNfFPi3d55-S6RnhZavn2dKfPYA/viewform";
 
 export function LoginPage() {
   const [isBackgroundLoaded, setIsBackgroundLoaded] = useState(false);
@@ -124,7 +128,7 @@ export function LoginPage() {
                 <FiCheck className="size-3" strokeWidth={3} aria-hidden="true" />
               </Checkbox.Indicator>
             </Checkbox.Root>
-            Remember me
+            Stay signed in
           </label>
 
           {signInError !== null ? (
@@ -176,23 +180,26 @@ export function LoginPage() {
             </AuthButton>
           </div>
         ) : null}
+
+        <p className="mt-4 text-center text-[12px] text-slate-500">
+          No account yet?{" "}
+          <a
+            href={betaSignUpUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="text-primary font-medium hover:underline"
+          >
+            Sign up for the beta.
+          </a>
+        </p>
+
+        <Link
+          href="/privacy"
+          className="mt-2 block text-center text-[11px] text-slate-500 hover:text-slate-700 hover:underline"
+        >
+          Privacy policy
+        </Link>
       </section>
     </main>
   );
-}
-
-function getSignInErrorMessage(error: unknown) {
-  if (error instanceof ApiError && error.status === 401) {
-    return "Invalid username or password.";
-  }
-
-  return "Unable to sign in right now. Please try again.";
-}
-
-function getGuestSignInErrorMessage(error: unknown) {
-  if (error instanceof ApiError && error.status === 429) {
-    return "Too many guest sign-ins. Please wait a moment and try again.";
-  }
-
-  return "Unable to continue as guest right now. Please try again.";
 }

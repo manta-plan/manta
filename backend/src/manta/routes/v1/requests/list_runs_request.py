@@ -12,3 +12,8 @@ class ListRunsRequest(BaseModel):
     limit: int = Field(default=10, ge=1, le=100)
     offset: int = Field(default=0, ge=0)
     statuses: list[str] | None = None
+    scenario: str | None = None
+    """Only the runs that started from the scenario of this name, oldest first by their
+    `number`, instead of newest first."""
+    search: str | None = Field(default=None, max_length=200)
+    """Search for runs by keywords in the playbook, scenario, data record, or UUID."""

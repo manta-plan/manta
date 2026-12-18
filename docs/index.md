@@ -7,42 +7,26 @@ SPDX-License-Identifier: CC-BY-4.0
 
 --8<-- "README.md:docs-preamble"
 
-Manta is a web platform for energy system studies.
-A study in Manta is a project.
-Its stages are: sign in, open a project, bring in a model, define scenarios, run a playbook, inspect the results, and report on them.
-The [user guide](user-guide/index.md) describes each stage and what the web app supports in it.
+Manta builds on existing open-source projects and is designed to support [multiple modelling frameworks](roadmap/what-manta-will-become.md#other-modelling-frameworks).
+To learn more about Manta, read [Manta's purpose](user-guide/purpose.md), [The parts of Manta](design/parts.md), and [What Manta will become](roadmap/what-manta-will-become.md).
 
-## The parts of Manta
-
-```mermaid
-flowchart LR
-    user(["User"]) --> app["Web app"]
-    app -- "projects, runs<br/>and settings" --> backend["Backend"]
-    backend -- "checks settings with" --> framework["Modelling framework<br/>(playbook)"]
-    backend -- "starts a run" --> runner["Runner"]
-    runner -- "runs each block<br/>in its own container" --> library["Library of<br/>ready-made blocks"]
-    library -- "built with" --> framework
-    library -- "saves each result<br/>as a revision" --> record[("Data record")]
-    app -- "reads models<br/>and results" --> record
-```
-
-- The web app is where a user works, at every stage of a project.
-  Today it supports the stages from signing in to Run, some only in part, and the [user guide](user-guide/index.md#what-the-web-app-supports-today) lists what it supports in each stage.
-- The backend keeps users, projects, and runs.
-  It checks a playbook's settings before a run and starts each run.
-- The modelling framework, `playbook`, sets what a block and a playbook must contain.
-  Modellers use it to write blocks and playbooks, and the backend uses it to check a playbook's settings.
-- The library of ready-made blocks contains the blocks and playbooks included in Manta.
-  Its blocks use the open-source [PyPSA](https://pypsa.org) power system modelling tool today, and Manta aims to support other modelling frameworks too.
-- The runner runs each block of a playbook in its own container.
-  Each block saves its result as a new revision in the project's [data record](user-guide/concepts.md).
+![Analysts and modellers run studies in a browser. Administrators deploy and run an instance. Modelling tool developers write blocks and playbooks. Manta has three areas: the platform, data, and blocks and playbooks. The platform is built on Prefect, Keycloak, PostgreSQL, and SeaweedFS. Data is built on datarecord and DuckDB. Blocks and playbooks are built on a modelling framework, such as PyPSA, and a solver, such as HiGHS or a proprietary solver. Docker runs the parts of Manta, and each block, in containers. Kubernetes is planned to run them.](static/diagrams/parts-neighbours.drawio.svg){ .diagram }
 
 ## Where to start
 
-- To learn about the problem Manta answers, read [Manta's purpose](user-guide/purpose.md).
-- To use the web app as a modeller, read the [user guide](user-guide/index.md).
-- To get a modelling framework, a workflow, or a PyPSA model ready for Manta, follow the [how-to guides](howto/index.md).
-- To write or run blocks and playbooks, follow [Blocks and playbooks](installation/blocks-and-playbooks.md), then read the [playbook and playbook-library contributing guide](contributing/playbook.md) and the [`playbook` reference](reference/playbook/api.md).
-- To work on Manta itself, follow [Full stack](installation/full-stack.md), [Backend](installation/backend.md), or [Frontend](installation/frontend.md).
-  The [technical overview](explanation/architecture.md) shows how the parts fit together, and the [contributing guide](contributing/index.md) sets out how to change them.
-  The [reference](reference/index.md) lists the Python and REST interfaces.
+If you use the web app, start with the [user guide](user-guide/index.md), which takes you through a study from model to results.
+[Run your first analysis](howto/run-your-first-analysis.md) shows how to start from a model, define scenarios, run an analysis (a playbook), then inspect the results and report on them.
+
+If you do other work with Manta, follow the pages for your role:
+
+Modelling tool developers
+:   [Why blocks and playbooks](design/playbooks/why.md) → [Prepare a modelling framework or workflow for Manta](howto/prepare-for-manta.md) → [Install blocks and playbooks](installation/blocks-and-playbooks.md) → [Write and run a block](howto/write-and-run-a-block.md) → [Write and run a playbook](howto/write-and-run-a-playbook.md)
+
+Data engineers
+:   [Data records](design/data/data-records.md) → [The data schema](design/data/schema.md) → [Prepare a PyPSA model for Manta](howto/prepare-pypsa-model.md) → [`datarecord` documentation](https://energy-models.github.io/datarecord/)
+
+Manta developers
+:   [Technology choices](design/technology-choices.md) → [Platform](design/index.md#platform) → [Contributing](contributing/index.md) → [Reference](reference/index.md)
+
+Administrators
+:   [Deployment](design/deployment/deployment.md) → [Trust boundaries](design/deployment/trust-boundaries.md) → [Full stack](installation/full-stack.md)

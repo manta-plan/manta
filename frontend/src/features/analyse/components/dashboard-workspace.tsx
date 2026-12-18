@@ -2,9 +2,8 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { ConfirmDialog } from "../../../components/confirm-dialog";
 import { PageSkeleton } from "../../../components/element-states";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   LuChevronRight,
   LuCopy,
@@ -14,6 +13,7 @@ import {
   LuRotateCcw,
   LuShare2,
   LuSnowflake,
+  LuSettings2,
   LuUndo2,
   LuFileDown,
   LuX,
@@ -35,10 +35,10 @@ import {
   itemOfLibraryRef,
   libraryRefOf,
   setLibraryDragging,
-  useLibraryDragging,
   type LibraryRef,
 } from "../lib/library-drag";
 import { printDashboard } from "../lib/print-dashboard";
+import { CarrierRolesDialog } from "./carrier-roles-dialog";
 import { FreezeDialog } from "./freeze-dialog";
 import {
   FrozenBanner,
@@ -55,7 +55,7 @@ import { PRESET_ELEMENTS } from "./inspect-element-registry";
 import { CustomElement } from "./custom-element";
 import { NoteElement } from "./note-element";
 import { BUILT_IN_ELEMENT_SPECS } from "../lib/built-in-element-specs";
-import { moveItem, placeItem, snapHeight } from "../lib/dashboard-layout";
+import { itemScrollDelta, moveItem, placeItem, snapHeight } from "../lib/dashboard-layout";
 import { InspectFilterContext } from "../lib/inspect-filters";
 import { selectionOf, tabFilters, type FilterPicks } from "../lib/tab-filters";
 import { copyElementItem, newCustomItem, type ElementSetItem } from "../lib/element-sets";
@@ -69,12 +69,13 @@ import { ResultContext } from "../lib/result-comparison";
 import {
   resolveRef,
   resolveSelection,
+  resultName,
   unresolvedRefs,
-  setsOwn,
   type RefField,
   type RefScope,
 } from "../lib/run-refs";
-import { DashboardRunBar, NewerRunBanner, TabRunGroup } from "./dashboard-runs";
+import { DashboardRunBar, NewerRunBanner } from "./dashboard-runs";
+import { TabBar } from "./dashboard-tab-bar";
 import { useFollowNewRuns, useFrozenLabel, useRuns } from "../lib/use-runs";
 import {
   ResultCatalogueContext,
@@ -105,158 +106,6 @@ function useDashboard(id: string): { dashboard: Dashboard; isBuiltIn: boolean } 
   return builtIn ? { dashboard: builtIn, isBuiltIn: true } : null;
 }
 
-function TabBar({
-  dashboard,
-  activeTabId,
-  isEditing,
-  isDragging,
-  onDropOnTab,
-  setRef,
-}: {
-  dashboard: Dashboard;
-  activeTabId: string;
-  isEditing: boolean;
-  /** An element is being dragged, so the other tabs take it. */
-  isDragging: boolean;
-  onDropOnTab: (tabId: string, data: DataTransfer) => void;
-  setRef: (scope: RefScope, field: RefField, value: string | null | undefined) => void;
-}) {
-  const setActiveTab = useProjectStore((s) => s.setActiveTab);
-  const renameTab = useProjectStore((s) => s.renameTab);
-  const removeTab = useProjectStore((s) => s.removeTab);
-  const addTab = useProjectStore((s) => s.addTab);
-  const activeTab = dashboard.tabs.find((tab) => tab.id === activeTabId);
-  const isLibraryDragging = useLibraryDragging();
-  const isDropTarget = isEditing && (isDragging || isLibraryDragging);
-  const [overTabId, setOverTabId] = useState<string | null>(null);
-  const [toRemove, setToRemove] = useState<{ id: string; label: string; elements: number } | null>(
-    null,
-  );
-  const askToRemove = (tab: DashboardTab) =>
-    tab.items.length === 0
-      ? removeTab(dashboard.id, tab.id)
-      : setToRemove({ id: tab.id, label: tab.label, elements: tab.items.length });
-  return (
-    <div className="border-surface-700 flex shrink-0 items-end border-b px-4">
-      <div
-        role="tablist"
-        aria-label="Dashboard tabs"
-        className="flex min-w-0 items-end gap-1 overflow-x-auto"
-      >
-        {dashboard.tabs.map((tab) => {
-          const isActive = tab.id === activeTabId;
-          if (isActive && isEditing) {
-            return (
-              <div
-                key={tab.id}
-                role="tab"
-                aria-selected
-                className="border-accent-500 flex shrink-0 items-center gap-1 border-b-2 py-1"
-              >
-                <input
-                  value={tab.label}
-                  onChange={(event) => renameTab(dashboard.id, tab.id, event.target.value)}
-                  aria-label="Tab name"
-                  className="border-surface-600 bg-surface-950 text-surface-50 focus-visible:border-accent-500 h-7 w-36 rounded border px-2 text-[12px] font-medium outline-none"
-                />
-                {dashboard.tabs.length > 1 && (
-                  <button
-                    type="button"
-                    aria-label={`Remove tab ${tab.label}`}
-                    title="Remove tab"
-                    onClick={() => askToRemove(tab)}
-                    className="text-surface-400 hover:bg-surface-700 hover:text-danger-400 flex h-6 w-6 items-center justify-center rounded outline-none"
-                  >
-                    <LuX size={13} />
-                  </button>
-                )}
-              </div>
-            );
-          }
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={isActive}
-              onClick={() => setActiveTab(dashboard.id, tab.id)}
-              onDragOver={
-                isDropTarget && !isActive
-                  ? (event) => {
-                      event.preventDefault();
-                      event.dataTransfer.dropEffect = isLibraryDrag(event.dataTransfer)
-                        ? "copy"
-                        : "move";
-                      setOverTabId(tab.id);
-                    }
-                  : undefined
-              }
-              onDragLeave={() => setOverTabId(null)}
-              onDrop={
-                isDropTarget && !isActive
-                  ? (event) => {
-                      event.preventDefault();
-                      setOverTabId(null);
-                      onDropOnTab(tab.id, event.dataTransfer);
-                    }
-                  : undefined
-              }
-              className={`focus-visible:bg-surface-800 flex shrink-0 items-center gap-2 border-b-2 px-3 py-2 text-[12px] font-medium outline-none ${
-                isActive
-                  ? "border-accent-500 text-surface-50"
-                  : "text-surface-400 hover:text-surface-100 border-transparent"
-              } ${isDropTarget && !isActive ? "outline-surface-500 outline-1 outline-dashed" : ""} ${overTabId === tab.id ? "bg-accent-600/25 text-surface-50" : ""}`}
-            >
-              {tab.label || "Untitled tab"}
-              {setsOwn(tab) && (
-                <span
-                  role="img"
-                  aria-label="Sets its own runs"
-                  title="Sets its own runs"
-                  className="bg-accent-500 h-1.5 w-1.5 rounded-full"
-                />
-              )}
-              <span className="bg-surface-700 text-surface-300 rounded-full px-1.5 text-[10px] leading-4">
-                {tab.items.length}
-              </span>
-            </button>
-          );
-        })}
-        {isEditing && (
-          <button
-            type="button"
-            onClick={() => addTab(dashboard.id)}
-            className="text-surface-400 hover:text-surface-100 flex shrink-0 items-center gap-1 px-3 py-2 text-[12px] font-medium outline-none"
-          >
-            <LuPlus size={12} />
-            Add tab
-          </button>
-        )}
-      </div>
-      {activeTab &&
-        (dashboard.frozen ? (
-          <FrozenTabRuns tab={activeTab} frozen={dashboard.frozen} />
-        ) : (
-          <TabRunGroup dashboard={dashboard} tab={activeTab} setRef={setRef} />
-        ))}
-      <ConfirmDialog
-        open={Boolean(toRemove)}
-        onOpenChange={(open) => !open && setToRemove(null)}
-        title="Remove tab"
-        description={
-          toRemove
-            ? `Remove ${toRemove.label || "this tab"}? Its ${toRemove.elements === 1 ? "element is" : `${toRemove.elements} elements are`} removed too. You can undo this.`
-            : ""
-        }
-        onConfirm={() => {
-          if (toRemove) removeTab(dashboard.id, toRemove.id);
-          setToRemove(null);
-        }}
-      />
-    </div>
-  );
-}
-
 // One dashboard's page. Keyed by dashboard, so each one opens fresh.
 function DashboardPage({ dashboardId }: { dashboardId: string }) {
   const { projectId } = useParams<{ projectId: string }>();
@@ -265,20 +114,26 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
   const activeTabIds = useProjectStore((s) => s.activeTabIds);
   const isEditingLayout = useProjectStore((s) => s.isEditingLayout);
   const insertTarget = useProjectStore((s) => s.insertTarget);
-  const freshItemId = useProjectStore((s) => s.freshItemId);
+  const freshItem = useProjectStore((s) => s.freshItem);
+  const viewportRef = useRef<HTMLElement>(null);
   const history = useProjectStore((s) => s.dashboardHistory[dashboardId]);
   const store = useProjectStore.getState;
   const addElement = useAddElement();
   const [filterPicks, setFilterPicks] = useState<FilterPicks>({});
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [isPrinting, setPrinting] = useState(false);
+  const [pendingElements, setPendingElements] = useState(0);
   useEffect(() => {
     if (!isPrinting) return;
     const controller = new AbortController();
-    void printDashboard(controller.signal).finally(() => setPrinting(false));
+    void printDashboard(controller.signal, setPendingElements).finally(() => {
+      if (!controller.signal.aborted) setPrinting(false);
+    });
     return () => controller.abort();
   }, [isPrinting]);
   const [isFreezeOpen, setFreezeOpen] = useState(false);
+  const [isCarriersOpen, setCarriersOpen] = useState(false);
+  const recordProject = useProjectStore((s) => s.record?.handle.project ?? null);
   const [dataItemId, setDataItemId] = useState<string | null>(null);
   const [dataDrawerHeight, setDataDrawerHeight] = useState(DATA_DRAWER_DEFAULT_HEIGHT);
   const [dataDrawerBody, setDataDrawerBody] = useState<HTMLDivElement | null>(null);
@@ -296,6 +151,17 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
 
   const dashboard = found?.dashboard;
   const activeTab = dashboard ? activeTabOf(dashboard, activeTabIds) : undefined;
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current;
+    if (!viewport || !freshItem?.scrollIntoView) return;
+    const cell = viewport.querySelector(`[data-item-id="${freshItem.id}"]`);
+    if (!cell) return;
+    viewport.scrollTop += itemScrollDelta(
+      viewport.getBoundingClientRect(),
+      cell.getBoundingClientRect(),
+    );
+    store().setFreshItem(null);
+  }, [activeTab, freshItem, store]);
   const pageRefs = dashboard && {
     result: resolveRef("result", dashboard, activeTab).ref,
     comparison: resolveRef("comparison", dashboard, activeTab).ref,
@@ -421,9 +287,12 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
       subtitle: spec.subtitle,
       query: spec.query,
       chart: spec.chart,
+      options: spec.options,
       mapViewState: store().viewState,
+      overlay: spec.overlay,
+      mapScale: spec.mapScale,
     });
-    store().setFreshItemId(copy.id);
+    store().setFreshItem({ id: copy.id, scrollIntoView: false });
     updateItems((list) => list.map((item) => (item.id === id ? copy : item)), "Edit a copy");
   };
   const elementDrag: ElementDrag = {
@@ -440,7 +309,8 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
     setLibraryDragging(false);
     const item = itemOfLibraryRef(ref, store().myElements);
     if (!item) return;
-    if (item.kind === "custom" || item.kind === "note") store().setFreshItemId(item.id);
+    if (item.kind === "custom" || item.kind === "note")
+      store().setFreshItem({ id: item.id, scrollIntoView: false });
     store().addItem(dashboardId, into.id, item, beforeId);
     showToast({ title: `Added “${itemLabel(item)}” to ${into.label}` });
   };
@@ -465,12 +335,14 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
       result: resolveRef("result", dashboard, tab).ref,
       comparison: resolveRef("comparison", dashboard, tab).ref,
     };
-    const { selected: selectedRun, compared: comparisonRun } = resolveSelection(
+    const { selected, compared } = resolveSelection(
       runs,
       catalogue.results,
       resolveRef("result", dashboard, tab, item).ref,
       resolveRef("comparison", dashboard, tab, item).ref,
     );
+    const selectedRun = { id: selected.id, label: resultName(runs, selected) };
+    const comparisonRun = compared && { id: compared.id, label: resultName(runs, compared) };
     const elementRuns = {
       inherited,
       canCompare: true,
@@ -519,7 +391,7 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
             item={item}
             onChange={(text) => patchItem(item.id, { text }, "Edit note", `content:${item.id}`)}
             onDuplicate={() => duplicateItem(item.id)}
-            startsEditing={item.id === freshItemId}
+            startsEditing={item.id === freshItem?.id}
           />
         </ElementItemContext.Provider>
       );
@@ -537,7 +409,7 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
               onDuplicate={() => duplicateItem(item.id)}
               selectedRun={selectedRun}
               comparisonRun={comparisonRun}
-              startsEditing={item.id === freshItemId}
+              startsEditing={item.id === freshItem?.id}
             />
           </ResultContext.Provider>
         </ElementItemContext.Provider>
@@ -662,15 +534,31 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
             )}
             {frozen && (
               <>
-                <button
-                  type="button"
-                  onClick={() => setPrinting(true)}
-                  title="Print every tab, or save them as a PDF from the print dialog"
-                  className={buttonClassName}
-                >
-                  <LuFileDown size={13} />
-                  Export PDF
-                </button>
+                {isPrinting ? (
+                  <>
+                    <span role="status" className="text-surface-300 text-[11px]">
+                      Preparing PDF{pendingElements > 0 && ` · ${pendingElements} left`}
+                    </span>
+                    <button
+                      type="button"
+                      className={buttonClassName}
+                      onClick={() => setPrinting(false)}
+                    >
+                      <LuX size={13} />
+                      Cancel export
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setPrinting(true)}
+                    title="Print every tab, or save them as a PDF from the print dialog"
+                    className={buttonClassName}
+                  >
+                    <LuFileDown size={13} />
+                    Export PDF
+                  </button>
+                )}
                 <button
                   type="button"
                   disabled
@@ -686,8 +574,24 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
                 </button>
               </>
             )}
+            {!frozen && recordProject !== null && (
+              <button
+                type="button"
+                onClick={() => setCarriersOpen(true)}
+                title="Which carriers are variable, and which stands for load shedding"
+                className={buttonClassName}
+              >
+                <LuSettings2 size={13} />
+                Carriers
+              </button>
+            )}
             {!frozen && (
-              <button type="button" onClick={() => setFreezeOpen(true)} className={buttonClassName}>
+              <button
+                type="button"
+                data-tour="freeze"
+                onClick={() => setFreezeOpen(true)}
+                className={buttonClassName}
+              >
                 <LuSnowflake size={13} />
                 Freeze
               </button>
@@ -696,7 +600,7 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
               <button
                 type="button"
                 data-tour="edit-layout"
-                aria-pressed={isEditing}
+                aria-pressed={isBuiltIn ? undefined : isEditing}
                 onClick={() => (isEditing ? store().setEditingLayout(false) : editLayout())}
                 className={`flex h-7 min-w-[6.75rem] items-center justify-center gap-1.5 rounded border px-2 text-[12px] font-medium outline-none ${
                   isEditing
@@ -704,8 +608,8 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
                     : "border-surface-600 bg-surface-800 text-surface-200 hover:bg-surface-700 focus-visible:border-accent-500"
                 }`}
               >
-                <LuPencilRuler size={13} />
-                {isEditing ? "Done" : "Edit layout"}
+                {isBuiltIn ? <LuCopy size={13} /> : <LuPencilRuler size={13} />}
+                {isBuiltIn ? "Duplicate to edit" : isEditing ? "Done" : "Edit layout"}
               </button>
             )}
           </div>
@@ -735,9 +639,10 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
 
       <InspectFilterContext.Provider value={filterContext}>
         <ElementDataDrawerContext.Provider value={dataDrawer}>
-          <main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+          <main ref={viewportRef} className="flex min-h-0 flex-1 flex-col overflow-y-auto">
             <DashboardGrid
               items={items}
+              deferOffscreen
               isEditing={isEditing}
               insertBeforeId={insertTarget?.tabId === tab.id ? insertTarget.beforeItemId : null}
               renderItem={renderItem}
@@ -820,6 +725,13 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
           )}
         </ElementDataDrawerContext.Provider>
       </InspectFilterContext.Provider>
+      {!frozen && recordProject !== null && (
+        <CarrierRolesDialog
+          project={recordProject}
+          open={isCarriersOpen}
+          onOpenChange={setCarriersOpen}
+        />
+      )}
       {!frozen && (
         <FreezeDialog
           dashboard={dashboard}

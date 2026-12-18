@@ -28,6 +28,10 @@ The session reads its inputs from the environment.
 The session never reads the `AWS_*` variables.
 It reports healthy once Quack serves.
 
+The session has no setting for memory or threads.
+DuckDB reads the memory limit and the CPU limit of the container the session runs in: it keeps its own memory below 80% of the memory limit by moving data to temporary files, and starts one thread per CPU of the CPU limit.
+The backend sets both limits when it starts the container, from `DATARECORD_SESSION_MEMORY_LIMIT_MB` and `DATARECORD_SESSION_CPU_LIMIT`.
+
 ## Internal API
 
 Every call needs the header `Authorization: Bearer <API secret>`, and gets `401` without it.
@@ -35,7 +39,7 @@ Every call needs the header `Authorization: Bearer <API secret>`, and gets `401`
 | Call | Body | Answer |
 | --- | --- | --- |
 | `GET /health` | | `{"status": "ok"}` |
-| `PUT /registrations/{name}` | `{"kind": "view", "store": "<store>", "revision": "<uuid>", "packs": ["pypsa-eur"]}` or `{"kind": "diff", "store": "<store>", "after": "<uuid>", "before": "<uuid>"}` | The same as `GET /registrations/{name}` |
+| `PUT /registrations/{name}` | `{"kind": "view", "store": "<store>", "revision": "<uuid>", "packs": ["pypsa-eur"]}` or `{"kind": "diff", "store": "<store>", "after": "<uuid>", "before": "<uuid>"}` | NDJSON stream, `200` `application/x-ndjson`, one compact JSON object per line: `{"type":"step","step":...}` lines, then one `{"type":"result","result":<GET /registrations/{name}>}` line, or one `{"type":"error","step":...,"detail":...}` line when the build fails after its first line. A refused or unknown request answers its status (`404`, `422`) with no line. |
 | `GET /registrations` | | The registered names, as a list. |
 | `GET /registrations/{name}` | | The name, the prefix, the request's fields, the revision's manifest (empty for a diff), and the view names by kind. |
 | `DELETE /registrations/{name}` | | `204` |
@@ -44,6 +48,12 @@ Every call needs the header `Authorization: Bearer <API secret>`, and gets `401`
 A registration name matches `[a-z0-9][a-z0-9_-]{0,62}`, so it has at most 63 characters, and is none of `main`, `information_schema`, `pg_catalog`, `manta`, `memory`, `system` and `temp`.
 A store name is a folder directly under the root: it matches `[A-Za-z0-9][A-Za-z0-9._-]*` and does not contain `..`.
 The session answers `422` to any other name and `404` to an unknown revision or registration.
+A view registration streams the steps `views`, `static`, `summary` (with `done` and `total`: one line per attribute with stored rows, and a first line with `done` 0) and, with packs, `packs`.
+A diff streams the step `diff`.
+A `PUT` of the body of a registration that exists answers the `result` line alone.
+A `PUT` of the body of a registration that is being built joins that build, streaming from its current step on.
+Builds run one at a time.
+
 A second `PUT` of the same body changes nothing, and a `PUT` of another body replaces the registration.
 
 A commit applies the operations in order to a working record on the claim's parent and commits it into the claim, with the claim's `meta` plus `manta.committed_at`.
@@ -62,10 +72,10 @@ A registration of a revision contains these views:
 | View | Content |
 | --- | --- |
 | `<prefix>.dimensions.<d>`, `<prefix>.properties.<subject>`, `<prefix>.attributes.<A>`, `<prefix>.owner_map` | The views datarecord registers. |
-| `<prefix>.attribute_summary` | `(attribute, dim, label, bus, constant, series_rows)`: per attribute and subject, its constant value and how many rows vary by snapshot. A table, built when the revision is registered. |
+| `<prefix>.attribute_summary` | `(attribute, dim, label, bus, constant, is_series)`: per attribute and subject, its constant value and whether it varies by snapshot. A table, built when the revision is registered. |
 | `<prefix>.ctype_attributes` | `(ctype, attribute, entities)`: the attributes with a stored value for some entity of each ctype. |
 | `<prefix>.static_float`, `static_int`, `static_bool`, `static_str` | Every constant value of an attribute over `entity` or `connection`, as `(entity, bus, attribute, value)`; `bus` is the bus a connection's port attaches to. |
-| `<prefix>."pypsa-eur".<view>` | The map and topology views of PyPSA-Eur, when `packs` lists `pypsa-eur`. |
+| `<prefix>."pypsa-eur".<view>` | The map and topology views of PyPSA-Eur, when `packs` lists `pypsa-eur`. Its `snapshot` is a table `(id, snapshot, period, duration, objective_weight)`, built when the revision is registered: each snapshot with a number to join on, its investment period as text, the hours it stands for (`snapshot_weighting_generators`), and its weight in costs and revenue (`snapshot_weighting_objective`). Its `entity_site` is a table `(id, site, connection, entity, ctype, sign, carrier, bus, bus_carrier, bus_id)`, built at the same time: each entity with a number to join on, the location and carrier of the bus at its port 0, and a `site` number per location, bus carrier, and carrier. It leaves out entities at virtual locations. Its `connection_site` is a table `(connection, entity, port, ctype, sign, carrier, bus, country, bus_carrier, virtual, bus_id)`, also built then: every port of every entity, with the location, country, and carrier of its bus. |
 
 A registration of the kind `diff` holds the table `<prefix>.changes(attribute, dim, label, bus, before, after, series_rows, ratio)`: one row per attribute and subject whose value differs between the revisions `before` and `after`.
 A subject is an entity, a bus, a carrier or another dimension, and an attribute over `connection` is reported per entity and the bus the port attaches to.

@@ -9,8 +9,8 @@
 # To run the frontend on the host instead (`pnpm dev`), stop its container
 # first: they share ports.
 #
-# Image name defaults to a local tag; deploys set MANTA_FRONTEND_IMAGE /
-# IMAGE_TAG to pull a prebuilt image from a registry instead.
+# Image name defaults to a local tag; compose-deploy.yaml replaces it with a
+# prebuilt image from a registry, named by MANTA_IMAGE_PREFIX and IMAGE_TAG.
 name: manta
 
 include:
@@ -21,6 +21,11 @@ services:
     image: ${MANTA_FRONTEND_IMAGE:-manta-frontend}:${IMAGE_TAG:-latest}
     build:
       context: ../frontend
+      args:
+        # Shown in the About dialog. Unset in a local build, which shows
+        # "unknown"; deployed images get them from publish-images.yml.
+        GIT_COMMIT: ${GIT_COMMIT:-}
+        GIT_COMMIT_DATE: ${GIT_COMMIT_DATE:-}
     environment:
       BACKEND_URL: http://backend:8000
       # Empty or unset: plain HTTP on :80 (local, or behind a load balancer
@@ -41,10 +46,13 @@ services:
       - caddy-data:/data
     networks:
       default:
-        # Fixed, so the backend can trust X-Forwarded-For from this address
-        # alone (FORWARDED_ALLOW_IPS in compose-dev-backend.yaml). Outside the
-        # network's ip_range (compose-dev-services.yaml), so it's never taken.
+        # Fixed, so the backend can trust X-Forwarded-For from these two
+        # addresses alone (FORWARDED_ALLOW_IPS in compose-dev-backend.yaml).
+        # Outside each network's ip_range (compose-dev-services.yaml), so
+        # they're never taken.
         ipv4_address: 172.30.0.2
+      sessions:
+        ipv4_address: 172.30.16.2
     depends_on:
       backend:
         condition: service_healthy

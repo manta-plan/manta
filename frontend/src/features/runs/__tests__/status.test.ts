@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import {
   formatRunStatus,
   getRunStatusHint,
+  getStatusBadge,
   hasUnfinishedRun,
   isRunFailed,
   isRunFinished,
@@ -41,16 +42,25 @@ describe("getRunStatusHint", () => {
     expect(getRunStatusHint("SCHEDULED")).toMatch(/free slot/);
   });
 
-  it("says a timed-out run was stopped for taking too long", () => {
-    expect(getRunStatusHint("TIMED_OUT")).toMatch(/longer than allowed/);
+  it("says a timed-out run took too long, so Manta cancelled it", () => {
+    expect(getRunStatusHint("TIMED_OUT")).toBe(
+      "The run took longer than allowed, so Manta cancelled it.",
+    );
   });
 
-  it("says a cancelling run is stopping and still counts toward the limit", () => {
+  it("says a cancelling run is cancelling and still counts toward the limit", () => {
+    expect(getRunStatusHint("CANCELLING")).toMatch(/^Cancelling\./);
     expect(getRunStatusHint("CANCELLING")).toMatch(/still counts toward your run limit/);
   });
 
-  it("says a cancelled run was stopped", () => {
-    expect(getRunStatusHint("CANCELLED")).toMatch(/Stopped before it finished/);
+  it("says a cancelled run was cancelled, as the Cancel run button names it", () => {
+    expect(getRunStatusHint("CANCELLED")).toBe("Cancelled before it finished.");
+  });
+
+  it("never says stop, so the hints match the Cancel run button", () => {
+    for (const status of ["SCHEDULED", "TIMED_OUT", "CANCELLING", "CANCELLED"]) {
+      expect(getRunStatusHint(status), `the hint of ${status}`).not.toMatch(/stop/i);
+    }
   });
 
   it("has nothing to add to the other statuses", () => {
@@ -125,5 +135,28 @@ describe("isRunStoppable", () => {
     ]) {
       expect(isRunStoppable(status), status).toBe(false);
     }
+  });
+});
+
+describe("getStatusBadge", () => {
+  it("labels a step that reused an earlier output as reused, in the completed colour", () => {
+    const completed = getStatusBadge("COMPLETED");
+    const reused = getStatusBadge("COMPLETED", true);
+    expect(completed.label).toBe("Completed");
+    expect(reused.label).toBe("Reused");
+    expect(reused.hint).toMatch(/earlier run with the same block, settings and input/);
+    expect(reused.badgeClassName).toBe(completed.badgeClassName);
+    expect(reused.icon).not.toBe(completed.icon);
+    expect(isRunFinished("COMPLETED")).toBe(true);
+  });
+  it("names the step and run that computed a reused output, when they are known", () => {
+    const reused = getStatusBadge("COMPLETED", true, {
+      run_uuid: "1a2b3c4d-0000-4000-8000-000000000000",
+      step: "cluster",
+    });
+    expect(reused.label).toBe("Reused");
+    expect(reused.hint).toBe(
+      "Reused the output of step cluster in run 1a2b3c4d, which ran the same block on the same input with the same settings.",
+    );
   });
 });
