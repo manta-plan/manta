@@ -221,6 +221,8 @@ export function createRecordSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
       const { record, switchingScenario } = get();
       if (!record) return;
       if (get().shownDraftId) set({ shownDraftId: null });
+      const open = get().scenarioChange;
+      if (!options?.reload && open && open.scenario !== name) set({ scenarioChange: null });
       if (!options?.reload && name === (switchingScenario ?? record.scenario)) return;
       switching?.abort();
       const controller = new AbortController();
