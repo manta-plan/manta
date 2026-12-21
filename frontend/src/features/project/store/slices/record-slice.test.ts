@@ -92,6 +92,25 @@ beforeEach(() => {
 });
 
 describe("the record slice", () => {
+  it("opens the session and attaches it while the store is still being listed", async () => {
+    const listed = deferred<{ name: string; label: string; description: null }[]>();
+    api.listStores.mockReturnValue(listed.promise);
+    const get = createStore();
+    get().loadRecord("p0", "s");
+    await settle();
+
+    expect(
+      api.openSession,
+      "the session is opened before the store is listed",
+    ).toHaveBeenCalledWith("p0");
+    expect(
+      session.attaches.at(-1)?.project,
+      "the session is attached before the store is listed",
+    ).toBe("p0");
+    listed.resolve([{ name: "s", label: "S", description: null }]);
+    await until(() => get().recordStatus === "ready", "the record loaded");
+  });
+
   it("shows the last scenario asked for when an earlier one's registration answers late", async () => {
     const get = createStore();
     get().loadRecord("p1", "s");
