@@ -935,6 +935,12 @@ def test_run_endpoints_require_authentication(app_server: str) -> None:
     steps_response = httpx2.get(f"{app_server}/v1/runs/{run_uuid}/steps")
     assert steps_response.status_code == 401
 
+    selection_response = httpx2.get(
+        f"{app_server}/v1/projects/{project_uuid}/datarecord-stores/store/"
+        f"datarecord-revisions/{uuid4()}/selection"
+    )
+    assert selection_response.status_code == 401
+
     cancel_response = httpx2.post(f"{app_server}/v1/runs/{run_uuid}/cancel")
     assert cancel_response.status_code == 401
 

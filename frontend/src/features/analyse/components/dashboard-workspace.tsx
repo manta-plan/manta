@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { PageSkeleton } from "../../../components/element-states";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   LuChevronRight,
   LuCopy,
@@ -55,7 +55,7 @@ import { PRESET_ELEMENTS } from "./inspect-element-registry";
 import { CustomElement } from "./custom-element";
 import { NoteElement } from "./note-element";
 import { BUILT_IN_ELEMENT_SPECS } from "../lib/built-in-element-specs";
-import { moveItem, placeItem, snapHeight } from "../lib/dashboard-layout";
+import { itemScrollDelta, moveItem, placeItem, snapHeight } from "../lib/dashboard-layout";
 import { InspectFilterContext } from "../lib/inspect-filters";
 import { selectionOf, tabFilters, type FilterPicks } from "../lib/tab-filters";
 import { copyElementItem, newCustomItem, type ElementSetItem } from "../lib/element-sets";
@@ -114,7 +114,8 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
   const activeTabIds = useProjectStore((s) => s.activeTabIds);
   const isEditingLayout = useProjectStore((s) => s.isEditingLayout);
   const insertTarget = useProjectStore((s) => s.insertTarget);
-  const freshItemId = useProjectStore((s) => s.freshItemId);
+  const freshItem = useProjectStore((s) => s.freshItem);
+  const viewportRef = useRef<HTMLElement>(null);
   const history = useProjectStore((s) => s.dashboardHistory[dashboardId]);
   const store = useProjectStore.getState;
   const addElement = useAddElement();
@@ -150,6 +151,17 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
 
   const dashboard = found?.dashboard;
   const activeTab = dashboard ? activeTabOf(dashboard, activeTabIds) : undefined;
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current;
+    if (!viewport || !freshItem?.scrollIntoView) return;
+    const cell = viewport.querySelector(`[data-item-id="${freshItem.id}"]`);
+    if (!cell) return;
+    viewport.scrollTop += itemScrollDelta(
+      viewport.getBoundingClientRect(),
+      cell.getBoundingClientRect(),
+    );
+    store().setFreshItem(null);
+  }, [activeTab, freshItem, store]);
   const pageRefs = dashboard && {
     result: resolveRef("result", dashboard, activeTab).ref,
     comparison: resolveRef("comparison", dashboard, activeTab).ref,
@@ -280,7 +292,7 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
       overlay: spec.overlay,
       mapScale: spec.mapScale,
     });
-    store().setFreshItemId(copy.id);
+    store().setFreshItem({ id: copy.id, scrollIntoView: false });
     updateItems((list) => list.map((item) => (item.id === id ? copy : item)), "Edit a copy");
   };
   const elementDrag: ElementDrag = {
@@ -297,7 +309,8 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
     setLibraryDragging(false);
     const item = itemOfLibraryRef(ref, store().myElements);
     if (!item) return;
-    if (item.kind === "custom" || item.kind === "note") store().setFreshItemId(item.id);
+    if (item.kind === "custom" || item.kind === "note")
+      store().setFreshItem({ id: item.id, scrollIntoView: false });
     store().addItem(dashboardId, into.id, item, beforeId);
     showToast({ title: `Added “${itemLabel(item)}” to ${into.label}` });
   };
@@ -378,7 +391,7 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
             item={item}
             onChange={(text) => patchItem(item.id, { text }, "Edit note", `content:${item.id}`)}
             onDuplicate={() => duplicateItem(item.id)}
-            startsEditing={item.id === freshItemId}
+            startsEditing={item.id === freshItem?.id}
           />
         </ElementItemContext.Provider>
       );
@@ -396,7 +409,7 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
               onDuplicate={() => duplicateItem(item.id)}
               selectedRun={selectedRun}
               comparisonRun={comparisonRun}
-              startsEditing={item.id === freshItemId}
+              startsEditing={item.id === freshItem?.id}
             />
           </ResultContext.Provider>
         </ElementItemContext.Provider>
@@ -626,7 +639,7 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
 
       <InspectFilterContext.Provider value={filterContext}>
         <ElementDataDrawerContext.Provider value={dataDrawer}>
-          <main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+          <main ref={viewportRef} className="flex min-h-0 flex-1 flex-col overflow-y-auto">
             <DashboardGrid
               items={items}
               deferOffscreen

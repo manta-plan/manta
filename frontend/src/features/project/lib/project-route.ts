@@ -23,6 +23,13 @@ export function projectTabHref(projectId: string, tab: ProjectTab): string {
   return `/project/${projectId}/${tab}`;
 }
 
+const buildPages = new Map<string, string>();
+
+export function rememberBuildPage(projectId: string, pageId?: string) {
+  if (pageId) buildPages.set(projectId, pageId);
+  else buildPages.delete(projectId);
+}
+
 export function projectTabSwitchHref(
   projectId: string,
   from: ProjectTab,
@@ -31,6 +38,9 @@ export function projectTabSwitchHref(
 ): string {
   if ((from === "build" && to === "inspect") || (from === "inspect" && to === "build")) {
     return projectRecordPageHref(projectId, to, pageId);
+  }
+  if (to === "build" && (from === "run" || from === "analyse")) {
+    return projectRecordPageHref(projectId, to, buildPages.get(projectId));
   }
   if (to === "analyse" && from !== "analyse") {
     return lastAnalyseLocation(projectId) ?? projectTabHref(projectId, to);

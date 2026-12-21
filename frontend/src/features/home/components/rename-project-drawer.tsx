@@ -4,7 +4,7 @@
 
 import { useEffect, useState } from "react";
 import { LuFolderPen, LuX } from "react-icons/lu";
-import { updateProject } from "../api";
+import { limitProjectName, projectNameError, updateProject } from "../api";
 import { useProjectsCache } from "../lib/home-data";
 import { useAppStore } from "../store";
 
@@ -17,24 +17,34 @@ export function RenameProjectDrawer() {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [isSaving, setIsSaving] = useState(false);
+  const [nameError, setNameError] = useState<string | null>(null);
+  const [renameError, setRenameError] = useState<string | null>(null);
 
   useEffect(() => {
     setName(project?.name ?? "");
     setDescription(project?.description ?? "");
+    setNameError(null);
+    setRenameError(null);
   }, [project]);
 
   const canRename = Boolean(name.trim()) && !isSaving;
   const handleRename = async () => {
     if (!project || !canRename) return;
+    const trimmedName = name.trim();
+    const error = projectNameError(trimmedName);
+    setNameError(error);
+    setRenameError(null);
+    if (error) return;
     setIsSaving(true);
     try {
-      const saved = await updateProject(project.id, name.trim(), description);
+      const saved = await updateProject(project.id, trimmedName, description);
       renameProject(project.id, saved.name, saved.description ?? "");
       projectsCache.replace(saved);
       setStatusMessage(`${saved.name} was renamed.`);
-      closeRenameProjectDrawer();
+      if (useAppStore.getState().projectToRename === project) closeRenameProjectDrawer();
     } catch (error) {
-      setStatusMessage(
+      if (useAppStore.getState().projectToRename !== project) return;
+      setRenameError(
         error instanceof Error
           ? `Couldn't rename the project: ${error.message}`
           : "Couldn't rename the project.",
@@ -75,7 +85,14 @@ export function RenameProjectDrawer() {
           <input
             autoFocus={Boolean(project)}
             value={name}
-            onChange={(event) => setName(event.target.value)}
+            aria-invalid={nameError ? true : undefined}
+            aria-describedby={nameError ? "rename-project-name-error" : undefined}
+            readOnly={isSaving}
+            onChange={(event) => {
+              setName(limitProjectName(event.target.value));
+              setNameError(null);
+              setRenameError(null);
+            }}
             onKeyDown={(event) => {
               if (event.key === "Enter") void handleRename();
             }}
@@ -86,12 +103,25 @@ export function RenameProjectDrawer() {
           <span className="text-surface-400 text-[11px] font-medium">Description</span>
           <textarea
             value={description}
-            onChange={(event) => setDescription(event.target.value)}
+            readOnly={isSaving}
+            onChange={(event) => {
+              setDescription(event.target.value);
+              setRenameError(null);
+            }}
             placeholder="What is this project for? (optional)"
             rows={3}
             className="border-surface-600 bg-surface-900 text-surface-50 placeholder:text-surface-500 focus:border-accent-500 resize-none rounded border px-2 py-1.5 text-[13px] outline-none"
           />
         </label>
+        {(nameError || renameError) && (
+          <p
+            id={nameError ? "rename-project-name-error" : undefined}
+            role="alert"
+            className="border-danger-400/50 bg-danger-400/10 text-surface-100 rounded border px-3 py-2 text-[12px] wrap-anywhere"
+          >
+            {nameError ?? renameError}
+          </p>
+        )}
       </div>
 
       <div className="border-surface-600 flex shrink-0 justify-end gap-2 border-t p-4">

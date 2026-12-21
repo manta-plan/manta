@@ -1029,7 +1029,33 @@ export function LevelMap() {
             </Source>
           )}
 
-          {measureMode && <MeasureTool key={measureMode} mode={measureMode} onExit={exitMeasure} />}
+          <div
+            className={`pointer-events-none absolute top-2 left-2 z-10 flex items-start gap-1.5 font-sans leading-normal ${measureMode ? "@container right-14 flex-wrap" : "max-w-[60%] flex-col"}`}
+          >
+            {mapFocus && (
+              <div className="bg-surface-800/95 text-surface-100 pointer-events-auto flex max-w-full items-center gap-1 rounded border border-sky-400/60 py-0.5 pr-0.5 pl-1.5 text-[11px] shadow-lg">
+                <LuMapPin size={12} className="shrink-0 text-sky-400" />
+                <span className="truncate font-mono" title={mapFocus.entity}>
+                  {mapFocus.entity}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setMapFocus(null)}
+                  aria-label="Clear map focus"
+                  title="Back to this level's view"
+                  className="text-surface-400 hover:bg-surface-700 hover:text-surface-50 focus-visible:ring-accent-500 rounded p-0.5 outline-none focus-visible:ring-1"
+                >
+                  <LuX size={12} />
+                </button>
+              </div>
+            )}
+            {legends.map((spec) => (
+              <MapLegend key={spec.name} spec={spec} />
+            ))}
+            {measureMode && (
+              <MeasureTool key={measureMode} mode={measureMode} onExit={exitMeasure} />
+            )}
+          </div>
           <AttributionControl position="bottom-left" compact />
         </Map>
       )}
@@ -1041,30 +1067,6 @@ export function LevelMap() {
           style={{ left: box.left, top: box.top, width: box.width, height: box.height }}
         />
       )}
-
-      {/* Top left: the focused entity, then one legend per colour layer. */}
-      <div className="pointer-events-none absolute top-2 left-2 z-10 flex max-w-[60%] flex-col items-start gap-1.5">
-        {mapFocus && (
-          <div className="bg-surface-800/95 text-surface-100 pointer-events-auto flex max-w-full items-center gap-1 rounded border border-sky-400/60 py-0.5 pr-0.5 pl-1.5 text-[11px] shadow-lg">
-            <LuMapPin size={12} className="shrink-0 text-sky-400" />
-            <span className="truncate font-mono" title={mapFocus.entity}>
-              {mapFocus.entity}
-            </span>
-            <button
-              type="button"
-              onClick={() => setMapFocus(null)}
-              aria-label="Clear map focus"
-              title="Back to this level's view"
-              className="text-surface-400 hover:bg-surface-700 hover:text-surface-50 focus-visible:ring-accent-500 rounded p-0.5 outline-none focus-visible:ring-1"
-            >
-              <LuX size={12} />
-            </button>
-          </div>
-        )}
-        {legends.map((spec) => (
-          <MapLegend key={spec.name} spec={spec} />
-        ))}
-      </div>
 
       <Toolbar.Root
         orientation="vertical"
