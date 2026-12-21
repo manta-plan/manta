@@ -176,7 +176,7 @@ export function Header() {
                   /
                 </span>
                 <span
-                  className="text-surface-50 max-w-[140px] truncate px-1 text-[13px] font-medium"
+                  className="text-surface-50 max-w-[100px] truncate px-1 text-[13px] font-medium xl:max-w-[140px]"
                   title={project.name}
                 >
                   {project.name}
@@ -192,11 +192,12 @@ export function Header() {
           </Menubar>
         </div>
 
-        {/* Center tab control — absolutely positioned so it's centered on the
+        {/* Center tab control — from xl, absolutely positioned so it's centered on the
           full header width regardless of how wide the brand/menubar and
           toolbar regions are, rather than centered within the leftover
-          flex space between two unequal-width siblings. */}
-        <div className="absolute top-0 left-1/2 flex h-full -translate-x-1/2 items-center">
+          flex space between two unequal-width siblings. Narrower, it stays
+          in the flow, as centered it would cover the View and Help menus. */}
+        <div className="flex h-full items-center xl:absolute xl:top-0 xl:left-1/2 xl:-translate-x-1/2">
           <Tabs.Root value={activeTab} className="relative">
             <Tabs.List
               data-tour="stage-tabs"
@@ -211,7 +212,7 @@ export function Header() {
                     // aria-selected text is fixed white, not the theme-following
                     // text-surface-50 — the indicator behind it is a constant
                     // brand blue in both themes, so the text color must be too.
-                    className="text-surface-300 rounded px-4 py-1 text-[12px] font-medium transition-colors outline-none aria-selected:text-white"
+                    className="text-surface-300 rounded px-3 py-1 text-[12px] font-medium transition-colors outline-none aria-selected:text-white xl:px-4"
                   >
                     {tab.label}
                   </Tabs.Tab>

@@ -37,7 +37,7 @@ export function RunsTable({
 
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[880px] border-collapse text-left text-[12px]">
+      <table className="w-full min-w-[680px] border-collapse text-left text-[12px]">
         <thead className="bg-surface-800 text-surface-400">
           <tr>
             <th className="px-4 py-2 font-semibold">Run</th>
@@ -65,7 +65,7 @@ export function RunsTable({
                     >
                       {name}
                     </Link>
-                    <div className="text-surface-400 mt-1 flex items-center gap-2">
+                    <div className="text-surface-400 mt-1 flex flex-wrap items-center gap-x-2">
                       <RunId uuid={run.id} />
                       <span aria-hidden="true">/</span>
                       <span>{run.playbook}</span>
