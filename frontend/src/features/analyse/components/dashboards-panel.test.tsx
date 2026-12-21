@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 import { DashboardsPanel } from "./dashboards-panel";
 import { DashboardGrid } from "./dashboard-grid";
 import { presetItem } from "../lib/element-sets";
-import { savedElementOf } from "../lib/element-library";
+import { editableCopyOf, savedElementOf } from "../lib/element-library";
 
 type Status = "loading" | "ready" | "error";
 
@@ -67,6 +67,24 @@ describe("dashboard row breaks", () => {
     expect(html).toMatch(/col-span-6[^"]*col-start-1/);
     expect(html.includes('aria-pressed="true"')).toBe(isEditing);
   });
+
+  it.each([true, false, undefined])(
+    "keeps startRow=%s when editing a copy of a preset",
+    (startRow) => {
+      const preset = presetItem("total-cost");
+      if (startRow !== undefined) preset.startRow = startRow;
+      const copy = editableCopyOf(preset, {
+        longitude: 1,
+        latitude: 2,
+        zoom: 3,
+        bearing: 0,
+        pitch: 0,
+      });
+      expect(copy).toMatchObject({ kind: "custom", chart: "number" });
+      expect(copy?.id).not.toBe(preset.id);
+      expect(copy?.startRow).toBe(startRow);
+    },
+  );
 
   it("leaves row breaks out of elements saved for reuse", () => {
     const saved = savedElementOf(chart, "Supply");

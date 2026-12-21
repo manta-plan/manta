@@ -58,12 +58,7 @@ import { BUILT_IN_ELEMENT_SPECS } from "../lib/built-in-element-specs";
 import { itemScrollDelta, moveItem, placeItem, snapHeight } from "../lib/dashboard-layout";
 import { InspectFilterContext } from "../lib/inspect-filters";
 import { selectionOf, tabFilters, type FilterPicks } from "../lib/tab-filters";
-import {
-  copyElementItem,
-  newCustomItem,
-  type ElementSetItem,
-  type ItemLayout,
-} from "../lib/element-sets";
+import { copyElementItem, type ElementSetItem, type ItemLayout } from "../lib/element-sets";
 import { useAddElement } from "../lib/use-add-element";
 import {
   ElementDataDrawerContext,
@@ -87,7 +82,7 @@ import {
   useLoadResultCatalogue,
   useResultCatalogue,
 } from "../lib/use-result-data";
-import { itemLabel } from "../lib/element-library";
+import { editableCopyOf, itemLabel } from "../lib/element-library";
 import { showToast } from "../../../utils/toasts";
 
 const buttonClassName =
@@ -288,21 +283,11 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
       (list) => list.flatMap((item) => (item.id === id ? [item, copyElementItem(item)] : [item])),
       "Duplicate element",
     );
-  const editCopy = (id: string, elementId: string) => {
-    const spec = BUILT_IN_ELEMENT_SPECS[elementId];
-    if (!spec) return;
-    const copy = newCustomItem({
-      title: spec.label,
-      subtitle: spec.subtitle,
-      query: spec.query,
-      chart: spec.chart,
-      options: spec.options,
-      mapViewState: store().viewState,
-      overlay: spec.overlay,
-      mapScale: spec.mapScale,
-    });
+  const editCopy = (source: ElementSetItem) => {
+    const copy = editableCopyOf(source, store().viewState);
+    if (!copy) return;
     store().setFreshItem({ id: copy.id, scrollIntoView: false });
-    updateItems((list) => list.map((item) => (item.id === id ? copy : item)), "Edit a copy");
+    updateItems((list) => list.map((item) => (item.id === source.id ? copy : item)), "Edit a copy");
   };
   const elementDrag: ElementDrag = {
     draggingId,
@@ -376,7 +361,7 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
     if (item.kind === "preset") {
       const onEditCopy =
         !isBuiltIn && !isFrozen && BUILT_IN_ELEMENT_SPECS[item.elementId]
-          ? () => editCopy(item.id, item.elementId)
+          ? () => editCopy(item)
           : undefined;
       return (
         <ElementItemContext.Provider
