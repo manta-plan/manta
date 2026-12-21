@@ -27,6 +27,8 @@ export type FormContext = {
   resolved: JsonObject | undefined;
   /** The settings the step receives: the form's value merged into `written`. */
   settings: JsonObject;
+  /** The run has started, so its inputs can no longer change. */
+  started: boolean;
 };
 
 export type PlaybookConfigFormProps = {
@@ -40,6 +42,8 @@ export type PlaybookConfigFormProps = {
   exclusive?: string[][];
   written?: JsonObject;
   resolved?: JsonObject;
+  /** The run has started, so its inputs can no longer change. */
+  started?: boolean;
 };
 
 export type ObjectFieldsProps = {
@@ -70,6 +74,8 @@ export type FixedFieldProps = {
   written: unknown;
   /** What the expression evaluates to; undefined while no check gave it. */
   resolved: unknown;
+  /** The run has started, so its inputs can no longer change. */
+  started: boolean;
   /** Help text for the setting, shown in a tooltip beside the label. */
   description?: string;
 };

@@ -40,6 +40,11 @@ function inputsOf(expressions: string[]): string[] {
   return [...new Set(names)].sort();
 }
 
+/** The inputs that the expressions in `value`, at any depth, read, sorted by name. */
+export function inputsReadBy(value: unknown): string[] {
+  return inputsOf(expressionsIn(value));
+}
+
 /**
  * The value that `written`, the `with` of a step, sets at `path`, or the value on the way to it
  * that is not a mapping; undefined when it does not set it. A run cannot change such a value.
@@ -107,9 +112,9 @@ export function formatValue(value: unknown): string {
 
 /**
  * The note under a field whose value `written` sets: what sets it, and how the user can change
- * it.
+ * it. A run that has `started` keeps its inputs, so its note only says which inputs set it.
  */
-export function describeOverride(written: unknown): string {
+export function describeOverride(written: unknown, started = false): string {
   const inputs = inputsOf(expressionsIn(written));
 
   if (inputs.length === 0) {
@@ -117,6 +122,9 @@ export function describeOverride(written: unknown): string {
   }
 
   const [noun, verb] = inputs.length > 1 ? ["inputs", "set"] : ["input", "sets"];
+  const names = inputList.format(inputs);
 
-  return `The ${noun} ${inputList.format(inputs)} ${verb} this value. Change the ${noun} to change it.`;
+  return started
+    ? `Set by the ${noun} ${names} of this run.`
+    : `The ${noun} ${names} ${verb} this value. Change the ${noun} to change it.`;
 }

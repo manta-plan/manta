@@ -63,6 +63,7 @@ export function PlaybookConfigForm({
   exclusive = [],
   written = {},
   resolved,
+  started = false,
 }: PlaybookConfigFormProps) {
   const context: FormContext = {
     defs: schema.$defs ?? {},
@@ -73,6 +74,7 @@ export function PlaybookConfigForm({
     written,
     resolved,
     settings: applySettings(written, value),
+    started,
   };
   const groups = collectGroups(schema.properties ?? {}, context.defs);
   const properties = schema.properties ?? {};
@@ -185,6 +187,7 @@ function ObjectFields({
               key={key}
               label={label}
               resolved={getIn(context.resolved, fieldPath)}
+              started={context.started}
               written={written}
             />
           );
@@ -245,13 +248,13 @@ export function ReadOnlyField({ id, label, value, title, note, description }: Re
   );
 }
 
-function FixedField({ id, label, written, resolved, description }: FixedFieldProps) {
+function FixedField({ id, label, written, resolved, started, description }: FixedFieldProps) {
   return (
     <ReadOnlyField
       description={description}
       id={id}
       label={label}
-      note={describeOverride(written)}
+      note={describeOverride(written, started)}
       title={formatValue(written)}
       value={formatValue(resolved === undefined ? written : resolved)}
     />
@@ -584,6 +587,7 @@ function GroupSection({ context, group, root, onChange }: GroupSectionProps) {
             id={id}
             label={label}
             resolved={getIn(context.resolved, path)}
+            started={context.started}
             written={written}
           />
         ) : (
