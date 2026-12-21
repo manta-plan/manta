@@ -127,6 +127,10 @@ describe("runsOf", () => {
       `Base case, ${SUBMITTED} (Long-term planning, Overnight capacity expansion, 1a2b3c4d)`,
       `Base case, ${SUBMITTED} (Long-term planning, Rolling horizon dispatch, 1a2b3c4d)`,
     ]);
+    expect(runs.map((run) => run.runUuid)).toEqual([
+      "1a2b3c4d-0000-4000-8000-000000000000",
+      "1a2b3c4d-0000-4000-8000-000000000000",
+    ]);
   });
 
   it("names a result after the run its name ends with, before the run linked to its revision", () => {
@@ -175,6 +179,7 @@ describe("runsOf", () => {
     expect(runs).toEqual([
       {
         id: "going",
+        runUuid: "going",
         scenario: "base",
         scenarioLabel: "Base case",
         label: "Base case",

@@ -10,6 +10,8 @@ import { RunsTable } from "../runs-table";
 
 const run: RunListItem = {
   id: "r1",
+  storeUrl: "s3://manta/p1/model",
+  resultRevision: null,
   name: "Base run",
   playbook: "dispatch",
   status: "COMPLETED",

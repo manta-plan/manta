@@ -12,6 +12,8 @@ import {
   type RefObject,
 } from "react";
 import { LuChevronRight, LuCircleDot, LuLayers, LuMapPin } from "react-icons/lu";
+import { Link, useParams } from "wouter";
+import { projectRunHref } from "../project/lib/project-route";
 import { AggregationMark } from "../analyse/components/aggregation-mark";
 import { runShortName } from "../analyse/lib/run-refs";
 import { useRuns } from "../analyse/lib/use-runs";
@@ -418,7 +420,20 @@ function SourceValue({ value }: { value: string }) {
 
 /** A result by its run's name within its scenario, which the note gives beside it; it reads the project's runs to do so. */
 function ResultRunName({ result }: { result: InspectResult }) {
+  const { projectId } = useParams<{ projectId: string }>();
   const run = useRuns().find((item) => item.id === result.id);
+  if (run?.runUuid) {
+    const name = runShortName(run);
+    return (
+      <Link
+        href={projectRunHref(projectId, run.runUuid)}
+        title={`Open run: ${name}`}
+        className="text-accent-200 focus-visible:outline-accent-400 truncate underline decoration-dotted underline-offset-2 hover:decoration-solid focus-visible:outline-2"
+      >
+        {name}
+      </Link>
+    );
+  }
   return <SourceValue value={run ? runShortName(run) : result.label} />;
 }
 
