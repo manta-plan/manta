@@ -123,10 +123,10 @@ export type RunsState = {
   draftPlanIssues: Record<string, PlaybookIssue[]>;
   /**
    * The settings each block step receives, by draft or run id and step path, as the backend's
-   * check resolved them: block defaults, the playbook's default settings and `with`, expressions
-   * evaluated. A draft's leave out its own settings; a run's are checked with its settings,
-   * against the library's playbook as it is now. No entry until checked or when the check
-   * failed, and none of the steps when the check gave no plan.
+   * check resolved them: block defaults and `with`, expressions evaluated. A draft's leave out
+   * its own settings; a run's are checked with its settings, against the library's playbook as
+   * it is now. No entry until checked or when the check failed, and none of the steps when the
+   * check gave no plan.
    */
   resolvedSettings: Record<string, RunSettings>;
   /** Preselected in the New Run panel: a scenario's name and a playbook's id. */

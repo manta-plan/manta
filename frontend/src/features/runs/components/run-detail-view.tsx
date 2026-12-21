@@ -674,7 +674,6 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
             step={selectedStep}
             draft={draft}
             runSettings={selected.kind === "run" ? (selected.detail?.settings ?? null) : null}
-            defaults={playbook.default_settings[selectedStep.id]}
             resolved={resolvedSettings?.[selectedStep.id]}
             errors={stepErrors?.get(selectedStep.id) ?? []}
             startIssues={startIssues}
