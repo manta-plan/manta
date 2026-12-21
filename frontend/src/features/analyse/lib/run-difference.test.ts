@@ -8,6 +8,7 @@ import type { ResultTableInfo } from "./result-source";
 import {
   alignedPair,
   byMagnitude,
+  comparisonData,
   deltaColor,
   HIGHER_COLOR,
   LOWER_COLOR,
@@ -178,5 +179,31 @@ describe("hasNoDifference", () => {
   it("ignores solver noise below NEGLIGIBLE but not a difference above it", () => {
     expect(hasNoDifference(result(["a"], { x: [0.3 - 0.1 - 0.2] }))).toBe(true);
     expect(hasNoDifference(result(["a"], { x: [0.002] }))).toBe(false);
+  });
+});
+
+describe("comparisonData", () => {
+  it("keeps the difference in full precision for the CSV and Copy", () => {
+    const data = comparisonData(
+      result(["wind"], { Supply: [3.0949271] }),
+      result(["wind"], { Supply: [3.0912345] }),
+      { label: "Base" },
+      { label: "Low" },
+    );
+    expect(data.columns).toEqual(["carrier", "Base [TWh]", "Low [TWh]", "Difference [TWh]"]);
+    expect(data.rows[0][3], "no rounding to three decimals").toBe(3.0949271 - 3.0912345);
+  });
+
+  it("leaves the difference empty where either run has no value", () => {
+    const data = comparisonData(
+      result(["wind"], { Supply: [1] }),
+      result(["solar"], { Supply: [2] }),
+      { label: "Base" },
+      { label: "Low" },
+    );
+    expect(data.rows).toEqual([
+      ["wind", 1, null, null],
+      ["solar", null, 2, null],
+    ]);
   });
 });

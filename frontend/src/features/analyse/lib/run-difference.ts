@@ -4,6 +4,7 @@
 
 import { NEGLIGIBLE } from "../../project/lib/negligible";
 import type { QueryResult } from "./custom-query";
+import type { ElementData } from "./element-data";
 import { signedAmount } from "./format-amount";
 
 // How a run compares with another one: the signed difference of two query
@@ -46,6 +47,38 @@ export function valueAt(result: QueryResult, name: string, label: string): numbe
   return position < 0
     ? null
     : (result.series.find((item) => item.name === name)?.values[position] ?? null);
+}
+
+/** The data table of a comparison: the selected and compared values, then their unrounded difference, one row per label and series. */
+export function comparisonData(
+  result: QueryResult,
+  comparison: QueryResult,
+  selectedRun: { label: string },
+  comparisonRun: { label: string },
+): ElementData {
+  const unit = result.table.unit;
+  const columns = [
+    result.xColumn ?? "Value",
+    ...(result.seriesColumn ? [result.seriesColumn] : []),
+    `${selectedRun.label} [${unit}]`,
+    `${comparisonRun.label} [${unit}]`,
+    `Difference [${unit}]`,
+  ];
+  const labels = unionLabels(result, comparison);
+  const rows = unionSeriesNames(result, comparison).flatMap((name) =>
+    labels.map((label) => {
+      const value = valueAt(result, name, label);
+      const comparedValue = valueAt(comparison, name, label);
+      return [
+        label,
+        ...(result.seriesColumn ? [name] : []),
+        value,
+        comparedValue,
+        deltaOf(value, comparedValue),
+      ];
+    }),
+  );
+  return { columns, rows };
 }
 
 /** The selected result minus the compared one, label by label and series by series (a missing value counts as nothing there). */

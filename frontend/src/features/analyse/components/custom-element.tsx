@@ -64,10 +64,10 @@ import { escapeHtml } from "../lib/escape-html";
 import { edgesOf, sankeyGraph } from "../lib/sankey-graph";
 import {
   alignedPair,
+  comparisonData,
   deltaColor,
   deltaOf,
   seriesTotal,
-  unionLabels,
   unionSeriesNames,
   valueAt,
 } from "../lib/run-difference";
@@ -1231,36 +1231,6 @@ function ResultView({
       }
     />
   );
-}
-
-// With a comparison: the selected and compared result, then the difference.
-function comparisonData(
-  result: QueryResult,
-  comparison: QueryResult,
-  selectedRun: ResultRef,
-  comparisonRun: ResultRef,
-): ElementData {
-  const unit = result.table.unit;
-  const columns = [
-    result.xColumn ?? "Value",
-    ...(result.seriesColumn ? [result.seriesColumn] : []),
-    `${selectedRun.label} [${unit}]`,
-    `${comparisonRun.label} [${unit}]`,
-    `Difference [${unit}]`,
-  ];
-  const labels = unionLabels(result, comparison);
-  const rows = unionSeriesNames(result, comparison).flatMap((name) =>
-    labels.map((label) => {
-      const value = valueAt(result, name, label);
-      const comparedValue = valueAt(comparison, name, label);
-      const difference =
-        value !== null && comparedValue !== null
-          ? Math.round((value - comparedValue) * 1000) / 1000
-          : null;
-      return [label, ...(result.seriesColumn ? [name] : []), value, comparedValue, difference];
-    }),
-  );
-  return { columns, rows };
 }
 
 /** The answers of the second queries a chart's options ask for; a query still loading, or failed, leaves its marks out. */
