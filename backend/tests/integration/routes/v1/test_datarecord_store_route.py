@@ -294,8 +294,9 @@ def test_create_datarecord_reference(
         ({"revision": str(uuid4())}, 409),
         ({"name": "/patch"}, 422),
         ({"label": ""}, 422),
+        ({"label": " solved "}, 409),
     ],
-    ids=["name_taken", "unknown_base", "base_moved", "invalid_name", "empty_label"],
+    ids=["name_taken", "unknown_base", "base_moved", "invalid_name", "empty_label", "label_taken"],
 )
 def test_create_datarecord_reference_refuses(
     change: dict[str, str],
@@ -411,8 +412,9 @@ def test_update_datarecord_reference(
         ("patch", {"name": "solved"}, 409),
         ("solved", {}, 422),
         ("solved", {"label": None}, 422),
+        ("patch", {"label": "Base case"}, 409),
     ],
-    ids=["unknown_reference", "name_taken", "no_change", "null_label"],
+    ids=["unknown_reference", "name_taken", "no_change", "null_label", "label_taken"],
 )
 def test_update_datarecord_reference_refuses(
     name: str,

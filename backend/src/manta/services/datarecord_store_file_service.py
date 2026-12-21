@@ -23,6 +23,8 @@ WRITE_ATTEMPTS = 5
 
 _EDIT_ROOT_HINT = "which is not edited; create a reference on it and commit to that one"
 
+LABEL_TAKEN = "A scenario called “{label}” already exists in this project. Pick another name."
+
 
 class StoreReference(BaseModel):
     model_config = ConfigDict(extra="allow")
@@ -72,6 +74,9 @@ class DatarecordStoreFileService:
 
     The reference named `ROOT_REFERENCE` is the root scenario: it is neither created,
     renamed, deleted nor moved here, and no other reference takes its name.
+
+    A created or relabelled reference takes no label another reference of the store has,
+    compared without case and without the whitespace around it.
     """
 
     def __init__(
@@ -98,6 +103,7 @@ class DatarecordStoreFileService:
 
         def change(file: StoreFile) -> StoreReferenceResult:
             _refuse_taken(file, name, store)
+            _refuse_taken_label(file, label, name)
             base_reference = file.references.get(base)
             if base_reference is None:
                 raise HTTPException(
@@ -135,6 +141,8 @@ class DatarecordStoreFileService:
 
         def change(file: StoreFile) -> StoreReferenceResult:
             reference = _reference(file, name, store).model_copy(update=update)
+            if changes.label is not UNSET:
+                _refuse_taken_label(file, changes.label, name)
             if renamed:
                 _refuse_taken(file, new, store)
                 _rebase(file, name, new)
@@ -288,6 +296,20 @@ def _refuse_taken(file: StoreFile, name: str, store: str) -> None:
         raise HTTPException(
             status_code=409, detail=f"Reference {name!r} already exists in store {store!r}"
         )
+
+
+def _refuse_taken_label(file: StoreFile, label: str, name: str) -> None:
+    """Refuse `label` when a reference other than `name` has it."""
+    wanted = _label_key(label)
+    if any(
+        other != name and _label_key(reference.label) == wanted
+        for other, reference in file.references.items()
+    ):
+        raise HTTPException(status_code=409, detail=LABEL_TAKEN.format(label=label.strip()))
+
+
+def _label_key(label: str) -> str:
+    return label.strip().casefold()
 
 
 def _rebase(file: StoreFile, old: str, new: str | None) -> None:
