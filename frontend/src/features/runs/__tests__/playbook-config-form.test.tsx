@@ -316,7 +316,6 @@ describe("RunNodeConfigForm", () => {
         step={{ ...step, summary: "Decide how to run a system." }}
         draft={null}
         runSettings={settings}
-        defaults={{}}
         errors={[]}
         startIssues={[]}
       />,
