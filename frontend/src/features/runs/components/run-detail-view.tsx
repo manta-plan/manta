@@ -25,6 +25,7 @@ import {
   getActiveSteps,
   getSkippedRunStepIds,
   getStepErrors,
+  getUnusedInputReasons,
   toSentence,
 } from "../run-draft";
 import { useRunScenarioText } from "../run-scenario";
@@ -556,6 +557,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
                       <div className="border-surface-700 mt-3 border-t pt-3">
                         <PlaybookInputsForm
                           className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"
+                          disabledReasons={getUnusedInputReasons(playbook, skippedStepIds)}
                           idPrefix="draft-input"
                           issues={inputIssues.byInput}
                           onChange={(next) => setDraftInputs(draft.id, next)}

@@ -27,6 +27,9 @@ type CoordinatePickerProps = {
   onChange: (value: unknown) => void;
   placeholder: string;
   className: string;
+  disabled?: boolean;
+  /** The id of the text that explains the field, such as why it is disabled. */
+  describedBy?: string;
 };
 
 function useLabels(record: RecordHandle | null, dim: string) {
@@ -58,6 +61,8 @@ export function CoordinatePicker({
   onChange,
   placeholder,
   className,
+  disabled = false,
+  describedBy,
 }: CoordinatePickerProps) {
   const { data: loaded, error } = useLabels(record, dim);
   const labels = loaded?.labels;
@@ -72,13 +77,14 @@ export function CoordinatePicker({
   return (
     <>
       <Combobox.Root<Label>
-        disabled={labels === undefined}
+        disabled={disabled || labels === undefined}
         itemToStringLabel={String}
         items={labels ?? []}
         onValueChange={(next) => onChange(next ?? undefined)}
         value={typeof matched === "string" || typeof matched === "number" ? matched : null}
       >
         <Combobox.Input
+          aria-describedby={describedBy}
           className={`${className} disabled:cursor-not-allowed disabled:opacity-50`}
           id={id}
           placeholder={placeholder}

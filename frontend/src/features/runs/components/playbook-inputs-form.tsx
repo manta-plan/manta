@@ -15,7 +15,7 @@ import { toSentence } from "../run-draft";
 
 const labelClassName = "text-surface-400 text-[11px] font-medium";
 const inputClassName =
-  "border-surface-600 bg-surface-900 text-surface-50 focus:border-accent-500 h-8 w-full rounded border px-2 text-[13px] outline-none";
+  "border-surface-600 bg-surface-900 text-surface-50 focus:border-accent-500 h-8 w-full rounded border px-2 text-[13px] outline-none disabled:cursor-not-allowed disabled:opacity-50";
 
 type PlaybookInputsFormProps = {
   /** The playbook's inputs, by name. */
@@ -28,6 +28,8 @@ type PlaybookInputsFormProps = {
   idPrefix: string;
   /** The message of the issue with an input, by the input's name. */
   issues?: Record<string, string>;
+  /** Why an input can't be set, by the input's name: its field is disabled and says so. */
+  disabledReasons?: Record<string, string>;
   /** Lays the fields out: one column in a drawer, several in a card. */
   className?: string;
 };
@@ -44,6 +46,7 @@ export function PlaybookInputsForm({
   record,
   idPrefix,
   issues = {},
+  disabledReasons = {},
   className = "grid gap-3",
 }: PlaybookInputsFormProps) {
   if (Object.keys(specs).length === 0) {
@@ -54,6 +57,7 @@ export function PlaybookInputsForm({
     <div className={className}>
       {Object.entries(specs).map(([name, spec]) => (
         <InputField
+          disabledReason={disabledReasons[name] ?? null}
           id={`${idPrefix}.${name}`}
           issue={issues[name] ?? boundProblem(spec, value[name])}
           key={name}
@@ -77,14 +81,32 @@ type InputFieldProps = {
   onChange: (value: unknown) => void;
   record: RecordHandle | null;
   issue: string | null;
+  disabledReason: string | null;
 };
 
-function InputField({ id, name, spec, value, onChange, record, issue }: InputFieldProps) {
+function InputField({
+  id,
+  name,
+  spec,
+  value,
+  onChange,
+  record,
+  issue,
+  disabledReason,
+}: InputFieldProps) {
   const label = humanize(name);
+  const disabled = disabledReason !== null;
+  const reasonId = `${id}-disabled-reason`;
+  const describedBy = disabled ? reasonId : undefined;
   const placeholder = spec.default === null ? "" : formatValue(spec.default);
   const mark = spec.required ? <span className="ml-2 font-normal">required</span> : null;
   const footer = (
     <>
+      {disabledReason === null ? null : (
+        <p className="text-surface-300 text-[11px]" id={reasonId}>
+          {disabledReason}
+        </p>
+      )}
       {spec.description === null ? null : (
         <p className="text-surface-500 text-[11px]">{spec.description}</p>
       )}
@@ -101,8 +123,10 @@ function InputField({ id, name, spec, value, onChange, record, issue }: InputFie
       <div className="flex min-w-0 flex-col gap-1">
         <div className="flex items-center gap-2">
           <input
+            aria-describedby={describedBy}
             checked={typeof value === "boolean" ? value : spec.default === true}
-            className="accent-primary size-3.5 shrink-0 cursor-pointer"
+            className="accent-primary size-3.5 shrink-0 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+            disabled={disabled}
             id={id}
             onChange={(event) => onChange(event.target.checked)}
             type="checkbox"
@@ -125,6 +149,7 @@ function InputField({ id, name, spec, value, onChange, record, issue }: InputFie
     field = (
       <FormSelect
         ariaLabel={label}
+        disabled={disabled}
         onValueChange={(next) => onChange(spec.options.find((option) => String(option) === next))}
         options={spec.options.map((option) => ({
           label: formatValue(option),
@@ -137,7 +162,9 @@ function InputField({ id, name, spec, value, onChange, record, issue }: InputFie
   } else if (spec.type === "number" || spec.type === "integer") {
     field = (
       <input
+        aria-describedby={describedBy}
         className={inputClassName}
+        disabled={disabled}
         id={id}
         max={spec.maximum ?? undefined}
         min={spec.minimum ?? undefined}
@@ -154,7 +181,9 @@ function InputField({ id, name, spec, value, onChange, record, issue }: InputFie
     field = (
       <CoordinatePicker
         className={inputClassName}
+        describedBy={describedBy}
         dim={spec.dim}
+        disabled={disabled}
         id={id}
         onChange={onChange}
         placeholder={placeholder}
@@ -165,7 +194,9 @@ function InputField({ id, name, spec, value, onChange, record, issue }: InputFie
   } else {
     field = (
       <input
+        aria-describedby={describedBy}
         className={inputClassName}
+        disabled={disabled}
         id={id}
         onChange={(event) => onChange(event.target.value === "" ? undefined : event.target.value)}
         placeholder={placeholder}

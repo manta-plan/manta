@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import { inputsReadBy } from "../playbook-config/overrides";
 import { getPlaybookSteps, type PlaybookStep } from "../playbook-config/steps";
 import { validateStep, type FieldError } from "../playbook-config/validation";
 import { humanize } from "../../utils/jsonSchema";
@@ -14,6 +15,48 @@ import type { RunDraft, RunStep } from "./types";
  */
 export function getActiveSteps(detail: PlaybookDetail, skippedStepIds: string[]): PlaybookStep[] {
   return getPlaybookSteps(detail).filter((step) => !skippedStepIds.includes(step.id));
+}
+
+const stepList = new Intl.ListFormat("en", { type: "conjunction" });
+
+/**
+ * Why an input does nothing with the draft's current inputs, by input name: every top-level step
+ * that reads it in its `with` or `select` is skipped. An input that any step's `if` reads always
+ * counts, as does every input for a step that runs a nested playbook with `inputs: inherit`.
+ */
+export function getUnusedInputReasons(
+  detail: PlaybookDetail,
+  skippedStepIds: string[],
+): Record<string, string> {
+  const readers = new Map<string, string[]>();
+  const used = new Set<string>();
+
+  for (const step of detail.doc.steps) {
+    inputsReadBy(step.if).forEach((name) => used.add(name));
+    const reads =
+      "inputs" in step && step.inputs === "inherit"
+        ? Object.keys(detail.inputs)
+        : inputsReadBy([step.with, step.select]);
+
+    for (const name of reads) {
+      if (skippedStepIds.includes(step.id)) {
+        readers.set(name, [...(readers.get(name) ?? []), humanize(step.id)]);
+      } else {
+        used.add(name);
+      }
+    }
+  }
+
+  return Object.fromEntries(
+    [...readers]
+      .filter(([name]) => !used.has(name) && name in detail.inputs)
+      .map(([name, steps]) => [
+        name,
+        steps.length > 1
+          ? `Not used: ${stepList.format(steps)}, the only steps that read it, are skipped with these inputs.`
+          : `Not used: ${steps[0]}, the only step that reads it, is skipped with these inputs.`,
+      ]),
+  );
 }
 
 /** The top-level steps among the step paths a check says are skipped. */
