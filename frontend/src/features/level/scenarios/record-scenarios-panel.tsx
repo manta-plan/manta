@@ -30,7 +30,11 @@ import { formatRunStartedAt, formatRunSubmittedAt, shortRunId } from "../../runs
 import { useProjectStore } from "../../project/store/project-store";
 import { SidebarEmptyState } from "../../project/components/sidebar-empty-state";
 import { ConfirmDialog } from "../../../components/confirm-dialog";
-import { hasUnsavableChange, NEW_ENTITY_UNSAVABLE } from "../../project/lib/draft-save";
+import {
+  draftNameProblem,
+  hasUnsavableChange,
+  NEW_ENTITY_UNSAVABLE,
+} from "../../project/lib/draft-save";
 import {
   describeNewEntity,
   describeOp,
@@ -467,6 +471,14 @@ function DraftRows({
   const { names: periodNames, period } = usePeriods();
   const saving = save?.saving === true;
   const unsavable = hasUnsavableChange(draft);
+  const revisions = useProjectStore((s) => s.record?.info.revisions);
+  const nameTaken = draft.amend
+    ? null
+    : draftNameProblem(draft.name, {
+        revisions: revisions ?? [],
+        drafts: [],
+        recordId: draft.recordId,
+      });
   const count = draft.changes.length;
   const action = (
     label: string,
@@ -543,7 +555,7 @@ function DraftRows({
                 ? "Save to the scenario"
                 : "Save to the project",
             LuSave,
-            unsavable || saving || period === null || count === 0
+            unsavable || saving || nameTaken || period === null || count === 0
               ? undefined
               : () =>
                   void saveDraftToProject(draft.id, (handle) =>
@@ -553,9 +565,7 @@ function DraftRows({
               ? "in progress"
               : unsavable
                 ? NEW_ENTITY_UNSAVABLE
-                : count === 0
-                  ? "the draft has no changes"
-                  : "reading the period",
+                : (nameTaken ?? (count === 0 ? "the draft has no changes" : "reading the period")),
           )}
           {action("Delete the draft", LuTrash2, () => setIsDeleting(true))}
         </span>
