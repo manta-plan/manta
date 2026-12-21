@@ -458,7 +458,7 @@ The fake blocks the tests share are in `blocks/tests/fakes.py` — each fake jus
 Add fakes there rather than registering new ones in a test module: a block name can only be claimed once per process.
 
 A pull request is expected to keep this suite green and to add tests for what it changes.
-If you are adding a real block rather than a framework feature, it belongs in [`playbook-library`](../playbook-library), which has its own suite and its own instructions.
+If you are adding a real block rather than a framework feature, it belongs in [`playbook-library`](https://github.com/manta-plan/manta/tree/main/playbook-library), which has its own suite and its own instructions.
 <!-- --8<-- [end:docs-testing] -->
 
 ## Current limitations
