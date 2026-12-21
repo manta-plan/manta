@@ -13,7 +13,7 @@ vi.mock("../../../../auth/session", async (importOriginal) => ({
   getValidAccess: async () => (await import("./fake-session")).access(),
 }));
 
-import { query } from "../client";
+import { prepareSession, query } from "../client";
 
 stubBrowser();
 
@@ -99,5 +99,31 @@ describe("the session client", () => {
     );
     expect(session.attaches.map((secret) => secret.token)).toEqual(["quack-c-1", "quack-c-2"]);
     expect(session.queries.at(-1)).toEqual({ sql: "SELECT 'c' AS project", attached: "c" });
+  });
+
+  it("attaches a prepared session before the first query, which then runs without attaching again", async () => {
+    prepareSession("f");
+    await settle();
+    expect(
+      session.attaches.map((secret) => secret.project),
+      "attached before any query",
+    ).toEqual(["f"]);
+
+    await query("f", "SELECT 'f' AS first");
+
+    expect(session.attaches.map((secret) => secret.project)).toEqual(["f"]);
+    expect(session.queries).toEqual([{ sql: "SELECT 'f' AS first", attached: "f" }]);
+  });
+
+  it("leaves a failed preparation to the first query, which opens the session again", async () => {
+    openSession.mockRejectedValueOnce(new Error("HTTP 503: the session did not become healthy"));
+    openSession.mockRejectedValueOnce(new Error("HTTP 503: the session did not become healthy"));
+    prepareSession("g");
+    await settle();
+    expect(session.attaches, "nothing attached after the failed open").toEqual([]);
+
+    await query("g", "SELECT 'g' AS first");
+
+    expect(session.queries).toEqual([{ sql: "SELECT 'g' AS first", attached: "g" }]);
   });
 });

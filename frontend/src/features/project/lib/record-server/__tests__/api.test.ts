@@ -70,6 +70,30 @@ describe("openSession", () => {
     expect(inFlight(), "the call leaves the store when it ends").toEqual([]);
   });
 
+  it("joins an open of the same project in flight, and asks again once it ended", async () => {
+    const held: (() => void)[] = [];
+    http.postNdjson.mockImplementation(async () =>
+      (async function* () {
+        await new Promise<void>((resolve) => held.push(resolve));
+        yield { type: "result", result: opened };
+      })(),
+    );
+
+    const opens = [openSession("p"), openSession("p"), openSession("q")];
+    await vi.waitFor(() => expect(held).toHaveLength(2));
+    for (const release of held) release();
+
+    await expect(Promise.all(opens)).resolves.toEqual([opened, opened, opened]);
+    expect(
+      http.postNdjson.mock.calls.map(([path]) => path),
+      "one open per project in flight",
+    ).toEqual(["/v1/projects/p/datarecord-session", "/v1/projects/q/datarecord-session"]);
+
+    http.postNdjson.mockResolvedValue(lines({ type: "result", result: opened }));
+    await openSession("p");
+    expect(http.postNdjson, "an open that ended is not joined").toHaveBeenCalledTimes(3);
+  });
+
   it("resolves with a result line alone", async () => {
     http.postNdjson.mockResolvedValue(lines({ type: "result", result: opened }));
     await expect(openSession("p")).resolves.toEqual(opened);

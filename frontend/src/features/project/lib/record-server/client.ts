@@ -226,6 +226,23 @@ function connection(): Promise<duckdb.AsyncDuckDBConnection> {
   return connecting;
 }
 
+/**
+ * Starts what the first query of `project` waits for, without waiting for it: the project's
+ * session, the browser's DuckDB and the attach of the session. A record load calls it before it
+ * lists the stores, so the session starts and DuckDB-Wasm loads while the store is read. A failure
+ * is left to that first query, which meets it again and reports it.
+ */
+export function prepareSession(project: string): void {
+  openSession(project).catch(() => undefined);
+  connection()
+    .then((db) => {
+      if (attaching || attached?.project === project) return;
+      startAttach(db, project, null);
+      return settled(attaching!.promise);
+    })
+    .catch(() => undefined);
+}
+
 // Restores the link to the project's session: the browser's DuckDB keeps
 // running and only `r` is attached again.
 export async function reconnectRecord(project: string): Promise<void> {
