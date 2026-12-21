@@ -76,7 +76,9 @@ export function ElementCard({
         <div className="flex min-w-32 flex-1 items-start gap-1.5">
           <div className="min-w-0">
             <div className="text-surface-100 truncate text-[12px] font-medium">{title}</div>
-            <div className="text-surface-400 truncate text-[11px]">{subtitle}</div>
+            <div className="text-surface-400 truncate text-[11px]" title={subtitle}>
+              {subtitle}
+            </div>
           </div>
         </div>
         {!isEditingLayout && (
