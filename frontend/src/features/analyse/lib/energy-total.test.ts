@@ -7,7 +7,7 @@ import { RecordHandle } from "../../project/lib/record-server/handle";
 import { BUILT_IN_ELEMENT_SPECS, follow } from "./built-in-element-specs";
 import { LATEST_PERIOD, type Aggregate, type CustomQuery } from "./custom-query";
 import { EMPTY_FILTERS, type InspectFilters } from "./inspect-filters";
-import { expectSessionAnswer } from "./expect-session-answer";
+import { expectSessionAnswer, valuesOf } from "./expect-session-answer";
 import { atRecord, createRecord, duckdb, openDuckDb } from "./fake-record";
 import { recordResultSource } from "./record-result-source";
 import { BUILT_IN_QUERIES } from "./result-queries";
@@ -122,11 +122,7 @@ const IN_LATEST = { column: "period", values: [LATEST_PERIOD] };
 
 describe("an energy total read from the browser's table", () => {
   it.each<[string, CustomQuery, Partial<InspectFilters>]>([
-    [
-      "the average per period, over periods without rows too",
-      total(["bus_carrier", "carrier"]),
-      {},
-    ],
+    ["the average of the periods the run solved", total(["bus_carrier", "carrier"]), {}],
     ["one number", total([]), {}],
     ["a group per period", total(["period", "component"]), {}],
     ["the period filter", total(["bus", "carrier"]), { period: "2030" }],
@@ -143,7 +139,7 @@ describe("an energy total read from the browser's table", () => {
       total(["carrier"], [{ column: "period", values: ["2030", "2040"] }]),
       {},
     ],
-    ["the record's latest period, which has no rows", total(["carrier"], [IN_LATEST]), {}],
+    ["the latest period the run solved", total(["carrier"], [IN_LATEST]), {}],
     ["supply, without the gas well at no real place", totalOf("supply", ["bus", "carrier"]), {}],
     ["supply in a country", totalOf("supply", ["period", "carrier"]), { countries: ["DE"] }],
     ["both shares per period", sharesOf("sum", ["period", "measure"]), {}],
@@ -195,6 +191,57 @@ describe("an energy total read from the browser's table", () => {
     expect(duckdb.filled, "no table is filled for it").toEqual([]);
     expect(duckdb.asked, "the session answers it").toHaveLength(1);
   });
+});
+
+describe("a result that solved two of the record's three periods", () => {
+  const valuesBy = async (query: CustomQuery, filters: Partial<InspectFilters> = {}) =>
+    valuesOf(await ask(query, filters), query.groupBy.length > 1);
+
+  it("lists only the periods it solved, beside the record's", async () => {
+    expect(await recordResultSource.loadSolvedPeriods(result)).toEqual(["2030", "2040"]);
+    expect(await recordResultSource.loadPeriods(result)).toEqual(["2030", "2040", "2050"]);
+  });
+
+  it.each<[string, Partial<InspectFilters>]>([
+    ["from the browser's table", {}],
+    ["from the session", { timeRange: [1, 366] }],
+  ])("averages a year over those periods only, %s", async (_name, filters) => {
+    const year = await valuesBy(total(["carrier"]), filters);
+    const perPeriod = await valuesBy(total(["carrier", "period"]), filters);
+
+    expect(Object.keys(year), "there are some").not.toEqual([]);
+    for (const [label, value] of Object.entries(year)) {
+      const carrier = label.split("|")[0];
+      const solved =
+        ((perPeriod[`${carrier}|2030`] ?? 0) + (perPeriod[`${carrier}|2040`] ?? 0)) / 2;
+      expect(
+        Math.abs(value - solved),
+        `${carrier} is ${value}, the average of 2030 and 2040 (${solved}), not of 2050 too`,
+      ).toBeLessThanOrEqual(0.01 * Math.abs(solved));
+    }
+  });
+
+  it("divides two picked periods by the one of them it solved", async () => {
+    const picked = total(["carrier"], [{ column: "period", values: ["2040", "2050"] }]);
+
+    expect(await valuesBy(picked)).toEqual(await valuesBy(total(["carrier"]), IN_2040));
+  });
+
+  it("reads the latest period as the last it solved", async () => {
+    const latest = await valuesBy(total(["carrier"], [IN_LATEST]));
+
+    expect(Object.keys(latest), "2040 has rows").not.toEqual([]);
+    expect(latest).toEqual(await valuesBy(total(["carrier"]), IN_2040));
+  });
+
+  it.each(["capacity", "carrier_costs"])(
+    "shows no value of %s in a period it did not solve",
+    async (table) => {
+      const { xLabels } = await ask(totalOf(table, ["period"], follow("period")));
+
+      expect(xLabels, "2050 was not solved").toEqual(["2030", "2040"]);
+    },
+  );
 });
 
 describe("a yearly total of costs, sales or emissions read from the browser's table", () => {

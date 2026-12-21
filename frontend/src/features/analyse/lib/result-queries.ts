@@ -326,9 +326,15 @@ JOIN manta.bus_location bl ON bl.bus = s.bus
 JOIN manta.snapshot t ON t.snapshot = s.snapshot`;
 
 /**
+ * The periods a result solved, as manta.snapshot names them: those its `p` has a value in. A run
+ * of some periods has the record's other periods in its snapshots too, with no dispatch.
+ */
+export const SOLVED_PERIODS =
+  "SELECT DISTINCT @period_text(snapshot) AS period FROM attributes.p WHERE @timestep(snapshot) IS NOT NULL";
+
+/**
  * `rows` of a browser table with what its filters look up: the `countries` of all buses at a
- * location, and the last period and the number of periods of the whole record, which can have more
- * periods than a result has rows for.
+ * location, and the `solved_periods` of the result.
  */
 const withLookups = (rows: string) => `
 WITH added AS (
@@ -339,9 +345,9 @@ WITH added AS (
     JOIN properties.bus b ON b.bus = bl.bus
     GROUP BY bl.location
 ), record AS (
-    SELECT max(period) AS latest_period, count(DISTINCT period) AS period_count FROM manta.snapshot
+    SELECT list(period) AS solved_periods FROM (${SOLVED_PERIODS})
 )
-SELECT added.*, places.countries, record.latest_period, record.period_count
+SELECT added.*, places.countries, record.solved_periods
 FROM added
 CROSS JOIN record
 JOIN places ON places.location = added.bus`;
@@ -701,8 +707,9 @@ JOIN a ON a.entity = s.entity AND a.period = t.period
 JOIN manta.connection_site e ON e.entity = s.entity AND e.port = 0
 GROUP BY ALL`;
 
-/** The time steps of the record, on the ids the hourly series name them by: the table the browser reads their times from. */
-export const TIME_STEPS = "SELECT id, snapshot, period, duration FROM manta.snapshot";
+/** The time steps of the record, on the ids the hourly series name them by, and whether the result `solved` their period: the table the browser reads their times from. */
+export const TIME_STEPS = `SELECT id, snapshot, period, duration, period IN (${SOLVED_PERIODS}) AS solved
+FROM manta.snapshot`;
 
 /**
  * Rows of `id`, a time step, and `value` as one list in time order per group: the values start at

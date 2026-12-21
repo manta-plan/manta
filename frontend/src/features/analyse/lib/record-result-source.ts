@@ -19,6 +19,7 @@ import { browserTable, readingTables } from "../../project/lib/record-server/bro
 import {
   BROWSER_TABLES,
   followsPlacesInside,
+  SOLVED_PERIODS,
   type BrowserTotal,
   type ResultQuery,
 } from "./result-queries";
@@ -57,6 +58,14 @@ async function loadPeriods(handle: RecordHandle): Promise<string[]> {
     handle,
     "SELECT DISTINCT @period_text(snapshot) AS period FROM dimensions.snapshot ORDER BY 1",
   );
+  return rows.map((row) => row.period);
+}
+
+/** The periods one result solved, in order (cached by the caller, through SWR). */
+async function loadSolvedPeriods(handle: RecordHandle): Promise<string[]> {
+  await handle.register();
+  if (!(await snapshotHasPeriods(handle))) return [];
+  const rows = await runResultSql<{ period: string }>(handle, `${SOLVED_PERIODS} ORDER BY 1`);
   return rows.map((row) => row.period);
 }
 
@@ -243,4 +252,4 @@ async function runQuery(handle: RecordHandle, request: QueryRequest): Promise<Qu
   };
 }
 
-export const recordResultSource: ResultSource = { loadPeriods, runQuery };
+export const recordResultSource: ResultSource = { loadPeriods, loadSolvedPeriods, runQuery };

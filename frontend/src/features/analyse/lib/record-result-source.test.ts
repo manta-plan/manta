@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { RecordHandle } from "../../project/lib/record-server/handle";
 import { viewRegistrationName } from "../../project/lib/record-server/registrations";
 import { BUILT_IN_ELEMENT_SPECS, follow } from "./built-in-element-specs";
-import { BUILT_IN_QUERIES } from "./result-queries";
+import { BUILT_IN_QUERIES, SOLVED_PERIODS } from "./result-queries";
 import { conditions, elementSql } from "./element-sql";
 import { queryWeight, recordResultSource, reproducingSql } from "./record-result-source";
 import { runResultSql } from "./result-sql";
@@ -226,10 +226,10 @@ describe("the week and country conditions", () => {
 describe("the latest period condition", () => {
   const query = BUILT_IN_ELEMENT_SPECS["merit-order-last-period"].query;
 
-  it("reads the record's last period in the query, whichever year that is", () => {
+  it("reads the last period the result solved in the query, whichever year that is", () => {
     const sql = conditions({ query, filters: EMPTY_FILTERS }).join(" ");
     expect(sql).toContain(
-      'CAST("period" AS VARCHAR) IN ((SELECT max(@period_text(snapshot)) FROM dimensions.snapshot))',
+      `CAST("period" AS VARCHAR) IN ((SELECT max(period) FROM (${SOLVED_PERIODS})))`,
     );
     expect(sql, "no year is written into the built-in element").not.toContain("2050");
   });

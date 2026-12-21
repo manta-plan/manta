@@ -32,7 +32,7 @@ export interface BuiltInElementSpec {
 export const follow = (...placeholders: Placeholder[]) =>
   placeholders.map((placeholder) => ({ column: PLACEHOLDER_COLUMNS[placeholder], placeholder }));
 
-/** The record's last investment period, whichever year that is. */
+/** The last investment period the result solved, whichever year that is. */
 const IN_LATEST = { column: "period", values: [LATEST_PERIOD] };
 
 const RENEWABLE_CARRIERS = [
