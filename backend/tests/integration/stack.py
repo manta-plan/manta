@@ -169,29 +169,45 @@ def _print_file(config: pytest.Config, label: str, log: IO[str]) -> None:
 
 
 def _runs_integration_tests(config: pytest.Config) -> bool:
-    """Whether the run is to run tests, and its arguments name tests/integration, a path
-    in it, or a folder above it, without `--ignore`, `--ignore-glob` or `--deselect`
-    leaving it out whole. Decided from the arguments alone: the controller boots the
-    stack before any collection, which only xdist's workers do."""
+    """Whether this pytest run collects integration tests, so the stack has to start.
+
+    It does when the arguments name either of these:
+
+    - A file or folder inside tests/integration, unless `--deselect` removes it.
+      pytest collects a path named in its arguments even under an `--ignore`d folder.
+    - tests/integration or a folder above it, unless `--ignore`, `--ignore-glob` or
+      `--deselect` leaves out tests/integration.
+
+    A `--collect-only` run never needs the stack. The answer comes from the arguments
+    alone, because the controller starts the stack before anything is collected: only
+    xdist's workers collect.
+    """
     if config.getoption("collectonly"):
         return False
     invocation_dir = config.invocation_params.dir
     paths = [Path(invocation_dir, arg.split("::")[0]).resolve() for arg in config.args]
-    excluded = [Path(invocation_dir, arg).resolve() for arg in config.getoption("ignore") or []]
-    excluded += [
+    deselected = [
         Path(config.rootpath, nodeid).resolve()
         for nodeid in config.getoption("deselect") or []
         if "::" not in nodeid
+    ]
+    named = [
+        path
+        for path in paths
+        if path.is_relative_to(INTEGRATION_DIR)
+        and not any(path.is_relative_to(gone) for gone in deselected)
+    ]
+    if named:
+        return True
+    excluded = deselected + [
+        Path(invocation_dir, arg).resolve() for arg in config.getoption("ignore") or []
     ]
     globs = [str(Path(invocation_dir, glob)) for glob in config.getoption("ignore_glob") or []]
     if any(INTEGRATION_DIR.is_relative_to(path) for path in excluded) or any(
         fnmatch(str(INTEGRATION_DIR), glob) for glob in globs
     ):
         return False
-    return any(
-        path.is_relative_to(INTEGRATION_DIR) or INTEGRATION_DIR.is_relative_to(path)
-        for path in paths
-    )
+    return any(INTEGRATION_DIR.is_relative_to(path) for path in paths)
 
 
 def _migrate_vector_db(vector_postgres: dict[str, str]) -> None:
