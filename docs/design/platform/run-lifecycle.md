@@ -182,7 +182,7 @@ Its blocks become child flow runs of the top-level run, each named after its pat
 ### Reusing an earlier output
 
 Manta does not run a step again when an earlier run already wrote its output.
-Before the worker starts a `run-block` flow run, it looks for an output of the same block, written with the same settings from the same input record, in the same image.
+Before the worker starts a `run-block` flow run, it looks for an output of the same block class, written with the same settings from the same input record, in the same image.
 If it finds one, it takes that output as the input record of the next step and starts no container.
 So when you run a playbook again with one setting changed, only the step with that setting and the steps after it run again.
 A step's path of ids plays no part in the match, so a different playbook that runs a block with the same settings on the same input reuses the output too.
@@ -218,12 +218,13 @@ The block worker starts a fresh container from the image that the flow run was s
 The process in that container is the first to import the block's class.
 It is also the only process that can.
 
-`run-block` imports the libraries listed in `MANTA_BLOCK_SOURCES` and looks the block up by name.
+`run-block` imports the block's class from the module that the catalogue lists for it, and no other block module.
 It checks the settings against the block's configuration, creates a fresh instance of the block, and calls `run` with the input record.
 The block reads its input revision from the store, does its work, and writes its result as a new revision.
 `run-block` then publishes the new record as a table artifact on its flow run, through the Prefect API.
 
-The container gets the Prefect API address and login, the object store address and credentials, and the playbook libraries to import.
+The container gets the Prefect API address and login and the object store address and credentials.
+It learns which block to import from the parameters of each `run-block` flow run.
 It gets no route to the application database or the identity provider.
 
 ## How data moves between steps

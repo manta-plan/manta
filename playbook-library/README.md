@@ -51,7 +51,6 @@ src/playbook_library/
   pypsa_helpers.py              Where blocks meet their data, and PyPSA work they share
   pypsa_configs.py              Settings models mirroring PyPSA's optimize options
   pypsa_load_shedding.py        Load shedding as a solver variable, written as the `p_shed` result
-  datarecord_helpers.py         What block settings can name in a datarecord revision
   examples.py                   The example run: `capacity-expansion-plus-dispatch` on the full-resolution Croatian-Slovenian test model
   public_data.py                Downloads of the stores in the public test data bucket
   playbooks/                    The playbooks this library ships
@@ -140,7 +139,7 @@ Keep PyPSA imports inside the block modules.
    Anything that offers playbooks to a user cannot import the blocks they name.
    So most of those tests run without PyPSA, and check against the catalogue.
 
-Playbooks are found by the name written inside the document, not by filename, so two playbooks claiming one name is an error.
+Playbooks are found by the stem of their filename, such as `capacity-expansion` for `capacity-expansion.yaml`. The `name` inside the document is only what people read.
 
 ## The catalogue
 

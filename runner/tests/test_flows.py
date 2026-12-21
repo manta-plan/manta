@@ -73,6 +73,7 @@ class _RuntimeFake(Block[_FakeConfig]):
         return commit_step(base, f"{self.config.label}|")
 
 
+_LOCATOR = f"{_RuntimeFake.__module__}:{_RuntimeFake.__qualname__}"
 FAKE_SCHEMA = settings_schema_digest(_FakeConfig.model_json_schema())
 """The digest of `_RuntimeFake`'s settings, as the catalogue it is resolved against
 describes them."""
@@ -248,6 +249,7 @@ def test_the_block_flow_runs_the_named_block_with_its_config(
     # When: the flow's own body, as it runs inside the block's container
     result = flows.run_block.fn(
         block="runtime_fake",
+        locator=_LOCATOR,
         step_name="cluster",
         config=config,
         revision={**root, "selection": selection},
@@ -267,6 +269,7 @@ def test_the_block_flow_publishes_its_output_revision_as_an_artifact(
     # When
     result = flows.run_block.fn(
         block="runtime_fake",
+        locator=_LOCATOR,
         step_name="cluster",
         config={},
         revision=root,
@@ -277,25 +280,22 @@ def test_the_block_flow_publishes_its_output_revision_as_an_artifact(
     published.assert_called_once_with(table=[result], key=flows.OUTPUT_ARTIFACT_KEY)
 
 
-def test_the_block_flow_imports_the_job_containers_block_library_before_looking_anything_up(
-    monkeypatch: pytest.MonkeyPatch, root: dict
+def test_the_block_flow_runs_the_block_at_its_locator_without_a_block_library_loaded(
+    root: dict,
 ) -> None:
-    # A freshly started job container has imported nothing yet: MANTA_BLOCK_SOURCES
-    # names the library, but only importing it registers the block being asked for.
-    # Skipping this call is exactly the bug that left every run failing with
-    # BlockNotRegisteredError once the block library became a separate package.
-    load_sources = MagicMock()
-    monkeypatch.setattr(flows, "load_block_sources", load_sources)
-
-    flows.run_block.fn(
-        block="runtime_fake",
+    # A freshly started job container has imported no block library, so nothing has
+    # registered the block's name there; the locator from the dispatching process's
+    # catalogue is all it imports.
+    result = flows.run_block.fn(
+        block="registered_nowhere",
+        locator=_LOCATOR,
         step_name="cluster",
-        config={},
+        config={"label": "tidy"},
         revision=root,
         settings_schema=FAKE_SCHEMA,
     )
 
-    load_sources.assert_called_once_with()
+    assert steps(RevisionRef.from_dict(result)) == ["tidy|"]
 
 
 def test_the_block_flow_refuses_a_block_whose_settings_differ_from_its_catalogue(
@@ -305,6 +305,7 @@ def test_the_block_flow_refuses_a_block_whose_settings_differ_from_its_catalogue
     with pytest.raises(StaleCatalogueError, match="'runtime_fake' differ from this image's"):
         flows.run_block.fn(
             block="runtime_fake",
+            locator=_LOCATOR,
             step_name="cluster",
             config={},
             revision=root,
@@ -325,6 +326,7 @@ def test_the_block_flow_gives_block_loggers_the_level_prefect_logs_at_unless_set
     with temporary_settings({PREFECT_LOGGING_LEVEL: "DEBUG", PREFECT_LOGGING_EXTRA_LOGGERS: extra}):
         flows.run_block.fn(
             block="runtime_fake",
+            locator=_LOCATOR,
             step_name="cluster",
             config={},
             revision=root,
@@ -355,6 +357,7 @@ def test_a_step_is_dispatched_at_the_block_deployment_fully_spelled_out(
     assert dispatch.call_args.kwargs["job_variables"] == {"image": "block-prefect-runtime:default"}
     assert dispatch.call_args.kwargs["parameters"] == {
         "block": "runtime_fake",
+        "locator": "tests:_RuntimeFake",
         "step_name": "plan/cluster",
         "config": {"label": "tidy"},
         "revision": {"store": STORE, "id": REVISION_ID},
@@ -698,6 +701,7 @@ def _step_cache_key() -> str:
     """The cache key of the step `_run_step` runs."""
     return block_cache_key(
         "runtime_fake",
+        "tests:_RuntimeFake",
         {"label": "tidy"},
         RevisionRef(store=STORE, id=REVISION_ID),
         "block-prefect-runtime:default",
@@ -837,6 +841,7 @@ def test_a_reused_step_is_recorded_as_a_cached_block_run_of_the_playbook_run(
         "deployment_id": _BLOCK_DEPLOYMENT_ID,
         "parameters": {
             "block": "runtime_fake",
+            "locator": "tests:_RuntimeFake",
             "step_name": "plan/cluster",
             "config": {"label": "tidy"},
             "revision": {"store": STORE, "id": REVISION_ID},
@@ -884,6 +889,7 @@ def test_a_step_reused_outside_a_playbook_run_fails(monkeypatch: pytest.MonkeyPa
 
 _KEY_ARGS = {
     "block": "runtime_fake",
+    "locator": "tests:_RuntimeFake",
     "config": {"label": "tidy", "weights": {"a": 1, "b": 2}},
     "revision": RevisionRef(store=STORE, id=REVISION_ID),
     "image": "repo@sha256:aaaa",
@@ -896,6 +902,7 @@ _KEY_ARGS = {
     [
         ({"config": {"weights": {"b": 2, "a": 1}, "label": "tidy"}}, True),
         ({"block": "other"}, False),
+        ({"locator": "tests:_OtherFake"}, False),
         ({"config": {"label": "neat", "weights": {"a": 1, "b": 2}}}, False),
         ({"revision": RevisionRef(store=STORE, id=OUTPUT_ID)}, False),
         ({"revision": RevisionRef(store="s3://bucket/other", id=REVISION_ID)}, False),
@@ -906,6 +913,7 @@ _KEY_ARGS = {
     ids=[
         "reordered-config",
         "block",
+        "locator",
         "config",
         "revision-id",
         "store",

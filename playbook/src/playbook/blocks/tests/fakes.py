@@ -203,6 +203,13 @@ class FakeRemovesBus(FakeBlock):
     DIMS = BlockDims(removes=frozenset({"bus"}))
 
 
+class FakeNamespace:
+    """Holds a block class nested in another class, which a locator names by its qualified name."""
+
+    class Nested(FakeBlock):
+        """Not registered: it is reached only through its locator."""
+
+
 class FakeWritesWhole(FakeBlock):
     """Writes the whole revision a step narrowed, bumped at the selected members alone.
 

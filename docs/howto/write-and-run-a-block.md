@@ -27,7 +27,7 @@ The guide will cover:
 - Write a subclass of `Block` with `ENV`, `CONFIG`, `DIMS`, and a `run` method.
 - Register the block with `register_lazy` in the `__init__.py` of the library.
 - Write the catalogue with `python -m playbook.blocks <library> > catalogue.json`, and combine the catalogues of several environments with `merge_catalogues`.
-- Run the block with `python -m playbook.blocks.run_one`, passing its settings with `--config` and its library with `--source` or `MANTA_BLOCK_SOURCES`.
+- Run the block with `python -m playbook.blocks.run_one`, passing its settings with `--config` and its library with `--source`.
 - Read the new revision from the `PLAYBOOK_BLOCK_RESULT` line and the exit code.
 
 Until then, the [playbook README](https://github.com/manta-plan/manta/blob/main/playbook/README.md) covers these steps under Writing a block, Running one block, and Describing every block at once.

@@ -214,6 +214,7 @@ nav:
           - contributing/decisions/0637-publish-the-results-of-a-finished-run-as-references.md
           - contributing/decisions/0640-ask-the-user-to-refresh-after-a-redeployment.md
           - contributing/decisions/0666-let-a-deploy-run-override-the-settings-of-an-instance.md
+          - contributing/decisions/0694-block-library-sources.md
           - contributing/decisions/0705-reuse-the-output-of-a-block-step-that-ran-before.md
           - contributing/decisions/0708-call-vertex-ai-as-the-vms-service-account-for-the-chat-of-a-deployed-instance.md
           - contributing/decisions/0732-identify-a-library-playbook-by-its-file-stem.md

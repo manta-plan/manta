@@ -77,7 +77,8 @@ We aim to drop `initial_data` once the backend can read the data record itself, 
 A playbook refers to its blocks by name, as strings such as `time_partition`, because no single Python environment can import every block.
 
 A playbook library registers each block with `register_lazy`, as a name and the location of its class, such as `playbook_library.time_partition:TimePartition`.
-A process learns which libraries to import from the `MANTA_BLOCK_SOURCES` environment variable.
+`playbook` reads no setting to find libraries, so the process that uses it names them.
+The backend reads them from the `MANTA_BLOCK_SOURCES` environment variable at startup, and offers the blocks and playbooks of every library it names.
 Importing a library then makes every name known without importing a single block module.
 `playbook_library` therefore imports in an environment with no PyPSA.
 Its `dev` test environment has no PyPSA on purpose.
