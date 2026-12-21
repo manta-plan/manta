@@ -53,9 +53,13 @@
 	# SPA shell.
 	handle {
 		root * /srv
-		# The files under /assets have a hash in their name and never change. Every
-		# other page, index.html above all, is checked again on each load, so a
-		# refresh after a deployment loads the new bundle and not a cached one.
+		# Only here: compressing /v1 would hold back the NDJSON progress lines.
+		encode zstd gzip
+		# The files under /assets have a hash in their name and never change, so the
+		# browser keeps them for a year. Every other page, index.html above all, is
+		# checked again on each load, so a refresh after a deployment loads the new
+		# bundle and not a cached one.
+		header /assets/* Cache-Control "public, max-age=31536000, immutable"
 		@revalidated not path /assets/*
 		header @revalidated Cache-Control no-cache
 		try_files {path} /index.html
