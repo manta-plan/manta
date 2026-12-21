@@ -256,6 +256,8 @@ For each report, `python -m runner.deploy` registers one Prefect automation, whi
 `MANTA_PLAYBOOK_HEARTBEAT_TIMEOUT_SECONDS` sets the timeout.
 `python -m runner.deploy` refuses an interval below 30 seconds, the shortest Prefect accepts, and a timeout below three intervals.
 With a timeout of at least three intervals, one late report ends nothing.
+A playbook run reports the step it waits for only when it asks Prefect whether that step has finished, every `MANTA_BLOCK_POLL_SECONDS`.
+`python -m runner.deploy` also refuses a poll interval that is zero or longer than the heartbeat interval, so the reports keep to that interval.
 
 Prefect starts watching a playbook run when a worker claims it.
 A run that is still queued is never ended.

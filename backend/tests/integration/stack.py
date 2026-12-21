@@ -431,15 +431,16 @@ def pytest_sessionstart(session: pytest.Session) -> Generator[None, object, obje
     stack boots.
 
     Compose prefers the process environment over its env files, which may hold
-    backend/.env already, so docker/.env.test is set there as well."""
-    started = yield
+    backend/.env already, so docker/.env.test is set there as well. It is set before
+    the workers start, so that they inherit it, and with it the apps they start."""
     config = session.config
     if is_xdist_worker(session) or not _runs_integration_tests(config):
-        return started
+        return (yield)
     with ExitStack() as services:
         env = services.enter_context(pytest.MonkeyPatch.context())
         for name, value in dotenv_values(DOCKER_ENV_TEST_FILE).items():
             env.setenv(name, value or "")
+        started = yield
         _boot(config, services)
         config.stash[_SERVICES] = services.pop_all()
     return started

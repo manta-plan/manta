@@ -53,7 +53,10 @@ jobs:
             echo "backend=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          if git diff --name-only "$BASE" "$HEAD" \
+          # A rename counts under both of its paths, so a file moved out of the
+          # folders below still tests. Names are not quoted, so the anchors match
+          # one with a character outside ASCII.
+          if git -c core.quotepath=false diff --no-renames --name-only "$BASE" "$HEAD" \
             | grep -vE '(^|/)README\.md$' \
             | grep -qE '^(backend|datarecord-session|playbook|playbook-library|runner|docker)/|^\.dockerignore$|^\.github/workflows/backend-test\.yml$'
           then
