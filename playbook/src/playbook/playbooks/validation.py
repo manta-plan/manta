@@ -32,10 +32,22 @@ from playbook.blocks import (
     record_schema,
 )
 from playbook.blocks.record_refs import created_properties
-from playbook.playbooks.expressions import Node, Ref, map_expressions, parse, refs
+from playbook.playbooks.expressions import Ref, expressions_in, refs
 from playbook.playbooks.inputs import collect_inputs
-from playbook.playbooks.issues import PlaybookHasIssuesError, PlaybookIssue, SettingPath
-from playbook.playbooks.planner import PlannedBlock, PlannedGroup, plan, walk_planned
+from playbook.playbooks.issues import (
+    PlaybookHasIssuesError,
+    PlaybookIssue,
+    PlaybookIssueCode,
+    SettingPath,
+)
+from playbook.playbooks.planner import (
+    PlannedBlock,
+    PlannedGroup,
+    plan,
+    plan_with_issues,
+    step_expressions,
+    walk_planned,
+)
 from playbook.playbooks.playbook import Playbook, PlaybookStep
 from playbook.playbooks.syntax import CoordinateItem, DictInput, InputSpec
 
@@ -51,10 +63,13 @@ def find_playbook_issues(
     """Every problem with `playbook`, returned rather than raised.
 
     Without `inputs`, only the checks that need no input values run. With `inputs`,
-    the input values are checked first, and then every block that runs with them. With
+    the input values are checked, and then the selections, the dimensions, and the
+    settings of every step that runs with them. An input value with an issue is replaced
+    by its default, and a step that needs an input with an issue and no default is left
+    out (see `plan_with_issues`), so that one wrong input hides no other issue. With
     `record` as well, settings that name part of the record have to name something the
-    record, or an earlier step, provides. `selection` is the selection of the revision the
-    playbook will run on, which no step can select another member of.
+    record, or an earlier step, provides. `selection` is the selection of the revision
+    the playbook will run on, which no step can select another member of.
     """
     circular = _circular_nesting_issues(playbook, frozenset())
     if circular:
@@ -62,10 +77,8 @@ def find_playbook_issues(
     issues = _static_issues(playbook, ())
     if inputs is None or any(issue.kind in _BLOCKING for issue in issues):
         return issues
-    try:
-        planned = plan(playbook, inputs)
-    except PlaybookHasIssuesError as exc:
-        return [*issues, *exc.issues]
+    planned, found = plan_with_issues(playbook, inputs)
+    issues.extend(found)
     blocks = [step for step in walk_planned(planned) if isinstance(step, PlannedBlock)]
     records = {} if record is None else _records_by_path(planned, record)
     selection = selection or {}
@@ -156,9 +169,12 @@ def _id_issues(playbook: Playbook, prefix: tuple[str, ...]) -> list[PlaybookIssu
     issues = []
     for step in playbook.steps:
         if step.id in seen:
+            message = f"an earlier step has the id {step.id!r} too. Give each step its own id"
             issues.append(
                 PlaybookIssue(
-                    kind="structure", message="duplicate step id", step_path=(*prefix, step.id)
+                    code="structure.duplicate_step_id",
+                    message=message,
+                    step_path=(*prefix, step.id),
                 )
             )
         seen.add(step.id)
@@ -177,21 +193,19 @@ def _circular_nesting_issues(
         if id(step.playbook) in chain:
             message = (
                 f"nests playbook {step.playbook.name!r}, which this step is already inside, "
-                f"so running it would never finish"
+                f"so running it would never finish. Nest a playbook that does not contain this "
+                f"step, or remove the step"
             )
-            issues.append(PlaybookIssue(kind="structure", message=message, step_path=(step.id,)))
+            issue = PlaybookIssue(
+                code="structure.circular_nesting", message=message, step_path=(step.id,)
+            )
+            issues.append(issue)
             continue
         inner = _circular_nesting_issues(step.playbook, chain)
         issues.extend(
             issue.model_copy(update={"step_path": (step.id, *issue.step_path)}) for issue in inner
         )
     return issues
-
-
-def _expressions(value: object) -> list[Node]:
-    nodes: list[Node] = []
-    map_expressions(value, nodes.append)
-    return nodes
 
 
 def _spec_at(path: tuple[str, ...], specs: Mapping[str, InputSpec]) -> InputSpec | None:
@@ -205,15 +219,27 @@ def _spec_at(path: tuple[str, ...], specs: Mapping[str, InputSpec]) -> InputSpec
     return None
 
 
-def _reference_problem(ref: Ref, specs: Mapping[str, InputSpec]) -> str | None:
+def _reference_problem(
+    ref: Ref, specs: Mapping[str, InputSpec]
+) -> tuple[PlaybookIssueCode, str] | None:
     if not ref.path:
-        return f"reads {ref} as a whole, rather than one input"
-    name, *rest = ref.path
+        return (
+            "reference.whole_inputs",
+            f"reads {ref} as a whole. Read one input, such as {ref}.name",
+        )
+    name = ref.path[0]
     if name not in specs:
-        return f"reads {ref}, but there is no input {name!r} (inputs: {sorted(specs)})"
+        instead = f"Read one of {', '.join(map(repr, specs))}"
+        if not specs:
+            instead = f"The playbook declares no inputs, so declare {name!r} under `inputs`"
+        return "reference.unknown_input", f"reads {ref}, but there is no input {name!r}. {instead}"
     if _spec_at(ref.path, specs) is not None:
         return None
-    return f"reads {ref}, which input {name!r} does not have"
+    spec = specs[name]
+    instead = f"It has no entries, so read inputs.{name}"
+    if isinstance(spec, DictInput):
+        instead = f"Read one of {', '.join(f'inputs.{name}.{entry}' for entry in spec.properties)}"
+    return "reference.unknown_entry", f"reads {ref}, which input {name!r} does not have. {instead}"
 
 
 def _reference_issues(
@@ -223,19 +249,19 @@ def _reference_issues(
     issues = []
     for step in playbook.steps:
         path = (*prefix, step.id)
-        nodes = [] if step.if_ is None else [parse(step.if_)]
-        nodes.extend(_expressions(step.with_))
-        nodes.extend(_expressions(step.select))
+        nodes = step_expressions(step)
         for ref in sorted({ref for node in nodes for ref in refs(node)}, key=str):
             problem = _reference_problem(ref, specs)
             if problem is not None:
-                issues.append(PlaybookIssue(kind="reference", message=problem, step_path=path))
+                code, message = problem
+                issues.append(PlaybookIssue(code=code, message=message, step_path=path))
         if isinstance(step, PlaybookStep):
             accepted = collect_inputs(step.playbook)[0]
             issues.extend(
                 PlaybookIssue(
-                    kind="reference",
-                    message=f"playbook {step.playbook.name!r} has no input {name!r}",
+                    code="reference.nested_input_unknown",
+                    message=f"playbook {step.playbook.name!r} has no input {name!r}. "
+                    f"Remove it from `with`",
                     step_path=path,
                     input_path=(name,),
                 )
@@ -258,7 +284,7 @@ def _coordinate_dim_issues(
     for step in playbook.steps:
         for dim, member in step.select.items():
             read = sorted(
-                {ref.path for node in _expressions(member) for ref in refs(node) if ref.path}
+                {ref.path for node in expressions_in(member) for ref in refs(node) if ref.path}
             )
             for path in read:
                 spec = _coordinate(path, specs)
@@ -270,7 +296,10 @@ def _coordinate_dim_issues(
                 )
                 issues.append(
                     PlaybookIssue(
-                        kind="dims", message=message, step_path=(*prefix, step.id), input_path=path
+                        code="dims.coordinate_dim_mismatch",
+                        message=message,
+                        step_path=(*prefix, step.id),
+                        input_path=path,
                     )
                 )
     return issues
@@ -306,26 +335,35 @@ def _dims_issues(group: PlannedGroup, outer: Selection) -> tuple[BlockDims, list
             issues.extend(inner)
         selected = step.select.keys() & dims
         received = dims - selected
-        problems = []
+        problems: list[tuple[PlaybookIssueCode, str]] = []
         for dim in sorted(((step.select.keys() - outer.keys()) | effect.requires) - dims):
+            listed = ", ".join(map(repr, sorted(dims)))
+            held = f"The data has {listed}" if dims else "The data has no dimension"
             message = (
-                f"needs the {dim!r} dimension, which the data does not have at this "
-                f"point (it has: {sorted(dims)})"
+                f"needs the {dim!r} dimension, which the data does not have at this point. {held}"
             )
             if dim in removed_by:
-                message += f"; step {'/'.join(removed_by[dim])!r} removed it"
-            problems.append(message)
+                message += f", because step {'/'.join(removed_by[dim])!r} removed {dim!r}"
+            problems.append(("dims.dim_missing", message))
         problems.extend(
-            f"needs the {dim!r} dimension, which its own select removes"
+            (
+                "dims.dim_selected_away",
+                f"needs the {dim!r} dimension, which its own select removes. "
+                f"Leave {dim!r} out of the select of this step",
+            )
             for dim in sorted(effect.requires & selected)
         )
         problems.extend(
-            f"cannot run on data with the {dim!r} dimension: select one member of {dim!r} "
-            "on this step"
+            (
+                "dims.dim_excluded",
+                f"cannot run on data with the {dim!r} dimension. "
+                f"Select one member of {dim!r} on this step",
+            )
             for dim in sorted(effect.excludes & received)
         )
         issues.extend(
-            PlaybookIssue(kind="dims", message=message, step_path=step.path) for message in problems
+            PlaybookIssue(code=code, message=message, step_path=step.path)
+            for code, message in problems
         )
         for dim in effect.removes & received:
             removed_by[dim] = step.path
@@ -345,19 +383,24 @@ def _select_issues(group: PlannedGroup, outer: Selection) -> list[PlaybookIssue]
         for dim, member in step.select.items():
             if outer.get(dim, member) != member:
                 message = (
-                    f"selects {member!r} of {dim!r}, "
-                    f"but it runs inside a selection of {outer[dim]!r}"
+                    f"selects {member!r} of {dim!r}, but it runs inside a selection of "
+                    f"{outer[dim]!r}. Select {outer[dim]!r}, or leave {dim!r} out"
                 )
-                issues.append(PlaybookIssue(kind="dims", message=message, step_path=step.path))
+                issue = PlaybookIssue(
+                    code="dims.member_conflict", message=message, step_path=step.path
+                )
+                issues.append(issue)
         within = {**outer, **step.select}
         if isinstance(step, PlannedGroup):
             issues.extend(_select_issues(step, within))
         elif within and not step.block.dims.selectable:
+            listed = ", ".join(map(repr, sorted(within)))
             message = (
-                f"writes dimensions or properties, so it cannot run inside the selection of "
-                f"{sorted(within)}: run it on a step without a select"
+                f"writes dimensions or properties, so it cannot run inside a selection of "
+                f"{listed}. Run it on a step without a select"
             )
-            issues.append(PlaybookIssue(kind="dims", message=message, step_path=step.path))
+            issue = PlaybookIssue(code="dims.not_selectable", message=message, step_path=step.path)
+            issues.append(issue)
     return issues
 
 
@@ -366,17 +409,25 @@ def _config_issues(
 ) -> list[PlaybookIssue]:
     """Return an issue for each setting that does not fit what its block accepts."""
     return [
-        PlaybookIssue(kind="config", message=message, step_path=step.path, setting_path=where)
+        PlaybookIssue(code=code, message=message, step_path=step.path, setting_path=where)
         for step in blocks
-        for where, message in _block_settings_problems(
+        for where, code, message in _block_settings_problems(
             step.block, step.settings, records.get(step.path)
         )
     ]
 
 
+SettingProblem = tuple[SettingPath, PlaybookIssueCode, str]
+_REQUIRED = "this setting is required. Give it a value"
+
+
+def _unknown_setting(name: object) -> str:
+    return f"there is no setting called {name!r}. Check its spelling, or remove it"
+
+
 def _block_settings_problems(
     block: BlockSpec, values: dict, record: RecordContents | None
-) -> list[tuple[SettingPath, str]]:
+) -> list[SettingProblem]:
     """Return each place where `values` do not fit what `block` accepts, and the reason.
 
     Where the block can be imported, its own settings model does the checking and
@@ -396,7 +447,7 @@ def _block_settings_problems(
 
 def _settings_model_problems(
     model: type[ConfigSchema], values: dict, record: RecordContents | None
-) -> list[tuple[SettingPath, str]]:
+) -> list[SettingProblem]:
     try:
         model.model_validate(values, context=None if record is None else {"record": record})
     except ValidationError as exc:
@@ -404,37 +455,37 @@ def _settings_model_problems(
         for error in exc.errors():
             where = tuple(error["loc"])
             if error["type"] == "missing":
-                problems.append((where, "this setting is required"))
+                problems.append((where, "settings.required", _REQUIRED))
             elif error["type"] == "extra_forbidden":
-                problems.append((where, f"there is no setting called {where[-1]!r}"))
+                problems.append((where, "settings.unknown_key", _unknown_setting(where[-1])))
             else:
-                problems.append((where, error["msg"]))
+                problems.append((where, "settings.invalid", error["msg"]))
         return problems
     return []
 
 
-def _settings_schema_problems(schema: dict, values: dict) -> list[tuple[SettingPath, str]]:
+def _settings_schema_problems(schema: dict, values: dict) -> list[SettingProblem]:
     if not schema:
         return []
-    problems: list[tuple[SettingPath, str]] = []
+    problems: list[SettingProblem] = []
     for error in Draft202012Validator(schema).iter_errors(values):
         error = best_match([error])
         where = tuple(error.absolute_path)
         if error.validator == "required":
             problems.extend(
-                ((*where, name), "this setting is required")
+                ((*where, name), "settings.required", _REQUIRED)
                 for name in error.validator_value
                 if name not in error.instance
             )
         elif error.validator == "additionalProperties" and error.validator_value is False:
             accepted = error.schema.get("properties", {})
             problems.extend(
-                ((*where, name), f"there is no setting called {name!r}")
+                ((*where, name), "settings.unknown_key", _unknown_setting(name))
                 for name in error.instance
                 if name not in accepted
             )
         else:
-            problems.append((where, error.message))
+            problems.append((where, "settings.invalid", error.message))
     return list(dict.fromkeys(problems))
 
 
@@ -447,8 +498,9 @@ def _environment_issues(blocks: list[PlannedBlock]) -> list[PlaybookIssue]:
         described = first_described.setdefault(environment.name, environment)
         if described != environment:
             message = (
-                f"describes environment {environment.name!r} as {environment!r}, "
-                f"but an earlier step describes it as {described!r}"
+                f"describes environment {environment.name!r} unlike an earlier step. "
+                f"Give both blocks the same description of {environment.name!r}"
             )
-            issues.append(PlaybookIssue(kind="environment", message=message, step_path=step.path))
+            issue = PlaybookIssue(code="environment.conflict", message=message, step_path=step.path)
+            issues.append(issue)
     return issues

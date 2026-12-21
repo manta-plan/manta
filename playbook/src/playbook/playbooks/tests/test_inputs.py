@@ -4,7 +4,7 @@
 
 import pytest
 
-from playbook.playbooks.inputs import resolve_inputs
+from playbook.playbooks.inputs import check_inputs, resolve_inputs
 from playbook.playbooks.issues import PlaybookHasIssuesError
 from playbook.playbooks.syntax import PlaybookDoc
 from playbook.playbooks.tests.specs import spec_doc
@@ -198,7 +198,11 @@ def test_a_coordinate_keeps_its_type_and_a_dict_keeps_the_defaults_of_the_entrie
         ({"years": [2030, "2040"]}, ("years", "1"), "'2040' is not a number"),
         ({"years": [True]}, ("years", "0"), "True is not a number"),
         ({"periods": [None]}, ("periods", "0"), "None is not a coordinate"),
-        ({"aggregate": "busmap"}, ("aggregate",), "'busmap' is not a dict"),
+        (
+            {"aggregate": "busmap"},
+            ("aggregate",),
+            "'busmap' is not a dict. Give a dict with one or more of the entries 'bus', 'entity'",
+        ),
         (
             {"aggregate": None},
             ("aggregate",),
@@ -211,7 +215,11 @@ def test_a_coordinate_keeps_its_type_and_a_dict_keeps_the_defaults_of_the_entrie
             ("aggregate", "bus"),
             "cannot be null. Give it a value, or leave it out to use the default 'busmap'",
         ),
-        ({"aggregate": {"region": "x"}}, ("aggregate", "region"), "is not an input"),
+        (
+            {"aggregate": {"region": "x"}},
+            ("aggregate", "region"),
+            "is not an input. Give only 'bus', 'entity'",
+        ),
     ],
 )
 def test_a_structured_value_that_does_not_fit_is_reported_with_its_path(given, input_path, message):
@@ -219,3 +227,68 @@ def test_a_structured_value_that_does_not_fit_is_reported_with_its_path(given, i
         resolve_inputs(STRUCTURED, given)
     [issue] = raised.value.issues
     assert (issue.input_path, issue.message) == (input_path, message)
+
+
+CONDITIONAL = PlaybookDoc.model_validate(
+    {
+        "name": "conditional",
+        "inputs": {
+            "period": {
+                "type": "coordinate",
+                "dim": "period",
+                "default": 2050,
+                "if": "${{ inputs.expansion_mode == 'overnight' }}",
+            },
+            "expansion_mode": {
+                "type": "choice",
+                "options": ["overnight", "myopic"],
+                "default": "overnight",
+            },
+            "window": {"type": "integer", "required": True, "if": "${{ inputs.period == null }}"},
+        },
+        "steps": [{"id": "a", "block": "b"}],
+    }
+).inputs
+
+
+@pytest.mark.parametrize(
+    ("given", "values", "skipped"),
+    [
+        (
+            {"window": 1},
+            {"period": 2050, "expansion_mode": "overnight", "window": None},
+            {"window"},
+        ),
+        (
+            {"expansion_mode": "myopic", "period": "x", "window": 1},
+            {"period": None, "expansion_mode": "myopic", "window": 1},
+            {"period"},
+        ),
+    ],
+)
+def test_an_input_whose_if_is_false_is_skipped_and_drops_its_value(given, values, skipped):
+    checked = check_inputs(CONDITIONAL, given)
+    assert (checked.values, checked.skipped, checked.issues) == (values, skipped, [])
+
+
+def test_an_input_whose_if_reads_an_input_with_an_issue_is_not_skipped():
+    checked = check_inputs(CONDITIONAL, {"expansion_mode": "perfect"})
+    assert checked.skipped == {"window"}
+    checked = check_inputs(CONDITIONAL, {"expansion_mode": "myopic", "window": "x"})
+    assert [i.input_path for i in checked.issues] == [("window",)]
+    assert checked.skipped == {"period"}
+
+
+@pytest.mark.parametrize(
+    ("given", "values", "unresolved"),
+    [
+        ({"expansion_mode": "perfect"}, {"expansion_mode": "overnight"}, set()),
+        ({"period": 2.5}, {"period": 2050}, {"window"}),
+        ({"expansion_mode": "myopic"}, {"window": None}, {"window"}),
+    ],
+)
+def test_an_input_with_an_issue_takes_its_default_or_stays_unresolved(given, values, unresolved):
+    checked = check_inputs(CONDITIONAL, given)
+    assert {name: checked.values[name] for name in values} == values
+    assert checked.unresolved == unresolved
+    assert checked.issues != []

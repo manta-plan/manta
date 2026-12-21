@@ -7,9 +7,22 @@
 from playbook.playbooks.execution import BlockRunner, LocalBlockRunner, execute_playbook
 from playbook.playbooks.expressions import ExpressionError
 from playbook.playbooks.inputs import effective_inputs, resolve_inputs
-from playbook.playbooks.issues import PlaybookHasIssuesError, PlaybookIssue, PlaybookIssueKind
+from playbook.playbooks.issues import (
+    PlaybookHasIssuesError,
+    PlaybookIssue,
+    PlaybookIssueCode,
+    PlaybookIssueKind,
+)
 from playbook.playbooks.library import known_playbooks, library_playbooks
-from playbook.playbooks.planner import Planned, PlannedBlock, PlannedGroup, plan, walk_planned
+from playbook.playbooks.planner import (
+    Planned,
+    PlannedBlock,
+    PlannedGroup,
+    expression_inputs,
+    plan,
+    plan_with_issues,
+    walk_planned,
+)
 from playbook.playbooks.playbook import BlockStep, Playbook, PlaybookStep, Step
 from playbook.playbooks.settings import apply_settings
 from playbook.playbooks.syntax import BlockStepDoc, InputSpec, PlaybookDoc, PlaybookStepDoc, StepDoc
@@ -45,6 +58,7 @@ __all__ = [
     "PlaybookDoc",
     "PlaybookHasIssuesError",
     "PlaybookIssue",
+    "PlaybookIssueCode",
     "PlaybookIssueKind",
     "PlaybookLoadError",
     "PlaybookLoader",
@@ -55,12 +69,14 @@ __all__ = [
     "apply_settings",
     "effective_inputs",
     "execute_playbook",
+    "expression_inputs",
     "find_playbook_issues",
     "known_playbooks",
     "library_playbooks",
     "load_playbook",
     "parse_doc",
     "plan",
+    "plan_with_issues",
     "playbook_from_doc",
     "playbook_to_doc",
     "raise_for_playbook_issues",

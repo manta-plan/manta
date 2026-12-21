@@ -7,7 +7,13 @@
 import pytest
 
 from playbook.playbooks.issues import PlaybookHasIssuesError
-from playbook.playbooks.planner import PlannedBlock, PlannedGroup, plan, walk_planned
+from playbook.playbooks.planner import (
+    PlannedBlock,
+    PlannedGroup,
+    expression_inputs,
+    plan,
+    walk_planned,
+)
 
 
 def paths(planned: PlannedGroup) -> list[tuple[str, ...]]:
@@ -171,3 +177,98 @@ def test_a_coordinate_selects_its_member_and_a_dict_entry_feeds_a_setting(
         {"period": period},
         {"aggregation": {"bus": "busmap_country"}},
     )
+
+
+EXPAND_DISPATCH = {
+    "name": "example-expand-dispatch-period",
+    "initial_data": {"dims": ["snapshot", "period"]},
+    "inputs": {
+        "expansion_mode": {
+            "type": "choice",
+            "options": ["overnight", "myopic"],
+            "default": "overnight",
+        },
+        "period": {
+            "type": "coordinate",
+            "dim": "period",
+            "default": 2050,
+            "if": "${{ inputs.expansion_mode == 'overnight' }}",
+        },
+        "segments": {"type": "integer", "default": 730, "minimum": 1, "maximum": 1000},
+        "run_dispatch": {"type": "boolean", "default": True},
+    },
+    "steps": [
+        {
+            "id": "cluster",
+            "block": "timeseries_partitioning",
+            "with": {
+                "method": "segments",
+                "resolution": "${{ inputs.segments }}",
+                "property": "seg_${{ inputs.segments }}",
+            },
+        },
+        {
+            "id": "expansion",
+            "block": "capacity_expansion",
+            "if": "${{ inputs.expansion_mode == 'overnight' }}",
+            "select": {"period": "${{ inputs.period }}"},
+            "with": {"aggregation": {"snapshot": "seg_${{ inputs.segments }}"}},
+        },
+        {
+            "id": "dispatch",
+            "block": "dispatch_optimisation",
+            "if": "${{ inputs.run_dispatch }}",
+        },
+    ],
+}
+
+
+@pytest.mark.parametrize(
+    ("inputs", "skipped", "steps"),
+    [
+        ({}, (), ["cluster", "expansion", "dispatch"]),
+        ({"expansion_mode": "myopic", "period": 2030}, ("period",), ["cluster", "dispatch"]),
+    ],
+)
+def test_the_plan_lists_the_inputs_whose_if_is_false(
+    build_playbook, spec_catalogue, inputs, skipped, steps
+):
+    planned = plan(build_playbook(EXPAND_DISPATCH, spec_catalogue), inputs)
+    assert planned.skipped_inputs == skipped
+    assert list(blocks(planned)) == steps
+
+
+def test_the_inputs_each_expression_in_a_with_reads_are_listed(build_playbook, spec_catalogue):
+    assert expression_inputs(build_playbook(EXPAND_DISPATCH, spec_catalogue)) == {
+        "cluster": {"resolution": ["segments"], "property": ["segments"]},
+        "expansion": {"aggregation.snapshot": ["segments"]},
+    }
+
+
+def test_the_inputs_of_a_nested_expression_are_those_of_the_outer_playbook(
+    build_playbook, spec_catalogue
+):
+    pb = build_playbook(
+        {
+            "name": "outer",
+            "inputs": {"mode": {"type": "string", "default": "perfect"}},
+            "steps": [
+                {
+                    "id": "plan",
+                    "playbook": "capacity_expansion",
+                    "inputs": "inherit",
+                    "with": {"expansion_method": "${{ inputs.mode }}", "solver": "gurobi"},
+                }
+            ],
+        },
+        spec_catalogue,
+    )
+    assert expression_inputs(pb) == {
+        "plan/partition": {"resolution": ["resolution"], "property": ["snapshot"]},
+        "plan/expand": {
+            "method": ["mode"],
+            "aggregation.snapshot": ["snapshot"],
+            "aggregation.bus": ["bus"],
+            "solver": [],
+        },
+    }

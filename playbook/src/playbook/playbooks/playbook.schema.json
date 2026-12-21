@@ -74,6 +74,18 @@
           "title": "Required",
           "type": "boolean"
         },
+        "if": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "If"
+        },
         "type": {
           "const": "boolean",
           "title": "Type",
@@ -132,6 +144,18 @@
           "default": false,
           "title": "Required",
           "type": "boolean"
+        },
+        "if": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "If"
         },
         "type": {
           "const": "choice",
@@ -236,6 +260,18 @@
           "title": "Required",
           "type": "boolean"
         },
+        "if": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "If"
+        },
         "type": {
           "const": "coordinate",
           "title": "Type",
@@ -311,6 +347,18 @@
           ],
           "default": null,
           "title": "Description"
+        },
+        "if": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "If"
         },
         "properties": {
           "type": "object",
@@ -399,6 +447,18 @@
           "default": false,
           "title": "Required",
           "type": "boolean"
+        },
+        "if": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "If"
         },
         "type": {
           "const": "integer",
@@ -509,6 +569,18 @@
           "title": "Required",
           "type": "boolean"
         },
+        "if": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "If"
+        },
         "type": {
           "const": "list",
           "title": "Type",
@@ -588,6 +660,18 @@
           "default": false,
           "title": "Required",
           "type": "boolean"
+        },
+        "if": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "If"
         },
         "type": {
           "const": "number",
@@ -875,6 +959,18 @@
           "default": false,
           "title": "Required",
           "type": "boolean"
+        },
+        "if": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "If"
         },
         "type": {
           "const": "string",
