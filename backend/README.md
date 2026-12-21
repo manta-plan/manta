@@ -180,6 +180,8 @@ What the real blocks and playbooks do is tested in `playbook-library` itself.
 Regenerate the test library's `catalogue.json` after changing one of its blocks, as its `__init__.py` shows.
 
 The logs of the app and the service containers are printed at the end of the session.
+After them, the section `integration stack boot` says how many seconds into the boot each part of the stack was ready, so a slow run shows whether the boot or the tests took the time.
+Add `--durations=20` for the slowest tests.
 The apps a test starts itself, such as the one with the chat enabled, write their logs to the test's own output, which pytest shows for any failing test.
 xdist workers don't forward live output, so to see those logs live, run without xdist:
 

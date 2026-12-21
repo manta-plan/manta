@@ -6,6 +6,7 @@ import threading
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from uuid import UUID, uuid4
 
 import httpx2
@@ -15,13 +16,15 @@ from prefect.client.orchestration import SyncPrefectClient
 from prefect.client.schemas.filters import DeploymentFilter, DeploymentFilterId
 from prefect.client.schemas.sorting import FlowRunSort
 from prefect.exceptions import ObjectNotFound
+from runner.deploy import CANCELLATION_TIMEOUT_SECONDS
 from runner.flows import PLAYBOOK_DEPLOYMENT
 
 pytestmark = pytest.mark.xdist_group("playbook-runs")
 """Every run starts a block container per step on the shared stack, and several tests hold
 runs active until they cancel them. Spread over several xdist workers, those runs and
 their cancellations compete for the CI runner's few cores and outlast
-_RUN_COMPLETION_TIMEOUT. So they run on one xdist worker, one after another."""
+_RUN_COMPLETION_TIMEOUT. So they run on one xdist worker, one after another. The runs
+that a test only waits for are started together instead (see runs_started_ahead)."""
 
 _PLAYBOOK = "branching"
 """The test block library's playbook (see stack.TEST_BLOCK_LIBRARY). With its default
@@ -39,6 +42,11 @@ _DEPLOYMENT_REGISTRATION_TIMEOUT = 30.0
 # Two blocks that do no modelling, each in its own throwaway container: container
 # start and stop, and the workers looking for work every second, are most of it.
 _RUN_COMPLETION_TIMEOUT = 60.0
+_CANCELLATION_TIMEOUT = CANCELLATION_TIMEOUT_SECONDS + 30.0
+"""How long a test waits for a run it stopped to end as cancelled. The playbook worker
+ends it within seconds, unless the stop reaches it while it starts the process of the
+run: that one stays `CANCELLING` until the provisioner's automation ends it,
+CANCELLATION_TIMEOUT_SECONDS later (see runner.deploy.unfinished_cancellation_automation)."""
 # Prefect ships flow-run logs to the API asynchronously in batches
 # (`PREFECT_LOGGING_TO_API_BATCH_INTERVAL`, 2s by default on the playbook
 # worker), so the final log lines can still be in flight for a moment after
@@ -162,6 +170,32 @@ def _wait_for_terminal_status(
     )
 
 
+def _wait_until_first_step_runs(
+    app_server: str,
+    run_uuid: str,
+    headers: dict[str, str],
+    timeout: float = _RUN_COMPLETION_TIMEOUT,
+) -> None:
+    """Waits until the first step of the run is running, so the process of the run and
+    the container of the step both are.
+
+    A stop then ends both within seconds. One that reaches a worker while it starts the
+    process or the container is missed by that worker, and only ended much later: the
+    run by the provisioner's automation (see _CANCELLATION_TIMEOUT), the step once the
+    worker next asks which of its flow runs are being cancelled."""
+    deadline = time.monotonic() + timeout
+    status = None
+    while time.monotonic() < deadline:
+        status = _get_steps(app_server, run_uuid, headers)[0]["status"]
+        if status == "RUNNING":
+            return
+        time.sleep(0.25)
+    raise TimeoutError(
+        f"The first step of run {run_uuid} was not running within {timeout}s "
+        f"(last status: {status})"
+    )
+
+
 def _wait_for_completion(app_server: str, run_uuid: str, headers: dict[str, str]) -> None:
     status = _wait_for_terminal_status(app_server, run_uuid, headers)
     steps = [
@@ -197,23 +231,67 @@ def _wait_for_logs(
     )
 
 
-def _create_completed_runs(
+@dataclass(frozen=True)
+class StartedRuns:
+    """A project of a user of its own, the runs started in it, and the user's auth headers."""
+
+    headers: dict[str, str]
+    project_uuid: str
+    run_uuids: list[str]
+
+
+@dataclass(frozen=True)
+class RunsStartedAhead:
+    """The runs that tests of this module only wait for."""
+
+    completing: StartedRuns
+    """Three runs with the default inputs, for the tests that read a project's runs."""
+    failing: StartedRuns
+    """One run of the playbook's failing branch."""
+    deletable: StartedRuns
+    """One run with the default inputs, in a project that a test deletes."""
+
+
+@pytest.fixture(scope="module")
+def runs_started_ahead(
     app_server: str,
     prefect_service: dict[str, str],
-    project_uuid: str,
+    create_user_headers: Callable[[], dict[str, str]],
     example_store: Callable[[str], dict[str, dict[str, str]]],
-    count: int,
-    headers: dict[str, str],
-) -> list[str]:
+) -> RunsStartedAhead:
+    """Starts every run that a test of this module only waits for, all at the same time.
+
+    A run takes seconds to end. Started together, these runs end side by side while the
+    first test that waits for a run does so, rather than one after another in each test.
+    A test that looks at a run from its start still starts its own."""
     _wait_for_deployment_registered(prefect_service)
-    run_uuids = [
-        _create_run(app_server, project_uuid, example_store, headers)["uuid"] for _ in range(count)
-    ]
-    for run_uuid in run_uuids:
-        _wait_for_completion(app_server, run_uuid, headers)
-    return run_uuids
+
+    def start(count: int, inputs: dict | None = None) -> StartedRuns:
+        headers = create_user_headers()
+        project_uuid = _create_project(app_server, headers)
+        run_uuids = [
+            _create_run(app_server, project_uuid, example_store, headers, inputs=inputs)["uuid"]
+            for _ in range(count)
+        ]
+        return StartedRuns(headers, project_uuid, run_uuids)
+
+    return RunsStartedAhead(
+        completing=start(3), failing=start(1, inputs={"mode": "failing"}), deletable=start(1)
+    )
 
 
+@pytest.fixture(scope="module")
+def completed_runs(app_server: str, runs_started_ahead: RunsStartedAhead) -> StartedRuns:
+    """A project with three completed runs, shared by the tests that only read a project's
+    runs: none of them changes the project, its runs or its owner."""
+    runs = runs_started_ahead.completing
+    for run_uuid in runs.run_uuids:
+        _wait_for_completion(app_server, run_uuid, runs.headers)
+    return runs
+
+
+# Starts the runs that later tests wait for, so that they end while this test waits for its own.
+@pytest.mark.usefixtures("runs_started_ahead")
 def test_create_and_run_a_playbook(
     app_server: str,
     db_connection: psycopg.Connection,
@@ -341,18 +419,11 @@ def test_create_and_run_a_playbook(
 
 
 def test_a_failing_step_fails_the_run_and_says_why(
-    app_server: str,
-    new_user_headers: dict[str, str],
-    prefect_service: dict[str, str],
-    example_store: Callable[[str], dict[str, dict[str, str]]],
+    app_server: str, runs_started_ahead: RunsStartedAhead
 ) -> None:
     # Given a project, and a run switched to the playbook's failing branch
-    headers = new_user_headers
-    project_uuid = _create_project(app_server, headers)
-    _wait_for_deployment_registered(prefect_service)
-    run_uuid = _create_run(
-        app_server, project_uuid, example_store, headers, inputs={"mode": "failing"}
-    )["uuid"]
+    headers = runs_started_ahead.failing.headers
+    [run_uuid] = runs_started_ahead.failing.run_uuids
 
     # When it has ended
     status = _wait_for_terminal_status(app_server, run_uuid, headers)
@@ -542,7 +613,10 @@ def test_create_run_beyond_the_users_active_run_limit_returns_429(
     run_uuid = accepted[0].json()["uuid"]
     cancel = httpx2.post(f"{app_server}/v1/runs/{run_uuid}/cancel", headers=new_user_headers)
     assert cancel.status_code == 200, cancel.text
-    assert _wait_for_terminal_status(app_server, run_uuid, new_user_headers) == "CANCELLED"
+    assert (
+        _wait_for_terminal_status(app_server, run_uuid, new_user_headers, _CANCELLATION_TIMEOUT)
+        == "CANCELLED"
+    )
     _create_run(app_server, projects[0], example_store, new_user_headers)
 
 
@@ -585,6 +659,9 @@ def test_cancel_run_stops_the_users_active_runs_and_frees_their_slots(
         f"{app_server}/v1/runs", json=_run_payload(project_uuid, example_store), headers=headers
     )
     assert refused.status_code == 429, refused.text
+    # And each of them running its first step (see _wait_until_first_step_runs)
+    for run_uuid in run_uuids:
+        _wait_until_first_step_runs(app_server, run_uuid, headers)
 
     # When they stop each of them
     responses = [
@@ -600,7 +677,10 @@ def test_cancel_run_stops_the_users_active_runs_and_frees_their_slots(
 
     # And every run ends as cancelled, with no step left running
     for run_uuid in run_uuids:
-        assert _wait_for_terminal_status(app_server, run_uuid, headers) == "CANCELLED"
+        assert (
+            _wait_for_terminal_status(app_server, run_uuid, headers, _CANCELLATION_TIMEOUT)
+            == "CANCELLED"
+        )
         statuses = _wait_for_no_active_step(app_server, run_uuid, headers)
         assert "COMPLETED" not in statuses[-1:], "a stopped run does not finish its last step"
 
@@ -776,7 +856,10 @@ def test_delete_project_with_an_active_run_is_a_409_until_the_run_finishes(
     # And once the run has been cancelled, the delete goes through
     cancel = httpx2.post(f"{app_server}/v1/runs/{run_uuid}/cancel", headers=headers)
     assert cancel.status_code == 200, cancel.text
-    assert _wait_for_terminal_status(app_server, run_uuid, headers) == "CANCELLED"
+    assert (
+        _wait_for_terminal_status(app_server, run_uuid, headers, _CANCELLATION_TIMEOUT)
+        == "CANCELLED"
+    )
     response = httpx2.delete(f"{app_server}/v1/projects/{project_uuid}", headers=headers)
     assert response.status_code == 204
 
@@ -785,17 +868,15 @@ def test_delete_project_again_after_its_flow_runs_were_already_deleted_is_a_204(
     app_server: str,
     db_connection: psycopg.Connection,
     prefect_service: dict[str, str],
-    new_user_headers: dict[str, str],
-    example_store: Callable[[str], dict[str, dict[str, str]]],
+    runs_started_ahead: RunsStartedAhead,
 ) -> None:
     # Given a project with a finished run whose Prefect flow run is already gone, as
     # after a first DELETE that cleaned up Prefect and then failed (for example in S3).
     # The failure itself can't be injected into the app subprocess, so the half-done
     # state is set up directly.
-    headers = new_user_headers
-    project_uuid = _create_project(app_server, headers)
-    _wait_for_deployment_registered(prefect_service)
-    run_uuid = _create_run(app_server, project_uuid, example_store, headers)["uuid"]
+    headers = runs_started_ahead.deletable.headers
+    project_uuid = runs_started_ahead.deletable.project_uuid
+    [run_uuid] = runs_started_ahead.deletable.run_uuids
     _wait_for_completion(app_server, run_uuid, headers)
     with db_connection.cursor() as cursor:
         cursor.execute("SELECT prefect_flow_run_id FROM runs WHERE uuid = %s", (run_uuid,))
@@ -818,16 +899,13 @@ def test_delete_project_again_after_its_flow_runs_were_already_deleted_is_a_204(
 
 
 def test_list_runs_returns_project_runs_with_pagination_and_summary(
-    app_server: str,
-    prefect_service: dict[str, str],
-    new_user_headers: dict[str, str],
-    example_store: Callable[[str], dict[str, dict[str, str]]],
+    app_server: str, completed_runs: StartedRuns
 ) -> None:
-    # Given a project with multiple completed runs
-    headers = new_user_headers
-    project_uuid = _create_project(app_server, headers)
-    run_uuids = _create_completed_runs(
-        app_server, prefect_service, project_uuid, example_store, count=3, headers=headers
+    # Given a project with three completed runs
+    headers, project_uuid, run_uuids = (
+        completed_runs.headers,
+        completed_runs.project_uuid,
+        completed_runs.run_uuids,
     )
 
     # When fetching the first page
@@ -868,16 +946,13 @@ def test_list_runs_returns_project_runs_with_pagination_and_summary(
 
 
 def test_list_runs_filters_project_runs_by_status(
-    app_server: str,
-    prefect_service: dict[str, str],
-    new_user_headers: dict[str, str],
-    example_store: Callable[[str], dict[str, dict[str, str]]],
+    app_server: str, completed_runs: StartedRuns
 ) -> None:
-    # Given a project with completed runs
-    headers = new_user_headers
-    project_uuid = _create_project(app_server, headers)
-    run_uuids = _create_completed_runs(
-        app_server, prefect_service, project_uuid, example_store, count=2, headers=headers
+    # Given a project with three completed runs
+    headers, project_uuid, run_uuids = (
+        completed_runs.headers,
+        completed_runs.project_uuid,
+        completed_runs.run_uuids,
     )
 
     # When filtering by completed status
@@ -890,7 +965,7 @@ def test_list_runs_filters_project_runs_by_status(
     # Then matching runs are returned
     assert completed_response.status_code == 200
     completed_body = completed_response.json()
-    assert completed_body["total"] == 2
+    assert completed_body["total"] == 3
     assert {item["uuid"] for item in completed_body["items"]} == set(run_uuids)
     assert {item["status"] for item in completed_body["items"]} == {"COMPLETED"}
 
@@ -904,8 +979,8 @@ def test_list_runs_filters_project_runs_by_status(
     running_body = running_response.json()
     assert running_body["items"] == []
     assert running_body["total"] == 0
-    assert running_body["summary"]["total"] == 2
-    assert running_body["summary"]["statuses"] == {"COMPLETED": 2}
+    assert running_body["summary"]["total"] == 3
+    assert running_body["summary"]["statuses"] == {"COMPLETED": 3}
 
     # And filtering is case-insensitive end-to-end, not just at the unit level
     lowercase_response = httpx2.get(
@@ -915,21 +990,16 @@ def test_list_runs_filters_project_runs_by_status(
     )
     assert lowercase_response.status_code == 200
     lowercase_body = lowercase_response.json()
-    assert lowercase_body["total"] == 2
+    assert lowercase_body["total"] == 3
     assert {item["uuid"] for item in lowercase_body["items"]} == set(run_uuids)
 
 
-def test_list_runs_searches_project_runs(
-    app_server: str,
-    prefect_service: dict[str, str],
-    new_user_headers: dict[str, str],
-    example_store: Callable[[str], dict[str, dict[str, str]]],
-) -> None:
-    # Given a project with completed runs
-    headers = new_user_headers
-    project_uuid = _create_project(app_server, headers)
-    run_uuids = _create_completed_runs(
-        app_server, prefect_service, project_uuid, example_store, count=2, headers=headers
+def test_list_runs_searches_project_runs(app_server: str, completed_runs: StartedRuns) -> None:
+    # Given a project with three completed runs
+    headers, project_uuid, run_uuids = (
+        completed_runs.headers,
+        completed_runs.project_uuid,
+        completed_runs.run_uuids,
     )
 
     def search(text: str) -> dict:
@@ -951,32 +1021,26 @@ def test_list_runs_searches_project_runs(
     no_match = search("no such run")
     assert no_match["items"] == []
     assert no_match["total"] == 0
-    assert no_match["summary"]["total"] == 2
+    assert no_match["summary"]["total"] == 3
 
 
 def test_get_run_summary_returns_project_counts(
-    app_server: str,
-    prefect_service: dict[str, str],
-    new_user_headers: dict[str, str],
-    example_store: Callable[[str], dict[str, dict[str, str]]],
+    app_server: str, completed_runs: StartedRuns
 ) -> None:
-    # Given a project with completed runs
-    headers = new_user_headers
-    project_uuid = _create_project(app_server, headers)
-    _create_completed_runs(
-        app_server, prefect_service, project_uuid, example_store, count=2, headers=headers
-    )
+    # Given a project with three completed runs
 
     # When fetching its summary
     response = httpx2.get(
-        f"{app_server}/v1/runs/summary", params={"project_uuid": project_uuid}, headers=headers
+        f"{app_server}/v1/runs/summary",
+        params={"project_uuid": completed_runs.project_uuid},
+        headers=completed_runs.headers,
     )
 
     # Then counts are scoped to that project
     assert response.status_code == 200
     assert response.json() == {
-        "total": 2,
-        "statuses": {"COMPLETED": 2},
+        "total": 3,
+        "statuses": {"COMPLETED": 3},
     }
 
 
@@ -1205,9 +1269,8 @@ def test_get_run_rejects_non_owner(
 
 def test_list_runs_does_not_leak_other_users_runs(
     app_server: str,
-    prefect_service: dict[str, str],
+    completed_runs: StartedRuns,
     new_user_headers: dict[str, str],
-    create_user_headers: Callable[[], dict[str, str]],
     example_store: Callable[[str], dict[str, dict[str, str]]],
 ) -> None:
     # This isn't testing the ownership gate (see test_get_run_rejects_non_owner
@@ -1217,23 +1280,12 @@ def test_list_runs_does_not_leak_other_users_runs(
     # `.filter()` can't distinguish "filtered correctly" from "not filtered
     # at all", so this can only be proven against a real database.
 
-    # Given two users, each with their own project and a completed run in it
-    headers_a = new_user_headers
-    project_a = _create_project(app_server, headers_a)
-    _create_completed_runs(
-        app_server, prefect_service, project_a, example_store, count=1, headers=headers_a
-    )
-
-    headers_b = create_user_headers()
+    # Given two users, each with their own project and runs in it: user A the
+    # completed ones, user B one that was just started
+    assert completed_runs.run_uuids, "user A has runs that could leak"
+    headers_b = new_user_headers
     project_b = _create_project(app_server, headers_b)
-    run_b = _create_completed_runs(
-        app_server,
-        prefect_service,
-        project_b,
-        example_store,
-        count=1,
-        headers=headers_b,
-    )
+    run_b = _create_run(app_server, project_b, example_store, headers_b)["uuid"]
 
     # When user B lists runs for their own project (legitimate access)
     response = httpx2.get(
@@ -1246,4 +1298,4 @@ def test_list_runs_does_not_leak_other_users_runs(
     assert response.status_code == 200
     body = response.json()
     assert body["total"] == 1
-    assert {item["uuid"] for item in body["items"]} == set(run_b)
+    assert [item["uuid"] for item in body["items"]] == [run_b]

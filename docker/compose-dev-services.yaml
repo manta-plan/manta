@@ -218,6 +218,9 @@ services:
       # its logs. Defaults (10s / 2s) are production-tuned.
       PREFECT_WORKER_QUERY_SECONDS: ${PREFECT_WORKER_QUERY_SECONDS:-10}
       PREFECT_LOGGING_TO_API_BATCH_INTERVAL: ${PREFECT_LOGGING_TO_API_BATCH_INTERVAL:-2}
+      # How often a playbook run asks whether the step it waits for has finished.
+      # A step that ends is noticed up to this many seconds later.
+      MANTA_BLOCK_POLL_SECONDS: ${MANTA_BLOCK_POLL_SECONDS:-5}
       # The timeout of the run-playbook flow, which this worker executes. (The
       # block timeout reaches each block container through the pool instead.)
       MANTA_PLAYBOOK_TIMEOUT_SECONDS: ${MANTA_PLAYBOOK_TIMEOUT_SECONDS}

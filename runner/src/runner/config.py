@@ -162,6 +162,19 @@ def check_timeouts() -> None:
         )
 
 
+def block_poll_seconds() -> float:
+    """How often a playbook run asks whether the step it waits for has finished, from
+    `MANTA_BLOCK_POLL_SECONDS`.
+
+    Read where the `run-playbook` flow executes, in the playbook worker. The default is
+    the interval Prefect's `run_deployment` polls at when it does the waiting itself.
+    A step is noticed up to one interval after it ended, so a stack whose blocks take
+    seconds, such as the backend's test stack, sets a shorter one.
+    """
+    load_dotenv()
+    return float(os.environ.get("MANTA_BLOCK_POLL_SECONDS", "5"))
+
+
 def playbook_heartbeat_seconds() -> int:
     """How often a playbook run reports that its process is alive, and which step it
     is waiting for, from `MANTA_PLAYBOOK_HEARTBEAT_SECONDS`."""
