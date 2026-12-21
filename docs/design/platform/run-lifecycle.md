@@ -182,7 +182,7 @@ Its blocks become child flow runs of the top-level run, each named after its pat
 ### Reusing an earlier output
 
 Manta does not run a step again when an earlier run already wrote its output.
-Before the worker starts a `run-block` flow run, it looks for an output of the same block, written with the same settings from the same input record, in the same image.
+Before the worker starts a `run-block` flow run, it looks for an output of the same block class, written with the same settings from the same input record, in the same image.
 If it finds one, it takes that output as the input record of the next step and starts no container.
 So when you run a playbook again with one setting changed, only the step with that setting and the steps after it run again.
 A step's path of ids plays no part in the match, so a different playbook that runs a block with the same settings on the same input reuses the output too.

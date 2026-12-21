@@ -249,7 +249,9 @@ class PrefectBlockRunner:
             "settings_schema": settings_schema,
         }
         settings = _settings_with_defaults(block.config_schema, config)
-        cache_key = block_cache_key(block.name, settings, revision, image, settings_schema)
+        cache_key = block_cache_key(
+            block.name, block.description.module, settings, revision, image, settings_schema
+        )
         cached = _cached_output(cache_key)
         if cached is not None:
             return _reuse_output(*cached, image=image, parameters=parameters)
@@ -334,24 +336,32 @@ def settings_schema_digest(schema: dict) -> str:
 
 
 def block_cache_key(
-    block: str, config: dict, revision: RevisionRef, image: str, settings_schema: str
+    block: str,
+    locator: str,
+    config: dict,
+    revision: RevisionRef,
+    image: str,
+    settings_schema: str,
 ) -> str:
-    """The key of the artifact that caches the output of running `block` with `config`
-    on `revision` in `image`, with its defaults filled in from the settings schema whose
-    digest is `settings_schema`.
+    """The key of the artifact that caches the output of running `block`, imported from
+    `locator`, with `config` on `revision` in `image`, with its defaults filled in from
+    the settings schema whose digest is `settings_schema`.
 
     `config` is the block's settings with their defaults filled in (see
     `_settings_with_defaults`), so that two steps that spell out a default or leave it
-    out share a key. A hash of all five, so that a step reuses an earlier output only
+    out share a key. A hash of all six, so that a step reuses an earlier output only
     when nothing that could change it differs. That holds because the blocks are deterministic,
     and because `image` is pinned to a digest (see `deploy.pinned_exec_images`): it
     names the block code exactly, where a tag could move on to a new build.
+    `locator` names the class in that image, which a change of block libraries can
+    point at another class under the same block name.
     `settings_schema` binds the filled-in defaults to that code: a run still queued
     with an older catalogue gets a key of its own, and its block refuses to run in an
     image whose settings differ (see `run_block`), so it never writes one.
     """
     payload = {
         "block": block,
+        "locator": locator,
         "config": config,
         "revision": revision.to_dict(),
         "image": image,

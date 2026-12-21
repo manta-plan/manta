@@ -701,6 +701,7 @@ def _step_cache_key() -> str:
     """The cache key of the step `_run_step` runs."""
     return block_cache_key(
         "runtime_fake",
+        "tests:_RuntimeFake",
         {"label": "tidy"},
         RevisionRef(store=STORE, id=REVISION_ID),
         "block-prefect-runtime:default",
@@ -888,6 +889,7 @@ def test_a_step_reused_outside_a_playbook_run_fails(monkeypatch: pytest.MonkeyPa
 
 _KEY_ARGS = {
     "block": "runtime_fake",
+    "locator": "tests:_RuntimeFake",
     "config": {"label": "tidy", "weights": {"a": 1, "b": 2}},
     "revision": RevisionRef(store=STORE, id=REVISION_ID),
     "image": "repo@sha256:aaaa",
@@ -900,6 +902,7 @@ _KEY_ARGS = {
     [
         ({"config": {"weights": {"b": 2, "a": 1}, "label": "tidy"}}, True),
         ({"block": "other"}, False),
+        ({"locator": "tests:_OtherFake"}, False),
         ({"config": {"label": "neat", "weights": {"a": 1, "b": 2}}}, False),
         ({"revision": RevisionRef(store=STORE, id=OUTPUT_ID)}, False),
         ({"revision": RevisionRef(store="s3://bucket/other", id=REVISION_ID)}, False),
@@ -910,6 +913,7 @@ _KEY_ARGS = {
     ids=[
         "reordered-config",
         "block",
+        "locator",
         "config",
         "revision-id",
         "store",
