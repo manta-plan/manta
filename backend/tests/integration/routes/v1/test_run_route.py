@@ -42,6 +42,11 @@ _DEPLOYMENT_REGISTRATION_TIMEOUT = 30.0
 # Two blocks that do no modelling, each in its own throwaway container: container
 # start and stop, and the workers looking for work every second, are most of it.
 _RUN_COMPLETION_TIMEOUT = 60.0
+_ANSWER_TIMEOUT = 60.0
+"""How long a request that starts a run, or asks how one is doing, waits for the answer
+of the app. While several runs start on the few cores of a CI runner, one answer can
+take longer than the 5 seconds httpx waits by default, and these tests are about what
+the app answers, not how fast."""
 _CANCELLATION_TIMEOUT = CANCELLATION_TIMEOUT_SECONDS + 30.0
 """How long a test waits for a run it stopped to end as cancelled. The playbook worker
 ends it within seconds, unless the stop reaches it while it starts the process of the
@@ -136,13 +141,17 @@ def _create_run(
     settings: dict | None = None,
 ) -> dict:
     payload = _run_payload(project_uuid, example_store, inputs, settings)
-    response = httpx2.post(f"{app_server}/v1/runs", json=payload, headers=headers)
+    response = httpx2.post(
+        f"{app_server}/v1/runs", json=payload, headers=headers, timeout=_ANSWER_TIMEOUT
+    )
     assert response.status_code == 201, response.text
     return response.json()
 
 
 def _get_steps(app_server: str, run_uuid: str, headers: dict[str, str]) -> list[dict]:
-    response = httpx2.get(f"{app_server}/v1/runs/{run_uuid}/steps", headers=headers)
+    response = httpx2.get(
+        f"{app_server}/v1/runs/{run_uuid}/steps", headers=headers, timeout=_ANSWER_TIMEOUT
+    )
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["uuid"] == run_uuid
@@ -158,7 +167,9 @@ def _wait_for_terminal_status(
     deadline = time.monotonic() + timeout
     last_status = None
     while time.monotonic() < deadline:
-        response = httpx2.get(f"{app_server}/v1/runs/{run_uuid}", headers=headers)
+        response = httpx2.get(
+            f"{app_server}/v1/runs/{run_uuid}", headers=headers, timeout=_ANSWER_TIMEOUT
+        )
         assert response.status_code == 200
         last_status = response.json()["status"]
         if last_status in ("COMPLETED", "FAILED", "CRASHED", "CANCELLED"):
@@ -218,7 +229,10 @@ def _wait_for_logs(
     params = {} if step is None else {"step": step}
     while time.monotonic() < deadline:
         response = httpx2.get(
-            f"{app_server}/v1/runs/{run_uuid}/logs", params=params, headers=headers
+            f"{app_server}/v1/runs/{run_uuid}/logs",
+            params=params,
+            headers=headers,
+            timeout=_ANSWER_TIMEOUT,
         )
         assert response.status_code == 200
         last_body = response.json()
