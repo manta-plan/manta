@@ -55,7 +55,7 @@ export function ProjectPage() {
     if (data) syncProject(data);
   }, [data, syncProject]);
 
-  if (error) {
+  if (error && !data) {
     const missing = error instanceof ApiError && error.status === 404;
     return (
       <main className="bg-surface-900 text-surface-100 flex h-svh flex-col items-center justify-center gap-3 p-6 text-center text-sm">
