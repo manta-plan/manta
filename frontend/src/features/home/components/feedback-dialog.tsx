@@ -14,17 +14,18 @@ import {
   LuPencil,
   LuX,
 } from "react-icons/lu";
-import { sendFeedback, type FeedbackCategory } from "../lib/send-feedback";
+import {
+  feedbackErrorMessage,
+  MAX_MESSAGE_LENGTH,
+  sendFeedback,
+  type FeedbackCategory,
+} from "../lib/send-feedback";
 import { FeedbackImageError, prepareFeedbackImage } from "../lib/feedback-image";
 import { captureRegion, type Rect } from "../lib/capture-region";
 import { RegionSelector } from "./region-selector";
 import { ScreenshotEditor } from "./screenshot-editor";
-import { ApiError } from "../../../api/manta";
 import { useFeedbackDraft } from "../lib/feedback-draft";
 import { useZoomPan } from "../../../utils/useZoomPan";
-
-/** The backend's limit on a message. */
-const MAX_MESSAGE_LENGTH = 2000;
 
 const CATEGORIES: { value: FeedbackCategory; label: string; placeholder: string }[] = [
   {
@@ -128,13 +129,7 @@ export function FeedbackDialog({
       });
       setIsSent(true);
     } catch (err) {
-      setError(
-        err instanceof ApiError && err.status === 422
-          ? /screenshot/i.test(err.message)
-            ? "The screenshot couldn't be sent. Remove it or take another."
-            : `Your feedback was rejected. Keep the message under ${MAX_MESSAGE_LENGTH} characters.`
-          : "Couldn't send your feedback. Check your connection and try again.",
-      );
+      setError(feedbackErrorMessage(err));
     } finally {
       setIsSending(false);
     }
@@ -289,7 +284,7 @@ export function FeedbackDialog({
                       ) : (
                         <LuCrop size={14} />
                       )}
-                      {isPreparingImage ? "Preparing…" : "Take a Screen Shot"}
+                      {isPreparingImage ? "Preparing…" : "Take a screenshot"}
                     </button>
                   </div>
                 )}
