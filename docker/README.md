@@ -102,7 +102,7 @@ Set `QUACK_PROXY_URL` if the frontend is published on another port.
   Without the image, as after `compose-dev-services.yaml` alone, the attempt ends with `The backend failed to continue the stream`.
   The backend stops a session that has not been used for `${DATARECORD_SESSION_MAX_IDLE_MINUTES}` (`10`) and removes session containers on `${DATARECORD_SESSION_NETWORK}` that no active session points to (`DATARECORD_SESSION_SWEEP=false` turns both off).
   Each session container can have a memory limit, `${DATARECORD_SESSION_MEMORY_LIMIT_MB}` in MiB, and a CPU limit, `${DATARECORD_SESSION_CPU_LIMIT}` in CPUs (`0` is no limit).
-  `backend/.env` sets 1536 MiB and 1 CPU.
+  `backend/.env` sets 3072 MiB and 1 CPU.
   The backend reads them when it starts, so a changed limit applies to the sessions started after a restart of the backend.
 
 ### Upgrading from the single pgvector Postgres

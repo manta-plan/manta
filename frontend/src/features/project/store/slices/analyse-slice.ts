@@ -27,7 +27,7 @@ import type { Run } from "../../../analyse/lib/run-source";
 import { savedElementOf, type SavedElement } from "../../../analyse/lib/element-library";
 import { parseImport } from "../../../analyse/lib/element-share";
 import { copyElementItem, type ElementSetItem } from "../../../analyse/lib/element-sets";
-import type { InsertTarget, ProjectStoreGet, ProjectStoreSet } from "../types";
+import type { FreshItem, InsertTarget, ProjectStoreGet, ProjectStoreSet } from "../types";
 
 // The load that is current; a slower, older one finds it changed and drops its result.
 let currentLoad = 0;
@@ -138,6 +138,7 @@ export function createAnalyseSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
         selectedDashboardId: null,
         activeTabIds: {},
         isEditingLayout: false,
+        freshItem: null,
         insertTarget: null,
         dashboardHistory: {},
       });
@@ -176,12 +177,18 @@ export function createAnalyseSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
       set((state) =>
         state.selectedDashboardId === id
           ? {}
-          : { selectedDashboardId: id, isEditingLayout: false, insertTarget: null },
+          : {
+              selectedDashboardId: id,
+              isEditingLayout: false,
+              freshItem: null,
+              insertTarget: null,
+            },
       ),
     activeTabIds: {} as Record<string, string>,
     setActiveTab: (dashboardId: string, tabId: string) =>
       set((state) => ({
         activeTabIds: { ...state.activeTabIds, [dashboardId]: tabId },
+        freshItem: state.freshItem?.scrollIntoView ? null : state.freshItem,
         insertTarget: null,
       })),
     isEditingLayout: false,
@@ -191,9 +198,8 @@ export function createAnalyseSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
     setFooterHint: (hint: string | null) => set({ footerHint: hint }),
     isElementsPanelOpen: true,
     setElementsPanelOpen: (isOpen: boolean) => set({ isElementsPanelOpen: isOpen }),
-    /** A custom element or note just added, which opens with its editor. */
-    freshItemId: null as string | null,
-    setFreshItemId: (id: string | null) => set({ freshItemId: id }),
+    freshItem: null as FreshItem | null,
+    setFreshItem: (item: FreshItem | null) => set({ freshItem: item }),
     insertTarget: null as InsertTarget | null,
     setInsertTarget: (target: InsertTarget | null) => set({ insertTarget: target }),
 

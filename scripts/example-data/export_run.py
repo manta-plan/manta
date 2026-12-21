@@ -56,7 +56,10 @@ with Session(get_engine()) as db:
 
 flow_run, block_runs = _read_flow_run_with_block_runs(run.prefect_flow_run_id)
 playbook = _flow_run_playbook(flow_run)
-active = {step.path[-1] for step in plan(playbook, flow_run.parameters["inputs"]).steps}
+selections = {
+    step.path[-1]: step.select for step in plan(playbook, flow_run.parameters["inputs"]).steps
+}
+active = set(selections)
 by_step = _latest_block_runs_by_step_name(block_runs)
 outputs = _read_block_run_outputs(list(by_step.values()))
 steps = [
@@ -64,6 +67,8 @@ steps = [
     for step in playbook.steps
 ]
 for step in steps:
+    if step["output"] is not None:
+        step["select"] = selections[step["name"]]
     step["output"] = step["output"] and step["output"]["revision_uuid"]
     block_run = by_step.get(step["name"])
     step["logs"] = read_log(block_run.id) if block_run is not None else []
