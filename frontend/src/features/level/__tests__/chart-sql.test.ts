@@ -17,6 +17,7 @@ import {
   loadAttributeOptions,
   loadAvailable,
   loadAxis,
+  loadBalance,
   loadCapacity,
   loadOptimisedMix,
   loadPicked,
@@ -267,5 +268,48 @@ describe("chart SQL", () => {
     expect(queries.at(-1)).toContain(
       "CASE WHEN (m.ctype <> 'Generator' OR m.carrier IS DISTINCT FROM 'VOLL') THEN m.carrier ELSE 'Load shedding' END AS carrier",
     );
+  });
+
+  it("balances every port on the AC buses, as PyPSA signs what enters a bus", async () => {
+    declares(["p_shed"]);
+    await loadBalance(voll);
+    const sql = queries.at(-1)!;
+    expect(sql, "a link's or line's every end counts, not only port 0").not.toContain(
+      "connection.port = 0",
+    );
+    expect(sql, "each port is read at its own bus").toContain(
+      `JOIN ${handle.prefix}.properties.connection c ON c.connection = p.connection`,
+    );
+    expect(sql, "only the ports on the level's real AC buses").toContain(
+      "c.bus IN (SELECT b.bus FROM",
+    );
+    expect(sql).toContain("WHERE NOT b.virtual AND b.carrier = 'AC'");
+    expect(sql, "a one-port enters as sign × p, so loads and charging are negative").toContain(
+      "CASE WHEN m.ctype IN ('Generator', 'StorageUnit', 'Store', 'Load') THEN coalesce(m.sign, CASE WHEN m.ctype = 'Load' THEN -1 ELSE 1 END) * p.value ELSE -p.value END AS p",
+    );
+    expect(sql, "a shedding generator is load shed; a member without a carrier its type").toContain(
+      "CASE WHEN (m.ctype <> 'Generator' OR m.carrier IS DISTINCT FROM 'VOLL') THEN coalesce(nullif(m.carrier, ''), m.ctype) ELSE 'Load shedding' END AS carrier",
+    );
+    expect(sql, "p_shed of the AC buses alone stacks as load shed").toMatch(
+      /SELECT 'Load shedding', s\.snapshot, s\.value[\s\S]*WHERE s\.bus IN \(SELECT b\.bus FROM [^)]*b\.carrier = 'AC'/,
+    );
+  });
+
+  it("balances a location at its AC buses, so a branch across its border shows its flow", async () => {
+    await loadBalance({
+      ...query,
+      scope: { ...scope, level: { kind: "location", location: "BE0" } },
+    });
+    expect(queries.at(-1)).toContain(
+      "WHERE NOT b.virtual AND b.carrier = 'AC' AND b.location = 'BE0'",
+    );
+  });
+
+  it("balances a bus level at the bus itself, whatever its carrier", async () => {
+    await loadBalance({
+      ...query,
+      scope: { ...scope, level: { kind: "bus", bus: "H2 0", location: null } },
+    });
+    expect(queries.at(-1)).toContain("c.bus IN (SELECT 'H2 0' AS bus)");
   });
 });
