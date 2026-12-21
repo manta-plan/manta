@@ -3,11 +3,31 @@
 # SPDX-License-Identifier: CC0-1.0
 
 # Test stack for the backend's integration suite (see
-# backend/tests/integration/conftest.py). Includes every service from
-# compose-dev-services.yaml wholesale — this file only adds test-specific
-# isolation (its own Compose project name) on top. Host ports are randomized
-# via docker/.env.test, not by overriding anything here.
+# backend/tests/integration/stack.py), loaded on top of
+# compose-dev-services.yaml (`-f compose-dev-services.yaml -f
+# compose-test-services.yaml`). It isolates the stack under its own Compose
+# project name, and runs blocks from the test block library in a slim image
+# instead of building the PyPSA one. Host ports are randomized via
+# docker/.env.test, not by overriding anything here.
 name: manta-test
 
-include:
-  - compose-dev-services.yaml
+services:
+  # Not started: no test block runs in the pypsa environment.
+  block-image-builder-pypsa:
+    profiles: [pypsa]
+
+  # One-shot: builds the image the `test` block environment executes in
+  # (MANTA_ENV_IMAGES in docker/.env.test), and exits.
+  block-image-builder-test:
+    build:
+      context: ..
+      dockerfile: docker/test-block-image.Dockerfile
+    image: ${MANTA_BLOCK_PREFECT_RUNTIME_IMAGE_TEST}
+    command: python -c "import manta_test_blocks.blocks, runner; print('test block image ready')"
+
+  playbooks-provision:
+    depends_on: !override
+      prefect-server:
+        condition: service_healthy
+      block-image-builder-test:
+        condition: service_completed_successfully
