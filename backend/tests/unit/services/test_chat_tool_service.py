@@ -338,11 +338,80 @@ def test_list_my_runs_lists_the_users_runs_without_configs_or_paths() -> None:
                 "name": f"Base case ({run_uuid.hex[:8]})",
                 "project": "North Sea Wind",
                 "playbook": "expand",
+                "playbook_name": None,
                 "status": "FAILED",
                 "created_at": "2026-11-25 10:00:00+00:00",
+                "seconds": None,
             }
         ]
     }
+
+
+def test_list_my_runs_gives_each_runs_playbook_name_and_how_long_it_ran() -> None:
+    # Given a finished and a running run of the library playbook `capacity-expansion`
+    finished, running = uuid4(), uuid4()
+    run_service = MagicMock(spec=RunService)
+    run_service.list_user_runs.return_value = ListUserRunsResult(
+        items=[
+            UserRunResult(
+                uuid=uuid,
+                project_uuid=uuid4(),
+                project_name="North Sea Wind",
+                playbook="capacity-expansion",
+                status=status,
+                created_at=STARTED,
+                start_time=STARTED,
+                end_time=end_time,
+            )
+            for uuid, status, end_time in [
+                (finished, "COMPLETED", STARTED + timedelta(minutes=13, seconds=50)),
+                (running, "RUNNING", None),
+            ]
+        ]
+    )
+
+    # When
+    result = _run(_service(run_service), "list_my_runs")
+
+    # Then
+    runs = {run["run_id"]: run for run in _payload(result)["runs"]}
+    assert {run["playbook_name"] for run in runs.values()} == {"Long-term planning"}, (
+        "a run names its playbook as users see it, not only by its id"
+    )
+    assert runs[str(finished)]["seconds"] == 830, "one call answers which run took longest"
+    assert runs[str(running)]["seconds"] is None, "a run that has not ended has no duration yet"
+
+
+def test_list_my_runs_fits_the_most_runs_it_lists_without_truncating() -> None:
+    # Given as many runs as the tool lists, with long but realistic names
+    run_service = MagicMock(spec=RunService)
+    run_service.list_user_runs.return_value = ListUserRunsResult(
+        items=[
+            UserRunResult(
+                uuid=uuid4(),
+                project_uuid=uuid4(),
+                project_name="North Sea Wind 2050 with hydrogen",
+                playbook="capacity-expansion-plus-dispatch",
+                status="COMPLETED",
+                created_at=STARTED + timedelta(microseconds=123_456),
+                start_time=STARTED,
+                end_time=STARTED + timedelta(hours=27, seconds=7),
+                scenario="offshore",
+                scenario_label="Cheaper offshore wind and more interconnectors",
+                number=number,
+            )
+            for number in range(10, 30)
+        ]
+    )
+
+    # When
+    result = _run(_service(run_service), "list_my_runs", {"limit": 20})
+
+    # Then
+    assert "[truncated]" not in result.content, (
+        "a cut list drops the oldest runs, so 'which took longest' would be answered wrong"
+    )
+    assert len(_payload(result)["runs"]) == 20
 
 
 @pytest.mark.parametrize("tool", RUN_TOOLS)
@@ -868,6 +937,26 @@ def test_get_run_status_names_the_run_and_what_it_was_started_with() -> None:
     assert payload["inputs"] == {"expansion_mode": "overnight", "period": 2050}
     assert payload["settings"] == {"cluster": {"segments": 730}}
     assert "s3://" not in result.content
+
+
+def test_get_run_status_names_the_playbook_as_users_see_it() -> None:
+    # Given
+    run_uuid = uuid4()
+    run_service = MagicMock(spec=RunService)
+    run_service.get_run.return_value = _run_result(run_uuid, playbook="capacity-expansion")
+    run_service.get_run_steps.return_value = GetRunStepsResult(
+        uuid=run_uuid, steps=[], run_status="COMPLETED"
+    )
+
+    # When
+    result = _run(_service(run_service), "get_run_status", {"run_id": str(run_uuid)})
+
+    # Then
+    payload = _payload(result)
+    assert (payload["playbook"], payload["playbook_name"]) == (
+        "capacity-expansion",
+        "Long-term planning",
+    )
 
 
 def test_get_run_status_answers_unnamed_when_the_stores_cannot_be_read() -> None:

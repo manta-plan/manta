@@ -2451,6 +2451,74 @@
         }
       }
     },
+    "/v1/projects/{project_uuid}/datarecord-stores/{store}/datarecord-revisions/{revision_uuid}/selection": {
+      "get": {
+        "tags": [
+          "runs"
+        ],
+        "summary": "Get Result Selection",
+        "operationId": "get_result_selection_v1_projects__project_uuid__datarecord_stores__store__datarecord_revisions__revision_uuid__selection_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Uuid"
+            }
+          },
+          {
+            "name": "store",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+              "title": "Store"
+            }
+          },
+          {
+            "name": "revision_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Revision Uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GetResultSelectionResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/projects/{project_uuid}/runs/{run_uuid}/results": {
       "post": {
         "tags": [
@@ -3869,6 +3937,36 @@
           "blocks"
         ],
         "title": "GetPlaybookResult"
+      },
+      "GetResultSelectionResult": {
+        "properties": {
+          "selection": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "integer"
+                    }
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selection"
+          }
+        },
+        "type": "object",
+        "required": [
+          "selection"
+        ],
+        "title": "GetResultSelectionResult"
       },
       "GetRunLogsResult": {
         "properties": {
