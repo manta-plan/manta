@@ -223,7 +223,8 @@ It checks the settings against the block's configuration, creates a fresh instan
 The block reads its input revision from the store, does its work, and writes its result as a new revision.
 `run-block` then publishes the new record as a table artifact on its flow run, through the Prefect API.
 
-The container gets the Prefect API address and login, the object store address and credentials, and the playbook libraries to import.
+The container gets the Prefect API address and login and the object store address and credentials.
+It learns which block to import from the parameters of each `run-block` flow run.
 It gets no route to the application database or the identity provider.
 
 ## How data moves between steps
