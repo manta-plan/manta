@@ -29,6 +29,7 @@
         "end_time": "2026-12-16T11:54:44.210208Z",
         "message": null,
         "output": "b3a8e24c-5ef4-4934-949a-7de555e35400",
+        "select": {},
         "logs": [
           "Worker 'DockerWorker 3eda3cc0-1449-428c-9140-c945fd2810b5' submitting flow run '1c03b162-a823-4da4-9740-3dfefe43681f'",
           "Flow run 'objective-vulture' submitted to infrastructure",
@@ -50,6 +51,9 @@
         "end_time": "2026-12-16T11:56:24.183837Z",
         "message": null,
         "output": "80c9a2d4-c530-4275-9942-eaaafda7c7d6",
+        "select": {
+          "period": 2050
+        },
         "logs": [
           "Worker 'DockerWorker 3eda3cc0-1449-428c-9140-c945fd2810b5' submitting flow run '0162662f-d45d-4b83-8e20-9be018aedc62'",
           "Flow run 'metal-slug' submitted to infrastructure",
@@ -107,6 +111,9 @@
         "end_time": "2026-12-16T11:58:14.674796Z",
         "message": null,
         "output": "7eb7c2b3-5a4e-4736-8c92-32516fe6cf8b",
+        "select": {
+          "period": 2050
+        },
         "logs": [
           "Worker 'DockerWorker 3eda3cc0-1449-428c-9140-c945fd2810b5' submitting flow run 'f5639396-f90b-44f4-b8e7-0d9687b254c3'",
           "Flow run 'illustrious-smilodon' submitted to infrastructure",
@@ -284,6 +291,7 @@
         "end_time": "2026-12-16T11:55:11.781149Z",
         "message": null,
         "output": "e512fd89-302e-4a42-b253-f73f70d76ea1",
+        "select": {},
         "logs": [
           "Worker 'DockerWorker 3eda3cc0-1449-428c-9140-c945fd2810b5' submitting flow run '52fc2a6a-1c05-4177-bd39-91ddf99a78f7'",
           "Flow run 'super-raptor' submitted to infrastructure",
@@ -305,6 +313,9 @@
         "end_time": "2026-12-16T11:56:44.244134Z",
         "message": null,
         "output": "9b70fa66-a19f-4a4b-a861-69e2d703ccbc",
+        "select": {
+          "period": 2050
+        },
         "logs": [
           "Worker 'DockerWorker 3eda3cc0-1449-428c-9140-c945fd2810b5' submitting flow run '07552d7d-dcb0-454b-8125-b07e779de3d2'",
           "Flow run 'talented-frog' submitted to infrastructure",
@@ -362,6 +373,9 @@
         "end_time": "2026-12-16T11:58:29.904700Z",
         "message": null,
         "output": "0e51ca14-4673-4c4c-99e1-bf157997eb34",
+        "select": {
+          "period": 2050
+        },
         "logs": [
           "Worker 'DockerWorker 3eda3cc0-1449-428c-9140-c945fd2810b5' submitting flow run '675a6cf9-18da-4e5a-b9a8-9d144a7bf394'",
           "Flow run 'emotional-cheetah' submitted to infrastructure",

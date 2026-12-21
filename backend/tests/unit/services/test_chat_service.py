@@ -275,6 +275,31 @@ def test_start_turn_builds_the_system_message_itself_and_puts_it_first() -> None
     assert 'starts with "Planned:"' in SYSTEM_PROMPT
 
 
+@pytest.mark.parametrize(
+    ("rule", "reason"),
+    [
+        ("in the language of the user's question", "a German question gets a German answer"),
+        ("first say plainly that you cannot read it", "it says it cannot read result values"),
+        (
+            "look them up with get_run_status and get_config_schema",
+            "it reads settings and their defaults instead of calling them results",
+        ),
+        ("If the run's playbook has no such setting, say so", "it says a setting is absent"),
+        ("only when a tool result or a passage you cite states it", "it sources every number"),
+        ("Call a playbook by the name the tools give it", "it names playbooks as users see them"),
+    ],
+)
+def test_system_prompt_has_the_rules_for_answering_about_runs(rule: str, reason: str) -> None:
+    # Given
+    prompt = " ".join(SYSTEM_PROMPT.split())
+
+    # When
+    found = " ".join(rule.split()) in prompt
+
+    # Then
+    assert found, reason
+
+
 def test_start_turn_names_the_users_own_run_in_the_system_message() -> None:
     # Given
     user = _user()
@@ -320,7 +345,7 @@ def test_stream_reply_runs_a_tool_and_gives_its_result_back_to_the_model() -> No
     )
     model = _Model(
         _sse(_tool_call("get_run_logs", '{"tail": 20}', call_id="call_a"), _usage(100, 10)),
-        _sse(_text("The solver timed out.", "stop"), _usage(150, 6)),
+        _sse(_text("The solver timed out [1].", "stop"), _usage(150, 6)),
     )
     service = _service(model, tool_service=tool_service)
 
@@ -331,8 +356,8 @@ def test_stream_reply_runs_a_tool_and_gives_its_result_back_to_the_model() -> No
     assert events == [
         ("tool_call", {"name": "get_run_logs", "label": "Checking run logs"}),
         ("tool_result_summary", {"name": "get_run_logs", "ok": True}),
-        ("citation", citation.model_dump()),
-        ("text_delta", {"text": "The solver timed out."}),
+        ("text_delta", {"text": "The solver timed out [1]."}),
+        ("citation", {**citation.model_dump(), "markers": [1]}),
         ("usage", {"input_tokens": 250, "output_tokens": 16}),
         ("done", {"finish_reason": "stop"}),
     ]
@@ -518,6 +543,159 @@ def test_stream_reply_separates_the_text_before_and_after_a_tool_call() -> None:
         "Let me check.",
         "\n\nIt failed.",
     ]
+
+
+def _section(index: int, url: str) -> ChatCitationResult:
+    return ChatCitationResult(
+        index=index, title=f"Page {url}", heading_path=f"Page {url} > Part", url=url
+    )
+
+
+def _search_result(*citations: ChatCitationResult) -> ChatToolResult:
+    return ChatToolResult(
+        name="get_run_logs", ok=True, content=TOOL_CONTENT, citations=list(citations)
+    )
+
+
+def _cited(events: list[tuple[str, dict]]) -> list[tuple[int, list[int], str]]:
+    return [
+        (data["index"], data["markers"], data["url"]) for name, data in events if name == "citation"
+    ]
+
+
+def test_cited_sources_keeps_only_cited_sections_once_each_numbered_by_first_citation() -> None:
+    # Given four passages, of which 1 and 3 are the same section and 4 is never cited
+    citations = [
+        _section(1, "run.md#logs"),
+        _section(2, "run.md#start"),
+        _section(3, "run.md#logs"),
+        _section(4, "concepts.md"),
+    ]
+    text = "It built 5 GW [3]. The next period built 2 GW [1, 2]."
+
+    # When
+    sources = chat_service_module._cited_sources(citations, text)
+
+    # Then
+    assert [(source.index, source.markers, source.url) for source in sources] == [
+        (1, [1, 3], "run.md#logs"),
+        (2, [2], "run.md#start"),
+    ], "the section cited first is [1], and the passage cited twice is one source"
+    assert sources[0].title == "Page run.md#logs"
+    assert sources[0].heading_path == "Page run.md#logs > Part"
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("The documentation does not describe this.", []),
+        ("See [9] and the list [x].", []),
+        ("Both [2,1] say so, and [2] again.", [(1, [2], "b.md"), (2, [1], "a.md")]),
+        ("A range [1-2] is not a marker.", []),
+    ],
+    ids=["no_marker", "unknown_numbers", "no_space_and_repeat", "range"],
+)
+def test_cited_sources_reads_only_markers_of_known_passages(
+    text: str, expected: list[tuple[int, list[int], str]]
+) -> None:
+    # Given
+    citations = [_section(1, "a.md"), _section(2, "b.md")]
+
+    # When
+    sources = chat_service_module._cited_sources(citations, text)
+
+    # Then
+    assert [(source.index, source.markers, source.url) for source in sources] == expected
+
+
+def test_stream_reply_sends_only_the_cited_sources_after_the_answer() -> None:
+    # Given two searches whose passages are numbered across the turn, and an answer
+    # that cites one passage of each, both of the same section
+    tool_service = _tool_service()
+    tool_service.run_tool.side_effect = [
+        _search_result(_section(1, "a.md"), _section(2, "b.md")),
+        _search_result(_section(3, "a.md"), _section(4, "c.md")),
+    ]
+    model = _Model(
+        _sse(_tool_call("get_run_logs", "{}", call_id="call_a")),
+        _sse(_tool_call("get_run_logs", "{}", call_id="call_b")),
+        _sse(_text("It built 5 GW [3], as planned [1].", "stop"), _usage(10, 5)),
+    )
+
+    # When
+    events = _ask(_service(model, tool_service=tool_service))
+
+    # Then
+    offsets = [call.kwargs["citation_offset"] for call in tool_service.run_tool.call_args_list]
+    assert offsets == [0, 2], "the second search numbers its passages after the first"
+    assert [name for name, _ in events][-4:] == ["text_delta", "citation", "usage", "done"]
+    assert _cited(events) == [(1, [1, 3], "a.md")]
+
+
+def test_stream_reply_counts_markers_in_the_text_before_a_tool_call() -> None:
+    # Given
+    tool_service = _tool_service(_search_result(_section(1, "a.md")))
+    model = _Model(
+        _sse(_text("First [1]."), _tool_call("get_run_logs", "{}")),
+        _sse(_text("That is all.", "stop")),
+    )
+
+    # When
+    events = _ask(_service(model, tool_service=tool_service))
+
+    # Then
+    assert _cited(events) == [(1, [1], "a.md")]
+
+
+def test_stream_reply_sends_no_sources_for_an_answer_that_cites_none() -> None:
+    # Given
+    tool_service = _tool_service(_search_result(_section(1, "a.md"), _section(2, "b.md")))
+    model = _Model(
+        _sse(_tool_call("get_run_logs", "{}")),
+        _sse(_text("The documentation does not describe this.", "stop")),
+    )
+
+    # When
+    events = _ask(_service(model, tool_service=tool_service))
+
+    # Then
+    assert _cited(events) == []
+    assert events[-1] == ("done", {"finish_reason": "stop"})
+
+
+def test_stream_reply_sends_no_sources_when_the_answer_fails_after_citing() -> None:
+    # Given a stream that breaks after its first, cited, words
+    tool_service = _tool_service(_search_result(_section(1, "a.md")))
+    broken = f"data: {json.dumps(_text('The run [1]'))}\n\ndata: {{broken\n\n"
+    model = _Model(_sse(_tool_call("get_run_logs", "{}")), httpx2.Response(200, text=broken))
+
+    # When
+    events = _ask(_service(model, tool_service=tool_service))
+
+    # Then
+    assert [name for name, _ in events][-2:] == ["text_delta", "error"]
+    assert _cited(events) == []
+
+
+def test_end_turn_stops_an_answer_before_its_sources_are_sent() -> None:
+    # Given an answer that cites a passage, which the client stops after its text
+    tool_service = _tool_service(_search_result(_section(1, "a.md")))
+    model = _Model(
+        _sse(_tool_call("get_run_logs", "{}")),
+        _sse(_text("It failed [1].", "stop")),
+    )
+    service = _service(model, tool_service=tool_service)
+    turn = service.start_turn([("user", "Why?")], run_uuid=None, user=_user())
+    events = service.stream_reply(turn)
+    names = []
+    while not names or names[-1] != "text_delta":
+        names.append(next(events).event)
+
+    # When
+    service.end_turn(turn)
+
+    # Then
+    assert list(events) == [], "a stopped answer sends no sources"
 
 
 def test_stream_reply_forces_an_answer_without_tools_at_the_tool_limit() -> None:

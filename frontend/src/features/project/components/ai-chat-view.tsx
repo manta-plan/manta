@@ -14,6 +14,7 @@ import {
   type ChatMessage,
   type ChatState,
 } from "../../chat/conversation";
+import { citedSources, numberMarkers } from "../../chat/citations";
 import { chatRetentionMs } from "../../chat/storage";
 import type { ChatRun, ChatStatus } from "../../chat/types";
 import { RaiAnimated, RaiMascot } from "./rai-mascot";
@@ -177,8 +178,9 @@ function AssistantMessage({ message, onRetry }: { message: ChatMessage; onRetry?
   const isStreaming = message.status === "streaming";
   const runningTool = message.tools.findLast((tool) => tool.state === "running");
   const hasFailed = canRetry(message);
+  const sources = citedSources(message);
   // A reply may open with blank lines, after a lookup.
-  const text = message.text.trim();
+  const text = numberMarkers(message.text, sources).trim();
 
   return (
     // Hidden from screen readers while it is written, so the log announces it once, finished.
@@ -207,15 +209,15 @@ function AssistantMessage({ message, onRetry }: { message: ChatMessage; onRetry?
             </ul>
           </details>
         )}
-        {message.citations.length > 0 && (
+        {sources.length > 0 && (
           <div className="border-surface-600/60 mt-1.5 border-t pt-1.5 text-[11px]">
             <p className="text-surface-300 font-semibold tracking-wide uppercase">Sources</p>
             <ol className="mt-0.5 space-y-0.5">
-              {message.citations.map((citation) => (
-                <li key={citation.index} className="flex gap-1.5">
-                  <span className="text-surface-300 shrink-0">[{citation.index}]</span>
-                  <CitationLink url={citation.url}>
-                    {citationLabel(citation.title, citation.heading_path)}
+              {sources.map((source) => (
+                <li key={source.index} className="flex gap-1.5">
+                  <span className="text-surface-300 shrink-0">[{source.index}]</span>
+                  <CitationLink url={source.url}>
+                    {citationLabel(source.title, source.heading_path)}
                   </CitationLink>
                 </li>
               ))}
