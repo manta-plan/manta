@@ -40,21 +40,20 @@ import {
   RESOLUTION_LABELS,
   type CustomQuery,
   type Resolution,
-  isPlaceholderCondition,
   queryFilteredBy,
-  resolvePeriod,
   parseQuerySql,
   querySql,
   type QueryResult,
 } from "../lib/custom-query";
 import { useInspectFilters } from "../lib/inspect-filters";
-import type { ResultTableInfo } from "../lib/result-source";
 import {
   useResultCatalogue,
   combineStates,
   useResultQuery,
+  useSolvedPeriods,
   type QueryState,
 } from "../lib/use-result-data";
+import { periodContext } from "../lib/period-context";
 import { useRegionFeatures } from "../lib/record-geo";
 import { NO_REGIONS, useHasMapRegions } from "../lib/map-availability";
 import { BAR_COLOR, useChartColors } from "../../project/lib/use-element-chart";
@@ -127,48 +126,6 @@ function customElementTitle(
   if (state.title.trim()) return state.title.trim();
   const [x, series] = state.query.groupBy;
   return `${valueLabel}${x ? ` by ${x.replaceAll("_", " ")}` : ""}${series ? ` and ${series.replaceAll("_", " ")}` : ""}`;
-}
-
-/** The periods an element's values cover, for its subtitle: "2050", "2040 and 2050, a year on average", or every period's average year. */
-function periodContext(
-  item: CustomItem,
-  table: ResultTableInfo,
-  period: string | null,
-  periods: string[],
-): string | null {
-  if (
-    !table.columns.includes("period") ||
-    item.query.groupBy.includes("period") ||
-    periods.length === 0
-  )
-    return null;
-  const followsFilter = item.query.where.some(
-    (condition) => isPlaceholderCondition(condition) && condition.placeholder === "period",
-  );
-  const picked = item.query.where.flatMap((condition) =>
-    !isPlaceholderCondition(condition) &&
-    condition.column === "period" &&
-    condition.values.length > 0
-      ? [condition.values]
-      : [],
-  );
-  const shown =
-    followsFilter && period !== null
-      ? [period]
-      : picked.length > 0
-        ? picked
-            .map((values) => values.map((value) => resolvePeriod(value, periods)))
-            .reduce((kept, values) => kept.filter((value) => values.includes(value)))
-        : periods;
-  if (shown.length === 1) return shown[0];
-  const span =
-    shown.length === periods.length
-      ? `${periods[0]}–${periods[periods.length - 1]}`
-      : shown.join(", ");
-  // A sum over several periods is shown as an average year; averages are over all their hours.
-  return effectiveAggregate(table.kind, item.query.aggregate) === "sum"
-    ? `average year of ${span}`
-    : span;
 }
 
 /** The smallest and largest of a list of any length (Math.min(...values) overflows the stack on a long one). */
@@ -1320,7 +1277,8 @@ export function CustomElement({
   /** A built-in element: drawn the same, with its editor read-only (changed through "Edit a copy") and no duplicate. */
   builtIn?: boolean;
 }) {
-  const { tables, periods } = useResultCatalogue();
+  const { tables } = useResultCatalogue();
+  const solvedPeriods = useSolvedPeriods(selectedRun.id);
   const { filters } = useInspectFilters();
   const [isEditing, setEditing] = useState(startsEditing);
   const table = tables.find((entry) => entry.name === item.query.table) ?? null;
@@ -1446,7 +1404,8 @@ export function CustomElement({
   const baseSubtitle =
     item.subtitle.trim() ||
     `${AGGREGATE_LABELS[table ? effectiveAggregate(table.kind, item.query.aggregate) : item.query.aggregate]} of ${table?.valueLabel.toLowerCase() ?? "value"}${table ? ` [${table.unit}]` : ""} · ${isSql ? "SQL" : "custom"} element`;
-  const shownPeriod = table ? periodContext(item, table, filters.period, periods) : null;
+  const shownPeriod =
+    table && solvedPeriods ? periodContext(item.query, table, filters.period, solvedPeriods) : null;
   const withPeriod = shownPeriod ? `${baseSubtitle} · ${shownPeriod}` : baseSubtitle;
   const subtitle =
     comparisonRun && table
