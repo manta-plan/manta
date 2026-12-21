@@ -2,6 +2,8 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import { formatAmount } from "./format-amount";
+
 // The table behind an element, as the data drawer shows it. Headers carry
 // units; time series are wide, one row per snapshot and a column per series.
 
@@ -26,6 +28,20 @@ export function categoryData(
       ...series.map((item) => item.values[index] ?? null),
     ]),
   };
+}
+
+/** A cell as the data drawer shows it: numbers through formatAmount, a missing value as a dash. */
+export function formatDataCell(cell: ElementDataCell): string {
+  if (cell === null) return "—";
+  if (typeof cell === "number") return formatAmount(cell);
+  return cell;
+}
+
+/** Whether a cell holds `needle` (already lowercase) in its stored or its shown text. */
+function cellMatches(cell: ElementDataCell, needle: string) {
+  return [String(cell ?? ""), formatDataCell(cell)].some((text) =>
+    text.toLowerCase().includes(needle),
+  );
 }
 
 export function elementDataCsv(data: ElementData) {
@@ -53,22 +69,14 @@ function compareCells(a: ElementDataCell, b: ElementDataCell) {
   return String(a).localeCompare(String(b), undefined, { numeric: true });
 }
 
-/** Rows containing `text` in any cell (ignoring case), in the order given by `sort`; empty text keeps all. */
+/** Rows containing `text` in any cell, as stored or as shown (ignoring case), in the order given by `sort`; empty text keeps all. */
 export function filterAndSortRows(
   rows: ElementDataCell[][],
   text: string,
   sort: DataSort,
 ): ElementDataCell[][] {
   const needle = text.trim().toLowerCase();
-  const kept = needle
-    ? rows.filter((row) =>
-        row.some((cell) =>
-          String(cell ?? "")
-            .toLowerCase()
-            .includes(needle),
-        ),
-      )
-    : rows;
+  const kept = needle ? rows.filter((row) => row.some((cell) => cellMatches(cell, needle))) : rows;
   if (!sort) return kept;
   const sorted = [...kept].sort((a, b) => compareCells(a[sort.column], b[sort.column]));
   return sort.direction === "asc" ? sorted : sorted.reverse();

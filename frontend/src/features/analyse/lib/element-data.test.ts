@@ -57,6 +57,19 @@ describe("filterAndSortRows", () => {
     expect(filterAndSortRows(data.rows, "GAS", null)).toEqual([['gas "CCGT"', null]]);
   });
 
+  it("finds a number by the text the table shows as well as by its stored value", () => {
+    const rows = [
+      ["wind", 0.321966],
+      ["solar", 1.5],
+    ];
+    expect(filterAndSortRows(rows, "0.322", null), "the shown value finds the row").toEqual([
+      ["wind", 0.321966],
+    ]);
+    expect(filterAndSortRows(rows, "0.321966", null), "the stored value still finds it").toEqual([
+      ["wind", 0.321966],
+    ]);
+  });
+
   it("sorts numbers numerically with empty cells last, and reverses for descending", () => {
     const asc = filterAndSortRows(data.rows, "", { column: 1, direction: "asc" });
     expect(asc.map((row) => row[1])).toEqual([2.5, 10, null]);
