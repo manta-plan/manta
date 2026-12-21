@@ -109,13 +109,15 @@ It also has the memory limit of a session, which is the same on every machine.
 | `MANTA_MAX_CONCURRENT_RUNS_PER_USER` | 1                           | 2               | 2               |
 | `MANTA_BLOCK_MEMORY_LIMIT_MB`        | 10240                       | 12288           | 12288           |
 | `MANTA_BLOCK_CPU_LIMIT`              | 1                           | 1               | 1               |
-| `DATARECORD_SESSION_MEMORY_LIMIT_MB` | 1536                        | 1536            | 1536            |
+| `DATARECORD_SESSION_MEMORY_LIMIT_MB` | 3072                        | 3072            | 3072            |
 | `DATARECORD_SESSION_CPU_LIMIT`       | 1                           | 2               | 2               |
 | `GUEST_LOGINS_PER_HOUR`              | 60                          | 300             | 600             |
 | `APP_WORKERS`                        | 2                           | 4               | 4               |
 
 Only the values for the `c4-highmem-48` are measured: in the stress tests of [#328](https://github.com/manta-plan/manta/issues/328), that VM held 100 active users with them.
 The values for the other two machine types are scaled from those measurements, and are not measured on those machines.
+The memory limit of a session is not measured on any of the three.
+The stress tests ran with 1536 MiB, but sessions on the [release instance](#the-release-instance) were later killed at that limit, so the table has twice that.
 As a rule, allow one run at once for each physical core of the machine, which is half of its virtual cores.
 On the `c4-highmem-48`, eight backend workers were no faster than four, so the `c4-highmem-96` keeps four.
 The workflow adds a notice to a run that names another machine type and leaves one of these inputs empty.
@@ -388,6 +390,52 @@ The kernel reports a container it killed for running out of memory in the same j
 
 Anyone who may read logs in the project can read the output of every container, which includes the backend's and Keycloak's.
 
+### Count how the instance is used
+
+The backend writes one log line for each use of the app that we count, e.g. `usage event=login kind=guest`.
+A line contains the event and at most one field, but no username, user ID, IP address, or ID or name of a project or a run.
+The table below lists the events.
+
+| Event             | Counts                                                               | Field                                 |
+| ----------------- | -------------------------------------------------------------------- | ------------------------------------- |
+| `login_page_view` | each time the login page, which only a signed-out visitor sees, asks the backend for its configuration |                                       |
+| `login`           | each successful login                                                | `kind`: `user` or `guest`             |
+| `login_failed`    | each login that Keycloak refused for a wrong username or password    |                                       |
+| `run_created`     | each run that starts                                                 | `playbook`: the ID of the playbook    |
+| `chat_message`    | each message to the AI chat that the backend accepts                 |                                       |
+| `feedback`        | each feedback message that is stored                                 | `category`: the category the user set |
+
+The login page asks for its configuration when it loads, and again when the browser comes back online while the page is open.
+So `login_page_view` counts requests, not people: a reload counts again, and so does a bot that loads the page.
+A user whose session is still open does not load the login page, so their visit is not counted there.
+
+On the VM, this command counts each event since a given time, in the time zone of the VM:
+
+```bash
+journalctl CONTAINER_NAME=manta-backend-1 --since "2026-12-16 16:00" -o cat | grep -o 'usage event=.*' | sort | uniq -c
+```
+
+In Logs Explorer, the query `jsonPayload.MESSAGE:"usage event="` finds the same lines.
+
+The number of users is counted from the database and not from the log.
+The `users` table has the time of each user's last sign-in (`last_login_at`), and the time they last signed in or their open session last got new tokens (`last_seen_at`).
+On the VM, this command counts the users who signed in and the users who were active since a given time, guests apart from the others:
+
+```bash
+docker exec manta-postgres-1 psql -U dev -d manta -c "
+SELECT username LIKE 'guest-%' AS guest,
+       count(*) FILTER (WHERE last_login_at >= t) AS signed_in,
+       count(*) FILTER (WHERE last_seen_at >= t) AS active
+FROM users, (SELECT timestamptz '2026-12-16 16:00+01' AS t) since
+GROUP BY 1;"
+```
+
+Each user has one row with their latest times, so the count for a period that has ended cannot be read later: note it down when the period ends.
+The app asks for new tokens when a request finds its access token about to expire, so `last_seen_at` is at most one access token lifetime, an hour in our realm, behind the user's last request.
+
+A new event is one call of `record_usage` in `backend/src/manta/usage.py`, and a row in the table above.
+Its fields must stay free of anything that identifies a user, because the privacy notice (`frontend/src/features/legal/privacy-policy.md`) says that these counts do not.
+
 ### Add monitoring to an existing VM
 
 A VM created before the monitoring setup has no service account, so a deployment sets up no monitoring on it, and the workflow shows a warning.
@@ -407,6 +455,7 @@ The instance is down while the VM is stopped, and its address and data stay as t
 
 The AI chat is off on an instance unless its [instance setting](#instance-settings) `CHAT_ENABLED` is `true`.
 On a VM, the backend calls Vertex AI as the service account of the VM, so the chat needs no API key.
+The chat does not run on a local stack, so to try a change to the chat, deploy its branch with `ref` to a VM in a project that has Vertex AI access, such as `manta-dev`.
 To turn the chat on for an instance:
 
 1. Enable the Vertex AI API in the hosting project.
@@ -426,7 +475,7 @@ To turn the chat on for an instance:
     ```
 
 3. Set the chat settings as variables on the VM's environment, because none of them is a secret.
-   Set `CHAT_ENABLED` to `true` and `CHAT_AUTH_MODE` to `gcp_service_account`.
+   Set `CHAT_ENABLED` to `true`.
    For the values of `CHAT_BASE_URL`, `CHAT_MODEL`, `CHAT_EMBED_BASE_URL`, `CHAT_EMBED_MODEL`, and `CHAT_EMBED_API` on a GCP VM, see [AI chat](https://github.com/manta-plan/manta/blob/main/docker/README.md#ai-chat) in `docker/README.md`.
 4. Deploy.
    Every deployment of an instance that has the chat on also updates the docs index of the chat from the `docs/` folder of the deployed commit, and tries to update it from the PyPSA documentation, which the VM downloads from `https://docs.pypsa.org`.

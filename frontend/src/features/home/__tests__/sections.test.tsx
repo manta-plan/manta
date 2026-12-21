@@ -10,7 +10,7 @@ import { describe, expect, it, vi } from "vitest";
 import { Router } from "wouter";
 import App from "../../../App";
 import { useSessionUser } from "../../auth/session";
-import type { ProjectResponse } from "../api";
+import { limitProjectName, projectNameError, type ProjectResponse } from "../api";
 import { projectReadyKey, projectsKey, projectStoresKey, useProjectsCache } from "../lib/home-data";
 import type { ProjectStores } from "../lib/home-data";
 import { DEFAULT_STORE } from "../../project/lib/default-store";
@@ -76,6 +76,21 @@ function render(section: ReactNode, cached: [readonly unknown[], unknown][] = []
     </SWRConfig>,
   );
 }
+
+describe("RenameProjectDrawer", () => {
+  it("counts a non-BMP character as one character at both name boundaries", () => {
+    const name = "a".repeat(127) + "\u{1F30D}";
+    expect(limitProjectName(name)).toBe(name);
+    expect(projectNameError(name)).toBeNull();
+    expect(projectNameError("ab\u{1F30D}")).toBeNull();
+    expect(projectNameError(" a\u{1F30D} ")).toContain("at least 3");
+  });
+
+  it("limits editing to 128 characters and rejects longer submissions", () => {
+    expect(limitProjectName("a".repeat(129))).toBe("a".repeat(128));
+    expect(projectNameError("a".repeat(129))).toContain("at most 128");
+  });
+});
 
 describe("ProjectsSection", () => {
   it.each(["Croatia & Slovenia future energy plan", "Example project"])(

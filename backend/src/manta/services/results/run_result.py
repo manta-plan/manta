@@ -17,6 +17,10 @@ class DataRecordResult(BaseModel):
     """The member of each dimension the revision is narrowed to, empty for the whole revision."""
 
 
+class GetResultSelectionResult(BaseModel):
+    selection: Selection | None
+
+
 class CreateRunResult(BaseModel):
     uuid: UUID
     project_uuid: UUID
@@ -85,7 +89,8 @@ class GetRunResult(BaseModel):
     result_revision_uuid: UUID | None = None
     """The revision of the record the run wrote: the one its last published result
     reference points to (see `POST /v1/projects/{project_uuid}/runs/{run_uuid}/results`).
-    None until the results are published, and for a run that has none."""
+    None until the results are published, and for a run that has none. A snapshot run's is
+    the revision its last step wrote."""
 
 
 class GetRunSummaryResult(BaseModel):
@@ -113,6 +118,12 @@ class UserRunResult(BaseModel):
     `capacity-expansion` (see PlaybookSummaryResult.id)."""
     status: str
     created_at: datetime
+    start_time: datetime | None = None
+    """As GetRunResult.start_time."""
+
+    end_time: datetime | None = None
+    """As GetRunResult.end_time."""
+
     scenario: str | None = None
     """As GetRunResult.scenario. None also when the runs were listed without the
     store service."""

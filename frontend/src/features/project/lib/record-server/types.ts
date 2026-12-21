@@ -64,6 +64,16 @@ export interface ScenarioChangeSummary {
   subjects: number;
   seriesRows: number;
   ratio: number | null;
+  /** The value of the only changed entity or bus, before and after (null for a series). */
+  onlyBefore: string | null;
+  onlyAfter: string | null;
+  /** How many different values the changed ones end at. */
+  afters: number;
+  /** The smallest and the largest `after − before` of a number, and of the ratio. */
+  shiftMin: number | null;
+  shiftMax: number | null;
+  ratioMin: number | null;
+  ratioMax: number | null;
 }
 
 // One entity's (or bus's) changed value; a series change has no before or
@@ -156,8 +166,8 @@ export interface EntityAttribute {
   // The stored constant (as text), or the manifest default when isDefault.
   value: string | null;
   isDefault: boolean;
-  // Rows that vary by snapshot; 0 for a constant.
-  seriesRows: number;
+  // Whether it varies by snapshot.
+  isSeries: boolean;
 }
 
 export interface EntityDetail {

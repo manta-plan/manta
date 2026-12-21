@@ -58,6 +58,7 @@ const request = (overrides: Partial<Parameters<typeof saveDraft>[0]> = {}) => ({
   read: async () => ({
     matches: { c1: ["g1"] },
     stored: { [storedKey("g1", "capital_cost")]: { constant: 10 } },
+    periods: [],
   }),
   ...overrides,
 });
@@ -145,6 +146,7 @@ describe("saving a draft as a scenario", () => {
         read: async () => ({
           matches: { c1: ["g1", "g2", "g3"] },
           stored: { [storedKey("g1", "capital_cost")]: { constant: 1 } },
+          periods: [],
         }),
       }),
     );
@@ -172,7 +174,9 @@ describe("saving a draft as a scenario", () => {
 
   it("makes nothing when no entity has a value to change", async () => {
     await expect(
-      saveDraft(request({ read: async () => ({ matches: { c1: ["g1"] }, stored: {} }) })),
+      saveDraft(
+        request({ read: async () => ({ matches: { c1: ["g1"] }, stored: {}, periods: [] }) }),
+      ),
     ).rejects.toThrow(/nothing to save/);
     expect(calls).toEqual([]);
   });
@@ -273,6 +277,7 @@ describe("the commits of a save", () => {
   const bigRead = async () => ({
     matches: { c1: ["a".repeat(MAX_COMMIT_BYTES * 0.6)], c2: ["b".repeat(MAX_COMMIT_BYTES * 0.6)] },
     stored: {},
+    periods: [],
   });
 
   it("commits each run on the revision the one before made", async () => {
@@ -308,7 +313,7 @@ describe("the commits of a save", () => {
 describe("the size of a save", () => {
   const sized = (bytes: number) => ({
     draft: draft([{ ...change, op: "set" as const, value: 3 }]),
-    read: async () => ({ matches: { c1: ["e".repeat(bytes)] }, stored: {} }),
+    read: async () => ({ matches: { c1: ["e".repeat(bytes)] }, stored: {}, periods: [] }),
   });
 
   it("asks first above the confirm size, and makes nothing until it is confirmed", async () => {
@@ -375,6 +380,7 @@ describe("adding the changes of a draft to its scenario", () => {
         read: async () => ({
           matches: { a: ["e".repeat(half)], b: ["f".repeat(half)] },
           stored: {},
+          periods: [],
         }),
       }),
     ).catch((error: unknown) => error)) as SaveFailure;
@@ -411,7 +417,11 @@ describe("adding the changes of a draft to its scenario", () => {
     const failure = (await saveDraft(
       amending({
         draft: { ...draft([{ ...change, op: "set", value: 3 }]), parent: "wind", amend: true },
-        read: async () => ({ matches: { c1: ["e".repeat(MAX_COMMIT_BYTES + 1000)] }, stored: {} }),
+        read: async () => ({
+          matches: { c1: ["e".repeat(MAX_COMMIT_BYTES + 1000)] },
+          stored: {},
+          periods: [],
+        }),
       }),
     ).catch((error: unknown) => error)) as SaveFailure;
 

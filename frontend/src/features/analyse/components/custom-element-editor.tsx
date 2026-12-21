@@ -47,7 +47,7 @@ import { useColumnValues, useResultCatalogue } from "../lib/use-result-data";
 import { useShownResult } from "../lib/use-shown-result";
 import { useInspectFilters } from "../lib/inspect-filters";
 import { useElementItem } from "../lib/element-set-context";
-import { effectiveAggregate } from "../lib/record-result-source";
+import { effectiveAggregate } from "../lib/element-sql";
 import type { CustomChart, CustomElementState } from "../lib/element-sets";
 import { useHasMapRegions } from "../lib/map-availability";
 import { FormSelect } from "../../../components/form-select";

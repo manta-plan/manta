@@ -93,9 +93,16 @@ export function applySettings(written: StepSettings, settings: StepSettings): St
   return merged;
 }
 
-/** `value` as a field shows it: a string as it is, and any other value as JSON. */
+/** Stored values shown with another spelling, such as a solver's own name. */
+const VALUE_LABELS = new Map([["highs", "HiGHS"]]);
+
+/**
+ * `value` as a field shows it: a string by its display name (`highs` as `HiGHS`) or as it is,
+ * and any other value as JSON. Only for display: the stored value is what is sent.
+ */
 export function formatValue(value: unknown): string {
-  return typeof value === "string" ? value : JSON.stringify(value);
+  if (typeof value === "string") return VALUE_LABELS.get(value) ?? value;
+  return JSON.stringify(value);
 }
 
 /**

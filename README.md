@@ -93,10 +93,13 @@ See [docker/README.md](https://github.com/manta-plan/manta/blob/main/docker/READ
 ### Development setup
 
 When working on Manta, run the backend and frontend from source so changes reload on save, and keep only the supporting services in Docker.
+Currently, a backend on the host cannot open a datarecord session, so the app shows a project's data only with the backend in Docker.
+If you only work on the frontend, start `compose-dev-fullstack.yaml` in step 1 in place of `compose-dev-services.yaml` (same flags) and skip step 2.
+That file runs the backend and the frontend's Caddy in Docker too.
 
 > [!NOTE]
 > The backend container from the setup above uses the same port (8000) as the backend dev server.
-> Stop it first (see [Stopping](#stopping)).
+> Stop it first (see [Stopping](#stopping)), because Docker Desktop reports no error when both run.
 > The frontend container is on port 80, so the Vite dev server (5173) can run beside it.
 
 #### Prerequisites
@@ -133,6 +136,11 @@ On startup the backend applies database migrations, creates the storage bucket, 
 This command runs one process, whatever `APP_WORKERS` sets.
 To serve the backend from several workers, as a deployed instance does, run `uv run manta` instead.
 
+When this backend opens a datarecord session, it starts the session's container but cannot reach it, because the container's name only resolves inside the Docker network.
+Step 1 doesn't build the session's image either.
+Without it the backend answers `The backend failed to continue the stream`.
+The command of [2. Start Manta](#2-start-manta) builds that image.
+
 #### 3. Start the frontend
 
 In a third terminal:
@@ -145,12 +153,10 @@ pnpm dev
 
 The dev server proxies `/v1` requests to the backend on `localhost:8000`.
 It proxies `/quack` to the Caddy of the compose stack's frontend on `localhost:80`, which checks the request with the backend and forwards it to the user's datarecord session.
-So the `frontend` service of `compose-dev-fullstack.yaml` has to run too.
+That Caddy is the `frontend` service of `compose-dev-fullstack.yaml`, which runs only with the backend container.
 Set `QUACK_PROXY_URL` if that service is published on another port.
 Open `localhost:5173` and log in as above.
-
-If you only work on the frontend, start `compose-dev-fullstack.yaml` in step 1 in place of `compose-dev-services.yaml` (same flags) and skip step 2.
-That file runs the backend and the frontend's Caddy in Docker too.
+With the backend of step 2 you can log in, but a project's page gets no data.
 For more on each part, see [backend/README.md](https://github.com/manta-plan/manta/blob/main/backend/README.md) and [frontend/README.md](https://github.com/manta-plan/manta/blob/main/frontend/README.md).
 <!-- --8<-- [end:docs-install] -->
 
@@ -186,7 +192,8 @@ This explains what you see in the app:
   You do not pick the data record when you create a run.
   When the run completes, the frontend asks the backend to publish its results as references of that data record, and Inspect and Analyse list them after the next refresh.
 - A run starts from the current revision of the scenario you pick, or from the record's root scenario, the base case, by default.
-  The run list and the run page name the scenario and the number of the run among that scenario's runs, and the Analyse run pickers list the same runs.
+  The run list and the run page show the scenario and the short form of the run's ID, such as `1a2b3c4d`.
+  Inspect and the Analyse run pickers name the results of the run by the same scenario and short ID, with the time you started the run.
 - A scenario you draft on Build is kept in your browser's local storage until you save it to the project.
   A saved scenario is a scenario of the project's data record, with the changes of the draft committed to it, and it is listed like any other.
   A draft with a new entity cannot be saved yet, because the datarecord session has no operation that adds an entity.
@@ -232,8 +239,13 @@ This explains what you see in the app:
    Close the settings drawer to see them, or select an earlier run in the sidebar to see its logs.
    The page can lag behind the run, so use **Refresh** in the logs panel if it still shows a step as running.
    The Prefect UI at `localhost:4200` shows each step's flow run and logs, and asks for the login in `PREFECT_API_AUTH_STRING` (`prefect:prefect` in `backend/.env`).
-7. **Open Inspect.** It shows the two results of the example run, "Base case: Overnight capacity expansion" and "Base case: Rolling horizon dispatch 2050".
-   Once your own run has completed, its results appear here too, after the frontend refreshes the list, under labels like "Base case: Overnight capacity expansion (run 1a2b3c4d)".
+7. **Open Inspect.**
+   Before you select a run, check that the page asks you to choose one and the record tree shows "No run selected".
+   In the **Scenarios** panel, select one of the example run's two results, "Base case: Overnight capacity expansion" or "Base case: Rolling horizon dispatch 2050".
+   Check that the page names the selected result and shows its record tree and charts.
+   If the project has no results yet, check that Inspect directs you to the **Run** tab.
+   Once your own run has completed, its results appear here too, after the frontend refreshes the list.
+   Inspect lists them under the run, which it names by the time you started it, its playbook, and the short form of its ID, such as `1a2b3c4d`.
 8. **Open Analyse**, open a built-in dashboard from the Dashboards panel, and add charts to it from the Elements panel.
    The charts show the same results.
 9. **Open the feedback dialog** and check it opens, takes a message, and closes.

@@ -3,8 +3,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useEffect, useMemo } from "react";
+import { useParams, useSearch } from "wouter";
 import { useShownData, useShownHandle } from "../project/lib/record-data";
 import { useRecordPageTab } from "../project/lib/use-record-page";
+import { getResultSelection } from "../project/lib/record-server/api";
 import { sqlString } from "../project/lib/record-server/client";
 import type { RecordHandle } from "../project/lib/record-server/handle";
 import type { Level } from "./level";
@@ -33,6 +35,7 @@ export async function loadPeriods(
 ): Promise<PeriodOption[]> {
   const snapshots = handle.name("dimensions.snapshot");
   const [shape] = await handle.serverQuery<{ periods: boolean }>(hasPeriodsSql(snapshots));
+  if (shape && !shape.periods && mode === "unselected") return [];
   if (shape && !shape.periods)
     return handle.serverQuery<PeriodSpan>(`
       SELECT ${sqlString(NO_PERIOD)} AS period,
@@ -54,7 +57,14 @@ export async function loadPeriods(
       SELECT DISTINCT snapshot.period::VARCHAR AS period
       FROM ${handle.name("attributes.p")}
       WHERE snapshot.timestep IS NOT NULL`);
-    for (const row of rows) solved.add(row.period);
+    const selected =
+      rows.length > 0 && periods.length > 1
+        ? (await getResultSelection(handle.project, handle.store, handle.revision)).selection
+            ?.period
+        : undefined;
+    for (const row of rows) {
+      if (selected === undefined || String(selected) === row.period) solved.add(row.period);
+    }
   }
   return periods.map((span) => ({ ...span, disabled: !solved.has(span.period) }));
 }
@@ -67,26 +77,38 @@ export function selectedSpan(periods: PeriodOption[], period: string | null) {
   );
 }
 
+export function writeBuildPeriodToUrl(period: string) {
+  const url = new URL(window.location.href);
+  if (period === NO_PERIOD) url.searchParams.delete("period");
+  else url.searchParams.set("period", period);
+  if (url.href !== window.location.href) window.history.replaceState(window.history.state, "", url);
+}
+
 export function usePeriods(): {
   periods: PeriodOption[];
   /** The periods' names, in the record's order. */
   names: string[];
+  requestedPeriod: string | null;
   period: string | null;
   span: PeriodSpan | null;
+  awaitingRun: boolean;
   isLoading: boolean;
   error: string | null;
 } {
   const { handle, isResult } = useShownHandle();
+  const { projectId } = useParams<{ projectId: string }>();
+  const search = useSearch();
   const mode = useRecordPageTab() === "build" ? "build" : isResult ? "result" : "unselected";
   const data = useShownData("level-periods", handle && [mode, handle.revision], (shown) =>
     loadPeriods(shown, mode),
   );
-  const ready = data.status === "ready" ? data.data : null;
+  const ready = data.status === "ready" && handle?.project === projectId ? data.data : null;
   const periods = useMemo(() => ready ?? [], [ready]);
   const names = useMemo(() => periods.map((span) => span.period), [periods]);
   const period = useLevelStore((s) => s.period);
   const setPeriod = useLevelStore((s) => s.setPeriod);
-  const span = selectedSpan(periods, period);
+  const requestedPeriod = mode === "build" ? new URLSearchParams(search).get("period") : null;
+  const span = selectedSpan(periods, requestedPeriod ?? period);
   const shown = span?.period ?? null;
   useEffect(() => {
     if (shown !== null && shown !== period) setPeriod(shown);
@@ -94,8 +116,10 @@ export function usePeriods(): {
   return {
     periods,
     names,
+    requestedPeriod,
     period: shown,
     span,
+    awaitingRun: mode === "unselected" && handle !== null,
     isLoading: data.status === "loading",
     error: data.status === "error" ? data.error : null,
   };

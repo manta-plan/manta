@@ -128,14 +128,14 @@ export function MeasureTool({ mode, onExit }: { mode: MeasureMode; onExit: () =>
         />
       </Source>
 
-      <div className="border-surface-600 bg-surface-800/95 text-surface-100 absolute top-3 left-1/2 z-10 flex -translate-x-1/2 items-start gap-3 rounded-md border px-3 py-2 shadow-lg shadow-black/30">
+      <div className="border-surface-600 bg-surface-800/95 text-surface-100 pointer-events-auto mx-auto flex max-w-fit min-w-0 flex-[1_1_13rem] items-start gap-2 rounded-md border px-2 py-1.5 shadow-lg shadow-black/30 @max-[23rem]:order-first">
         {mode === "area" ? (
           <LuSquareDashed size={16} className="text-surface-300 mt-0.5 shrink-0" />
         ) : (
           <LuRuler size={16} className="text-surface-300 mt-0.5 shrink-0" />
         )}
-        <div className="min-w-[180px]">
-          <div className="flex items-baseline gap-3 tabular-nums">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-baseline gap-x-3 tabular-nums">
             {mode === "area" ? (
               <>
                 <span className="text-[14px] font-semibold">
@@ -153,7 +153,9 @@ export function MeasureTool({ mode, onExit }: { mode: MeasureMode; onExit: () =>
               </span>
             )}
           </div>
-          <div className="text-surface-400 mt-0.5 text-[11px]">{hint}</div>
+          <div className="text-surface-300 mt-0.5 text-[11px] @max-[23rem]:truncate" title={hint}>
+            {hint}
+          </div>
         </div>
         <div className="flex items-center gap-0.5">
           <button
