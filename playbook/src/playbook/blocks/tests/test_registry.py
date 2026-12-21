@@ -24,7 +24,7 @@ from playbook.blocks.registry import (
     register_lazy,
     resolve_block,
 )
-from playbook.blocks.tests.fakes import FakeBlock, FakePassthrough
+from playbook.blocks.tests.fakes import FakeBlock, FakeNamespace, FakePassthrough
 
 
 def test_get_block_resolves_registered_name():
@@ -167,11 +167,22 @@ def test_resolve_block_raises_when_neither_registered_nor_in_the_catalogue():
         resolve_block("fake_never_registered_here", Catalogue())
 
 
-def test_import_block_returns_the_block_class_a_locator_names():
-    assert import_block("playbook.blocks.tests.fakes:FakePassthrough") is FakePassthrough
+@pytest.mark.parametrize(
+    ("qualname", "block"),
+    [("FakePassthrough", FakePassthrough), ("FakeNamespace.Nested", FakeNamespace.Nested)],
+)
+def test_import_block_returns_the_block_class_a_locator_names(qualname: str, block: type) -> None:
+    assert import_block(f"playbook.blocks.tests.fakes:{qualname}") is block
 
 
-@pytest.mark.parametrize("name", ["Missing", "ROOT_AXES", "FakeConfig"])
+def test_a_nested_block_class_round_trips_through_its_described_locator():
+    locator = BlockDescription.for_block(FakeNamespace.Nested, "fake_nested").module
+    assert import_block(locator) is FakeNamespace.Nested
+
+
+@pytest.mark.parametrize(
+    "name", ["Missing", "ROOT_AXES", "FakeConfig", "FakeNamespace", "FakeNamespace.Missing"]
+)
 def test_import_block_refuses_a_locator_that_names_no_block_class(name: str):
     with pytest.raises(BlockUnavailableError, match=f"no block class called '{name}'"):
         import_block(f"playbook.blocks.tests.fakes:{name}")

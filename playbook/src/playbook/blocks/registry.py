@@ -25,7 +25,9 @@ import importlib
 import json
 import re
 from importlib import util
+from importlib.machinery import ModuleSpec, PathFinder
 from pathlib import Path
+from types import ModuleType
 from typing import TYPE_CHECKING, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, field_serializer
@@ -320,7 +322,9 @@ def import_block(locator: str) -> type[Block]:
             f"Block {locator!r} could not be imported ({exc}). Is the "
             "environment providing its ENV active?"
         ) from exc
-    found = vars(module).get(class_name)
+    found: object = module
+    for part in class_name.split("."):
+        found = vars(found).get(part) if isinstance(found, ModuleType | type) else None
     if not (isinstance(found, type) and issubclass(found, Block)):
         raise BlockUnavailableError(
             f"Block {locator!r} names no Block subclass: {module_name} has no block "
@@ -422,13 +426,28 @@ def library_folder(library: str) -> Path:
     Raises:
         BlockRegistrationError: If `library` is not an installed package.
     """
-    spec = util.find_spec(library)
+    spec = _package_spec(library)
     if spec is None or spec.submodule_search_locations is None:
         raise BlockRegistrationError(
             f"block library {library!r} is not an installed package. Install it in "
             "this environment, or remove it from the libraries you name"
         )
     return Path(next(iter(spec.submodule_search_locations)))
+
+
+def _package_spec(library: str) -> ModuleSpec | None:
+    """The import spec of `library`, found one dotted part at a time.
+
+    `importlib.util.find_spec` imports the parents of a dotted name, so each part below
+    the first is looked up in its parent's folders instead, running no parent's code.
+    """
+    head, *rest = library.split(".")
+    spec = util.find_spec(head)
+    for part in rest:
+        if spec is None or spec.submodule_search_locations is None:
+            return None
+        spec = PathFinder.find_spec(f"{spec.name}.{part}", list(spec.submodule_search_locations))
+    return spec
 
 
 def known_catalogue(libraries: "Iterable[str]") -> Catalogue:

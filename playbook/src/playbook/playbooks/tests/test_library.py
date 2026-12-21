@@ -42,6 +42,11 @@ _LIBRARIES = {
         "catalogue.json": _catalogue("hostile"),
         "playbooks/hostile.yaml": _playbook("hostile-run", "hostile_block"),
     },
+    "nested": {
+        "__init__.py": "raise RuntimeError('pblib_nested ran its code')\n",
+        "blocks/catalogue.json": _catalogue("nested"),
+        "blocks/playbooks/nested.yaml": _playbook("nested-run", "nested_block"),
+    },
 }
 
 
@@ -93,9 +98,12 @@ def test_a_library_document_that_is_not_yaml_is_refused() -> None:
         library_playbooks("pblib_broken")
 
 
-def test_a_library_is_read_without_running_its_code() -> None:
-    assert set(known_catalogue(_libraries("hostile")).blocks) == {"hostile_block"}
-    assert list(known_playbooks(_libraries("hostile"))) == ["hostile"]
+@pytest.mark.parametrize(
+    ("library", "env"), [("hostile", "hostile"), ("nested.blocks", "nested")], ids=["top", "dotted"]
+)
+def test_a_library_is_read_without_running_its_code(library: str, env: str) -> None:
+    assert set(known_catalogue(_libraries(library)).blocks) == {f"{env}_block"}
+    assert list(known_playbooks(_libraries(library))) == [env]
 
 
 @pytest.mark.parametrize("read", [known_catalogue, known_playbooks])

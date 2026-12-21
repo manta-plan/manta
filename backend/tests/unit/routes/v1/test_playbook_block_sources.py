@@ -58,22 +58,31 @@ def client() -> TestClient:
 
 @pytest.mark.usefixtures("second_library")
 def test_playbooks_of_every_block_library_are_listed(client: TestClient) -> None:
+    # Given
+    expected = [*library_playbooks("playbook_library"), "second"]
+
+    # When
     response = client.get("/playbooks")
 
+    # Then
     assert response.status_code == 200
-    ids = [item["id"] for item in response.json()["items"]]
-    assert ids == [*library_playbooks("playbook_library"), "second"]
+    assert [item["id"] for item in response.json()["items"]] == expected
 
 
 @pytest.mark.usefixtures("second_library")
 def test_a_playbook_of_a_second_block_library_names_its_blocks(client: TestClient) -> None:
+    # When
     response = client.get("/playbooks/second")
 
+    # Then
     assert response.status_code == 200
     assert list(response.json()["blocks"]) == ["second_block"]
 
 
 def test_a_backend_without_a_block_library_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Given
     monkeypatch.setenv("MANTA_BLOCK_SOURCES", " , ")
+
+    # When / Then
     with pytest.raises(NoBlockLibraryError, match="MANTA_BLOCK_SOURCES"):
         block_libraries()
