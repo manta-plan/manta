@@ -7,6 +7,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Security, status
 
+from manta.routes.v1.requests.datarecord_store_request import StoreName
 from manta.routes.v1.requests.list_runs_request import ListRunsRequest
 from manta.routes.v1.requests.run_request import CreateRunRequest, GetRunLogsRequest
 from manta.services.auth_service import authenticated_user
@@ -15,6 +16,7 @@ from manta.services.datarecord_store_service import DatarecordStoreService
 from manta.services.results.authenticated_user_result import AuthenticatedUserResult
 from manta.services.results.run_result import (
     CreateRunResult,
+    GetResultSelectionResult,
     GetRunLogsResult,
     GetRunResult,
     GetRunStepsResult,
@@ -112,6 +114,21 @@ def get_run_logs(
     service: RunService = Depends(),
 ) -> GetRunLogsResult:
     return service.get_run_logs(run_uuid, user=user, step=request.step, offset=request.offset)
+
+
+@project_runs_router.get(
+    "/{project_uuid}/datarecord-stores/{store}/datarecord-revisions/{revision_uuid}/selection",
+    response_model=GetResultSelectionResult,
+)
+def get_result_selection(
+    project_uuid: UUID,
+    store: StoreName,
+    revision_uuid: UUID,
+    user: AuthenticatedUserResult = Security(authenticated_user),
+    service: RunService = Depends(),
+    stores: DatarecordStoreService = Depends(),
+) -> GetResultSelectionResult:
+    return service.get_result_selection(project_uuid, store, revision_uuid, user, stores)
 
 
 @project_runs_router.post(

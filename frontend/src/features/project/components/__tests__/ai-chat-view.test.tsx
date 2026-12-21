@@ -221,10 +221,11 @@ describe("AiChatPanel", () => {
   it("links numbered sources in order to the published page and index sections", () => {
     const html = render({
       chat: chatAfter(
-        { type: "text_delta", text: "See the scenario definition [1]." },
+        { type: "text_delta", text: "See the scenario definition [1] and what to do next [2]." },
         {
           type: "citation",
           index: 2,
+          markers: [2],
           title: "User guide",
           heading_path: "User guide › Next steps",
           url: "user-guide/index.md#next-steps",
@@ -232,6 +233,7 @@ describe("AiChatPanel", () => {
         {
           type: "citation",
           index: 1,
+          markers: [1],
           title: "Concepts",
           heading_path: "Concepts > Scenario",
           url: "user-guide/concepts.md#scenario",
@@ -258,7 +260,15 @@ describe("AiChatPanel", () => {
   it("links the root index without repeating its title", () => {
     const html = render({
       chat: chatAfter(
-        { type: "citation", index: 1, title: "Manta", heading_path: "Manta", url: "index.md" },
+        { type: "text_delta", text: "Manta plans energy systems [1]." },
+        {
+          type: "citation",
+          index: 1,
+          markers: [1],
+          title: "Manta",
+          heading_path: "Manta",
+          url: "index.md",
+        },
         { type: "done", finish_reason: "stop" },
       ),
     });
@@ -271,9 +281,11 @@ describe("AiChatPanel", () => {
     const url = "https://docs.pypsa.org/v1.4.0/user-guide/components/generators/#capacity";
     const html = render({
       chat: chatAfter(
+        { type: "text_delta", text: "A generator has a capacity [1]." },
         {
           type: "citation",
           index: 1,
+          markers: [1],
           title: "PyPSA: Generators",
           heading_path: "Generators > Capacity",
           url,
@@ -300,7 +312,8 @@ describe("AiChatPanel", () => {
   ])("keeps an invalid source unlinked for %j", (url) => {
     const html = render({
       chat: chatAfter(
-        { type: "citation", index: 1, title: "Concepts", heading_path: "", url },
+        { type: "text_delta", text: "A scenario is a set of choices [1]." },
+        { type: "citation", index: 1, markers: [1], title: "Concepts", heading_path: "", url },
         { type: "done", finish_reason: "stop" },
       ),
     });
@@ -308,6 +321,76 @@ describe("AiChatPanel", () => {
     const sources = html.slice(html.indexOf("Sources"), html.indexOf("</ol>"));
     expect(sources).toContain("Concepts (link unavailable)");
     expect(sources).not.toContain("<a ");
+  });
+
+  it("lists only the sources the reply cites, each section once, numbered as listed", () => {
+    const concepts = { title: "Concepts", heading_path: "Concepts > Scenario" };
+    const html = render({
+      chat: chatAfter(
+        { type: "text_delta", text: "A scenario is a set of choices [2], kept per project [4]." },
+        { type: "citation", index: 1, markers: [2], ...concepts, url: "concepts.md#scenario" },
+        {
+          type: "citation",
+          index: 2,
+          markers: [3],
+          title: "Runs",
+          heading_path: "",
+          url: "runs.md",
+        },
+        { type: "citation", index: 3, markers: [4], ...concepts, url: "concepts.md#scenario" },
+        { type: "done", finish_reason: "stop" },
+      ),
+    });
+
+    expect(html, "the text points to the source as listed").toContain(
+      "A scenario is a set of choices [1], kept per project [1].",
+    );
+    const sources = html.slice(html.indexOf("Sources"), html.indexOf("</ol>"));
+    expect(sources.match(/<li/g), "one entry, for the one cited section").toHaveLength(1);
+    expect(sources).toMatch(/\[1\]<\/span>.*>Concepts &gt; Scenario<\/a>/);
+    expect(sources, "the uncited page is not a source").not.toContain("Runs");
+  });
+
+  it("lists no sources under a reply that cites none", () => {
+    const html = render({
+      chat: chatAfter(
+        { type: "text_delta", text: "The documentation does not describe this." },
+        {
+          type: "citation",
+          index: 1,
+          markers: [1],
+          title: "Runs",
+          heading_path: "",
+          url: "user-guide/runs.md",
+        },
+        { type: "done", finish_reason: "stop" },
+      ),
+    });
+
+    expect(html).toContain("The documentation does not describe this.");
+    expect(html).not.toContain("Sources");
+  });
+
+  it("lists no sources under a stopped reply", () => {
+    const html = render({
+      chat: [{ type: "stopped" } as const].reduce(
+        chatReducer,
+        chatAfter(
+          { type: "text_delta", text: "A scenario is [1]" },
+          {
+            type: "citation",
+            index: 1,
+            markers: [1],
+            title: "Concepts",
+            heading_path: "",
+            url: "concepts.md",
+          },
+        ),
+      ),
+    });
+
+    expect(html).toContain("Stopped.");
+    expect(html).not.toContain("Sources");
   });
 
   it("shows an error as an alert with a retry", () => {

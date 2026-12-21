@@ -8,6 +8,8 @@ import {
   type DraftListTarget,
   type PeriodScope,
 } from "../../project/lib/draft-scenarios";
+import { formatRatio, ratioTitle } from "../../project/lib/record-format";
+import type { ScenarioChangeSummary } from "../../project/lib/record-server/types";
 import { BEFORE_PERIODS, periodsAreYears } from "../level-sql";
 
 // How a draft change reads in the Scenarios panel and the change dialog's
@@ -16,6 +18,66 @@ import { BEFORE_PERIODS, periodsAreYears } from "../level-sql";
 
 export const formatValue = (value: number) =>
   value.toLocaleString(undefined, { maximumFractionDigits: 4 });
+
+const near = (a: number, b: number) =>
+  Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
+
+const isNumber = (text: string) => text.trim() !== "" && Number.isFinite(Number(text));
+
+const exact = (value: number) => value.toLocaleString(undefined, { maximumFractionDigits: 20 });
+
+const shown = (text: string) => (isNumber(text) ? exact(Number(text)) : text);
+
+const compact = new Intl.NumberFormat(undefined, {
+  notation: "compact",
+  maximumSignificantDigits: 3,
+});
+
+const short = (text: string) => (isNumber(text) ? compact.format(Number(text)) : text);
+
+/**
+ * How a saved scenario's change of one attribute reads in the Scenarios panel, with a longer
+ * `title`. A scenario keeps values, not the operation that made them, so the operation is the one
+ * the values fit: one entity reads "100 → 130", entities that end at one value "= 130", entities
+ * that all moved by the same amount "+ 5", and by the same ratio "× 1.3". Anything else reads as
+ * the median ratio.
+ */
+export function savedChangeWords(
+  change: ScenarioChangeSummary,
+  unit?: string | null,
+): { text: string; title: string } {
+  const suffix = unit ? ` ${unit}` : "";
+  const ratio = formatRatio(change.ratio);
+  const noRatio = ratioTitle(change.ratio);
+  if (change.seriesRows > 0)
+    return {
+      text: ratio,
+      title: noRatio ?? "A time series: the median ratio of its new values to its old",
+    };
+  const { onlyBefore, onlyAfter } = change;
+  if (change.subjects === 1 && onlyBefore !== null && onlyAfter !== null)
+    return {
+      text: `${short(onlyBefore)} → ${short(onlyAfter)}`,
+      title: `Was ${shown(onlyBefore)}${suffix}, now ${shown(onlyAfter)}${suffix}`,
+    };
+  if (change.afters === 1 && onlyAfter !== null)
+    return {
+      text: `= ${short(onlyAfter)}`,
+      title: `Set to ${shown(onlyAfter)}${suffix} on ${change.subjects} of them`,
+    };
+  const { shiftMin, shiftMax, ratioMin, ratioMax } = change;
+  if (shiftMin !== null && shiftMax !== null && near(shiftMin, shiftMax) && shiftMin !== 0)
+    return {
+      text: `${shiftMin < 0 ? "−" : "+"} ${compact.format(Math.abs(shiftMin))}`,
+      title: `${shiftMin < 0 ? "Lowered" : "Raised"} by ${exact(Math.abs(shiftMin))}${suffix} on each of them`,
+    };
+  if (ratioMin !== null && ratioMax !== null && near(ratioMin, ratioMax))
+    return { text: ratio, title: noRatio ?? "Multiplied by the same factor on each of them" };
+  return {
+    text: ratio,
+    title: noRatio ?? "The median ratio: the values changed by different amounts",
+  };
+}
 
 /** "multiply by 1.3", "add −2 MW", "set to 5 MW". */
 export function opWords(op: DraftChangeOp, value: number, unit?: string | null): string {

@@ -93,10 +93,13 @@ See [docker/README.md](https://github.com/manta-plan/manta/blob/main/docker/READ
 ### Development setup
 
 When working on Manta, run the backend and frontend from source so changes reload on save, and keep only the supporting services in Docker.
+Currently, a backend on the host cannot open a datarecord session, so the app shows a project's data only with the backend in Docker.
+If you only work on the frontend, start `compose-dev-fullstack.yaml` in step 1 in place of `compose-dev-services.yaml` (same flags) and skip step 2.
+That file runs the backend and the frontend's Caddy in Docker too.
 
 > [!NOTE]
 > The backend container from the setup above uses the same port (8000) as the backend dev server.
-> Stop it first (see [Stopping](#stopping)).
+> Stop it first (see [Stopping](#stopping)), because Docker Desktop reports no error when both run.
 > The frontend container is on port 80, so the Vite dev server (5173) can run beside it.
 
 #### Prerequisites
@@ -133,6 +136,11 @@ On startup the backend applies database migrations, creates the storage bucket, 
 This command runs one process, whatever `APP_WORKERS` sets.
 To serve the backend from several workers, as a deployed instance does, run `uv run manta` instead.
 
+When this backend opens a datarecord session, it starts the session's container but cannot reach it, because the container's name only resolves inside the Docker network.
+Step 1 doesn't build the session's image either.
+Without it the backend answers `The backend failed to continue the stream`.
+The command of [2. Start Manta](#2-start-manta) builds that image.
+
 #### 3. Start the frontend
 
 In a third terminal:
@@ -145,12 +153,10 @@ pnpm dev
 
 The dev server proxies `/v1` requests to the backend on `localhost:8000`.
 It proxies `/quack` to the Caddy of the compose stack's frontend on `localhost:80`, which checks the request with the backend and forwards it to the user's datarecord session.
-So the `frontend` service of `compose-dev-fullstack.yaml` has to run too.
+That Caddy is the `frontend` service of `compose-dev-fullstack.yaml`, which runs only with the backend container.
 Set `QUACK_PROXY_URL` if that service is published on another port.
 Open `localhost:5173` and log in as above.
-
-If you only work on the frontend, start `compose-dev-fullstack.yaml` in step 1 in place of `compose-dev-services.yaml` (same flags) and skip step 2.
-That file runs the backend and the frontend's Caddy in Docker too.
+With the backend of step 2 you can log in, but a project's page gets no data.
 For more on each part, see [backend/README.md](https://github.com/manta-plan/manta/blob/main/backend/README.md) and [frontend/README.md](https://github.com/manta-plan/manta/blob/main/frontend/README.md).
 <!-- --8<-- [end:docs-install] -->
 
