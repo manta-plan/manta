@@ -222,9 +222,9 @@ export function startRunWorkspaceTour(onStarted?: () => void) {
   );
 }
 
-const DISPATCH_BY_CARRIER = "Dispatch by carrier";
+const ELECTRICITY_BALANCE = "Electricity balance";
 
-/** The Generator level, which the tab switch keeps, calls the same chart "Dispatch". */
+/** The Generator level, which the tab switch keeps, has its own chart "Dispatch", which the step takes too. */
 const GENERATOR_DISPATCH = "Dispatch";
 
 function isShowingRunResult(state: ProjectState): boolean {
@@ -262,9 +262,9 @@ export function startInspectWorkspaceTour(onStarted?: () => void) {
         tourStep(
           "charts",
           "Charts",
-          `Result charts are now available for your model. Select <strong>Statistics</strong> and then from the drop-down menu on the left pick <strong>${DISPATCH_BY_CARRIER}</strong> to see how much each technology generated over time.`,
+          `Result charts are now available for your model. Select <strong>Statistics</strong> and then from the drop-down menu on the left pick <strong>${ELECTRICITY_BALANCE}</strong> to see what each technology supplied and drew over time.`,
         ),
-        whenTrue(() => isShowingStatistic(DISPATCH_BY_CARRIER, GENERATOR_DISPATCH)),
+        whenTrue(() => isShowingStatistic(ELECTRICITY_BALANCE, GENERATOR_DISPATCH)),
       ),
       tourStep(
         null,
