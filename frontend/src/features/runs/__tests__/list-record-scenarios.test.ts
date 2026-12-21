@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { Revision } from "../../project/lib/record-server/types";
-import { listRecordScenarios } from "../list-record-scenarios";
+import { describeScenarioCount, listRecordScenarios } from "../list-record-scenarios";
 
 function revision(name: string, parent: string | null, kind: Revision["kind"] = "scenario") {
   return {
@@ -46,5 +46,24 @@ describe("listRecordScenarios", () => {
     const names = listRecordScenarios([revision("a", "b"), revision("b", "a")]);
 
     expect(names).toHaveLength(2);
+  });
+});
+
+describe("describeScenarioCount", () => {
+  it.each(["idle", "loading"] as const)("says the scenarios are loading while %s", (status) => {
+    expect(describeScenarioCount(null, status), "no count before the record loaded").toBe(
+      "Loading scenarios...",
+    );
+  });
+
+  it("says the scenarios could not be loaded when the record failed", () => {
+    expect(describeScenarioCount(null, "error")).toBe("Could not load the scenarios");
+  });
+
+  it("counts the scenarios once the record is there, results left out", () => {
+    expect(describeScenarioCount([], "ready")).toBe("0 available scenarios");
+    expect(
+      describeScenarioCount([revision("base", null), revision("run", "base", "result")], "ready"),
+    ).toBe("1 available scenarios");
   });
 });

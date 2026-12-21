@@ -21,6 +21,12 @@ function howRunsWork() {
 }
 
 describe("RunOverview", () => {
+  it("shows the scenarios as loading before the record is there", () => {
+    const section = howRunsWork();
+    expect(section).toContain("Loading scenarios...");
+    expect(section, "no count before the record loaded").not.toMatch(/\d+ available scenarios/);
+  });
+
   it("shows the concepts of a run without controls", () => {
     const section = howRunsWork();
     expect(section, "the section explains, it has nothing to click").not.toMatch(/<(a|button)\b/);
