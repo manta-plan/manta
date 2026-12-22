@@ -18,6 +18,7 @@ from collections import deque
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
@@ -40,7 +41,7 @@ from manta.services.results.chat_result import ChatCitationResult, ChatToolResul
 from manta.services.results.doc_ingest_result import DocSearchHit
 from manta.services.results.playbook_result import GetPlaybookResult
 from manta.services.results.run_result import GetRunResult, ListUserRunsResult
-from manta.services.run_service import RUN_LOG_PAGE_SIZE, RunService
+from manta.services.run_service import RUN_ID_LENGTH, RUN_LOG_PAGE_SIZE, RunService
 
 logger = logging.getLogger(__name__)
 
@@ -242,12 +243,21 @@ def _playbook_overview(playbook: GetPlaybookResult) -> dict:
     }
 
 
-def _run_name(label: str | None, number: int | None) -> str | None:
-    """A run as the web app names it, such as "Base case #2": the label of its scenario
-    and its number among that scenario's runs. None for a run with no scenario."""
+def _run_name(label: str | None, run_uuid: UUID) -> str | None:
+    """A run as the web app tells it from the others of its scenario, such as "Base case
+    (1a2b3c4d)": the label of its scenario and the start of its uuid, which the app shows
+    with every run and result. The app also names the time the run was submitted, in the
+    viewer's time zone, which the backend does not know. None for a run with no scenario."""
     if label is None:
         return None
-    return label if number is None else f"{label} #{number}"
+    return f"{label} ({run_uuid.hex[:RUN_ID_LENGTH]})"
+
+
+def _seconds(start: datetime | None, end: datetime | None) -> int | None:
+    """How long something ran, or None when it has not both started and ended."""
+    if start is None or end is None:
+        return None
+    return round((end - start).total_seconds())
 
 
 def _dump(payload: object) -> str:
@@ -320,12 +330,13 @@ class ChatToolService:
                 label="Listing your runs",
                 description=(
                     "Lists the runs the user has already started, newest first: ID, "
-                    "name as the app shows it (scenario and number, e.g. 'Base case #2'), "
-                    "project, playbook, status and when it was created. Only for "
-                    "questions about the user's own existing runs."
+                    "name as the app shows it (scenario and short ID, e.g. 'Base case "
+                    "(1a2b3c4d)'), project, playbook id and name, status, when it was "
+                    "created and how many seconds it ran. Only for questions about the "
+                    "user's own existing runs."
                 ),
                 arguments=_ListMyRunsArguments,
-                max_chars=4_000,
+                max_chars=8_000,
                 failure_message="Runs unavailable",
                 handler=self._list_my_runs,
             ),
@@ -334,8 +345,8 @@ class ChatToolService:
                 label="Checking run status",
                 description=(
                     "Gets one run's status, its name as the app shows it, its scenario, "
-                    "its playbook with the inputs and settings it was started with, its "
-                    "timings, the step it is at and the message of any failed step."
+                    "its playbook's id and name, the inputs and settings it was started "
+                    "with, its timings, the step it is at and the message of any failed step."
                 ),
                 arguments=_RunArguments,
                 max_chars=6_000,
@@ -385,8 +396,8 @@ class ChatToolService:
                 name="get_config_schema",
                 label="Looking up playbook settings",
                 description=(
-                    "Describes what a run of a playbook can set: its inputs, its default "
-                    "settings and its steps, or with `step` the settings of that step."
+                    "Describes what a run of a playbook can set: its inputs and its steps, "
+                    "or with `step` the settings of that step."
                 ),
                 arguments=_ConfigSchemaArguments,
                 max_chars=12_000,
@@ -486,16 +497,19 @@ class ChatToolService:
         if not result.items:
             # A bare empty list reads to a small model as "nothing came back".
             return _ToolOutput({"runs": [], "note": "The user has no runs that match."})
+        playbook_names = self._playbook_names()
         return _ToolOutput(
             {
                 "runs": [
                     {
                         "run_id": run.uuid,
-                        "name": _run_name(run.scenario_label, run.number),
+                        "name": _run_name(run.scenario_label, run.uuid),
                         "project": run.project_name,
                         "playbook": run.playbook,
+                        "playbook_name": playbook_names.get(run.playbook),
                         "status": run.status,
                         "created_at": run.created_at,
+                        "seconds": _seconds(run.start_time, run.end_time),
                     }
                     for run in result.items
                 ]
@@ -513,9 +527,10 @@ class ChatToolService:
         return _ToolOutput(
             {
                 "run_id": run.uuid,
-                "name": _run_name(scenario, run.number),
+                "name": _run_name(scenario, run.uuid),
                 "scenario": scenario,
                 "playbook": run.playbook,
+                "playbook_name": self._playbook_names().get(run.playbook),
                 "inputs": run.inputs,
                 "settings": run.settings,
                 "status": run.status,
@@ -551,11 +566,7 @@ class ChatToolService:
                         ),
                         "started_at": step.start_time,
                         "ended_at": step.end_time,
-                        "seconds": (
-                            round((step.end_time - step.start_time).total_seconds())
-                            if step.start_time is not None and step.end_time is not None
-                            else None
-                        ),
+                        "seconds": _seconds(step.start_time, step.end_time),
                         "message": step.message,
                     }
                     for step in result.steps
@@ -611,7 +622,7 @@ class ChatToolService:
         return result.run_status, list(lines)
 
     def _get_run(self, run_uuid: UUID, user: AuthenticatedUserResult) -> GetRunResult:
-        """The run with its scenario and number, or without them when the project's
+        """The run with its scenario, or without it when the project's
         stores cannot be read: a status that names no scenario is still an answer. A
         run that is missing or someone else's raises as `RunService.get_run` does."""
         try:
@@ -627,7 +638,7 @@ class ChatToolService:
     def _list_user_runs(
         self, user: AuthenticatedUserResult, limit: int, status_filters: list[str] | None
     ) -> ListUserRunsResult:
-        """The user's runs with their scenarios and numbers, or without them when a
+        """The user's runs with their scenarios, or without them when a
         project's stores cannot be read: a list that names no scenario is still an answer."""
         try:
             return self.run_service.list_user_runs(
@@ -649,6 +660,11 @@ class ChatToolService:
         file = self.stores.store_file(run.project_uuid, store)
         reference = file.references.get(run.scenario) if file is not None else None
         return reference.label if reference is not None else run.scenario
+
+    def _playbook_names(self) -> dict[str, str]:
+        """The name users see of each playbook, by id. A run of a playbook the library
+        no longer has is not in it."""
+        return {item.id: item.name for item in self.playbook_service.list_playbooks().items}
 
     def _list_playbooks(self, call: _ToolCall) -> _ToolOutput:
         ids = [item.id for item in self.playbook_service.list_playbooks().items]
@@ -685,7 +701,6 @@ class ChatToolService:
                         name: spec.model_dump(mode="json", exclude_none=True)
                         for name, spec in playbook.inputs.items()
                     },
-                    "default_settings": playbook.default_settings,
                     "steps": [_step_overview(step, playbook) for step in playbook.doc.steps],
                     "note": "Call again with `step` for the settings of one step.",
                 }
@@ -708,7 +723,6 @@ class ChatToolService:
                 "block": step.block,
                 "summary": block.summary,
                 "with": step.with_,
-                "default_settings": playbook.default_settings.get(step.id, {}),
                 "settings_schema": block.config_schema,
             }
         )

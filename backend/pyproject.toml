@@ -17,7 +17,7 @@ dependencies = [
     # which FastAPI evaluates at import time.
     "boto3-stubs[s3]>=1.43.73",
     "cachetools>=7.1.8",
-    "datarecord[remote]==0.1.0a4",
+    "datarecord[remote]==0.1.0a5",
     "docker>=7.2.0",
     "fastapi>=0.141.1",
     # The chat's access token for Vertex AI, from Application Default Credentials.
@@ -97,13 +97,13 @@ addopts = "-v -n auto --dist loadgroup"
 source = ["manta"]
 relative_files = true
 parallel = true
-# conftest.py stops the app subprocess with SIGTERM; uvicorn's graceful
+# tests/integration/stack.py stops the app subprocess with SIGTERM; uvicorn's graceful
 # shutdown ends by re-raising SIGTERM with the default disposition, which
 # kills the process before normal atexit-based coverage saving can run.
 # This makes coverage.py install its own SIGTERM handler that saves data
 # first, so the subprocess's coverage isn't lost.
 sigterm = true
 # The integration suite exercises the app through a subprocess (see
-# tests/integration/conftest.py), so the pytest process itself never imports
+# tests/integration/stack.py), so the pytest process itself never imports
 # manta directly.
 disable_warnings = ["module-not-imported", "no-data-collected"]

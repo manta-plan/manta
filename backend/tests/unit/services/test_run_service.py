@@ -13,8 +13,6 @@ import pytest
 from botocore.exceptions import ClientError
 from fastapi import HTTPException
 from playbook.blocks import RevisionRef
-from playbook_library import library_catalogue
-from playbook_library.playbooks import library_playbooks
 from prefect.client.schemas.filters import FlowRunFilter, TaskRunFilter
 from prefect.states import (
     Cancelled,
@@ -34,6 +32,7 @@ from runner.flows import (
     catalogue_parameter,
 )
 
+from manta.config.block_library_config import block_catalogue, block_playbooks
 from manta.config.example_data_config import EXAMPLE_RUNS, example_run_snapshot
 from manta.entities import Project, Run
 from manta.services import run_service as run_service_module
@@ -92,7 +91,7 @@ _LIBRARY_PLAYBOOK = "capacity-expansion"
 
 
 def _library_playbook_service() -> PlaybookService:
-    return PlaybookService(playbooks=library_playbooks(), catalogue=library_catalogue())
+    return PlaybookService(playbooks=block_playbooks(), catalogue=block_catalogue())
 
 
 _MYOPIC_INPUTS = {"expansion_mode": "myopic"}
@@ -214,7 +213,7 @@ def test_create_run_persists_a_run_and_returns_its_dto(
     # as a JSON string (never a dict — see runner.flows.catalogue_parameter).
     assert dispatch.call_args.args[0] == run_service_module.PLAYBOOK_DEPLOYMENT
     parameters = dispatch.call_args.kwargs["parameters"]
-    assert parameters["playbook"]["name"] == library_playbooks()[_LIBRARY_PLAYBOOK].doc.name
+    assert parameters["playbook"]["name"] == block_playbooks()[_LIBRARY_PLAYBOOK].name
     assert parameters["inputs"] == {}
     assert parameters["revision"] == {"store": _store_url(project), "id": str(_REVISION_UUID)}
     assert isinstance(parameters["catalogue"], str)
@@ -936,7 +935,7 @@ def _fake_playbook_flow_run(state_type: str, dispatched: dict):
         parameters={
             **dispatched,
             "revision": {"store": _STORE_URL, "id": str(_REVISION_UUID)},
-            "catalogue": catalogue_parameter(library_catalogue()),
+            "catalogue": catalogue_parameter(block_catalogue()),
         },
     )
 
@@ -1510,7 +1509,7 @@ def test_a_run_of_a_playbook_the_library_no_longer_ships_still_reads_back(
     run = _existing_run(project)
     run.playbook = "cluster-expand-dispatch"
     run.settings = {"expansion_overnight": {"period": 2050}}
-    assert run.playbook not in library_playbooks()
+    assert run.playbook not in block_playbooks()
     cluster = {"name": "seg_730", "segments": 730}
     doc = {
         "name": run.playbook,
@@ -1930,10 +1929,36 @@ def test_list_user_runs_returns_the_users_runs_with_their_project_and_status(
         "playbook",
         "status",
         "created_at",
+        "start_time",
+        "end_time",
         "scenario",
         "scenario_label",
         "number",
     }
+
+
+def test_list_user_runs_gives_each_run_the_times_of_its_flow_run(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class
+) -> None:
+    # Given a finished run and one stopped while queued, which Prefect gives its end
+    # time as its start
+    _, completed_run, failed_run, db = _two_runs_of_one_project(monkeypatch, mock_db_class)
+    flow_runs = run_service_module._read_flow_runs.return_value
+    completed = flow_runs[completed_run.prefect_flow_run_id]
+    completed.start_time = datetime(2026, 12, 9, 8, 7, 40, tzinfo=UTC)
+    completed.end_time = datetime(2026, 12, 9, 8, 21, 30, tzinfo=UTC)
+    failed = flow_runs[failed_run.prefect_flow_run_id]
+    failed.start_time = failed.end_time = datetime(2026, 12, 9, 9, 0, tzinfo=UTC)
+    service = RunService(db=db, user_service=UserService(db))
+
+    # When
+    result = service.list_user_runs(user=_existing_user(), limit=5)
+
+    # Then
+    assert [(run.start_time, run.end_time) for run in result.items] == [
+        (completed.start_time, completed.end_time),
+        (None, failed.end_time),
+    ], "a listed run has the times get_run gives it"
 
 
 def test_list_user_runs_filters_by_status_within_the_newest_runs(
@@ -1974,7 +1999,7 @@ def test_list_user_runs_gives_a_snapshot_run_its_recorded_status_without_prefect
     run = _snapshot_run(project)
     db = mock_db_class(query_results={Project: [project], Run: [run]})
     _forbid_get_client(monkeypatch)
-    service = RunService(db=db, user_service=UserService(db))
+    service = RunService(db=db, storage=_FakeStorage(), user_service=UserService(db))
 
     # When
     result = service.list_user_runs(user=_existing_user(), limit=5)
@@ -1983,6 +2008,10 @@ def test_list_user_runs_gives_a_snapshot_run_its_recorded_status_without_prefect
     assert [(item.uuid, item.status) for item in result.items] == [
         (run.uuid, EXAMPLE_RUN_SNAPSHOT["status"])
     ], "a snapshot run has no flow run, so its status comes from the snapshot"
+    assert (result.items[0].start_time, result.items[0].end_time) == (
+        datetime.fromisoformat(EXAMPLE_RUN["steps"][0]["start_time"]),
+        datetime.fromisoformat(EXAMPLE_RUN["steps"][-1]["end_time"]),
+    ), "a snapshot run starts with its first step and ends with its last"
 
 
 def _newest_of_two_base_runs(monkeypatch: pytest.MonkeyPatch, mock_db_class):
@@ -2153,7 +2182,8 @@ def test_a_snapshot_run_reads_back_as_recorded_without_prefect(
         created_at=run.created_at,
         start_time=datetime.fromisoformat(EXAMPLE_RUN["steps"][0]["start_time"]),
         end_time=datetime.fromisoformat(EXAMPLE_RUN["steps"][-1]["end_time"]),
-    ), "a snapshot run starts with its first step and ends with its last"
+        result_revision_uuid=UUID(EXAMPLE_RUN["steps"][-1]["output"]),
+    ), "a snapshot run starts with its first step, ends with its last and wrote its output"
     assert steps.run_status == logs.run_status == "COMPLETED"
     assert [step.name for step in steps.steps] == [step["name"] for step in EXAMPLE_RUN["steps"]]
     assert [step.output for step in steps.steps] == [
@@ -2548,6 +2578,62 @@ _ALL_STEPS = {
     "expansion_overnight": ("overnight_capacity_expansion", "COMPLETED"),
     "dispatch": ("rolling_horizon_dispatch", "COMPLETED"),
 }
+
+
+@pytest.mark.parametrize("mode", ["overnight", "myopic", "perfect"])
+@pytest.mark.parametrize("period", [2040, "2040"])
+def test_result_selection_reads_only_the_published_steps_dispatched_playbook(
+    monkeypatch, mock_db_class, mode, period
+):
+    project, run, db, client, *_ = _publish_setup(monkeypatch, mock_db_class, "COMPLETED", {})
+    run.playbook = "removed-from-the-library"
+    flow = client.read_flow_run.return_value
+    flow.parameters["inputs"] = {"expansion_mode": mode, "dispatch_period": period}
+    for name, expected in [
+        ("dispatch", {"period": period}),
+        (f"expansion_{mode}", {"period": period} if mode == "overnight" else {}),
+    ]:
+        revision = uuid4()
+        ref = {"revision": revision, "label": "Result", "run": run.uuid, "step": name}
+        service, _ = _publishing_service(db, _store_json(uuid4(), result=ref))
+        result = service.service.get_result_selection(
+            project.uuid, "store", revision, _existing_user(), service.stores
+        )
+        assert result.selection == expected
+        client.read_flow_run.assert_called_once_with(run.prefect_flow_run_id)
+        client.reset_mock()
+
+
+def test_result_selection_rejects_a_step_absent_from_the_executed_plan(monkeypatch, mock_db_class):
+    project, run, db, *_ = _publish_setup(monkeypatch, mock_db_class, "COMPLETED", {})
+    revision = uuid4()
+    ref = {"revision": revision, "label": "Result", "run": run.uuid, "step": "missing"}
+    service, _ = _publishing_service(db, _store_json(uuid4(), result=ref))
+    with pytest.raises(HTTPException, match="No run step") as error:
+        service.service.get_result_selection(
+            project.uuid, "store", revision, _existing_user(), service.stores
+        )
+    assert error.value.status_code == 409
+
+
+def test_example_and_imported_results_do_not_require_prefect(mock_db_class):
+    project = _existing_project()
+    db = mock_db_class(query_results={Project: project})
+    for example in EXAMPLE_RUNS:
+        dispatch = next(step for step in example["steps"] if step["name"] == "dispatch")
+        revision = UUID(dispatch["output"])
+        ref = {"revision": revision, "label": "Result", "run": uuid4(), "step": "dispatch"}
+        service, _ = _publishing_service(db, _store_json(uuid4(), result=ref))
+        selection = service.service.get_result_selection
+        assert selection(
+            project.uuid, example["store"], revision, _existing_user(), service.stores
+        ).selection == {"period": example["inputs"]["dispatch_period"]}
+        assert (
+            selection(
+                project.uuid, example["store"], _REVISION_UUID, _existing_user(), service.stores
+            ).selection
+            is None
+        )
 
 
 @pytest.mark.parametrize(("earlier", "number"), [(0, 1), (2, 3)])
@@ -3181,6 +3267,26 @@ def test_a_run_carries_the_revision_of_its_last_published_result(
     assert [run.scenario for run in result.items] == ["base", "base"], (
         "a published result is not a scenario to start from"
     )
+
+
+def test_list_runs_links_a_snapshot_run_to_the_revision_its_last_step_wrote(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class
+) -> None:
+    # Given an example run, whose results the store links to no run
+    project = _existing_project()
+    run = _snapshot_run(project)
+    service, stores = _placing_service(
+        monkeypatch, mock_db_class, project, [run], {}, _store_json(_OTHER_REVISION)
+    )
+    _forbid_get_client(monkeypatch)
+
+    # When
+    result = _list(service, project, stores)
+
+    # Then
+    assert [item.result_revision_uuid for item in result.items] == [
+        UUID(EXAMPLE_RUN["steps"][-1]["output"])
+    ], "an example run's results are found by the revision its last step wrote"
 
 
 def test_list_runs_without_stores_leaves_the_placement_empty(

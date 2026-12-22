@@ -10,23 +10,35 @@ import {
   isChangeable,
   loadProjectDrafts,
   saveProjectDrafts,
-  targetMatches,
   toChangeSet,
+  type DraftAttributeChange,
   type DraftChange,
   type DraftScenario,
 } from "../../project/lib/draft-scenarios";
+import { expandChanges, storedKey } from "../../project/lib/draft-expansion";
 import { RecordHandle } from "../../project/lib/record-server/handle";
-import type { Revision } from "../../project/lib/record-server/types";
+import type { Revision, ScenarioChangeSummary } from "../../project/lib/record-server/types";
 import {
   loadEntityPeriods,
   loadDraftFigures,
   loadFilterOptions,
   loadMatches,
   loadPeriodOptions,
+  valueKey,
 } from "../scenarios/change-sql";
-import { filterWords, listWords, opWords, periodWords, plural } from "../scenarios/change-wording";
+import {
+  draftNotAppliedWords,
+  filterWords,
+  listWords,
+  opWords,
+  periodWords,
+  plural,
+  savedChangeWords,
+  snapshotWords,
+} from "../scenarios/change-wording";
 import { draftParent } from "../scenarios/draft-parent";
 import { levelFilterTarget } from "../scenarios/level-target";
+import { beforeAfter } from "../scenarios/use-draft-figures";
 
 const draft: DraftScenario = {
   id: "d1",
@@ -87,7 +99,7 @@ describe("toChangeSet", () => {
     expect(set.changes).toEqual([
       {
         attribute: "capital_cost",
-        where: { ctype: "Generator", carrier: "solar", scope: "active" },
+        where: { ctype: "Generator", carrier: "solar" },
         op: "multiply",
         value: 1.3,
       },
@@ -100,6 +112,14 @@ describe("toChangeSet", () => {
         values: { p_nom: 2 },
       },
     ]);
+  });
+
+  it.each(["built", "active"] as const)("hands the backend a filter's stored scope %s", (scope) => {
+    const [c1] = draft.changes as DraftAttributeChange[];
+    const scoped = { ...c1, target: { ...c1.target, scope } } as DraftAttributeChange;
+    expect(toChangeSet({ ...draft, changes: [scoped] }).changes[0]).toMatchObject({
+      where: { ctype: "Generator", carrier: "solar", scope },
+    });
   });
 
   it("hands the backend a list as the entities it names, without its period", () => {
@@ -174,6 +194,33 @@ describe("draft storage", () => {
       listChange,
     ]);
   });
+
+  it("keeps a filter stored with one period setting the whole of a time series, as it did then", () => {
+    const old = {
+      id: "c1",
+      kind: "attribute",
+      attribute: "p_max_pu",
+      target: { kind: "filter", ctype: "Generator", carrier: null, location: null, period: "2050" },
+      op: "set",
+      value: 0,
+    };
+    const items = new Map([
+      ["manta-draft-scenarios-v1", JSON.stringify({ project: [{ ...draft, changes: [old] }] })],
+    ]);
+    vi.stubGlobal("localStorage", { getItem: (key: string) => items.get(key) ?? null });
+    const series = [
+      { period: 2030, timesteps: ["2030-01-01T00:00:00"], values: [1] },
+      { period: 2050, timesteps: ["2050-01-01T00:00:00"], values: [2] },
+    ];
+
+    const { operations } = expandChanges(loadProjectDrafts("project")[0].changes, {
+      matches: { c1: ["w1"] },
+      stored: { [storedKey("w1", "p_max_pu")]: { series } },
+      periods: ["2030", "2050"],
+    });
+
+    expect(operations).toEqual([{ op: "set", name: "p_max_pu", at: { entity: "w1" }, value: 0 }]);
+  });
 });
 
 describe("draft logic", () => {
@@ -205,34 +252,42 @@ describe("draft logic", () => {
     ).toBe(4);
   });
 
-  it("matches a filter on type, carrier and location, and an entity by name", () => {
-    const subject = { entity: "g1", ctype: "Generator", carrier: "solar", locations: ["A"] };
-    expect(
-      targetMatches({ kind: "filter", ctype: "Generator", carrier: null, location: "A" }, subject),
-    ).toBe(true);
-    expect(
-      targetMatches(
-        { kind: "filter", ctype: "Generator", carrier: "wind", location: null },
-        subject,
-      ),
-    ).toBe(false);
-    expect(
-      targetMatches(
-        { kind: "entity", entity: "g1", ctype: "x", carrier: null, location: null },
-        subject,
-      ),
-    ).toBe(true);
-  });
-
   it.each([
-    [["g0", "g1"], true],
-    [["g2"], false],
-  ])("matches a list naming %j to g1: %s", (entities, matches) => {
-    const subject = { entity: "g1", ctype: "Generator", carrier: "solar", locations: ["A"] };
-    expect(targetMatches({ kind: "entities", entities, ctype: "Generator" }, subject)).toBe(
-      matches,
-    );
-  });
+    [[], "10", "11"],
+    [["g1"], "20", "21"],
+  ])(
+    "starts an entity's value from the earlier filter changes that match it (%j)",
+    (matched, before, after) => {
+      const builtIn2050: DraftAttributeChange = {
+        id: "c0",
+        kind: "attribute",
+        attribute: "p_nom",
+        target: {
+          kind: "filter",
+          ctype: "Generator",
+          carrier: null,
+          location: null,
+          periods: ["2050"],
+          scope: "built",
+        },
+        op: "multiply",
+        value: 2,
+      };
+      const single = {
+        ...(draft.changes[1] as DraftAttributeChange),
+        op: "add" as const,
+        value: 1,
+      };
+      const withFilter = { ...draft, changes: [builtIn2050, single] };
+      const figures = {
+        matches: { c0: matched.length },
+        matchedSingles: { c0: matched },
+        values: { [valueKey("g1", "p_nom")]: { value: 10, isSeries: false } },
+      };
+
+      expect(beforeAfter(withFilter, single, figures, "+ 1")).toEqual({ before, after });
+    },
+  );
 
   it("offers only changeable attributes", () => {
     expect(isChangeable({ dims: ["entity"], dtype: "float64" })).toBe(true);
@@ -292,6 +347,96 @@ describe("change wording", () => {
   });
 });
 
+describe("a saved change's wording", () => {
+  const summary = (overrides: Partial<ScenarioChangeSummary>): ScenarioChangeSummary => ({
+    scenario: "s",
+    attribute: "capital_cost",
+    dim: "entity",
+    subjects: 3,
+    seriesRows: 0,
+    ratio: 1.3,
+    onlyBefore: null,
+    onlyAfter: null,
+    afters: 3,
+    shiftMin: null,
+    shiftMax: null,
+    ratioMin: null,
+    ratioMax: null,
+    ...overrides,
+  });
+
+  it("says before and after for one entity, whatever made the value", () => {
+    const words = savedChangeWords(
+      summary({ subjects: 1, afters: 1, onlyBefore: "100", onlyAfter: "130", ratio: 1.3 }),
+      "EUR/MW",
+    );
+    expect(words.text).toBe("100 → 130");
+    expect(words.title).toBe("Was 100 EUR/MW, now 130 EUR/MW");
+  });
+
+  it("shortens long values in the row and keeps them whole in the title", () => {
+    const words = savedChangeWords(
+      summary({ subjects: 1, afters: 1, onlyBefore: "947758.9752", onlyAfter: "1421638.4628" }),
+    );
+    expect(words.text).toMatch(/^948[Kk] → 1\.42[Mm]$/);
+    expect(words.title).toContain("947,758.9752");
+  });
+
+  it("keeps small values whole in the title", () => {
+    const words = savedChangeWords(
+      summary({ subjects: 1, afters: 1, onlyBefore: "0.00001", onlyAfter: "0.00002" }),
+    );
+    expect(words.title).not.toMatch(/Was 0,/);
+    expect(words.title).toContain("0.00001");
+  });
+
+  it("says set when the entities end at one value", () => {
+    expect(savedChangeWords(summary({ afters: 1, onlyAfter: "130" })).text).toBe("= 130");
+  });
+
+  it("says add or subtract when every entity moved by the same amount", () => {
+    expect(savedChangeWords(summary({ shiftMin: 5, shiftMax: 5 })).text).toBe("+ 5");
+    expect(savedChangeWords(summary({ shiftMin: -2.5, shiftMax: -2.5 })).text).toBe("− 2.5");
+  });
+
+  it("says multiply when every entity moved by the same ratio", () => {
+    expect(
+      savedChangeWords(summary({ shiftMin: 10, shiftMax: 40, ratioMin: 1.3, ratioMax: 1.3 })).text,
+    ).toBe("×1.3");
+  });
+
+  it("falls back to the median ratio when the entities moved differently, and for a series", () => {
+    const mixed = savedChangeWords(
+      summary({ shiftMin: 1, shiftMax: 9, ratioMin: 1.1, ratioMax: 2, ratio: 1.5 }),
+    );
+    expect(mixed.text).toBe("×1.5");
+    expect(mixed.title).toMatch(/different amounts/);
+    expect(savedChangeWords(summary({ seriesRows: 8760, ratio: 0.8 })).text).toBe("×0.8");
+  });
+
+  it("shows a changed word or flag as before and after", () => {
+    expect(
+      savedChangeWords(
+        summary({ subjects: 1, afters: 1, onlyBefore: "false", onlyAfter: "true", ratio: null }),
+      ).text,
+    ).toBe("false → true");
+  });
+});
+
+describe("a shown draft's note", () => {
+  it("says the changes are not applied until saved, with their count", () => {
+    const words = draftNotAppliedWords({ name: "wind", changes: [{}, {}] as never, amend: false });
+    expect(words.text).toBe("wind (draft): changes not applied until saved");
+    expect(words.title).toContain("wind has 2 changes");
+  });
+
+  it("says no changes yet for an empty draft, and scenario for an amend", () => {
+    const words = draftNotAppliedWords({ name: "wind", changes: [], amend: true });
+    expect(words.text).toBe("wind (scenario): changes not applied until saved");
+    expect(words.title).toContain("wind has no changes yet");
+  });
+});
+
 describe("period wording", () => {
   const periods = ["2030", "2040", "2050"];
 
@@ -307,6 +452,14 @@ describe("period wording", () => {
     ["active", ["b"], ["a", "b"], ""],
   ] as const)("words %s %j of %j as %j", (scope, chosen, record, words) => {
     expect(periodWords(scope, chosen, record)).toBe(words);
+  });
+
+  it.each([
+    [null, ""],
+    [["2040"], " only in the snapshots of 2040"],
+    [["2030", "2040", "2050"], " only in the snapshots of 2030, 2040 and 2050"],
+  ] as const)("words the snapshots of %j as %j", (narrowed, words) => {
+    expect(snapshotWords(narrowed && new Set(narrowed))).toBe(words);
   });
 });
 
@@ -404,9 +557,13 @@ describe("an entity's build period", () => {
 });
 
 describe("draft figures by period", () => {
-  it("counts a filter that matches nothing as none", async () => {
+  it("counts each filter's matches and names the single-change entities among them", async () => {
+    const sqls: string[] = [];
     const handle = new RecordHandle("project", "store", "base", new Map());
-    vi.spyOn(handle, "serverQuery").mockImplementation(async () => [{ id: "a", n: 2 }] as never[]);
+    vi.spyOn(handle, "serverQuery").mockImplementation(async (sql: string) => {
+      sqls.push(sql);
+      return [{ id: "a", n: 2, singles: ["g1"] }] as never[];
+    });
     const change = (id: string): DraftChange => ({
       id,
       kind: "attribute",
@@ -424,12 +581,16 @@ describe("draft figures by period", () => {
 
     const figures = await loadDraftFigures(
       handle,
-      [change("a"), change("b")],
+      [change("a"), change("b"), draft.changes[1]],
       ["2030", "2050"],
       "2030",
     );
 
-    expect(figures.matches).toEqual({ a: 2, b: 0 });
+    expect(figures.matches, "b matches nothing").toEqual({ a: 2, b: 0 });
+    expect(figures.matchedSingles).toEqual({ a: ["g1"], b: [] });
+    expect(sqls[0], "only the entities of single changes are listed").toContain(
+      "FILTER (WHERE entity IN ('g1'))",
+    );
   });
 });
 

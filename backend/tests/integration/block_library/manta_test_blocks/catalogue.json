@@ -1,0 +1,73 @@
+{
+  "catalogue_version": 2,
+  "generated_in_env": "test",
+  "blocks": {
+    "fail_on_purpose": {
+      "name": "fail_on_purpose",
+      "env": "test",
+      "manifest": null,
+      "module": "manta_test_blocks.blocks:FailOnPurpose",
+      "doc": "Fails with the message it is given, without reading or writing anything.",
+      "dims": {
+        "requires": [],
+        "adds": [],
+        "removes": [],
+        "excludes": [],
+        "selectable": true
+      },
+      "config_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "message": {
+            "default": "failed on purpose",
+            "description": "The message the block fails with.",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "FailOnPurposeConfig",
+        "type": "object"
+      }
+    },
+    "stamp": {
+      "name": "stamp",
+      "env": "test",
+      "manifest": null,
+      "module": "manta_test_blocks.blocks:Stamp",
+      "doc": "Commits a labelled revision on top of its input, naming the dimensions it read.",
+      "dims": {
+        "requires": [],
+        "adds": [],
+        "removes": [],
+        "excludes": [],
+        "selectable": true
+      },
+      "config_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "default": "stamped",
+            "description": "What the revision this block commits is labelled with.",
+            "title": "Label",
+            "type": "string"
+          },
+          "wait_seconds": {
+            "default": 0,
+            "description": "How long to wait before committing, to keep a run active while a test looks at it.",
+            "title": "Wait Seconds",
+            "type": "number"
+          }
+        },
+        "title": "StampConfig",
+        "type": "object"
+      }
+    }
+  },
+  "environments": {
+    "test": {
+      "name": "test",
+      "manifest": null,
+      "image": null
+    }
+  }
+}

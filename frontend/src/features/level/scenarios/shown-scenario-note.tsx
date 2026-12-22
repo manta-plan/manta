@@ -4,7 +4,32 @@
 
 import { useProjectStore } from "../../project/store/project-store";
 import { useShownDraft } from "../../project/lib/use-shown-draft";
-import { revisionLabel } from "../../project/lib/record-scenarios";
+import { draftNotAppliedWords } from "./change-wording";
+import { isRunResult } from "../../project/lib/record-scenarios";
+import type { RecordInfo, Revision } from "../../project/lib/record-server/types";
+import { useResultName } from "../../analyse/lib/use-runs";
+
+/** A name in the note, given in full on hover because the note is cut off where the panel is narrow. */
+function Name({ name }: { name: string }) {
+  return (
+    <span className="text-surface-300" title={name}>
+      {name}
+    </span>
+  );
+}
+
+/** A run result by its run's name, as Analyse names it; it reads the project's runs to do so. */
+function ResultName({ info, result }: { info: RecordInfo; result: Revision }) {
+  const resultName = useResultName();
+  const scenarioLabel = info.revisions.find((item) => item.name === result.parent)?.label ?? "";
+  return <Name name={resultName({ id: result.name, label: result.label, scenarioLabel })} />;
+}
+
+/** A revision's name: a scenario's label, or a run result's name by its run. */
+function RevisionName({ info, revision }: { info: RecordInfo; revision: Revision }) {
+  if (isRunResult(revision)) return <ResultName info={info} result={revision} />;
+  return <Name name={revision.label} />;
+}
 
 // Which scenario the map, tree and drawers currently show; sits under the
 // Record header since it describes the tree below it.
@@ -18,21 +43,23 @@ export function ShownScenarioNote() {
   if (!shown) return null;
   return (
     <div
-      className="border-surface-700 text-surface-500 shrink-0 truncate border-b px-3 py-1 text-[11px]"
+      className="border-surface-700 text-surface-500 shrink-0 border-b px-3 py-1 text-[11px] break-words"
       title="What the map, tree and drawers show"
     >
       {switching ? (
         <>
-          Loading <span className="text-surface-300">{revisionLabel(record.info, switching)}</span>…
+          Loading <RevisionName info={record.info} revision={switching} />…
         </>
       ) : shownDraft ? (
         <>
-          Showing: <span className="text-surface-300">{revisionLabel(record.info, shown)}</span> ›{" "}
-          <span className="text-warn-500">{shownDraft.name}</span> (draft)
+          Showing: <RevisionName info={record.info} revision={shown} /> ·{" "}
+          <span className="text-warn-500" title={draftNotAppliedWords(shownDraft).title}>
+            {draftNotAppliedWords(shownDraft).text}
+          </span>
         </>
       ) : (
         <>
-          Showing: <span className="text-surface-300">{revisionLabel(record.info, shown)}</span>
+          Showing: <RevisionName info={record.info} revision={shown} />
         </>
       )}
     </div>

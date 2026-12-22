@@ -19,6 +19,10 @@ from manta.services.doc_ingest_service import DocIngestService, DocPage
 
 BACKEND_ENV_FILE = Path(__file__).resolve().parents[3] / ".env"
 
+pytestmark = pytest.mark.xdist_group("doc-chunks")
+"""Every test here empties and fills the one `doc_chunks` table, so they run on one
+xdist worker, one after another."""
+
 # Each topic owns one dimension, so a text about it is nearest to a question about it.
 TOPICS = ("solver", "keycloak", "bucket")
 
@@ -42,7 +46,8 @@ def embed_calls() -> list[int]:
 
 @pytest.fixture
 def service(
-    vector_db_migrated: None, vector_postgres_service: dict[str, str], embed_calls: list[int]
+    vector_postgres_service: dict[str, str],
+    embed_calls: list[int],
 ) -> Iterator[DocIngestService]:
     """A service on the migrated test vector database, with a fake embeddings API.
     Leaves `doc_chunks` empty."""
@@ -61,7 +66,7 @@ def service(
     with Session(engine) as db:
         db.query(DocChunk).delete()
         db.commit()
-        yield DocIngestService(db, client, "http://models.test/v1", "fake-model", None, "openai")
+        yield DocIngestService(db, client, "http://models.test/v1", "fake-model", "openai")
         db.rollback()
         db.query(DocChunk).delete()
         db.commit()

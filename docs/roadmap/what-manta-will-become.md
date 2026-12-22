@@ -45,7 +45,7 @@ A playbook library is a Python package of blocks and playbooks, with the modelli
 ### Playbook libraries outside this repository
 
 Today the only playbook library is `playbook-library`, in the Manta repository.
-The backend imports it to read its playbooks and the description of every block (its catalogue).
+The backend reads its playbooks and the description of every block (its catalogue) from the copy of the library installed with the backend.
 The block image is also built from it, in the same repository.
 So a new block, or a new modelling framework, requires a change to the Manta repository.
 
@@ -55,7 +55,7 @@ We plan four changes, which [issue #188](https://github.com/manta-plan/manta/iss
 - `playbook-library` moves to a repository of its own, where it depends on the published `playbook` and is the example for every other playbook library.
 - Each playbook library builds and publishes an image of its blocks and their dependencies.
   Manta builds only its own runtime layer on top of that image.
-- The backend imports no playbook library.
+- The backend installs no playbook library.
   The catalogue and the playbooks of a library reach it through routes for syncing.
 
 A playbook library then pins the version of `playbook` it was built against, as Manta pins any other dependency.

@@ -116,16 +116,17 @@ export type RunsState = {
   missingPlaybooks: Record<string, true>;
 
   drafts: RunDraft[];
+  draftsSaved: boolean;
   draftSkippedSteps: Record<string, string[]>;
   draftSelections: Record<string, StepSelections | null>;
   /** The issues that leave each draft without a plan, by draft id; [] when it has a plan. */
   draftPlanIssues: Record<string, PlaybookIssue[]>;
   /**
    * The settings each block step receives, by draft or run id and step path, as the backend's
-   * check resolved them: block defaults, the playbook's default settings and `with`, expressions
-   * evaluated. A draft's leave out its own settings; a run's are checked with its settings,
-   * against the library's playbook as it is now. No entry until checked or when the check
-   * failed, and none of the steps when the check gave no plan.
+   * check resolved them: block defaults and `with`, expressions evaluated. A draft's leave out
+   * its own settings; a run's are checked with its settings, against the library's playbook as
+   * it is now. No entry until checked or when the check failed, and none of the steps when the
+   * check gave no plan.
    */
   resolvedSettings: Record<string, RunSettings>;
   /** Preselected in the New Run panel: a scenario's name and a playbook's id. */
@@ -196,7 +197,6 @@ export function toRunListItem(run: GetRunResponse, owner: string): RunListItem {
     status: normalizeRunStatus(run.status),
     startedAt: run.created_at,
     scenario: run.scenario,
-    number: run.number,
     durationSeconds: runDurationSeconds(run.start_time, run.end_time),
     trigger: "Manual",
     owner,
@@ -309,6 +309,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
     missingPlaybooks: {},
 
     drafts: loadDrafts(),
+    draftsSaved: true,
     draftSkippedSteps: {},
     draftSelections: {},
     draftPlanIssues: {},
@@ -872,7 +873,8 @@ export const useRunsStore = create<RunsState>((set, get) => {
 // Every change to the drafts (create, edit, delete, start) is saved, so a reload keeps them.
 useRunsStore.subscribe((state, previous) => {
   if (state.drafts !== previous.drafts) {
-    saveDrafts(state.drafts);
+    const draftsSaved = saveDrafts(state.drafts);
+    if (draftsSaved !== state.draftsSaved) useRunsStore.setState({ draftsSaved });
   }
 });
 

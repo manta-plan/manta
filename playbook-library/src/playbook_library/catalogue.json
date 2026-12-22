@@ -27,7 +27,7 @@
                 "anyOf": [
                   {
                     "type": "string",
-                    "x-manta-record": {
+                    "x-record": {
                       "dim": "snapshot",
                       "kind": "property"
                     }
@@ -44,7 +44,7 @@
                 "anyOf": [
                   {
                     "type": "string",
-                    "x-manta-record": {
+                    "x-record": {
                       "dim": "bus",
                       "kind": "property"
                     }
@@ -61,7 +61,7 @@
                 "anyOf": [
                   {
                     "type": "string",
-                    "x-manta-record": {
+                    "x-record": {
                       "dim": "entity",
                       "kind": "property"
                     }
@@ -172,7 +172,7 @@
                   }
                 ],
                 "default": null,
-                "description": "Set time-varying availabilities (`p_max_pu`, `p_min_pu`) and storage inflows to zero\nwhen their absolute value is at or below this threshold. This removes tiny values that\nslow the solver. Choose None to leave these values unchanged.",
+                "description": "Clip `p_max_pu`, `p_min_pu` and storage inflows: set each time-varying value whose\nabsolute value is at or below this threshold to zero. This removes tiny values that slow\nthe solver. Choose None to leave these values unchanged.",
                 "title": "Clip `p_max_pu`"
               }
             },
@@ -289,7 +289,7 @@
                 "anyOf": [
                   {
                     "type": "string",
-                    "x-manta-record": {
+                    "x-record": {
                       "dim": "snapshot",
                       "kind": "property"
                     }
@@ -306,7 +306,7 @@
                 "anyOf": [
                   {
                     "type": "string",
-                    "x-manta-record": {
+                    "x-record": {
                       "dim": "bus",
                       "kind": "property"
                     }
@@ -323,7 +323,7 @@
                 "anyOf": [
                   {
                     "type": "string",
-                    "x-manta-record": {
+                    "x-record": {
                       "dim": "entity",
                       "kind": "property"
                     }
@@ -434,7 +434,7 @@
                   }
                 ],
                 "default": null,
-                "description": "Set time-varying availabilities (`p_max_pu`, `p_min_pu`) and storage inflows to zero\nwhen their absolute value is at or below this threshold. This removes tiny values that\nslow the solver. Choose None to leave these values unchanged.",
+                "description": "Clip `p_max_pu`, `p_min_pu` and storage inflows: set each time-varying value whose\nabsolute value is at or below this threshold to zero. This removes tiny values that slow\nthe solver. Choose None to leave these values unchanged.",
                 "title": "Clip `p_max_pu`"
               }
             },
@@ -550,7 +550,7 @@
                 "anyOf": [
                   {
                     "type": "string",
-                    "x-manta-record": {
+                    "x-record": {
                       "dim": "snapshot",
                       "kind": "property"
                     }
@@ -567,7 +567,7 @@
                 "anyOf": [
                   {
                     "type": "string",
-                    "x-manta-record": {
+                    "x-record": {
                       "dim": "bus",
                       "kind": "property"
                     }
@@ -584,7 +584,7 @@
                 "anyOf": [
                   {
                     "type": "string",
-                    "x-manta-record": {
+                    "x-record": {
                       "dim": "entity",
                       "kind": "property"
                     }
@@ -695,7 +695,7 @@
                   }
                 ],
                 "default": null,
-                "description": "Set time-varying availabilities (`p_max_pu`, `p_min_pu`) and storage inflows to zero\nwhen their absolute value is at or below this threshold. This removes tiny values that\nslow the solver. Choose None to leave these values unchanged.",
+                "description": "Clip `p_max_pu`, `p_min_pu` and storage inflows: set each time-varying value whose\nabsolute value is at or below this threshold to zero. This removes tiny values that slow\nthe solver. Choose None to leave these values unchanged.",
                 "title": "Clip `p_max_pu`"
               }
             },
@@ -810,7 +810,7 @@
                 "anyOf": [
                   {
                     "type": "string",
-                    "x-manta-record": {
+                    "x-record": {
                       "dim": "snapshot",
                       "kind": "property"
                     }
@@ -827,7 +827,7 @@
                 "anyOf": [
                   {
                     "type": "string",
-                    "x-manta-record": {
+                    "x-record": {
                       "dim": "bus",
                       "kind": "property"
                     }
@@ -844,7 +844,7 @@
                 "anyOf": [
                   {
                     "type": "string",
-                    "x-manta-record": {
+                    "x-record": {
                       "dim": "entity",
                       "kind": "property"
                     }
@@ -886,7 +886,7 @@
                   }
                 ],
                 "default": null,
-                "description": "Set time-varying availabilities (`p_max_pu`, `p_min_pu`) and storage inflows to zero\nwhen their absolute value is at or below this threshold. This removes tiny values that\nslow the solver. Choose None to leave these values unchanged.",
+                "description": "Clip `p_max_pu`, `p_min_pu` and storage inflows: set each time-varying value whose\nabsolute value is at or below this threshold to zero. This removes tiny values that slow\nthe solver. Choose None to leave these values unchanged.",
                 "title": "Clip `p_max_pu`"
               },
               "add_load_shedding": {
@@ -1117,7 +1117,7 @@
             "description": "Name later steps use to solve by this time aggregation. Not `period` or `timestep`.",
             "title": "Name",
             "type": "string",
-            "x-manta-record": {
+            "x-record": {
               "dim": "snapshot",
               "kind": "creates"
             }

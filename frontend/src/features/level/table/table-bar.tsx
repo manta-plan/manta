@@ -96,7 +96,7 @@ export function TableBar({
           type="button"
           aria-pressed={isSideOpen}
           onClick={() => setSideOpen(!isSideOpen)}
-          title={isSideOpen ? "Hide the map and graph" : "Show the map and graph"}
+          title={isSideOpen ? "Hide Map & Graph" : "Show Map & Graph"}
           className={`focus-visible:border-accent-500 flex h-7 shrink-0 items-center gap-1.5 rounded border px-2 text-[12px] outline-none ${
             isSideOpen
               ? "border-accent-500 bg-accent-600/15 text-accent-200"

@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import clsx from "clsx";
 import { Popover } from "@base-ui/react/popover";
 import { LuChevronDown, LuListFilter } from "react-icons/lu";
@@ -232,6 +232,39 @@ function MultiSelect({
   );
 }
 
+/**
+ * A slider's selection while it is being moved: it shows at once, and reaches `onChange` only when
+ * the pointer or key is let go, because each selection asks for new values of every chart, some of
+ * them from the session. `releaseHandlers` go on an element around the slider.
+ */
+function useHeldSelection(
+  selection: FilterSelection,
+  onChange: (selection: FilterSelection) => void,
+) {
+  const [held, setHeld] = useState<{ selection: FilterSelection } | null>(null);
+  const latest = useRef(held);
+  const hold = (next: FilterSelection) => {
+    latest.current = { selection: next };
+    setHeld(latest.current);
+  };
+  const release = () => {
+    if (latest.current === null) return;
+    onChange(latest.current.selection);
+    latest.current = null;
+    setHeld(null);
+  };
+  return {
+    shown: held === null ? selection : held.selection,
+    hold,
+    releaseHandlers: {
+      onPointerUp: release,
+      onPointerCancel: release,
+      onKeyUp: release,
+      onBlur: release,
+    },
+  };
+}
+
 function SliderControl({
   options,
   selection,
@@ -247,12 +280,12 @@ function SliderControl({
   label: string;
   required: boolean;
 }) {
+  const { shown, hold, releaseHandlers } = useHeldSelection(selection, onChange);
   const first = required ? 1 : 0;
-  const found =
-    selection === null ? -1 : options.findIndex((option) => option.value === selection[0]);
+  const found = shown === null ? -1 : options.findIndex((option) => option.value === shown[0]);
   const index = found >= 0 ? found + 1 : first;
   return (
-    <div className="flex items-center gap-3">
+    <div className="flex items-center gap-3" {...releaseHandlers}>
       <input
         type="range"
         aria-label={label}
@@ -262,7 +295,7 @@ function SliderControl({
         value={index}
         onChange={(event) => {
           const next = Number(event.target.value);
-          onChange(next === 0 ? null : [options[next - 1].value]);
+          hold(next === 0 ? null : [options[next - 1].value]);
         }}
         className="accent-accent-500 min-w-0 flex-1"
       />
@@ -283,11 +316,12 @@ function RangeControl({
   onChange: (selection: FilterSelection) => void;
   label: string;
 }) {
-  const [from, to] = selection === null ? [1, DAYS_IN_YEAR] : parseTimeRange(selection);
+  const { shown, hold, releaseHandlers } = useHeldSelection(selection, onChange);
+  const [from, to] = shown === null ? [1, DAYS_IN_YEAR] : parseTimeRange(shown);
   const pick = (first: number, last: number) =>
-    onChange(first === 1 && last === DAYS_IN_YEAR ? null : [String(first), String(last)]);
+    hold(first === 1 && last === DAYS_IN_YEAR ? null : [String(first), String(last)]);
   return (
-    <div className="flex items-center gap-3">
+    <div className="flex items-center gap-3" {...releaseHandlers}>
       <RangeSlider
         value={[from, to]}
         min={1}
@@ -298,7 +332,7 @@ function RangeControl({
         onChange={([first, last]) => pick(first, last)}
       />
       <span className="text-surface-200 w-28 shrink-0 text-[12px] tabular-nums">
-        {selection === null ? "Whole year" : `${dayLabel(from)} – ${dayLabel(to)}`}
+        {shown === null ? "Whole year" : `${dayLabel(from)} – ${dayLabel(to)}`}
       </span>
     </div>
   );

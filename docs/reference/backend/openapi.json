@@ -227,7 +227,7 @@
           "chat"
         ],
         "summary": "Send Chat Messages",
-        "description": "Sends the conversation so far, ending with the user's new message, and streams\nthe answer as server-sent events, each with JSON data:\n\n- `text_delta`: `{\"text\"}`, the next piece of the answer.\n- `tool_call`: `{\"name\", \"label\"}`, a lookup that has started.\n- `tool_result_summary`: `{\"name\", \"ok\"}`, that lookup has ended.\n- `citation`: `{\"index\", \"title\", \"heading_path\", \"url\"}`, a documentation section\n  the answer can refer to as `[index]`. `url` is relative to the docs root.\n- `usage`: `{\"input_tokens\", \"output_tokens\"}`, when the model reports them.\n- `error`: `{\"code\", \"message\"}`, with code `model_unavailable`, `timeout` or\n  `internal`. Ends the stream.\n- `done`: `{\"finish_reason\"}`, with `stop`, `length` or `tool_limit`. Ends the stream.\n\nA stream that ends without `done` or `error` was interrupted.\n\nNothing is stored: the client keeps the conversation and sends it along each time.",
+        "description": "Sends the conversation so far, ending with the user's new message, and streams\nthe answer as server-sent events, each with JSON data:\n\n- `text_delta`: `{\"text\"}`, the next piece of the answer.\n- `tool_call`: `{\"name\", \"label\"}`, a lookup that has started.\n- `tool_result_summary`: `{\"name\", \"ok\"}`, that lookup has ended.\n- `citation`: `{\"index\", \"markers\", \"title\", \"heading_path\", \"url\"}`, a\n  documentation section the finished answer cites, once per section. The text\n  cites it as `[n]` for each `n` in `markers`; show it as `[index]`. `url` is\n  relative to the docs root. Sent only right before `usage` and `done`.\n- `usage`: `{\"input_tokens\", \"output_tokens\"}`, when the model reports them.\n- `error`: `{\"code\", \"message\"}`, with code `model_unavailable`, `timeout` or\n  `internal`. Ends the stream.\n- `done`: `{\"finish_reason\"}`, with `stop`, `length` or `tool_limit`. Ends the stream.\n\nA stream that ends without `done` or `error` was interrupted.\n\nNothing is stored: the client keeps the conversation and sends it along each time.",
         "operationId": "send_chat_messages_v1_chat_messages_post",
         "requestBody": {
           "content": {
@@ -2451,6 +2451,74 @@
         }
       }
     },
+    "/v1/projects/{project_uuid}/datarecord-stores/{store}/datarecord-revisions/{revision_uuid}/selection": {
+      "get": {
+        "tags": [
+          "runs"
+        ],
+        "summary": "Get Result Selection",
+        "operationId": "get_result_selection_v1_projects__project_uuid__datarecord_stores__store__datarecord_revisions__revision_uuid__selection_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Uuid"
+            }
+          },
+          {
+            "name": "store",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+              "title": "Store"
+            }
+          },
+          {
+            "name": "revision_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Revision Uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GetResultSelectionResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/projects/{project_uuid}/runs/{run_uuid}/results": {
       "post": {
         "tags": [
@@ -3842,11 +3910,6 @@
             "type": "object",
             "title": "Inputs"
           },
-          "default_settings": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Default Settings"
-          },
           "doc": {
             "$ref": "#/components/schemas/PlaybookDoc"
           },
@@ -3864,11 +3927,40 @@
           "name",
           "description",
           "inputs",
-          "default_settings",
           "doc",
           "blocks"
         ],
         "title": "GetPlaybookResult"
+      },
+      "GetResultSelectionResult": {
+        "properties": {
+          "selection": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "integer"
+                    }
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selection"
+          }
+        },
+        "type": "object",
+        "required": [
+          "selection"
+        ],
+        "title": "GetResultSelectionResult"
       },
       "GetRunLogsResult": {
         "properties": {

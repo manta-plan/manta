@@ -146,6 +146,13 @@ export function startSession(tokens: TokenResponse, remember: boolean, signInMet
   writeStoredSession(remember ? window.localStorage : window.sessionStorage, tokens, signInMethod);
 }
 
+const signOutListeners = new Set<() => void>();
+
+/** Calls `forget` whenever the session of this tab ends, for what a module keeps in memory of it. */
+export function onSignOut(forget: () => void) {
+  signOutListeners.add(forget);
+}
+
 export function clearSession() {
   for (const storage of [window.sessionStorage, window.localStorage]) {
     storage.removeItem(sessionStorageKey);
@@ -153,6 +160,7 @@ export function clearSession() {
   // The chat this tab keeps belongs to the user who is leaving.
   clearStoredChats();
   void clearPersistedResults();
+  signOutListeners.forEach((forget) => forget());
   notifyListeners();
 }
 
