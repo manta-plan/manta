@@ -34,6 +34,7 @@ import type { RunDraft, RunStep } from "../types";
 import { useSelectedRun } from "../use-selected-run";
 import { formatRunStartedAt } from "../utils";
 import { PlaybookInputsForm } from "./playbook-inputs-form";
+import { CopyRunError, RerunButton } from "./rerun-button";
 import { RecordHandle } from "../../project/lib/record-server/handle";
 import { RunFlowSnapshot } from "./run-flow-snapshot";
 import { RunId } from "./run-id";
@@ -451,6 +452,16 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
             status={runStatus}
           />
         ) : null}
+        {selected.kind === "run" && runStatus !== null && playbookId !== null ? (
+          <RerunButton
+            className="ml-auto"
+            playbook={playbookId}
+            runId={selected.run.id}
+            runName={shownPlaybook}
+            scenario={(selected.detail ?? selected.run).scenario}
+            status={runStatus}
+          />
+        ) : null}
         {draft !== null ? (
           <button
             className="bg-accent-600 hover:bg-accent-500 focus-visible:outline-accent-400 ml-auto inline-flex h-7 shrink-0 items-center gap-1.5 rounded px-2.5 text-[12px] font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 disabled:pointer-events-none disabled:opacity-50"
@@ -488,6 +499,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
         }
       >
         <StopRunError className="border-surface-600 shrink-0 border-b px-3 py-2" runId={runId} />
+        <CopyRunError className="border-surface-600 shrink-0 border-b px-3 py-2" runId={runId} />
 
         <div
           id="run-details"

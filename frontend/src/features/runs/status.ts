@@ -70,6 +70,11 @@ export function isRunFailed(status: string) {
   return ["FAILED", timedOutStatus, "CRASHED"].includes(normalizeRunStatus(status));
 }
 
+/** Whether a finished run is offered Re-run: it ended without a result. A completed run is not. */
+export function isRunRerunnable(status: string) {
+  return isRunFinished(status) && normalizeRunStatus(status) !== "COMPLETED";
+}
+
 /** A step the run leaves out, as its condition is false for the run's settings. */
 export function isStepSkipped(status: string) {
   return normalizeRunStatus(status) === skippedStatus;

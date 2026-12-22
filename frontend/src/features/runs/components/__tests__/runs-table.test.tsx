@@ -20,9 +20,9 @@ const run: RunListItem = {
   owner: "someone",
 };
 
-/** The table's column headings, in order. */
-function headings() {
-  const markup = renderToStaticMarkup(
+/** The markup of the table with the one run `listed`. */
+function table(listed: RunListItem) {
+  return renderToStaticMarkup(
     <Router ssrPath="/project/p1/run">
       <Route path="/project/:projectId/:tab?/:detailId?">
         <RunsTable
@@ -30,12 +30,16 @@ function headings() {
           expandedRuns={{}}
           onRefreshRunDetails={() => {}}
           onToggleRunDetails={() => {}}
-          runs={[run]}
+          runs={[listed]}
         />
       </Route>
     </Router>,
   );
-  return [...markup.matchAll(/<th[^>]*>([^<]*)<\/th>/g)].map((match) => match[1]);
+}
+
+/** The table's column headings, in order. */
+function headings() {
+  return [...table(run).matchAll(/<th[^>]*>([^<]*)<\/th>/g)].map((match) => match[1]);
 }
 
 describe("RunsTable", () => {
@@ -49,5 +53,18 @@ describe("RunsTable", () => {
       "Owner",
       "Details",
     ]);
+  });
+
+  it("offers to duplicate a completed run, and to re-run one that failed", () => {
+    expect(table(run)).toContain('aria-label="Duplicate dispatch"');
+    expect(table(run), "a completed run has a result").not.toContain("Re-run");
+    expect(table({ ...run, status: "FAILED" })).toContain('aria-label="Re-run dispatch"');
+  });
+
+  it("offers no copy of a run that has not finished", () => {
+    const markup = table({ ...run, status: "RUNNING" });
+
+    expect(markup).toContain('aria-label="Cancel dispatch"');
+    expect(markup, "a running run is cancelled, not run again").not.toMatch(/Re-run|Duplicate/);
   });
 });
