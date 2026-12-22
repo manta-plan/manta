@@ -76,7 +76,7 @@ function listOptions(
 /** The values a filter on this dimension can pick. */
 function useDimensionOptions(dimension: FilterDimension, resultId: string): DimensionOptions {
   const { periods } = useResultCatalogue();
-  const { allBuses } = useInspectFilters();
+  const { allLocations } = useInspectFilters();
   const countries = useCountries(resultId, dimension === "country");
   const busCarriers = useBusCarriers(resultId, dimension === "bus_carrier");
   switch (dimension) {
@@ -84,8 +84,8 @@ function useDimensionOptions(dimension: FilterDimension, resultId: string): Dime
       return ready(periods.map((period) => ({ value: period, label: period })));
     case "carrier":
       return ready(CARRIER_GROUPS.map((group) => ({ value: group.id, label: group.label })));
-    case "bus":
-      return ready(allBuses.map((bus) => ({ value: bus, label: bus })));
+    case "location":
+      return ready(allLocations.map((location) => ({ value: location, label: location })));
     case "time":
       return ready([]);
     case "week":

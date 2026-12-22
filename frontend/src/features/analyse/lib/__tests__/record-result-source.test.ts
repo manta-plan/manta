@@ -150,7 +150,7 @@ describe("the SQL of a query over snapshots", () => {
       query: {
         table: "prices",
         aggregate: "avg",
-        groupBy: ["bus"],
+        groupBy: ["location"],
         where: [],
         orderBy: null,
         limit: null,

@@ -140,7 +140,7 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
   const record = useProjectStore((s) => s.record);
   const catalogue = useResultCatalogue();
   const runs = useRuns();
-  const allBuses = useMemo(
+  const allLocations = useMemo(
     () =>
       (record?.locations ?? [])
         .map((location) => location.location)
@@ -197,7 +197,7 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
     () => tabFilters(activeTab?.items ?? [], filterPicks),
     [activeTab, filterPicks],
   );
-  const filterContext = useMemo(() => ({ filters, allBuses }), [filters, allBuses]);
+  const filterContext = useMemo(() => ({ filters, allLocations }), [filters, allLocations]);
 
   useEffect(() => {
     if (isEditing) setDataItemId(null);
@@ -702,7 +702,7 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
                       </h2>
                       {frozen && <FrozenTabRuns tab={printTab} frozen={frozen} />}
                       <InspectFilterContext.Provider
-                        value={{ filters: tabFilters(printItems, filterPicks), allBuses }}
+                        value={{ filters: tabFilters(printItems, filterPicks), allLocations }}
                       >
                         <DashboardGrid
                           items={printItems}
