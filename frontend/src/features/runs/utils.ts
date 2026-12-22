@@ -6,6 +6,8 @@ import { format } from "date-fns";
 
 const RUN_ID_LENGTH = 8;
 
+export const storeNameOf = (storeUrl: string) => storeUrl.split("/").filter(Boolean).pop();
+
 /** The start of a run's uuid, as the backend names the run in the labels of its results. */
 export function shortRunId(uuid: string): string {
   return uuid.slice(0, RUN_ID_LENGTH);
