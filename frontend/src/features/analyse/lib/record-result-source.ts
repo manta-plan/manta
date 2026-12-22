@@ -8,7 +8,6 @@ import {
   solvedPeriods,
   compileResultSql,
   runResultSql,
-  runElementSql,
 } from "./result-sql";
 import { isTotal, elementSql, browserTotalSql, conditionsOn } from "./element-sql";
 import { type ElementRow, hourlyTerms, type Answer, gathered, readHourly } from "./hourly-answer";
@@ -191,7 +190,7 @@ async function readAnswer(
   return gathered(
     total !== undefined && isBrowserTotal(source, request)
       ? await readBrowserTotal(handle, source, total, request)
-      : await runElementSql<ElementRow>(handle, elementSql(source, request), request.roles),
+      : await runResultSql<ElementRow>(handle, elementSql(source, request), request.roles),
   );
 }
 

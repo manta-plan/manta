@@ -5,17 +5,20 @@
 import { serverQuery } from "./client";
 
 // The browser's DuckDB sends the session one request at a time, so each query costs a round trip
-// of its own. A few small reads that are always asked together go as one statement instead: each
-// query's rows come back as one JSON text, in a row of its own. Only for plain selects: a
-// statement that joins large tables can trip an internal error of the server, which invalidates
-// the whole session.
+// of its own. Several queries can go as one statement instead: each query's rows come back as one
+// JSON text, in a row of its own. A value JSON has no word for, such as an infinite number, makes
+// the answer unreadable, and coalesce.ts then asks each query on its own.
 
-/** The statement that answers every query of `sqls` in one result: row `q` holds the rows of the q-th, as JSON. */
+/**
+ * The statement that answers every query of `sqls` in one result: row `q` holds the rows of the
+ * q-th, as JSON, in the order the query returns them. Each row is numbered before `list` collects
+ * it, because DuckDB running on several threads collects the rows of a subquery in any order.
+ */
 export function combinedSql(sqls: string[]): string {
   return sqls
     .map(
       (sql, index) =>
-        `SELECT ${index} AS q, coalesce(to_json(list(t)), '[]') AS rows FROM (\n${sql.trim().replace(/;\s*$/, "")}\n) t`,
+        `SELECT ${index} AS q, coalesce(to_json(list(r ORDER BY n)), '[]') AS rows FROM (SELECT row_number() OVER () AS n, t AS r FROM (\n${sql.trim().replace(/;\s*$/, "")}\n) t)`,
     )
     .join("\nUNION ALL\n");
 }
