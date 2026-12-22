@@ -12,7 +12,9 @@ import {
   PLOT_CHROME,
   bodySpace,
   fittedHeight,
+  tableHeight,
   useChartHeight,
+  useTableHeight,
 } from "../chart/use-chart-height";
 import { InFullscreen } from "../fullscreen/fullscreen-context";
 
@@ -39,6 +41,32 @@ describe("fittedHeight", () => {
   });
 });
 
+describe("tableHeight", () => {
+  it("is the fallback without space", () => {
+    expect(tableHeight(null, 260), "the body doesn't scroll, or isn't measured").toBe(260);
+    expect(tableHeight(0, 260), "no room").toBe(260);
+    expect(tableHeight(-50, 260), "a body shorter than the caption").toBe(260);
+  });
+
+  it("is the space less the table's margin, not scaled as a chart is", () => {
+    expect(tableHeight(480, 260), "480 - 16").toBe(464);
+    expect(tableHeight(480, 999), "the fallback plays no part with space").toBe(464);
+  });
+
+  it.each([MIN_PLOT, MIN_PLOT + 1, 176, 177, 300, 775, 2000])(
+    "never exceeds a space of %i that holds MIN_PLOT",
+    (space) => {
+      expect(tableHeight(space, 260)).toBeLessThanOrEqual(space);
+    },
+  );
+
+  it("stops at MIN_PLOT", () => {
+    expect(tableHeight(MIN_PLOT + 16, 260), "the smallest space above the floor").toBe(MIN_PLOT);
+    expect(tableHeight(100, 260), "a space below the floor").toBe(MIN_PLOT);
+    expect(tableHeight(1, 260)).toBe(MIN_PLOT);
+  });
+});
+
 describe("bodySpace", () => {
   it("is the scrolling body's height less the caption", () => {
     expect(bodySpace(400, "auto")).toBe(400 - PLOT_CHROME);
@@ -61,17 +89,32 @@ function Probe({ height }: { height: number }) {
   return createElement("output", null, useChartHeight(height));
 }
 
-/** The height `useChartHeight` gives on its first render, on the page (`space` from the provider) or in the dialog. */
-function shownHeight(height: number, space: number | null, inDialog: boolean) {
+function TableProbe({ height }: { height: number }) {
+  return createElement("output", null, useTableHeight(height));
+}
+
+/** The height a probe's hook gives on its first render, on the page (`space` from the provider) or in the dialog. */
+function probedHeight(
+  probe: typeof Probe,
+  height: number,
+  space: number | null,
+  inDialog: boolean,
+) {
   const html = renderToString(
     createElement(
       InFullscreen.Provider,
       { value: inDialog },
-      createElement(ChartSpaceContext.Provider, { value: space }, createElement(Probe, { height })),
+      createElement(ChartSpaceContext.Provider, { value: space }, createElement(probe, { height })),
     ),
   );
   return Number(/<output>(\d+)<\/output>/.exec(html)?.[1]);
 }
+
+const shownHeight = (height: number, space: number | null, inDialog: boolean) =>
+  probedHeight(Probe, height, space, inDialog);
+
+const shownTableHeight = (fallback: number, space: number | null, inDialog: boolean) =>
+  probedHeight(TableProbe, fallback, space, inDialog);
 
 describe("useChartHeight", () => {
   beforeEach(() => {
@@ -94,5 +137,30 @@ describe("useChartHeight", () => {
   it("fits the dialog's space in full screen, whatever the page's", () => {
     expect(shownHeight(240, 480, true), "1000 * 0.92 - 150 = 770").toBe(770);
     expect(shownHeight(240, null, true)).toBe(770);
+  });
+});
+
+describe("useTableHeight", () => {
+  beforeEach(() => {
+    vi.stubGlobal("window", { innerHeight: 1000 });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("keeps the fallback on the page before the body is measured", () => {
+    expect(shownTableHeight(260, null, false)).toBe(260);
+  });
+
+  it("takes the provider's space on the page, less the margin", () => {
+    expect(shownTableHeight(260, 480, false), "480 - 16, where a chart of 260 would get 520").toBe(
+      464,
+    );
+    expect(shownTableHeight(260, 100, false), "the floor").toBe(MIN_PLOT);
+  });
+
+  it("takes the dialog's space in full screen, whatever the page's", () => {
+    expect(shownTableHeight(260, 480, true), "1000 * 0.92 - 150 - 16").toBe(754);
+    expect(shownTableHeight(260, null, true)).toBe(754);
   });
 });
