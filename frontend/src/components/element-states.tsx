@@ -99,7 +99,9 @@ export function ElementSkeleton() {
 }
 
 export function ElementError({ error, onRetry }: { error: string; onRetry: () => void }) {
-  const outOfMemory = /(?:^|:)\s*Out of Memory Error:/im.test(error);
+  const outOfMemory =
+    /(?:^|:)\s*Out of Memory Error:/im.test(error) ||
+    /(?:^|:)\s*WebAssembly\.Memory\.grow\(\): Maximum memory size exceeded\b/im.test(error);
   return (
     <div
       role="alert"

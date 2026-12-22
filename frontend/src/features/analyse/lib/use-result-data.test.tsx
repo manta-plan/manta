@@ -80,18 +80,26 @@ describe("useResultQuery", () => {
     expect(read.args.at(-1), "an element in an editor or a print is always near").not.toBeNull();
   });
 
-  it.each(["Out of Memory Error", "IO Error: Out of Memory Error"])(
-    "offers a retry without showing tuning advice for %s",
-    (message) => {
-      read.error = new Error(`${message}: failed to pin block of size 256.0 KiB\nSET threads=X`);
-      const html = render(true);
-      expect(html).toContain('role="alert"');
-      expect(html).toContain("Not enough memory to load this element.");
-      expect(html).toMatch(/<button[^>]*>.*Try again<\/button>/);
-      expect(html).not.toContain("failed to pin block");
-      expect(html).not.toContain("SET threads");
-    },
-  );
+  it.each([
+    "Out of Memory Error: failed to pin block of size 256.0 KiB\nSET threads=X",
+    "IO Error: Out of Memory Error: failed to pin block of size 256.0 KiB\nSET threads=X",
+    "WebAssembly.Memory.grow(): Maximum memory size exceeded",
+    "RangeError: WebAssembly.Memory.grow(): Maximum memory size exceeded",
+  ])("offers a retry without showing the memory diagnostic for %s", (message) => {
+    read.error = new Error(message);
+    const html = render(true);
+    expect(html).toContain('role="alert"');
+    expect(html).toContain("Not enough memory to load this element.");
+    expect(html).toMatch(/<button[^>]*>.*Try again<\/button>/);
+    expect(html).not.toContain(message);
+    expect(html).not.toContain("SET threads");
+  });
+
+  it("keeps other WebAssembly memory diagnostics visible", () => {
+    const message = "RangeError: WebAssembly.Memory.grow(): Argument must be non-negative";
+    read.error = new Error(message);
+    expect(render(true)).toContain(message);
+  });
 
   it("keeps other query diagnostics readable inside the element", () => {
     const detail = `Binder Error: Unknown column "Out of Memory Error: ${"x".repeat(300)}"`;
