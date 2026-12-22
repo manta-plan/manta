@@ -164,6 +164,22 @@ describe("postStream", () => {
     },
   );
 
+  it("reads the issues of a refused request", async () => {
+    const issues = [{ code: "settings.required", message: "is required" }];
+    fetchMock.mockResolvedValue(
+      Response.json(
+        { detail: { code: "run.has_issues", message: "Cannot run", issues } },
+        { status: 422 },
+      ),
+    );
+
+    await expect(getJson("/v1/runs")).rejects.toMatchObject({
+      code: "run.has_issues",
+      message: "Cannot run",
+      issues,
+    });
+  });
+
   it("has no code for a detail that is plain text or a list", async () => {
     fetchMock.mockResolvedValueOnce(Response.json({ detail: "Not Found" }, { status: 404 }));
     fetchMock.mockResolvedValueOnce(

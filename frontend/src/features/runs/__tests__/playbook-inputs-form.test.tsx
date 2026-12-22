@@ -32,7 +32,7 @@ function render(
   return renderToString(
     <PlaybookInputsForm
       idPrefix="run"
-      issues={issues}
+      issues={new Map(Object.entries(issues))}
       onChange={() => {}}
       record={null}
       specs={specs}
@@ -60,12 +60,26 @@ describe("PlaybookInputsForm", () => {
     expect(html).toContain('value="2030"');
   });
 
-  it.each([
-    [{}, {}, []],
-    [{ segments: 500 }, {}, []],
-    [{ segments: 1001 }, {}, ["1001 is greater than the maximum 1000"]],
-    [{ segments: 1001 }, { segments: "from the backend" }, ["From the backend"]],
-  ])("given %j and backend issues %j, shows %j", (value, issues, expected) => {
-    expect(alerts(render(value, issues))).toEqual(expected);
+  it("shows the issue of an input under its field", () => {
+    expect(alerts(render({ segments: 1001 }, { segments: "is above the maximum" }))).toEqual([
+      "Is above the maximum",
+    ]);
+    expect(alerts(render({ segments: 1001 })), "only the backend checks a value").toEqual([]);
+  });
+
+  it("leaves out the inputs that a run skips", () => {
+    const html = renderToString(
+      <PlaybookInputsForm
+        idPrefix="run"
+        onChange={() => {}}
+        record={null}
+        skipped={["period"]}
+        specs={{ segments, period }}
+        value={{ period: 2030 }}
+      />,
+    );
+
+    expect(html).toContain('id="run.segments"');
+    expect(html).not.toContain('id="run.period"');
   });
 });

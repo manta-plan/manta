@@ -100,14 +100,17 @@ It serves everything from the catalogue, without importing a block.
 `POST /v1/playbooks/{playbook_id}/validate` checks a set of input values and settings and returns every issue it finds.
 It answers with HTTP 200 even when it finds issues, because an editor calls it while the user types, when issues are the expected answer.
 Each issue states its step path and, where one is at fault, its settings path, so an editor can mark the right step and the right field.
-When it finds no issues, it also returns the plan of the run: the steps that the input values leave out and the settings that each remaining block step receives.
+It also returns the plan of the run: the steps and the inputs that the input values leave out, and the settings and the selection of each remaining step.
+An issue with a setting leaves the plan complete, but an issue with an input value leaves only the list of unused inputs.
 An editor cannot work these out for itself, because only the backend evaluates the `if` and the `${{ }}` expressions of a step.
 
 The web app keeps a run that a user has set up but not started (a draft run) in the browser's local storage, because the backend stores no drafts.
 It builds the form of a draft run from the first two endpoints.
-While the user changes the input values of a draft run, the web app calls `validate` with the input values alone, to show which steps the run leaves out.
-When the user starts the draft run, the web app calls `validate` with the input values and the settings and shows every issue it returns.
-It sends `POST /v1/runs` only once the check finds no issues.
+The web app calls `validate` with the input values and the settings when the user opens a draft run, and again 300 ms after the last of a series of edits.
+It has no copy of the rules of a block, so the last answer decides everything the page shows: the issues, the steps, and the inputs.
+Each issue appears on its field, at the top of the settings of its step when no single field is at fault, or in a list below the inputs.
+The user can start the draft run only while the last answer is about the current values and has no issues.
+The web app then calls `validate` once more before it sends `POST /v1/runs`.
 [Start and follow a run](../../howto/start-and-follow-a-run.md) describes these steps in the web app.
 
 ## When a run starts

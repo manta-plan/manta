@@ -8,7 +8,6 @@ import type { BlockConfigSchema } from "../../../utils/playbookTypes";
 import { RunNodeConfigForm } from "../components/run-node-config-form";
 import { PlaybookConfigForm } from "../components/playbook-config-form";
 import detail from "../../playbook-config/__fixtures__/playbook-detail.json";
-import { exactlyOneOf } from "../../playbook-config/exclusiveSettings";
 
 const schema: BlockConfigSchema = {
   type: "object",
@@ -96,6 +95,7 @@ describe("PlaybookConfigForm", () => {
           }}
           value={{ active: true, cost: 12 }}
           written={{ active }}
+          expressions={typeof active === "string" ? { active: ["active"] } : {}}
         />,
       );
       expect(form).toMatch(/<fieldset[^>]*>.*id="step.cost".*value="12".*<\/fieldset>/s);
@@ -154,7 +154,6 @@ describe("PlaybookConfigForm", () => {
     (value, key, message) => {
       const form = renderToString(
         <PlaybookConfigForm
-          exclusive={exactlyOneOf.time_partition}
           idPrefix="cluster"
           onChange={() => {}}
           schema={detail.blocks.time_partition.config_schema as BlockConfigSchema}
@@ -172,13 +171,13 @@ describe("PlaybookConfigForm", () => {
     (segments) => {
       const form = renderToString(
         <PlaybookConfigForm
-          exclusive={exactlyOneOf.time_partition}
           idPrefix="cluster"
           onChange={() => {}}
           resolved={segments === undefined ? undefined : { segments }}
           schema={detail.blocks.time_partition.config_schema as BlockConfigSchema}
           value={{}}
           written={{ segments: "${{ inputs.count }}" }}
+          expressions={{ segments: ["count"] }}
         />,
       );
 
@@ -253,10 +252,17 @@ describe("PlaybookConfigForm", () => {
 });
 
 describe("RunNodeConfigForm", () => {
-  const step = { id: "dispatch", block: "dispatch", summary: null, with: {}, configSchema: schema };
+  const step = {
+    id: "dispatch",
+    block: "dispatch",
+    summary: null,
+    with: {},
+    expressionInputs: {},
+    configSchema: schema,
+  };
   const settings = { dispatch: { horizon: 336 } };
 
-  it("shows only the selected step's field issues, including nested settings", () => {
+  it("shows an issue on its field, on a closed group, or at the top of the panel", () => {
     const draft = {
       id: "draft-1",
       projectId: "project",
@@ -269,41 +275,95 @@ describe("RunNodeConfigForm", () => {
       settings,
     };
     const issue = {
-      kind: "config",
-      step_path: ["dispatch"],
+      code: "settings.invalid",
+      kind: "settings",
+      step_path: "dispatch",
       setting_path: ["aggregation", "bus"],
       input_path: null,
-      message: "Unknown bus",
+      message: "unknown bus",
     };
     const form = renderToString(
       <RunNodeConfigForm
         step={step}
         draft={draft}
         runSettings={null}
-        errors={[{ path: "horizon", message: "Invalid horizon" }]}
-        startIssues={[
-          { ...issue, step_path: ["expansion"], message: "Other step" },
-          { ...issue, step_path: ["dispatch", "nested"], message: "Nested step" },
+        issues={[
           issue,
+          { ...issue, setting_path: ["horizon"], message: "`horizon` is too short" },
+          { ...issue, setting_path: [], message: "set one of the two" },
         ]}
       />,
     );
-    expect(form).toContain("Invalid horizon");
-    expect(form).toMatch(/id="dispatch.aggregation.bus"[^>]*>.*Unknown bus/);
-    expect(form).not.toContain("Other step");
-    expect(form).not.toContain("Nested step");
+    const [top, fields] = form.split("<fieldset");
+
+    expect(top).toContain("Set one of the two");
+    expect(fields).toMatch(/id="dispatch.aggregation.bus"[^>]*>.*Unknown bus/);
+    expect(fields).toMatch(/id="dispatch.horizon"[^>]*>.*horizon<\/code> is too short/);
+    expect(fields, "the closed group counts its issues").toMatch(
+      /Model Aggregation.*1 issue.*<\/summary>/,
+    );
     expect(form).not.toMatch(/<fieldset[^>]*disabled/);
+  });
+
+  it("shows an issue with a setting that the playbook sets, under its read-only value", () => {
+    const form = renderToString(
+      <PlaybookConfigForm
+        errors={[{ path: "horizon", message: "is too long" }]}
+        expressions={{ horizon: ["hours"] }}
+        idPrefix="step"
+        onChange={() => {}}
+        resolved={{ horizon: 9000 }}
+        schema={schema}
+        value={{}}
+        written={{ horizon: "${{ inputs.hours }}" }}
+      />,
+    );
+
+    expect(form).toMatch(/>9000<.*The input hours sets this value.*Is too long/);
+  });
+
+  it("shows the issues inside a group that the playbook sets through one expression", () => {
+    const form = renderToString(
+      <PlaybookConfigForm
+        errors={[{ path: "aggregation/bus", message: "unknown bus" }]}
+        expressions={{ aggregation: ["config"] }}
+        idPrefix="step"
+        onChange={() => {}}
+        schema={schema}
+        value={{}}
+        written={{ aggregation: "${{ inputs.config }}" }}
+      />,
+    );
+
+    expect(form).toMatch(/1 issue.*The input config sets this value.*Unknown bus/);
+  });
+
+  it("reads a switch that a started run recorded, not the playbook's expression for it", () => {
+    const form = renderToString(
+      <RunNodeConfigForm
+        step={{
+          ...step,
+          with: { active: "${{ inputs.active }}" },
+          expressionInputs: { active: ["active"] },
+          configSchema: {
+            properties: {
+              active: { type: "boolean", default: false },
+              cost: { type: "number", "x-enabled-by": "active" },
+            },
+          },
+        }}
+        draft={null}
+        resolved={{ active: false }}
+        runSettings={{ dispatch: { active: true } }}
+      />,
+    );
+
+    expect(form).not.toContain("Available when");
   });
 
   it("shows a started run's recorded values in a disabled fieldset", () => {
     const form = renderToString(
-      <RunNodeConfigForm
-        step={step}
-        draft={null}
-        runSettings={settings}
-        errors={[]}
-        startIssues={[]}
-      />,
+      <RunNodeConfigForm step={step} draft={null} runSettings={settings} />,
     );
     expect(form).toMatch(/<fieldset[^>]*disabled/);
     expect(form).toMatch(/id="dispatch.horizon"[^>]*value="336"/);
@@ -316,8 +376,6 @@ describe("RunNodeConfigForm", () => {
         step={{ ...step, summary: "Decide how to run a system." }}
         draft={null}
         runSettings={settings}
-        errors={[]}
-        startIssues={[]}
       />,
     );
     const header = form.slice(0, form.indexOf("<fieldset"));

@@ -12,13 +12,14 @@ export function getJson<ResponseBody>(url: string) {
   return requestJson<ResponseBody>(url);
 }
 
-export function postJson<ResponseBody>(url: string, body: unknown) {
+export function postJson<ResponseBody>(url: string, body: unknown, signal?: AbortSignal) {
   return requestJson<ResponseBody>(url, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
     },
     body: JSON.stringify(body),
+    signal,
   });
 }
 
@@ -118,8 +119,14 @@ async function authorisedFetch(url: string, init: RequestInit = {}) {
   }
 
   if (!response.ok) {
-    const { message, code } = await getResponseError(response);
-    const error = new ApiError(response.status, message, getRetryAfterSeconds(response), code);
+    const { message, code, issues } = await getResponseError(response);
+    const error = new ApiError(
+      response.status,
+      message,
+      getRetryAfterSeconds(response),
+      code,
+      issues,
+    );
 
     // An authenticated request was still rejected after a refresh, so the
     // user is no longer known to the backend. Clearing the session sends them
@@ -156,32 +163,34 @@ function sendRequest(url: string, init: RequestInit, accessToken: string | null)
   );
 }
 
-// What an error response says: `detail` is either the message, or a code with a message.
+// The content of an error response: `detail` is either the message, or a code with a message and,
+// for a request with several problems, the issue of each.
 async function getResponseError(
   response: Response,
-): Promise<{ message: string; code: string | null }> {
+): Promise<{ message: string; code: string | null; issues: unknown[] }> {
   const fallback = response.statusText || `Request failed with status ${response.status}`;
 
   try {
     const { detail } = (await response.json()) as { detail?: unknown };
 
     if (typeof detail === "string") {
-      return { message: detail, code: null };
+      return { message: detail, code: null, issues: [] };
     }
 
     if (typeof detail === "object" && detail !== null && !Array.isArray(detail)) {
-      const { code, message } = detail as { code?: unknown; message?: unknown };
+      const { code, message, issues } = detail as Record<string, unknown>;
 
       return {
         message: typeof message === "string" ? message : fallback,
         code: typeof code === "string" ? code : null,
+        issues: Array.isArray(issues) ? issues : [],
       };
     }
   } catch {
     // Fall back to the status text when the response is not JSON.
   }
 
-  return { message: fallback, code: null };
+  return { message: fallback, code: null, issues: [] };
 }
 
 // The wait a `Retry-After` header asks for, in whole seconds; null when it is absent or unreadable.
@@ -208,16 +217,20 @@ export class ApiError extends Error {
   readonly retryAfterSeconds: number | null;
   /** The server's own name for the failure (`detail.code`), when it gives one. */
   readonly code: string | null;
+  /** Each problem with the request (`detail.issues`); empty when the server lists none. */
+  readonly issues: unknown[];
 
   constructor(
     status: number,
     message: string,
     retryAfterSeconds: number | null = null,
     code: string | null = null,
+    issues: unknown[] = [],
   ) {
     super(message);
     this.status = status;
     this.retryAfterSeconds = retryAfterSeconds;
     this.code = code;
+    this.issues = issues;
   }
 }

@@ -6,7 +6,6 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { LuChevronDown, LuChevronRight } from "react-icons/lu";
 import { InfoTooltip } from "../../../components/info-tooltip";
 import { plainText, withInlineCode } from "../../../components/inline-code";
-import { blockedSettings, checkableGroups } from "../../playbook-config/exclusiveSettings";
 import {
   applySettings,
   describeOverride,
@@ -14,9 +13,12 @@ import {
   isSetByExpression,
   writtenAt,
 } from "../../playbook-config/overrides";
+import { IssueCount } from "./issue-count";
 import { getIn, isObject, setIn, withKey } from "../../../utils/jsonObject";
 import {
+  blockedSettings,
   collectGroups,
+  exclusiveGroups,
   groupLabel,
   humanize,
   isConstant,
@@ -25,6 +27,7 @@ import {
   settingCondition,
   type SettingCondition,
 } from "../../../utils/jsonSchema";
+import { toSentence } from "../run-draft";
 import type {
   ArrayFieldProps,
   FieldProps,
@@ -59,16 +62,16 @@ export function PlaybookConfigForm({
   onChange,
   idPrefix,
   errors = [],
-  exclusive = [],
   written = {},
+  expressions = {},
   resolved,
 }: PlaybookConfigFormProps) {
   const context: FormContext = {
     defs: schema.$defs ?? {},
     idPrefix,
     errors,
-    exclusive,
     written,
+    expressions,
     resolved,
     settings: applySettings(written, value),
   };
@@ -83,6 +86,7 @@ export function PlaybookConfigForm({
     <div className="grid gap-4">
       <ObjectFields
         context={context}
+        exclusive={exclusiveGroups(schema.allOf)}
         flat
         onChange={onChange}
         path={[]}
@@ -118,7 +122,7 @@ function ConditionalSetting({
 
   const { path, label, defaultOn } = condition;
   const value = getIn(context.settings, path);
-  const enabled = isSetByExpression(context.written, path)
+  const enabled = isSetByExpression(context.expressions, path)
     ? getIn(context.resolved, path) === true
     : value === undefined
       ? defaultOn
@@ -141,6 +145,7 @@ function ObjectFields({
   path,
   properties,
   required,
+  exclusive,
   value,
   onChange,
   flat = false,
@@ -156,14 +161,14 @@ function ObjectFields({
     );
   }
 
-  // Only the step's own top-level settings can exclude each other.
-  const exclusive = checkableGroups(
-    path.length === 0 ? form.exclusive : [],
-    form.written,
-    form.settings,
-    form.resolved,
-  );
-  const blocked = blockedSettings(exclusive.groups, exclusive.settings);
+  const blocked = blockedSettings(exclusive, (key) => {
+    const fieldPath = [...path, key];
+
+    return getIn(
+      isSetByExpression(form.expressions, fieldPath) ? form.resolved : form.settings,
+      fieldPath,
+    );
+  });
   const context = { ...form, blocked, properties };
 
   return (
@@ -179,9 +184,11 @@ function ObjectFields({
           return (
             <FixedField
               description={description ?? undefined}
+              errors={errorsAt(context, fieldPath)}
               id={id}
               key={key}
               label={label}
+              note={describeOverride(context.expressions, fieldPath)}
               resolved={getIn(context.resolved, fieldPath)}
               written={written}
             />
@@ -225,8 +232,31 @@ function ObjectFields({
   );
 }
 
+/** The messages of the issues with the setting at `path`. */
+function errorsAt(context: FormContext, path: string[]): string[] {
+  const at = path.join("/");
+
+  return context.errors.filter((error) => error.path === at).map((error) => error.message);
+}
+
+function FieldErrors({ messages }: { messages: string[] }) {
+  return messages.map((message) => (
+    <p className="text-[11px] leading-4 text-red-300" key={message} role="alert">
+      {withInlineCode(toSentence(message))}
+    </p>
+  ));
+}
+
 /** A value shown under its label that cannot be edited, with an optional note below it. */
-export function ReadOnlyField({ id, label, value, title, note, description }: ReadOnlyFieldProps) {
+export function ReadOnlyField({
+  id,
+  label,
+  value,
+  title,
+  note,
+  errors = [],
+  description,
+}: ReadOnlyFieldProps) {
   return (
     <div className="grid gap-1.5">
       <div className="flex items-center gap-1.5">
@@ -239,17 +269,19 @@ export function ReadOnlyField({ id, label, value, title, note, description }: Re
         {value}
       </span>
       {note === undefined ? null : <p className={noteClassName}>{note}</p>}
+      <FieldErrors messages={errors} />
     </div>
   );
 }
 
-function FixedField({ id, label, written, resolved, description }: FixedFieldProps) {
+function FixedField({ id, label, written, resolved, note, errors, description }: FixedFieldProps) {
   return (
     <ReadOnlyField
       description={description}
+      errors={errors}
       id={id}
       label={label}
-      note={describeOverride(written)}
+      note={note}
       title={formatValue(written)}
       value={formatValue(resolved === undefined ? written : resolved)}
     />
@@ -297,7 +329,6 @@ function Field({
   // Clearing an input means "use the default", never null; null is the toggle's job.
   const cleared = undefined;
   const isNull = value === null;
-  const error = context.errors.find((item) => item.path === path.join("/"))?.message ?? null;
 
   const heading = (
     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -346,7 +377,7 @@ function Field({
       {reason !== null ? (
         <p className="text-surface-200 text-[11px] leading-4">{withInlineCode(reason)}</p>
       ) : null}
-      {error === null ? null : <p className="text-[11px] leading-4 text-red-300">{error}</p>}
+      <FieldErrors messages={errorsAt(context, path)} />
     </>
   );
 
@@ -556,6 +587,9 @@ function GroupSection({ context, group, root, onChange }: GroupSectionProps) {
   const isEnabled = isObject(getIn(context.settings, path));
   const { nullable } = resolved;
   const written = writtenAt(context.written, path);
+  const errors = context.errors
+    .filter((error) => error.path.startsWith(`${path.join("/")}/`))
+    .map((error) => error.message);
   const setValue = (next: unknown) => onChange(setIn(root, path, next));
 
   const section = (
@@ -575,12 +609,15 @@ function GroupSection({ context, group, root, onChange }: GroupSectionProps) {
             <InfoTooltip name={label} text={resolved.description} />
           )}
         </span>
+        <IssueCount className="ml-auto" count={errors.length} />
       </summary>
       <div className="border-surface-700 grid gap-4 border-t p-3">
         {written !== undefined && !isObject(written) ? (
           <FixedField
+            errors={errors}
             id={id}
             label={label}
+            note={describeOverride(context.expressions, path)}
             resolved={getIn(context.resolved, path)}
             written={written}
           />
@@ -608,6 +645,7 @@ function GroupSection({ context, group, root, onChange }: GroupSectionProps) {
               <>
                 <ObjectFields
                   context={context}
+                  exclusive={exclusiveGroups(resolved.schema.allOf)}
                   flat
                   onChange={setValue}
                   path={path}

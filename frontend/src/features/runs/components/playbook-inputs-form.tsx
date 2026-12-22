@@ -8,7 +8,6 @@ import { withKey } from "../../../utils/jsonObject";
 import { humanize } from "../../../utils/jsonSchema";
 import type { InputSpec, RunInputs } from "../../../utils/playbookTypes";
 import { CoordinatePicker } from "../../playbook-config/coordinate-picker";
-import { boundProblem } from "../../playbook-config/inputs";
 import { formatValue } from "../../playbook-config/overrides";
 import type { RecordHandle } from "../../project/lib/record-server/handle";
 import { toSentence } from "../run-draft";
@@ -27,14 +26,16 @@ type PlaybookInputsFormProps = {
   /** Keeps element ids unique between the forms on a page. */
   idPrefix: string;
   /** The message of the issue with an input, by the input's name. */
-  issues?: Record<string, string>;
+  issues?: Map<string, string>;
+  /** The inputs that a run does not use with these values, which have no field. */
+  skipped?: string[];
   /** Lays the fields out: one column in a drawer, several in a card. */
   className?: string;
 };
 
 /**
  * A form with one field for each input of a playbook, of the kind its type asks for; nothing for
- * a playbook without inputs. An input with no value in `value` takes its default: a cleared field
+ * a playbook without inputs. A skipped input keeps its value in `value`. An input with no value in `value` takes its default: a cleared field
  * removes the input.
  */
 export function PlaybookInputsForm({
@@ -43,19 +44,22 @@ export function PlaybookInputsForm({
   onChange,
   record,
   idPrefix,
-  issues = {},
+  issues = new Map(),
+  skipped = [],
   className = "grid gap-3",
 }: PlaybookInputsFormProps) {
-  if (Object.keys(specs).length === 0) {
+  const shown = Object.entries(specs).filter(([name]) => !skipped.includes(name));
+
+  if (shown.length === 0) {
     return null;
   }
 
   return (
     <div className={className}>
-      {Object.entries(specs).map(([name, spec]) => (
+      {shown.map(([name, spec]) => (
         <InputField
           id={`${idPrefix}.${name}`}
-          issue={issues[name] ?? boundProblem(spec, value[name])}
+          issue={issues.get(name) ?? null}
           key={name}
           name={name}
           onChange={(next) => onChange(withKey(value, name, next))}

@@ -25,7 +25,6 @@
     "@turf/union": "^7.4.0",
     "@xyflow/react": "^12.12.1",
     "@zumer/snapdom": "^3.8.3",
-    "ajv": "^8.20.0",
     "clsx": "^2.1.1",
     "date-fns": "^4.4.0",
     "driver.js": "^1.10.2",

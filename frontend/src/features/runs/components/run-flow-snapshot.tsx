@@ -42,6 +42,8 @@ type RunFlowSnapshotProps = {
   status: RunFlowNodeStatus;
   /** The state of each step by its name, once the run's steps are loaded. */
   stepStatuses?: Record<string, RunFlowNodeStatus>;
+  /** How many issues each step of a draft has, by step id; a step without issues has none. */
+  issueCounts?: Map<string, number>;
   /** The step whose settings are open. */
   selectedStepName: string | null;
   onSelectStep: (stepName: string) => void;
@@ -54,6 +56,7 @@ export function RunFlowSnapshot({
   selections,
   status,
   stepStatuses,
+  issueCounts,
   selectedStepName,
   onSelectStep,
 }: RunFlowSnapshotProps) {
@@ -70,6 +73,7 @@ export function RunFlowSnapshot({
       category: step.block ?? "Nested playbook",
       subtitle: step.summary ?? "",
       status: stepStatuses?.[step.id] ?? status,
+      issueCount: issueCounts?.get(step.id) ?? 0,
     },
   }));
   const edges: Edge[] = steps.slice(1).map((step, index) => ({

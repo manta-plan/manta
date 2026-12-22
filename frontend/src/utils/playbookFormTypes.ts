@@ -2,9 +2,14 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import type { FieldError } from "../features/playbook-config/validation";
+import type { FieldError } from "../features/playbook-config/issues";
 import type { ResolvedSchema, SchemaGroup } from "./jsonSchema";
-import type { BlockConfigSchema, Defs, JsonSchemaProperty } from "./playbookTypes";
+import type {
+  BlockConfigSchema,
+  Defs,
+  ExpressionInputs,
+  JsonSchemaProperty,
+} from "./playbookTypes";
 
 export type JsonObject = Record<string, unknown>;
 
@@ -13,10 +18,10 @@ export type FormContext = {
   defs: Defs;
   idPrefix: string;
   errors: FieldError[];
-  /** Groups of top-level settings of which exactly one may be set. */
-  exclusive: string[][];
   /** The `with` of the step, as written: a value may be an expression. */
   written: JsonObject;
+  /** The inputs read by each setting that `written` sets through an expression. */
+  expressions: ExpressionInputs;
   /**
    * The settings the step receives as the backend's check resolved them: block defaults and
    * `with`, expressions evaluated. undefined while no check gave it.
@@ -33,8 +38,8 @@ export type PlaybookConfigFormProps = {
   /** Keeps element ids unique between steps. */
   idPrefix: string;
   errors?: FieldError[];
-  exclusive?: string[][];
   written?: JsonObject;
+  expressions?: ExpressionInputs;
   resolved?: JsonObject;
 };
 
@@ -43,6 +48,8 @@ export type ObjectFieldsProps = {
   path: string[];
   properties: Record<string, JsonSchemaProperty>;
   required: string[];
+  /** Groups of these settings of which exactly one may be set. */
+  exclusive: string[][];
   value: JsonObject;
   onChange: (value: JsonObject) => void;
   /** Leave out nested groups: each is rendered as its own dropdown. */
@@ -55,6 +62,7 @@ export type ReadOnlyFieldProps = {
   value: string;
   title?: string;
   note?: string;
+  errors?: string[];
   /** Help text for the setting, shown in a tooltip beside the label. */
   description?: string;
 };
@@ -66,6 +74,9 @@ export type FixedFieldProps = {
   written: unknown;
   /** What the expression evaluates to; undefined while no check gave it. */
   resolved: unknown;
+  /** What sets the value, and how to change it. */
+  note: string;
+  errors: string[];
   /** Help text for the setting, shown in a tooltip beside the label. */
   description?: string;
 };

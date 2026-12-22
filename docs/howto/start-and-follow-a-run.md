@@ -41,9 +41,13 @@ It assumes you have a Manta account and have prepared the scenario you want to r
 
 !!! note "Validating inputs"
     Manta checks the inputs and settings while you are typing.
-    If it finds problems, they appear next to the problematic settings.
+    If it finds a problem, a message appears next to the input or setting, and the step in the flow diagram shows how many issues it has.
+    A problem that involves several settings appears at the top of the step's settings.
+    You can select **start run** once there are no problems left.
+    An input that has no effect with your other choices is hidden, and Manta keeps its value in case you need it again.
     If you're unsure what the default value is for a setting, you can select **reset** at the setting level to return to it.
-    Manta may also find issues after you select **start run**, which will appear as messages in the dialog box at the bottom of the page.
+    If Manta cannot check the run, for example because the connection failed, select **Retry** at the top of the page.
+    If Manta cannot start the run, the reason appears at the bottom of the page and stays there until you change something.
 
 !!! note "Run limits"
     Manta limits how many of your runs can be queued or running at once, counted over all of your projects.

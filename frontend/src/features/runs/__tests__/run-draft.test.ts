@@ -4,31 +4,20 @@
 
 import { describe, expect, it } from "vitest";
 import fixture from "../../playbook-config/__fixtures__/playbook-detail.json";
-import type { PlaybookDetail, RunSettings } from "../../../utils/playbookTypes";
+import type { PlaybookDetail, PlaybookIssue } from "../../../utils/playbookTypes";
 import {
-  describeStepErrors,
+  describeDraftIssues,
   getActiveSteps,
   getRunLogStepNames,
   draftMatchesSearch,
   getRunsPanelEmptyMessage,
   getSkippedRunStepIds,
-  getStepErrors,
   toMessage,
   toSkippedStepIds,
 } from "../run-draft";
 import type { RunDraft, RunStep } from "../types";
 
 const playbook = fixture as unknown as PlaybookDetail;
-const settings: RunSettings = {
-  cluster: { name: "seg_730", segments: 730 },
-  expansion_overnight: { aggregation: { snapshot: "seg_730" } },
-  expansion_myopic: { aggregation: { snapshot: "seg_730" } },
-  dispatch: {
-    optimize_config: { horizon_hours: 168, overlap_hours: 24 },
-    preparation: { load_shedding: {} },
-  },
-};
-
 function runStep(name: string, status: string): RunStep {
   return {
     name,
@@ -64,7 +53,7 @@ describe("getActiveSteps", () => {
 
 describe("skipped steps", () => {
   it("takes the top-level steps of a check's skipped paths", () => {
-    expect(toSkippedStepIds([["expansion_myopic"], ["plan", "expansion_perfect"]])).toEqual([
+    expect(toSkippedStepIds(["expansion_myopic", "plan/expansion_perfect"])).toEqual([
       "expansion_myopic",
     ]);
   });
@@ -91,37 +80,33 @@ describe("getRunLogStepNames", () => {
   });
 });
 
-describe("getStepErrors", () => {
-  it("is empty for valid settings", () => {
-    expect(getStepErrors(playbook, settings, []).size).toBe(0);
+describe("describeDraftIssues", () => {
+  const issue: PlaybookIssue = {
+    code: "settings.invalid",
+    kind: "settings",
+    message: "is not a number",
+    step_path: null,
+    input_path: null,
+    setting_path: null,
+  };
+
+  it("is null without issues", () => {
+    expect(describeDraftIssues({ byInput: new Map(), byStep: new Map(), other: [] })).toBeNull();
   });
 
-  it("flags an invalid active step", () => {
-    const edited = { ...settings, cluster: { name: "hourly", n_hours: 2.5 } };
-
-    expect([...getStepErrors(playbook, edited, []).keys()]).toEqual(["cluster"]);
-  });
-
-  it("ignores a step that does not run", () => {
-    const edited = { ...settings, expansion_myopic: { nope: 1 } };
-
-    expect(getStepErrors(playbook, edited, ["expansion_myopic"]).size).toBe(0);
-  });
-});
-
-describe("describeStepErrors", () => {
-  it("is null without errors", () => {
-    expect(describeStepErrors(new Map())).toBeNull();
-  });
-
-  it("names the steps to resolve", () => {
-    const errors = new Map([
-      ["cluster", [{ path: "n_hours", message: "x" }]],
-      ["expansion_overnight", [{ path: "a", message: "y" }]],
-    ]);
-
-    expect(describeStepErrors(errors)).toBe(
-      "Resolve the settings of Cluster, Expansion Overnight before starting the run.",
+  it.each([
+    [
+      {
+        byInput: new Map([["time_segments", "x"]]),
+        byStep: new Map([["cluster", [issue]]]),
+        other: [],
+      },
+      "Time Segments and Cluster",
+    ],
+    [{ byInput: new Map(), byStep: new Map(), other: [issue] }, "the playbook"],
+  ])("names what to resolve: %#", (issues, subjects) => {
+    expect(describeDraftIssues(issues)).toBe(
+      `Resolve the issues of ${subjects} before starting the run.`,
     );
   });
 });

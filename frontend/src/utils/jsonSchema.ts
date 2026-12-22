@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import type { Defs, JsonSchemaProperty } from "./playbookTypes";
+import type { Defs, JsonSchemaProperty, SettingsRule } from "./playbookTypes";
 
 export type SchemaKind =
   | "integer"
@@ -176,6 +176,32 @@ export function seedDefaults(
   }
 
   return seeded;
+}
+
+/** The groups of settings of which exactly one must be set, among the rules of a schema. */
+export function exclusiveGroups(rules: SettingsRule[] = []): string[][] {
+  return rules
+    .map(({ oneOf = [] }) => oneOf.map(({ required = [] }) => required))
+    .filter((options) => options.length > 1 && options.every((names) => names.length === 1))
+    .map((options) => options.flat());
+}
+
+/** The settings that cannot be edited now, each with the setting of its group that is set. */
+export function blockedSettings(
+  groups: string[][],
+  valueOf: (key: string) => unknown,
+): Map<string, string> {
+  const blocked = new Map<string, string>();
+
+  for (const group of groups) {
+    const setKey = group.find((key) => (valueOf(key) ?? null) !== null);
+
+    if (setKey !== undefined) {
+      group.filter((key) => key !== setKey).forEach((key) => blocked.set(key, setKey));
+    }
+  }
+
+  return blocked;
 }
 
 export type SettingCondition = {
