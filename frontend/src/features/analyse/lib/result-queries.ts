@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import { sqlString } from "../../project/lib/record-server/client";
 import { injection, oneportSign } from "../../project/lib/record-server/power-sql";
 import { viewName } from "../../project/lib/record-server/view-names";
 import {
@@ -128,6 +129,8 @@ export interface BuiltInQuery extends ResultQuery {
 //   @marginal_cost_shed  its cost per MWh (period, bus, value); a NULL period is every period
 // and, in a query that adds rows of several locations up to one value without a `bus`:
 //   @place_filter        whether the bus and country filters keep the `bus` of a row it adds up
+// and, in a query that reads a `snapshot`:
+//   @step_solved         whether the step that wrote the result solved the period of the snapshot
 const SNAPSHOT_MARKER = /@(period_text|period_num|period_prefix|timestep)\(([^()]+)\)/g;
 
 /** `sql` with its snapshot markers written out for a snapshot with or without investment periods. */
@@ -326,11 +329,13 @@ JOIN manta.bus_location bl ON bl.bus = s.bus
 JOIN manta.snapshot t ON t.snapshot = s.snapshot`;
 
 /**
- * The periods a result solved, as manta.snapshot names them: those its `p` has a value in. A run
- * of some periods has the record's other periods in its snapshots too, with no dispatch.
+ * The periods a result solved, as manta.snapshot names them: those its `p` has a value in, of the
+ * periods its step solved. A run of some periods has the record's other periods in its snapshots
+ * too, with no dispatch, and the result of a later step keeps the `p` that earlier steps wrote in
+ * the periods it did not solve itself.
  */
 export const SOLVED_PERIODS =
-  "SELECT DISTINCT @period_text(snapshot) AS period FROM attributes.p WHERE @timestep(snapshot) IS NOT NULL";
+  "SELECT DISTINCT @period_text(snapshot) AS period FROM attributes.p WHERE @timestep(snapshot) IS NOT NULL AND @step_solved";
 
 /**
  * `rows` of a browser table with what its filters look up: the `countries` of all buses at a
@@ -2139,6 +2144,17 @@ export const followsPlacesInside = (query: ResultQuery): boolean =>
 export const withPlaceFilter = (sql: string, conditions: string[]): string =>
   sql.replaceAll(PLACE_FILTER, () => (conditions.length > 0 ? conditions.join(" AND ") : "true"));
 
+const STEP_SOLVED = "@step_solved";
+
+/** Whether `sql` asks which periods the step that wrote the result solved (see SOLVED_PERIODS). */
+export const readsStepPeriod = (sql: string): boolean => sql.includes(STEP_SOLVED);
+
+/** `sql` with @step_solved written out for a step that selected `stepPeriod`, or that selected none and solved every period. */
+const resolveStepPeriod = (sql: string, stepPeriod: string | null): string =>
+  sql.replaceAll(STEP_SOLVED, () =>
+    stepPeriod === null ? "true" : `@period_text(snapshot) = ${sqlString(stepPeriod)}`,
+  );
+
 export function builtInQuery(name: string): BuiltInQuery | undefined {
   return BUILT_IN_QUERIES.find((query) => query.name === name);
 }
@@ -2223,7 +2239,8 @@ function referencedQueries(sql: string, queries: ResultQuery[]): ResultQuery[] {
  * The SQL ready to run for one result: computed tables it reads by name
  * become CTEs before it, and every record view is qualified with the
  * result's prefix. `declared` names the attributes the result has; an optional
- * one it lacks reads no rows. (Computed tables read only the record, never each other.)
+ * one it lacks reads no rows. `stepPeriod` is the one period the step that wrote the result
+ * selected, if it selected one. (Computed tables read only the record, never each other.)
  */
 export function compileQuerySql(
   sql: string,
@@ -2231,10 +2248,12 @@ export function compileQuerySql(
   declared: ReadonlySet<string>,
   hasPeriods = true,
   roles: CarrierRoles = DEFAULT_CARRIER_ROLES,
+  stepPeriod: string | null = null,
 ): string {
   const resolve = (text: string) => {
     const record = resolveOptionalAttributes(withPlaceFilter(text, []), declared);
-    return resolveCarrierRoles(resolveSnapshotParts(qualify(record, prefix), hasPeriods), roles);
+    const stepped = resolveStepPeriod(qualify(record, prefix), stepPeriod);
+    return resolveCarrierRoles(resolveSnapshotParts(stepped, hasPeriods), roles);
   };
   const body = sql.trim().replace(/;\s*$/, "");
   const used = referencedQueries(body, BUILT_IN_QUERIES);

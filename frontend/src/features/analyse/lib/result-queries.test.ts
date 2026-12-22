@@ -8,6 +8,7 @@ import {
   checkOutput,
   compileQuerySql,
   resolveSnapshotParts,
+  SOLVED_PERIODS,
 } from "./result-queries";
 
 describe("resolveSnapshotParts", () => {
@@ -93,6 +94,24 @@ describe("built-in queries", () => {
     const sql = compileQuerySql("SELECT * FROM capacity", "rec", new Set(), false);
     expect(sql).toContain("y.period IS NULL");
     expect(sql).toContain("SELECT DISTINCT NULL::DOUBLE AS period FROM");
+  });
+});
+
+describe("the periods a result solved", () => {
+  const solved = (stepPeriod: string | null, hasPeriods = true) =>
+    compileQuerySql(SOLVED_PERIODS, "rec", new Set(), hasPeriods, undefined, stepPeriod);
+
+  it("are those of the one period its step selected", () => {
+    expect(solved("2050"), "an inherited p of 2030 or 2040 is left out").toContain(
+      "AND CAST(snapshot.period AS VARCHAR) = '2050'",
+    );
+  });
+
+  it("are every period with a p when its step selected none", () => {
+    expect(solved(null), "no period is left out").toMatch(/IS NOT NULL AND true$/);
+    expect(solved(null, false), "a record without periods reads none").not.toMatch(
+      /snapshot\.period/,
+    );
   });
 });
 

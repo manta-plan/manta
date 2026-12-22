@@ -15,6 +15,7 @@ import { EMPTY_FILTERS } from "./inspect-filters";
 const api = vi.hoisted(() => ({
   putRegistration: vi.fn(),
   onSessionOpened: vi.fn(() => () => {}),
+  getResultSelection: vi.fn(),
 }));
 vi.mock("../../project/lib/record-server/api", () => api);
 
@@ -32,6 +33,7 @@ beforeEach(() => {
   api.putRegistration.mockImplementation(async (_project: string, name: string) =>
     registration(name),
   );
+  api.getResultSelection.mockReset().mockResolvedValue({ selection: null });
 });
 
 describe("result reads", () => {
@@ -263,5 +265,31 @@ describe("built-in queries per result", () => {
     expect(shed).toContain(`${record.withRevision("shed").prefix}.attributes.p_shed`);
     expect(plain).not.toContain("p_shed");
     expect(plain).toContain("WHERE false");
+  });
+});
+
+describe("the periods a result solved", () => {
+  it("are those of the period its step selected, asked once and only by SQL that reads them", async () => {
+    const handle = record.withRevision("dispatched");
+    api.getResultSelection.mockResolvedValue({ selection: { period: 2050 } });
+    const sqls: string[] = [];
+    vi.spyOn(RecordHandle.prototype, "serverQuery").mockImplementation(async (sql: string) => {
+      sqls.push(sql);
+      return sql.includes("struct_keys(snapshot)") ? [{ periods: true }] : [];
+    });
+
+    await runResultSql(handle, "SELECT * FROM attributes.p");
+    expect(api.getResultSelection, "SQL that reads no solved period asks nothing").not.toBeCalled();
+
+    await recordResultSource.loadSolvedPeriods(handle);
+    await recordResultSource.loadSolvedPeriods(handle);
+
+    expect(api.getResultSelection, "the selection is read once per result").toHaveBeenCalledTimes(
+      1,
+    );
+    expect(api.getResultSelection).toHaveBeenCalledWith("project", "store", "dispatched");
+    expect(sqls.at(-1), "the p inherited in 2030 and 2040 is left out").toContain(
+      "AND CAST(snapshot.period AS VARCHAR) = '2050'",
+    );
   });
 });

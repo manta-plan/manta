@@ -8,7 +8,7 @@ import { BUILT_IN_ELEMENT_SPECS, follow } from "./built-in-element-specs";
 import { LATEST_PERIOD, type Aggregate, type CustomQuery } from "./custom-query";
 import { EMPTY_FILTERS, type InspectFilters } from "./inspect-filters";
 import { expectSessionAnswer, valuesOf } from "./expect-session-answer";
-import { atRecord, createRecord, duckdb, openDuckDb } from "./fake-record";
+import { atRecord, createRecord, duckdb, openDuckDb, stepSelections } from "./fake-record";
 import { recordResultSource } from "./record-result-source";
 import { BUILT_IN_QUERIES } from "./result-queries";
 
@@ -242,6 +242,70 @@ describe("a result that solved two of the record's three periods", () => {
       expect(xLabels, "2050 was not solved").toEqual(["2030", "2040"]);
     },
   );
+});
+
+describe("a dispatch of 2050 alone, after an expansion over 2030, 2040 and 2050", () => {
+  const dispatch = result.withRevision("dispatch");
+  const valuesIn = async (filters: Partial<InspectFilters>) => {
+    const request = { query: total(["carrier"]), filters: { ...EMPTY_FILTERS, ...filters }, roles };
+    return valuesOf(await recordResultSource.runQuery(dispatch, request), false);
+  };
+
+  beforeAll(() => {
+    createRecord(dispatch);
+    duckdb.run(
+      atRecord(
+        `INSERT INTO attributes.p
+          SELECT t.snapshot, connection, 7.0 * (1 + port)
+          FROM "pypsa-eur".snapshot t, "pypsa-eur".connection_site
+          WHERE t.period = '2050'`,
+        dispatch,
+      ),
+    );
+    stepSelections.dispatch = { period: 2050 };
+  });
+
+  it("lists 2050 alone, though its p has the expansion's 2030 and 2040 too", async () => {
+    const held = duckdb.run(
+      atRecord("SELECT DISTINCT snapshot.period::VARCHAR AS period FROM attributes.p", dispatch),
+    ) as { period: string }[];
+
+    expect(
+      held.map(({ period }) => period).toSorted(),
+      "the revision keeps the p of every period the expansion solved",
+    ).toEqual(["2030", "2040", "2050"]);
+    expect(
+      await recordResultSource.loadSolvedPeriods(dispatch),
+      "only the period the dispatch step selected is solved",
+    ).toEqual(["2050"]);
+  });
+
+  it.each<[string, Partial<InspectFilters>]>([
+    ["from the browser's table", {}],
+    ["from the session", { timeRange: [1, 366] }],
+  ])(
+    "reads a year as 2050, not as the average of the three periods, %s",
+    async (_name, filters) => {
+      const year = await valuesIn(filters);
+
+      expect(Object.keys(year), "2050 has rows").not.toEqual([]);
+      expect(year, "the year is the one period the step solved").toEqual(
+        await valuesIn({ ...filters, period: "2050" }),
+      );
+      expect(
+        await valuesIn({ ...filters, period: "2040" }),
+        "2040 is the expansion's, not the dispatch's",
+      ).toEqual({});
+    },
+  );
+
+  it("shows no capacity in the periods that only the expansion solved", async () => {
+    const capacity = totalOf("capacity", ["period"], follow("period"));
+    const request = { query: capacity, filters: EMPTY_FILTERS, roles };
+    const { xLabels } = await recordResultSource.runQuery(dispatch, request);
+
+    expect(xLabels, "2030 and 2040 were solved by the expansion step").toEqual(["2050"]);
+  });
 });
 
 describe("a yearly total of costs, sales or emissions read from the browser's table", () => {

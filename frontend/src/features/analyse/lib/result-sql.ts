@@ -3,12 +3,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { carrierRoles, type CarrierRoles } from "./carrier-roles";
+import { getResultSelection } from "../../project/lib/record-server/api";
 import { coalescer, type Coalescer } from "../../project/lib/record-server/coalesce";
 import type { RecordHandle } from "../../project/lib/record-server/handle";
 import { hasPeriodsSql } from "../../level/level-sql";
 import {
   BUILT_IN_QUERIES,
   compileQuerySql,
+  readsStepPeriod,
   type OutputColumn,
   type ResultQuery,
 } from "./result-queries";
@@ -37,6 +39,25 @@ export function snapshotHasPeriods(handle: RecordHandle): Promise<boolean> {
   return shape;
 }
 
+const stepPeriods = new Map<string, Promise<string | null>>();
+
+/**
+ * The one period that the step which wrote the result selected, or null when it selected none or
+ * the result has no recorded run. Such a step solved that period alone, though its revision keeps
+ * the `p` of the periods that earlier steps solved. Read once per result, however many ask at once.
+ */
+export function stepPeriod(handle: RecordHandle): Promise<string | null> {
+  const key = `${handle.project}\n${handle.store}\n${handle.revision}`;
+  const known = stepPeriods.get(key);
+  if (known !== undefined) return known;
+  const period = getResultSelection(handle.project, handle.store, handle.revision).then(
+    ({ selection }) => (selection?.period === undefined ? null : String(selection.period)),
+  );
+  stepPeriods.set(key, period);
+  period.catch(() => stepPeriods.delete(key));
+  return period;
+}
+
 /** `sql` ready to run on one result, its markers written out for what that result declares. */
 export async function compileResultSql(
   handle: RecordHandle,
@@ -48,7 +69,8 @@ export async function compileResultSql(
     snapshotHasPeriods(handle),
     handle.declaredAttributes(),
   ]);
-  return compileQuerySql(sql, handle.prefix, declared, hasPeriods, roles);
+  const selected = hasPeriods && readsStepPeriod(sql) ? await stepPeriod(handle) : null;
+  return compileQuerySql(sql, handle.prefix, declared, hasPeriods, roles, selected);
 }
 
 /** Rows of `sql` (plain record names; computed tables by name) for one result. */
