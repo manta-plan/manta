@@ -160,7 +160,7 @@ For more detail, see [Deployment](deployment/deployment.md).
 
 The diagram below shows which part each kind of contributor works in.
 
-![A modelling tool developer changes a block or a playbook in the playbook library and what a block or a playbook may declare in the playbook package. A data engineer changes how a data record is stored in datarecord and the views that the web app queries in the datarecord session. A frontend developer changes a page or a chart in the web app. A backend developer changes a route or a check in the backend and how a run is scheduled in the runner. An administrator changes where and how Manta runs in the deployment files.](../static/diagrams/parts-contributions.drawio.svg){ .diagram }
+![A modelling tool developer changes a block or a playbook in the playbook library and the rules for defining them in the playbook package. A data engineer changes how a data record is stored in datarecord and the views that the web app queries in the datarecord session. A frontend developer changes a page or a chart in the web app. A backend developer changes a route or a check in the backend and how a run is scheduled in the runner. An administrator changes where and how Manta runs in the deployment files.](../static/diagrams/parts-contributions.drawio.svg){ .diagram }
 
 Each part has its own folder, its own tests, and its own guide, so a contributor to one part doesn't need to understand the others.
 Tests in the repository keep the parts separate.
@@ -190,7 +190,7 @@ The table below shows the guide to read before you change each part.
 
 - We plan for a playbook library to live in a repository of its own.
   A new block or a new modelling framework then requires no change to Manta.
-  [Issue #188](https://github.com/manta-plan/manta/issues/188) tracks this work.
+  [What Manta will become](../roadmap/what-manta-will-become.md#playbook-libraries-outside-this-repository) lists the work it needs.
 - We plan to publish `playbook` as a package, with a command that runs a playbook from a terminal.
   [Issue #122](https://github.com/manta-plan/manta/issues/122) tracks the command.
 - We plan to move to a schema for data records that is less tied to one modelling framework.

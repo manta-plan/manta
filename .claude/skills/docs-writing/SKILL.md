@@ -215,6 +215,10 @@ Every figure and every diagram uses one legend.
 A diagram shows the part of the legend it uses.
 A heading, a shape, or a label also states the kind of each box, so nothing is told by colour alone.
 
+A figure that follows the rows of a table through the revisions of a data record may give each revision its own colour, because the reader matches each value to the revision that wrote it.
+The colours then mean only the revision, and the figure's own legend names the revision of each colour.
+`docs/user-guide/playbook-layers.svg` does this.
+
 ### draw.io files
 
 These rules apply to a draw.io file:

@@ -9,8 +9,8 @@ for a third-party block, or a container image. Nothing here resolves those point
 that is the job of whatever provides the environments and runs the blocks, which
 lives outside this package.
 
-Environments are not configured up front. Each block says which one it needs, so the
-set of environments a playbook uses is worked out from the blocks in it.
+Environments are not configured up front. The one a block needs is defined in
+the block, so the set of environments a playbook uses is worked out from its blocks.
 """
 
 import os
@@ -23,15 +23,15 @@ if TYPE_CHECKING:
 
 
 class EnvironmentConflictError(Exception):
-    """Raised when two blocks want the same environment name but describe it differently."""
+    """Raised when the same environment name is defined differently in two blocks."""
 
 
 def current_env() -> str:
     """The environment this process is running in.
 
     `PLAYBOOK_ENV` wins if set, as an explicit override. Otherwise pixi-style
-    environments announce themselves via `PIXI_ENVIRONMENT_NAME`, and outside any
-    managed environment this is `"default"`.
+    environments announce themselves via `PIXI_ENVIRONMENT_NAME`. Outside any
+    managed environment, the environment is `"default"`.
     """
     return os.environ.get("PLAYBOOK_ENV") or os.environ.get("PIXI_ENVIRONMENT_NAME", "default")
 
@@ -40,7 +40,7 @@ class EnvironmentSpec(BaseModel):
     """One environment a block can run in.
 
     At most one of `manifest` or `image` may be set. `manifest` says where a
-    third-party block's own dependency manifest lives; `image` names a container
+    third-party block's own dependency manifest lives. `image` names a container
     image that already provides the environment. With neither set, the environment
     is one the orchestrator already provides, known by name alone.
     """
@@ -59,5 +59,5 @@ class EnvironmentSpec(BaseModel):
 
     @classmethod
     def for_block(cls, block: "type[Block]") -> "EnvironmentSpec":
-        """The environment the given block says it needs."""
+        """The environment defined by the given block."""
         return cls(name=block.ENV, manifest=block.MANIFEST)

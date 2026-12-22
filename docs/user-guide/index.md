@@ -20,5 +20,6 @@ For the current functionality of each stage and what we plan to add to it, see [
   It also describes how they influence its design.
 - [Concepts](concepts.md) defines each term this guide uses.
 - [Playbooks and blocks](playbooks.md) explains what a playbook is made of and how Manta runs one.
+  [Blocks and playbooks in `playbook-library`](../reference/playbook/library.md) describes each one that Manta includes.
 - [Start and follow a run](../howto/start-and-follow-a-run.md) shows how to start a run in the web app.
 - The [roadmap](../roadmap/index.md) lists what the web app supports today and what we plan to add.

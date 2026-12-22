@@ -189,6 +189,7 @@ nav:
       - reference/index.md
       - Playbook syntax: reference/playbook/syntax.md
       - Playbook schema: reference/playbook/schema.md
+      - Blocks and playbooks in playbook-library: reference/playbook/library.md
       - playbook: reference/playbook/api.md
       - runner: reference/runner/api.md
       - REST API: reference/backend/rest-api.md

@@ -2,16 +2,17 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-"""Run `capacity-expansion-plus-dispatch` on the full-resolution Croatian-Slovenian public model.
+"""Run `capacity-expansion` on the aggregated Croatian-Slovenian public model.
 
     pixi run -e full python -m playbook_library.examples [directory]
 
-With its input defaults, the playbook splits each investment period into 730 segments,
-then decides what to build for, and dispatches, the 2050 investment period. The script
-downloads the `HRV-SVN-full-res` datarecord store into the directory, or into a new
-temporary directory, because each block writes its result as a new revision into the
-store it reads and the bucket is read-only. The tests download the public stores with
-the same functions, which need the `public-data` extra.
+With its input defaults, the playbook groups each investment period into 730 segments,
+then decides what to build for the 2050 investment period. The `HRV-SVN-aggregated`
+data record holds 730 snapshots a period, so the solve is small. The script downloads
+the data record into the directory, or into a new temporary directory, because each
+block writes its result as a new revision into the data record it reads and the bucket
+is read-only. The tests download the public data records with the same functions,
+which need the `public-data` extra.
 """
 
 import json
@@ -26,8 +27,8 @@ from playbook.playbooks import playbook_from_doc
 from playbook_library.playbooks import library_playbooks
 from playbook_library.public_data import download_public_store
 
-EXAMPLE_STORE = "HRV-SVN-full-res"
-EXAMPLE_PLAYBOOK = "capacity-expansion-plus-dispatch"
+EXAMPLE_STORE = "HRV-SVN-aggregated"
+EXAMPLE_PLAYBOOK = "capacity-expansion"
 
 
 def inputs_ref(store_dir: Path) -> RevisionRef:

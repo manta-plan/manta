@@ -61,7 +61,7 @@ def resolve_inputs(specs: Mapping[str, InputSpec], given: Mapping[str, object]) 
     """Return the value of each declared input: the given value, or the default.
 
     A required input needs a value that is not null. An optional input with a default
-    takes the default when the run leaves it out, and cannot be null. An optional input
+    takes the default when the run leaves it out and cannot be null. An optional input
     without a default is null when the run leaves it out. Each entry of a `dict` input
     follows the same rules.
 
@@ -101,7 +101,7 @@ def collect_inputs(playbook: Playbook) -> tuple[dict[str, InputSpec], list[Playb
 
 
 def effective_inputs(playbook: Playbook) -> dict[str, InputSpec]:
-    """Return the inputs of `playbook`: its own, and those its `inputs: inherit` steps leave unset.
+    """Return the inputs of `playbook`: its own and those its `inputs: inherit` steps leave unset.
 
     Raises:
         PlaybookHasIssuesError: With one `structure` issue for each inherited input whose

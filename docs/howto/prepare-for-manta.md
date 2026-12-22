@@ -123,7 +123,7 @@ If the two objective values differ, your schema is missing an attribute or a def
 
 A block is one unit of work in an energy model workflow.
 A playbook is blocks chained together into something you can run.
-For the blocks and playbooks included in Manta, see [Playbooks and blocks](../user-guide/playbooks.md#playbooks-and-blocks-currently-available-in-manta).
+For the blocks and playbooks included in Manta, see [Blocks and playbooks in `playbook-library`](../reference/playbook/library.md).
 
 Manta runs each block in a container of its own.
 A block gets one data record and its settings.
@@ -167,7 +167,7 @@ The time partition block included in Manta shows what one step looks like as a b
 `TimePartition` groups the snapshots of the revision it gets into clusters and writes them as a named time aggregation in a new revision.
 Its three class attributes set its environment, its configuration, and the dimension it requires.
 
-To check a block, [run it on its own](https://github.com/manta-plan/manta/blob/main/playbook/README.md#running-one-block) from a data record that represents the output of a prior block (or the input to the playbook, if the first block) and pass the required configuration.
+To check a block, [run it on its own](write-and-run-a-block.md#run-the-block) from a data record that represents the output of a prior block (or the input to the playbook, if the first block) and pass the required configuration.
 
 ## Declare the configuration of each block
 
@@ -189,8 +189,8 @@ To prepare, write one configuration for each block as [pydantic](https://docs.py
 
 ## State the dimensions each block requires
 
-Each block declares the dimensions it requires, the dimensions it adds, and the dimensions it removes.
-Manta follows these declarations along a playbook.
+The dimensions that a block requires, adds, and removes are defined in the block.
+Manta follows these dimensions along a playbook.
 It refuses the playbook before the run if a block requires a dimension that the model lacks at that point in the playbook.
 `TimePartition` requires `snapshot`.
 The myopic capacity expansion block requires `snapshot` and `period`.
@@ -200,7 +200,7 @@ For example, a block that only works on a model with investment periods requires
 
 ## Give each block an environment
 
-Each block specifies the environment it runs in.
+The environment that a block runs in is defined in the block.
 Manta will then run the block in a container built from that environment.
 This isolation ensures that blocks with conflicting dependencies can be run in the same playbook and enables reproducibility: you can rerun a block later in the same working environment.
 
@@ -226,4 +226,4 @@ Your framework and workflow are prepared when all four checks pass:
 3. Each block runs alone, in a clean container, from a saved model and its settings.
 4. The blocks, run in a playbook, give the same result as your workflow gave before you split it.
 
-To write a block for Manta, follow [Blocks and playbooks](../installation/blocks-and-playbooks.md), then read the [`playbook` reference](../reference/playbook/api.md).
+To write a block for Manta, [install the blocks and playbooks](../installation/blocks-and-playbooks.md), then follow [Write and run a block](write-and-run-a-block.md).

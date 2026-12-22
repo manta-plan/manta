@@ -5,7 +5,7 @@
 """The two boundaries this package is built around, checked rather than promised.
 
 Both are easy to break by accident with a single convenient import, and neither
-breaks anything visible when it happens - which is exactly why they are tested.
+breaks anything visible when it happens, which is why they are tested.
 """
 
 import ast

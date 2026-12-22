@@ -7,13 +7,13 @@
 A block is one unit of work on a model. It reads a datarecord `Revision`, does
 something with it, and returns the new `Revision` holding the result. Between
 processes a revision travels as a `RevisionRef`, a pointer that needs no datarecord
-installed to pass along. Everything a block declares about itself - the environment
-it needs, the settings it accepts, the dimensions it works on - lives on the class, so
-that other tools can read it without running the block.
+installed to pass along. The environment a block needs, its settings, and the
+dimensions it works on are all defined on the class, so that other tools can read them
+without running the block.
 
-Blocks are deliberately unaware of whatever runs them. Running one is a plain method
-call; the thing that schedules that call - a workflow engine, a container, a test -
-lives outside this package and can be swapped without touching a single block.
+Nothing in a block depends on what runs it. Running one is a plain method call, and
+whatever schedules that call (e.g. a workflow engine, a container, or a test) lives
+outside this package, such that it can be swapped without touching a block.
 """
 
 from abc import ABC, abstractmethod
@@ -62,10 +62,11 @@ class DataRecordError(BlockRunError):
 class RevisionRef:
     """Where a block's data lives, as it travels between processes.
 
-    Only ever a pointer - never the data itself - because it is passed between
-    processes and machines, which a loaded model could not survive. `store` names a
-    datarecord store, either a local directory or an `s3://` address, and `id` names
-    one revision in that store: the fields a datarecord `Revision` serialises to.
+    It is only ever a pointer to a data record revision, never the data itself,
+    because it is passed between processes and machines, which a loaded model could
+    not survive. `store` and `id`, the fields a `datarecord` `Revision` serialises to,
+    name a data record (either a local directory or an `s3://` address) and one
+    revision in that data record.
     `selection` narrows the revision to one member of each named dimension, as the
     `select` of a step names it.
     """
@@ -110,7 +111,7 @@ class BlockDims(BaseModel):
     """Dimensions a block requires on, adds to, and removes from the model data.
 
     `excludes` names the dimensions a block must not receive: a step running it selects
-    one member of each, so the block sees the data without that dimension. A block that
+    one member of each, so the block gets the data without that dimension. A block that
     writes dimensions or properties is not `selectable`: what it writes cannot land at
     the selected members, so it runs on no selection.
     """
@@ -193,12 +194,12 @@ class Block[CONFIG_T: ConfigSchema](ABC):
 
         if not hasattr(cls, "ENV"):
             raise BlockDefinitionError(
-                f"{cls.__name__} does not say which environment it needs. Set "
+                f"No environment is defined in {cls.__name__}. Set "
                 "`ENV` to the name of an environment."
             )
         if not hasattr(cls, "CONFIG"):
             raise BlockDefinitionError(
-                f"{cls.__name__} does not say what settings it accepts. Set "
+                f"No configuration is defined in {cls.__name__}. Set "
                 "`CONFIG` to a `ConfigSchema` subclass."
             )
 
@@ -213,7 +214,7 @@ class Block[CONFIG_T: ConfigSchema](ABC):
         """Do this block's work on `base`, returning the revision holding the result.
 
         The result is committed through `base.store`, as a new revision in the input's
-        own store, so the caller never has to say where it should go. On a step that
-        selects a member of a dimension, `base` lacks that dimension, and what the block
-        commits lands at that member.
+        own data record, so the caller never has to say where it should go. On a step
+        that selects a member of a dimension, `base` lacks that dimension. What the
+        block commits lands at that member.
         """

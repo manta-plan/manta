@@ -166,10 +166,14 @@ Its last column lists the words that drift into the same meaning: write the proj
 | playbook | blocks chained together into something you can run | workflow, pipeline |
 | step | one block, or one nested playbook, in a playbook | stage, node |
 | catalogue | the description of every block: names, settings as JSON schema, and dimensions | registry, manifest |
-| data record | the store in which Manta keeps a project's model, scenarios, and results as layers of tables | tables, store, saved model, model file |
+| data record | where Manta keeps a project's model, scenarios, and results, as a chain of data record revisions | tables, store, saved model, model file |
+| data record revision | one saved state of a data record, made by one commit; reading it gives the whole model | result layer, snapshot (in this sense), version |
 | `datarecord` | the Python package that stores a data record, always in code format | datarecord, Datarecord, data record |
 | configuration | the settings of one block, each with its type and its default | settings model, config |
 | setting | one entry in the configuration of a block | option, parameter |
+
+After its first use on a page, "data record revision" can be shortened to "revision".
+"Layer" means only the rows that one revision stores itself, as `datarecord` uses the word.
 
 A page that prepares the reader's own workflow for Manta, such as `docs/howto/prepare-for-manta.md`, uses "step" and "block" for two different things.
 A step is a part of the workflow the reader currently has: a script, a rule, or a notebook cell.
@@ -205,7 +209,6 @@ These are mechanical, so check each one.
 - Contractions such as "doesn't" are allowed.
   So is "e.g." before an example.
 - No em dashes (—).
-- No grading words: powerful, elegant, robust, seamless, simply, just, of course, note that, crucially.
 - No sentence that describes the text ("this section covers", "the key point is").
   A sentence that says what a table or figure shows is fine.
 - In a Markdown file in the repository, write one sentence per line, with no line breaks at a fixed width, as [CONTRIBUTING.md](../../../CONTRIBUTING.md) states under Markdown files.

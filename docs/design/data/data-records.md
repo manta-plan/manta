@@ -27,7 +27,7 @@ It assumes you have read [The parts of Manta](../parts.md) and no other page abo
 - Each commit to a store writes one layer, the rows it changes from its parent, and makes one revision.
   Reading a revision combines its layers from the root down.
   The layer nearer the revision wins where two set the same row.
-- A record is a pointer: a store URL and the uuid of one revision, sent between processes as JSON, as [Records](../playbooks/blocks-and-playbooks.md#records) describes.
+- A revision reference is a pointer: a store URL and the uuid of one revision, sent between processes as JSON, as [Revision references](../playbooks/blocks-and-playbooks.md#revision-references) describes.
 - Each store has a `store.json` file, which contains the store's label and its references: named pointers to revisions, such as a scenario.
   The reference named `base` is the root scenario of the store.
 
@@ -50,7 +50,7 @@ It assumes you have read [The parts of Manta](../parts.md) and no other page abo
   Manta pins its version in `playbook-library/pixi.toml`.
 - Each layer is a folder of Parquet files and a `manifest.json` file, which any Parquet library can open, as [the record format](https://energy-models.github.io/datarecord/reference/format/) describes.
 - Reading a revision with its layers combined needs `datarecord`, which runs its queries in DuckDB, as [Technology choices](../technology-choices.md#datarecord-with-duckdb) explains.
-- `datarecord` converts between a record and a PyPSA network with its PyPSA tool.
+- `datarecord` converts between a data record and a PyPSA network with its PyPSA tool.
   [Prepare a PyPSA model for Manta](../../howto/prepare-pypsa-model.md) shows how.
 - The section will link the `datarecord` tutorials and reference for the rest and repeat none of them.
 

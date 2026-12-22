@@ -170,5 +170,5 @@ If you do not get two matching values:
 
 !!! info "See also"
 
-    - For the blocks that can run on your model, see [Playbooks and blocks](../user-guide/playbooks.md).
+    - For the blocks that can run on your model, see [Blocks and playbooks in `playbook-library`](../reference/playbook/library.md).
     - To do the same for another modelling framework, see [Convert your model to data records and back](prepare-for-manta.md#convert-your-model-to-data-records-and-back).

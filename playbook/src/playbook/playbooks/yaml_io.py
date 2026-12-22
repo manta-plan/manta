@@ -33,7 +33,7 @@ class PlaybookLoadError(Exception):
 
 @dataclass(frozen=True)
 class LoadedPlaybook:
-    """A fetched playbook document, and what is needed to follow its own references."""
+    """A fetched playbook document and what is needed to follow its own references."""
 
     key: str
     """A name for this playbook that is the same however it was reached.
@@ -105,7 +105,7 @@ def playbook_from_doc(
 ) -> Playbook:
     """Turn a playbook document into a playbook.
 
-    `loader` fetches any playbooks this one refers to, and defaults to reading files.
+    `loader` fetches any playbooks this one refers to and defaults to reading files.
     `catalogue` lets blocks that cannot be imported here still be used, described
     rather than loaded.
     """
@@ -190,7 +190,7 @@ def load_playbook(
 ) -> Playbook:
     """Read a playbook from a YAML file, or from the place where `loader` finds `path`.
 
-    `loader` resolves any nested `playbook:` references, and defaults to reading files
+    `loader` resolves any nested `playbook:` references and defaults to reading files
     relative to `path`.
     """
     loaded = (loader or FilePlaybookLoader()).load(str(path))
