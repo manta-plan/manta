@@ -227,6 +227,19 @@ const DISPATCH_BY_CARRIER = "Dispatch by carrier";
 /** The Generator level, which the tab switch keeps, calls the same chart "Dispatch". */
 const GENERATOR_DISPATCH = "Dispatch";
 
+function isShowingDispatch(): boolean {
+  return isShowingStatistic(DISPATCH_BY_CARRIER, GENERATOR_DISPATCH);
+}
+
+/** The open list of statistics, or the chart's controls once the list has closed. */
+function statisticList(): Element {
+  return (
+    document.querySelector('[data-tour="statistic-list"]') ??
+    document.querySelector('[data-tour="chart-controls"]') ??
+    document.body
+  );
+}
+
 function isShowingRunResult(state: ProjectState): boolean {
   const record = state.record;
   return (
@@ -260,11 +273,22 @@ export function startInspectWorkspaceTour(onStarted?: () => void) {
       ),
       waitsFor(
         tourStep(
-          "charts",
+          "chart-controls",
           "Charts",
-          `Result charts are now available for your model. Select <strong>Statistics</strong> and then from the drop-down menu on the left pick <strong>${DISPATCH_BY_CARRIER}</strong> to see how much each technology generated over time.`,
+          "Result charts are now available for your model. Select <strong>Statistics</strong> and open the drop-down menu next to it.",
         ),
-        whenTrue(() => isShowingStatistic(DISPATCH_BY_CARRIER, GENERATOR_DISPATCH)),
+        whenTrue(() => isShown("statistic-list") || isShowingDispatch()),
+      ),
+      waitsFor(
+        sideStep({
+          ...tourStep(
+            "statistic-list",
+            "Pick a statistic",
+            `Pick <strong>${DISPATCH_BY_CARRIER}</strong> to see how much each technology generated over time.`,
+          ),
+          element: statisticList,
+        }),
+        whenTrue(isShowingDispatch),
       ),
       tourStep(
         null,

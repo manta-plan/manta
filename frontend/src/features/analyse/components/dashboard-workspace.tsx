@@ -633,9 +633,14 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
 
       <InspectFilterContext.Provider value={filterContext}>
         <ElementDataDrawerContext.Provider value={dataDrawer}>
-          <main ref={viewportRef} className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+          <main
+            ref={viewportRef}
+            data-built-in-dashboard={isBuiltIn ? "" : undefined}
+            className={`flex min-h-0 flex-1 flex-col overflow-y-auto ${isBuiltIn ? "@container/built-in" : ""}`}
+          >
             <DashboardGrid
               items={items}
+              groupFilters={isBuiltIn}
               deferOffscreen
               isEditing={isEditing}
               insertBeforeId={insertTarget?.tabId === tab.id ? insertTarget.beforeItemId : null}
