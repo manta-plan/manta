@@ -94,7 +94,7 @@ describe("the second queries of the options", () => {
   });
 
   it("take the average over each curve's own time, dropping the snapshot axis", () => {
-    const { chart, query } = spec("price-duration-by-bus");
+    const { chart, query } = spec("price-duration-by-location");
 
     const { average, demandWeighted } = overlayQueries(
       chart,

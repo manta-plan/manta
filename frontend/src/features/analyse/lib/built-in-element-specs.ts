@@ -150,7 +150,7 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
     },
     "bar",
   ),
-  "bus-price-map": spec(
+  "price-map-by-location": spec(
     "Time-averaged bus prices",
     "Hours-weighted average AC price at each location",
     {
@@ -509,7 +509,7 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
     "duration",
     { average: true, demandWeightedAverage: true },
   ),
-  "price-duration-by-bus": spec(
+  "price-duration-by-location": spec(
     "Price duration curves by location",
     "Prices at each location, sorted from highest to lowest, with each location's average and the demand-weighted one dashed",
     {

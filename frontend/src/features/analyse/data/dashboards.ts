@@ -159,7 +159,7 @@ export const BUILT_IN_DASHBOARDS: BuiltInDashboard[] = [
           "revenue-by-carrier-last-period",
           "lcoe-last-period",
           "price-duration-system",
-          "price-duration-by-bus",
+          "price-duration-by-location",
           "price-violin-last-period",
           { dimension: "time", control: "range", label: "Time", selection: null },
           "merit-order-last-period",
@@ -176,7 +176,7 @@ export const BUILT_IN_DASHBOARDS: BuiltInDashboard[] = [
           "capture-price-last-period": halfChart,
           "revenue-by-carrier-last-period": halfChart,
           "price-duration-system": halfChart,
-          "price-duration-by-bus": halfChart,
+          "price-duration-by-location": halfChart,
         },
       ],
       [

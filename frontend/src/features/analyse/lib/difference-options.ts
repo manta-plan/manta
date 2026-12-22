@@ -67,7 +67,7 @@ export const DIFFERENCE_OPTIONS: Record<DifferenceView, DifferenceOption[]> = {
     { id: "net-dispatch", label: "Net dispatch", query: query("dispatch", "avg", ["snapshot"]) },
   ],
   map: [
-    builtIn("bus-price-map"),
+    builtIn("price-map-by-location"),
     {
       id: "capacity-by-location",
       label: "Installed capacity by location",
