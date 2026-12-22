@@ -379,6 +379,35 @@ describe("the record slice", () => {
     ).toBe(true);
   });
 
+  it.each(["load", "switch"])(
+    "stops a pending %s while the next project is being looked up",
+    async (operation) => {
+      const get = createStore();
+      if (operation === "switch") {
+        get().loadRecord("pa", "s");
+        await until(() => get().recordStatus === "ready", "the record loaded");
+      }
+      const held = deferred<void>();
+      api.putRegistration.mockClear();
+      api.putRegistration.mockImplementation(
+        async (_project: string, name: string, request: RegistrationRequest) => {
+          await held.promise;
+          return registration(name, request);
+        },
+      );
+      if (operation === "switch") get().showScenario("x");
+      else get().loadRecord("pa", "s");
+      await until(() => api.putRegistration.mock.calls.length > 0, "registration started");
+      get().clearRecord();
+      held.resolve();
+      await settle();
+      expect(get().record).toBeNull();
+      expect(get().recordRequest).toBeUndefined();
+      expect(get().recordStatus).toBe("idle");
+      expect(get().switchingScenario).toBeNull();
+    },
+  );
+
   it("keeps the record asked for last when an earlier load answers late", async () => {
     const error = vi.spyOn(console, "error");
     const get = createStore();
