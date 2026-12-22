@@ -221,4 +221,4 @@ nav:
           - contributing/decisions/0755-keep-the-scenario-a-run-was-created-from-on-the-run.md
           - contributing/decisions/0766-result-aggregation.md
           - contributing/decisions/0938-browser-tables-in-analyse.md
-          - contributing/decisions/NNNN-snapshot-selection-dimensions.md
+          - contributing/decisions/1034-snapshot-selection-dimensions.md

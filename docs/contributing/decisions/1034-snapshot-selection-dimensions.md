@@ -3,12 +3,12 @@ SPDX-FileCopyrightText: Manta contributors
 SPDX-License-Identifier: CC-BY-4.0
 -->
 
-# ADR NNNN: Select every snapshot field on its own, with the attributes over it
+# ADR 1034: Select every snapshot field on its own, with the attributes over it
 
-| ADR        | NNNN |
+| ADR        | 1034 |
 | ---------- | ---- |
 | Status     | Proposed, 22 December 2026 |
-| Decided in | [PR #NNNN](https://github.com/manta-plan/manta/pull/NNNN), following [PR #624](https://github.com/manta-plan/manta/pull/624) and [issue #613](https://github.com/manta-plan/manta/issues/613) |
+| Decided in | [PR #1034](https://github.com/manta-plan/manta/pull/1034), following [PR #624](https://github.com/manta-plan/manta/pull/624) and [issue #613](https://github.com/manta-plan/manta/issues/613) |
 
 TODO(human): why this matters to you, in your own words.
 
