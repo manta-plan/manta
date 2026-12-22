@@ -98,6 +98,14 @@ Lint:
 pnpm lint
 ```
 
+Test:
+
+```bash
+pnpm test
+```
+
+Put a test in a `__tests__/` folder next to the code it tests, so `src/foo/bar.ts` is tested by `src/foo/__tests__/bar.test.ts` and imports `../bar`.
+
 Type-check and build:
 
 ```bash

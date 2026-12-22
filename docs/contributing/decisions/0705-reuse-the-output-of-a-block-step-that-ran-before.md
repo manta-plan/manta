@@ -52,7 +52,8 @@ We considered four other options:
 ```text
 Runner, before a block step
    |  settings := the step's settings, with defaults filled in from the catalogue
-   |  key := hash(block, settings, input revision and selection, image digest, settings schema digest)
+   |  key := hash(block, block locator, settings, input revision and selection, image digest,
+   |         settings schema digest)
    |  latest Prefect artifact "block-cache-<key>"?
    |
    +-- found:   record a completed run-block flow run, state name "Cached",

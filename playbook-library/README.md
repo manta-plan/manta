@@ -6,7 +6,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # playbook-library
 
-The blocks **and** playbooks that Manta ships, built on [PyPSA](https://pypsa.org).
+Energy modelling blocks **and** playbooks built on [PyPSA](https://pypsa.org).
 
 The framework next door ([`playbook`](../playbook)) defines what a block and a playbook *are*, and runs them.
 This is the content: the ready-made pieces of energy-model work a user can actually pick and run.
@@ -33,11 +33,12 @@ Both playbooks set their aggregation in the `with` of each step: buses merged by
 Both also aggregate each investment period into as many segments as their `time_segments` input gives, 730 by default.
 So they run on a model with investment periods and those two properties, such as `HRV-SVN-full-res`.
 
-When a PyPSA block expands grouped results back to the original resolution, it records the grouping in the result revision's `meta.manta.aggregation`.
+When a PyPSA block expands grouped results back to the original resolution, it records the grouping in the result revision's `meta.playbook.aggregation`.
 For example, `{"snapshot": "seg_730", "bus": "country", "entity": "technology_group"}` identifies the time partition and the properties used to group buses and assets.
 The block omits dimensions it kept at full resolution.
 
-> This directory is developed inside the `manta` monorepo for now, but is written as a standalone package: it is also the reference for anyone writing their own library of blocks and playbooks, so it must not depend on the Manta app — only on `playbook`.
+> This directory is developed inside the `manta` monorepo for now, but it is written as a standalone package.
+> Because it is also the reference for anyone who writes their own library of blocks and playbooks, it depends only on `playbook`, never on an application that runs it.
 
 ## Layout
 
@@ -50,7 +51,6 @@ src/playbook_library/
   pypsa_helpers.py              Where blocks meet their data, and PyPSA work they share
   pypsa_configs.py              Settings models mirroring PyPSA's optimize options
   pypsa_load_shedding.py        Load shedding as a solver variable, written as the `p_shed` result
-  datarecord_helpers.py         What block settings can name in a datarecord revision
   examples.py                   The example run: `capacity-expansion-plus-dispatch` on the full-resolution Croatian-Slovenian test model
   public_data.py                Downloads of the stores in the public test data bucket
   playbooks/                    The playbooks this library ships
@@ -103,7 +103,7 @@ That `dev` has no PyPSA and its tests still pass is the check that a block's dep
 
 ## Adding a block
 
-1. Write it in its own module, as a `MantaBlock` subclass — see [the framework's README](../playbook/README.md#writing-a-block) for what a block declares, and `time_partition.py` for the shortest real example.
+1. Write it in its own module, as a `Block` subclass — see [the framework's README](../playbook/README.md#writing-a-block) for what a block declares, and `time_partition.py` for the shortest real example.
 2. Register it in `__init__.py` with `register_lazy("your_block", "playbook_library.your_module:YourBlock")`.
    Registering the location rather than importing the class is what keeps this package importable without PyPSA.
 3. Read and write data through `pypsa_helpers`: `to_network(base)` in, `write_network(n, base)` out, as a new revision in the store of the `base` revision the block's `run` was given.
@@ -132,14 +132,14 @@ Keep PyPSA imports inside the block modules.
    In `capacity-expansion-plus-dispatch.yaml`, the `with` of each optimisation step reads the input `solver_name`, so one input sets the solver of every step.
    Give an input a default only if it suits any model.
    Leave out the default of an input that depends on the model, and write the steps to run without it.
-   Do not ship any other default settings: every setting a run does not give is the default of its block.
+   Every setting that neither `with` nor a run gives is the default of its block.
 4. Run the tests.
    The tests in `tests/test_playbooks.py` check every playbook in `playbooks/` with its default inputs, so a default that cannot run fails there.
    Add a case for anything else the playbook has to get right.
    Anything that offers playbooks to a user cannot import the blocks they name.
    So most of those tests run without PyPSA, and check against the catalogue.
 
-Playbooks are found by the name written inside the document, not by filename, so two playbooks claiming one name is an error.
+Playbooks are found by the stem of their filename, such as `capacity-expansion` for `capacity-expansion.yaml`. The `name` inside the document is only what people read.
 
 ## The catalogue
 

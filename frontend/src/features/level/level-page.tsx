@@ -12,6 +12,8 @@ import {
   type RefObject,
 } from "react";
 import { LuChevronRight, LuCircleDot, LuLayers, LuMapPin } from "react-icons/lu";
+import { Link, useParams } from "wouter";
+import { projectRunHref } from "../project/lib/project-route";
 import { AggregationMark } from "../analyse/components/aggregation-mark";
 import { runShortName } from "../analyse/lib/run-refs";
 import { useRuns } from "../analyse/lib/use-runs";
@@ -34,7 +36,7 @@ import {
   SPLIT_RATIO_DEFAULT,
   useLevelStore,
 } from "./level-store";
-import { useLevelScope, usePeriods } from "./periods";
+import { useLevelScope, usePeriods, writeBuildPeriodToUrl } from "./periods";
 import { BlockFullscreenDialog, BlockSlot } from "./fullscreen/block-fullscreen";
 import { LevelTiles } from "./tiles/level-tiles";
 import { TimeWindowButton } from "./time-window-button";
@@ -173,9 +175,13 @@ function PeriodContent() {
 }
 
 function PeriodControl() {
-  const { periods, period } = usePeriods();
-  const { result } = useLevelPage();
+  const { periods, period, requestedPeriod } = usePeriods();
+  const { result, stage } = useLevelPage();
   const setPeriod = useLevelStore((s) => s.setPeriod);
+  useEffect(() => {
+    if (stage === "build" && period !== null && period !== requestedPeriod)
+      writeBuildPeriodToUrl(period);
+  }, [stage, period, requestedPeriod]);
   // A record without investment periods has the time window alone.
   if (periods.length === 0 || period === NO_PERIOD) return <div className="h-8" />;
   // Equal columns, so any number of periods lines up; many scroll in the track.
@@ -194,7 +200,7 @@ function PeriodControl() {
         equal
         ariaLabel="Investment period"
         value={period ?? NO_PERIOD}
-        onChange={setPeriod}
+        onChange={stage === "build" ? writeBuildPeriodToUrl : setPeriod}
         options={periods.map((item) => ({
           value: item.period,
           label: item.period,
@@ -269,22 +275,25 @@ function Breadcrumb() {
     <nav
       data-tour="breadcrumb"
       aria-label="Breadcrumb"
-      className="text-surface-400 flex h-4 min-w-0 items-center gap-1 text-[11px]"
+      className="text-surface-100 flex min-h-5 min-w-0 items-center gap-1 text-[13px] font-medium"
     >
       <span className="flex min-w-0 items-center gap-1">
-        <span className="text-surface-500 truncate px-0.5">{recordLabel}</span>
-        <LuChevronRight size={11} className="text-surface-600 shrink-0" />
+        <span className="text-surface-200 truncate px-0.5 font-normal" title={recordLabel}>
+          {recordLabel}
+        </span>
+        <LuChevronRight size={14} className="text-surface-300 shrink-0" />
       </span>
       {crumbs.map((crumb) => (
-        <span key={levelPageId(crumb.level) ?? "root"} className="flex items-center gap-1">
+        <span key={levelPageId(crumb.level) ?? "root"} className="flex min-w-0 items-center gap-1">
           <button
             type="button"
             onClick={() => openLevel(crumb.level)}
-            className="hover:text-surface-100 focus-visible:ring-accent-500 truncate rounded px-0.5 outline-none hover:underline focus-visible:ring-1"
+            title={crumb.label}
+            className="hover:text-surface-50 focus-visible:ring-accent-500 truncate rounded px-0.5 underline-offset-2 outline-none hover:underline focus-visible:ring-1"
           >
             {crumb.label}
           </button>
-          <LuChevronRight size={11} className="text-surface-600 shrink-0" />
+          <LuChevronRight size={14} className="text-surface-300 shrink-0" />
         </span>
       ))}
     </nav>
@@ -410,8 +419,21 @@ function SourceValue({ value }: { value: string }) {
 }
 
 /** A result by its run's name within its scenario, which the note gives beside it; it reads the project's runs to do so. */
-function ResultRunName({ result }: { result: InspectResult }) {
+export function ResultRunName({ result }: { result: InspectResult }) {
+  const { projectId } = useParams<{ projectId: string }>();
   const run = useRuns().find((item) => item.id === result.id);
+  if (run?.runUuid) {
+    const name = runShortName(run);
+    return (
+      <Link
+        href={projectRunHref(projectId, run.runUuid)}
+        title={`Open run: ${name}`}
+        className="text-accent-200 focus-visible:outline-accent-400 truncate underline decoration-dotted underline-offset-2 hover:decoration-solid focus-visible:outline-2"
+      >
+        {name}
+      </Link>
+    );
+  }
   return <SourceValue value={run ? runShortName(run) : result.label} />;
 }
 

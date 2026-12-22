@@ -122,7 +122,11 @@ export function ElementRunPickers() {
       />
     );
   return (
-    <div role="group" aria-label="Element runs" className="flex items-center gap-1.5">
+    <div
+      role="group"
+      aria-label="Element runs"
+      className="flex max-w-full min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1"
+    >
       <RunPicker
         label="Element result"
         field="result"
@@ -132,7 +136,7 @@ export function ElementRunPickers() {
         onChange={(value) => runs.onChange("result", value)}
       />
       {runs.canCompare && (
-        <>
+        <span className="flex items-center gap-1.5">
           <span className="text-surface-400 text-[11px]">vs</span>
           <RunPicker
             label="Element comparison"
@@ -142,7 +146,7 @@ export function ElementRunPickers() {
             inheritsFrom="tab"
             onChange={(value) => runs.onChange("comparison", value)}
           />
-        </>
+        </span>
       )}
     </div>
   );

@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { PageSkeleton } from "../../../components/element-states";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   LuChevronRight,
   LuCopy,
@@ -47,7 +47,7 @@ import {
   FrozenTabRuns,
   UnavailableRun,
 } from "./frozen-view";
-import { DashboardGrid, type ResizePatch, type ElementDrag } from "./dashboard-grid";
+import { DashboardGrid, type ElementDrag } from "./dashboard-grid";
 import { FilterElement } from "./filter-element";
 import { InsertMenu } from "./insert-menu";
 import { DATA_DRAWER_DEFAULT_HEIGHT, ElementDataDrawer } from "./element-data-drawer";
@@ -55,10 +55,10 @@ import { PRESET_ELEMENTS } from "./inspect-element-registry";
 import { CustomElement } from "./custom-element";
 import { NoteElement } from "./note-element";
 import { BUILT_IN_ELEMENT_SPECS } from "../lib/built-in-element-specs";
-import { moveItem, placeItem, snapHeight } from "../lib/dashboard-layout";
+import { itemScrollDelta, moveItem, placeItem, snapHeight } from "../lib/dashboard-layout";
 import { InspectFilterContext } from "../lib/inspect-filters";
 import { selectionOf, tabFilters, type FilterPicks } from "../lib/tab-filters";
-import { copyElementItem, newCustomItem, type ElementSetItem } from "../lib/element-sets";
+import { copyElementItem, type ElementSetItem, type ItemLayout } from "../lib/element-sets";
 import { useAddElement } from "../lib/use-add-element";
 import {
   ElementDataDrawerContext,
@@ -82,7 +82,7 @@ import {
   useLoadResultCatalogue,
   useResultCatalogue,
 } from "../lib/use-result-data";
-import { itemLabel } from "../lib/element-library";
+import { editableCopyOf, itemLabel } from "../lib/element-library";
 import { showToast } from "../../../utils/toasts";
 
 const buttonClassName =
@@ -114,7 +114,8 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
   const activeTabIds = useProjectStore((s) => s.activeTabIds);
   const isEditingLayout = useProjectStore((s) => s.isEditingLayout);
   const insertTarget = useProjectStore((s) => s.insertTarget);
-  const freshItemId = useProjectStore((s) => s.freshItemId);
+  const freshItem = useProjectStore((s) => s.freshItem);
+  const viewportRef = useRef<HTMLElement>(null);
   const history = useProjectStore((s) => s.dashboardHistory[dashboardId]);
   const store = useProjectStore.getState;
   const addElement = useAddElement();
@@ -150,6 +151,17 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
 
   const dashboard = found?.dashboard;
   const activeTab = dashboard ? activeTabOf(dashboard, activeTabIds) : undefined;
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current;
+    if (!viewport || !freshItem?.scrollIntoView) return;
+    const cell = viewport.querySelector(`[data-item-id="${freshItem.id}"]`);
+    if (!cell) return;
+    viewport.scrollTop += itemScrollDelta(
+      viewport.getBoundingClientRect(),
+      cell.getBoundingClientRect(),
+    );
+    store().setFreshItem(null);
+  }, [activeTab, freshItem, store]);
   const pageRefs = dashboard && {
     result: resolveRef("result", dashboard, activeTab).ref,
     comparison: resolveRef("comparison", dashboard, activeTab).ref,
@@ -255,7 +267,11 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
       label,
       mergeKey,
     );
-  const resizeItem = (id: string, patch: ResizePatch) => {
+  const resizeItem = (id: string, patch: ItemLayout) => {
+    if (patch.startRow !== undefined) {
+      patchItem(id, patch, patch.startRow ? "Start a new row" : "Remove row break");
+      return;
+    }
     const next: Partial<ElementSetItem> = {};
     if (patch.cols !== undefined) next.cols = patch.cols;
     if (patch.height !== undefined)
@@ -267,21 +283,11 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
       (list) => list.flatMap((item) => (item.id === id ? [item, copyElementItem(item)] : [item])),
       "Duplicate element",
     );
-  const editCopy = (id: string, elementId: string) => {
-    const spec = BUILT_IN_ELEMENT_SPECS[elementId];
-    if (!spec) return;
-    const copy = newCustomItem({
-      title: spec.label,
-      subtitle: spec.subtitle,
-      query: spec.query,
-      chart: spec.chart,
-      options: spec.options,
-      mapViewState: store().viewState,
-      overlay: spec.overlay,
-      mapScale: spec.mapScale,
-    });
-    store().setFreshItemId(copy.id);
-    updateItems((list) => list.map((item) => (item.id === id ? copy : item)), "Edit a copy");
+  const editCopy = (source: ElementSetItem) => {
+    const copy = editableCopyOf(source, store().viewState);
+    if (!copy) return;
+    store().setFreshItem({ id: copy.id, scrollIntoView: false });
+    updateItems((list) => list.map((item) => (item.id === source.id ? copy : item)), "Edit a copy");
   };
   const elementDrag: ElementDrag = {
     draggingId,
@@ -297,7 +303,8 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
     setLibraryDragging(false);
     const item = itemOfLibraryRef(ref, store().myElements);
     if (!item) return;
-    if (item.kind === "custom" || item.kind === "note") store().setFreshItemId(item.id);
+    if (item.kind === "custom" || item.kind === "note")
+      store().setFreshItem({ id: item.id, scrollIntoView: false });
     store().addItem(dashboardId, into.id, item, beforeId);
     showToast({ title: `Added “${itemLabel(item)}” to ${into.label}` });
   };
@@ -354,7 +361,7 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
     if (item.kind === "preset") {
       const onEditCopy =
         !isBuiltIn && !isFrozen && BUILT_IN_ELEMENT_SPECS[item.elementId]
-          ? () => editCopy(item.id, item.elementId)
+          ? () => editCopy(item)
           : undefined;
       return (
         <ElementItemContext.Provider
@@ -378,7 +385,7 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
             item={item}
             onChange={(text) => patchItem(item.id, { text }, "Edit note", `content:${item.id}`)}
             onDuplicate={() => duplicateItem(item.id)}
-            startsEditing={item.id === freshItemId}
+            startsEditing={item.id === freshItem?.id}
           />
         </ElementItemContext.Provider>
       );
@@ -396,7 +403,7 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
               onDuplicate={() => duplicateItem(item.id)}
               selectedRun={selectedRun}
               comparisonRun={comparisonRun}
-              startsEditing={item.id === freshItemId}
+              startsEditing={item.id === freshItem?.id}
             />
           </ResultContext.Provider>
         </ElementItemContext.Provider>
@@ -626,9 +633,14 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
 
       <InspectFilterContext.Provider value={filterContext}>
         <ElementDataDrawerContext.Provider value={dataDrawer}>
-          <main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+          <main
+            ref={viewportRef}
+            data-built-in-dashboard={isBuiltIn ? "" : undefined}
+            className={`flex min-h-0 flex-1 flex-col overflow-y-auto ${isBuiltIn ? "@container/built-in" : ""}`}
+          >
             <DashboardGrid
               items={items}
+              groupFilters={isBuiltIn}
               deferOffscreen
               isEditing={isEditing}
               insertBeforeId={insertTarget?.tabId === tab.id ? insertTarget.beforeItemId : null}

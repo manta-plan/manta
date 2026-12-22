@@ -14,11 +14,6 @@ from uuid import UUID, uuid4
 from fastapi import Depends, HTTPException, status
 from playbook.blocks import RevisionRef
 from playbook.playbooks import BlockStep, Playbook, Step, parse_doc, plan, playbook_from_doc
-
-# TODO(post-MVP): a direct dependency on one concrete block library here is an
-# MVP corner-cut, not the intended shape — see the TODO on these two
-# dependencies in backend/pyproject.toml.
-from playbook_library import library_catalogue
 from prefect.client.orchestration import get_client
 from prefect.client.schemas.filters import (
     ArtifactFilter,
@@ -51,6 +46,7 @@ from sqlalchemy import desc, func, select
 from sqlalchemy.orm import Session
 
 from manta.config.database_config import get_db_session
+from manta.config.example_data_config import EXAMPLE_RUNS
 from manta.config.run_limit_config import max_concurrent_runs_per_user
 from manta.entities import Project, Run
 from manta.services.datarecord_store_file_service import (
@@ -67,6 +63,7 @@ from manta.services.results.run_result import (
     CachedFromResult,
     CreateRunResult,
     DataRecordResult,
+    GetResultSelectionResult,
     GetRunLogsResult,
     GetRunResult,
     GetRunStepsResult,
@@ -695,7 +692,7 @@ class RunService:
                 "playbook": run_document,
                 "inputs": inputs,
                 "revision": RevisionRef(store=store_url, id=revision_uuid).to_dict(),
-                "catalogue": catalogue_parameter(library_catalogue()),
+                "catalogue": catalogue_parameter(self.playbook_service.catalogue),
             },
             timeout=0,
         )
@@ -910,17 +907,22 @@ class RunService:
         )
         flow_runs = self._read_project_flow_runs(runs)
 
-        items = [
-            UserRunResult(
-                uuid=run.uuid,
-                project_uuid=projects[run.project_id].uuid,
-                project_name=projects[run.project_id].name,
-                playbook=run.playbook,
-                status=_run_status(run, flow_runs),
-                created_at=run.created_at,
+        items = []
+        for run in runs:
+            project = projects[run.project_id]
+            start_time, end_time = self._run_times(run, project.uuid, flow_runs)
+            items.append(
+                UserRunResult(
+                    uuid=run.uuid,
+                    project_uuid=project.uuid,
+                    project_name=project.name,
+                    playbook=run.playbook,
+                    status=_run_status(run, flow_runs),
+                    created_at=run.created_at,
+                    start_time=start_time,
+                    end_time=end_time,
+                )
             )
-            for run in runs
-        ]
         if normalized_status_filters is not None:
             items = [item for item in items if item.status.upper() in normalized_status_filters]
         items = items[:limit]
@@ -1103,6 +1105,16 @@ class RunService:
         store_url = f"s3://{self.storage.bucket}/{project_uuid}/{run.snapshot['store']}"
         return _Snapshot(run.snapshot, store_url)
 
+    def _run_times(
+        self, run: Run, project_uuid: UUID, flow_runs: dict[UUID, FlowRun]
+    ) -> tuple[datetime | None, datetime | None]:
+        """When a run started and ended: as its snapshot recorded, or else as Prefect
+        has it."""
+        snapshot = self._snapshot(run, project_uuid)
+        if snapshot is None:
+            return _flow_run_times(flow_runs[run.prefect_flow_run_id])
+        return snapshot.times()
+
     def _build_run_results(
         self, project_uuid: UUID, runs: list[Run], flow_runs: dict[UUID, FlowRun]
     ) -> list[GetRunResult]:
@@ -1116,11 +1128,10 @@ class RunService:
         if snapshot is None:
             flow_run = flow_runs[run.prefect_flow_run_id]
             data_record, status = _flow_run_data_record(flow_run), _flow_run_status(flow_run)
-            start_time, end_time = _flow_run_times(flow_run)
         else:
             data_record, status = snapshot.record(snapshot.data["revision"]), snapshot.status
-            start_time, end_time = snapshot.times()
             result_revision = snapshot.result_revision()
+        start_time, end_time = self._run_times(run, project_uuid, flow_runs)
         return GetRunResult(
             uuid=run.uuid,
             project_uuid=project_uuid,
@@ -1248,6 +1259,47 @@ class RunService:
         flow_run = _cancel_flow_run(run.prefect_flow_run_id)
         logger.info(f"Run {run.uuid} was stopped by its user (now {_flow_run_status(flow_run)})")
         return self._build_run_result(project.uuid, run, {run.prefect_flow_run_id: flow_run})
+
+    def get_result_selection(
+        self,
+        project_uuid: UUID,
+        store: str,
+        revision_uuid: UUID,
+        user: AuthenticatedUserResult,
+        stores: DatarecordStoreService,
+    ) -> GetResultSelectionResult:
+        """The selection of the step that wrote a published revision, or None for an
+        imported result without a recorded run. Example copies share output revision
+        ids but each project assigns its own run ids."""
+        project = self.user_service.get_owned_project(project_uuid, user)
+        file = stores.store_file(project_uuid, store)
+        if file is None:
+            raise StoreNotFoundError(project_uuid, store)
+        references = [ref for ref in file.references.values() if ref.revision == revision_uuid]
+        if not references:
+            raise HTTPException(status_code=404, detail="No reference matches this revision.")
+        for example in EXAMPLE_RUNS:
+            if example["store"] == store:
+                for step in example["steps"]:
+                    if step["output"] == str(revision_uuid):
+                        return GetResultSelectionResult(selection=step["select"])
+        for reference in references:
+            if reference.run is None:
+                continue
+            run = (
+                self.db.query(Run)
+                .filter(Run.uuid == reference.run, Run.project_id == project.id)
+                .one_or_none()
+            )
+            if run is None:
+                raise HTTPException(status_code=404, detail=f"Run {reference.run} not found")
+            flow = _read_publishable_flow_run(run)
+            planned = plan(_flow_run_playbook(flow), flow.parameters["inputs"])
+            for active in planned.steps:
+                if active.path[-1] == reference.step:
+                    return GetResultSelectionResult(selection=active.select)
+            raise HTTPException(status_code=409, detail="No run step matches this result revision.")
+        return GetResultSelectionResult(selection=None)
 
     def get_run_steps(self, run_uuid: UUID, user: AuthenticatedUserResult) -> GetRunStepsResult:
         run, project = self._get_run_with_project(run_uuid, user)

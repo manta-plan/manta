@@ -1,0 +1,48 @@
+# SPDX-FileCopyrightText: Manta contributors
+#
+# SPDX-License-Identifier: Apache-2.0
+
+# yaml-language-server: $schema=../../../../../../playbook/src/playbook/playbooks/playbook.schema.json
+
+name: branching
+
+initial_data:
+  dims: [period]
+
+inputs:
+  mode:
+    type: choice
+    options: [main, alternative, failing]
+    default: main
+    description: Which branch runs after the first step.
+  period:
+    type: coordinate
+    dim: period
+    default: 2050
+    description: The period the main branch selects.
+
+steps:
+  - id: prepare
+    block: stamp
+    with:
+      label: prepared-${{ inputs.mode }}
+
+  - id: main
+    block: stamp
+    if: ${{ inputs.mode == 'main' }}
+    select:
+      period: ${{ inputs.period }}
+    with:
+      label: main
+
+  - id: alternative
+    block: stamp
+    if: ${{ inputs.mode == 'alternative' }}
+    with:
+      label: alternative
+
+  - id: failing
+    block: fail_on_purpose
+    if: ${{ inputs.mode == 'failing' }}
+    with:
+      message: the failing branch ran

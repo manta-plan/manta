@@ -4,7 +4,9 @@
 
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { Route } from "wouter";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { getJson } from "../../../api/manta";
 import type { ViewRegistration } from "../../project/lib/record-server/api";
 import { RecordHandle } from "../../project/lib/record-server/handle";
 import * as recordData from "../../project/lib/record-data";
@@ -14,6 +16,11 @@ import { loadPeriods, selectedSpan } from "../periods";
 import { gapPoints, timeGaps } from "../chart/spec";
 import { HOUR_MS, rangeLabel, seasonWindow, windowLabel, windowParts } from "../seasons";
 import { RecordTree } from "../tree/record-tree";
+
+vi.mock("../../../api/manta", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../api/manta")>()),
+  getJson: vi.fn(),
+}));
 
 const WINTER = [11, 0, 1];
 const SUMMER = [5, 6, 7];
@@ -33,8 +40,13 @@ function seasonTimes(months: readonly number[]) {
 }
 
 describe("investment period selection", () => {
-  function recordWithPeriods(attributes = ["p"]) {
-    const handle = new RecordHandle("project", "store", "revision", new Map());
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.mocked(getJson).mockResolvedValue({ selection: null });
+  });
+
+  function recordWithPeriods(attributes = ["p"], revision = "revision") {
+    const handle = new RecordHandle("project", "store", revision, new Map());
     vi.spyOn(handle, "serverQuery")
       .mockResolvedValueOnce([{ periods: true }])
       .mockResolvedValueOnce([{ period: "2030" }, { period: "2040" }, { period: "2050" }]);
@@ -72,12 +84,49 @@ describe("investment period selection", () => {
     expect(selectedSpan(periods, "2030")?.period).toBe("2040");
   });
 
+  it.each([2050, "2050"])("excludes inherited rows for a step selecting %s", async (period) => {
+    const handle = recordWithPeriods(["p"], "dispatch-revision");
+    vi.mocked(handle.serverQuery).mockResolvedValueOnce([{ period: "2030" }, { period: "2050" }]);
+    vi.mocked(getJson).mockResolvedValueOnce({ selection: { period } });
+    const periods = await loadPeriods(handle, "result");
+    expect(getJson).toHaveBeenCalledExactlyOnceWith(
+      "/v1/projects/project/datarecord-stores/store/datarecord-revisions/dispatch-revision/selection",
+    );
+    expect(periods.map((span) => span.disabled)).toEqual([true, true, false]);
+    expect(selectedSpan(periods, "2030")?.period).toBe("2050");
+  });
+
+  it("keeps all represented years for an unrestricted expansion step", async () => {
+    const handle = recordWithPeriods();
+    vi.mocked(handle.serverQuery).mockResolvedValueOnce([{ period: "2030" }, { period: "2050" }]);
+    vi.mocked(getJson).mockResolvedValueOnce({ selection: {} });
+    const periods = await loadPeriods(handle, "result");
+    expect(periods.map((span) => span.disabled)).toEqual([false, true, false]);
+  });
+
+  it("does not enable inherited periods when the step selection cannot be read", async () => {
+    const handle = recordWithPeriods();
+    vi.mocked(handle.serverQuery).mockResolvedValueOnce([{ period: "2030" }]);
+    vi.mocked(getJson).mockRejectedValueOnce(
+      new Error("No run step matches this result revision."),
+    );
+    await expect(loadPeriods(handle, "result")).rejects.toThrow("No run step");
+  });
+
+  it("does not offer an inherited year when the selected period has no power rows", async () => {
+    const handle = recordWithPeriods();
+    vi.mocked(handle.serverQuery).mockResolvedValueOnce([{ period: "2030" }]);
+    vi.mocked(getJson).mockResolvedValueOnce({ selection: { period: 2050 } });
+    expect(selectedSpan(await loadPeriods(handle, "result"), "2030")).toBeNull();
+  });
+
   it("leaves all years available in Build without reading results", async () => {
     const handle = recordWithPeriods();
     const periods = await loadPeriods(handle, "build");
     expect(selectedSpan(periods, "2030")?.period).toBe("2030");
     expect(periods.some((span) => span.disabled)).toBe(false);
     expect(handle.register).not.toHaveBeenCalled();
+    expect(getJson).not.toHaveBeenCalled();
   });
 
   it("selects no year when a result has no solved snapshots", async () => {
@@ -129,7 +178,7 @@ describe("investment period selection", () => {
 describe("record tree without investment periods", () => {
   function renderTree(tab: "build" | "inspect", isResult: boolean, periods: string[] | null) {
     const handle = new RecordHandle("project", "store", "revision", new Map());
-    vi.stubGlobal("location", { pathname: `/project/p1/${tab}`, search: "" });
+    vi.stubGlobal("location", { pathname: `/project/${handle.project}/${tab}`, search: "" });
     vi.spyOn(recordData, "useShownHandle").mockReturnValue({ handle, isResult });
     const read = vi.spyOn(recordData, "useShownData").mockReturnValue({
       status: "loading",
@@ -142,7 +191,9 @@ describe("record tree without investment periods", () => {
         refreshing: false,
       });
     try {
-      const html = renderToStaticMarkup(createElement(RecordTree));
+      const html = renderToStaticMarkup(
+        createElement(Route, { path: "/project/:projectId/:tab" }, createElement(RecordTree)),
+      );
       return { html, reads: read.mock.calls.map(([name, args]) => [name, args]) };
     } finally {
       vi.unstubAllGlobals();

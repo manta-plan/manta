@@ -109,13 +109,15 @@ It also has the memory limit of a session, which is the same on every machine.
 | `MANTA_MAX_CONCURRENT_RUNS_PER_USER` | 1                           | 2               | 2               |
 | `MANTA_BLOCK_MEMORY_LIMIT_MB`        | 10240                       | 12288           | 12288           |
 | `MANTA_BLOCK_CPU_LIMIT`              | 1                           | 1               | 1               |
-| `DATARECORD_SESSION_MEMORY_LIMIT_MB` | 1536                        | 1536            | 1536            |
+| `DATARECORD_SESSION_MEMORY_LIMIT_MB` | 3072                        | 3072            | 3072            |
 | `DATARECORD_SESSION_CPU_LIMIT`       | 1                           | 2               | 2               |
 | `GUEST_LOGINS_PER_HOUR`              | 60                          | 300             | 600             |
 | `APP_WORKERS`                        | 2                           | 4               | 4               |
 
 Only the values for the `c4-highmem-48` are measured: in the stress tests of [#328](https://github.com/manta-plan/manta/issues/328), that VM held 100 active users with them.
 The values for the other two machine types are scaled from those measurements, and are not measured on those machines.
+The memory limit of a session is not measured on any of the three.
+The stress tests ran with 1536 MiB, but sessions on the [release instance](#the-release-instance) were later killed at that limit, so the table has twice that.
 As a rule, allow one run at once for each physical core of the machine, which is half of its virtual cores.
 On the `c4-highmem-48`, eight backend workers were no faster than four, so the `c4-highmem-96` keeps four.
 The workflow adds a notice to a run that names another machine type and leaves one of these inputs empty.

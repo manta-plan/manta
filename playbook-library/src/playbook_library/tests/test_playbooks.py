@@ -4,7 +4,7 @@
 
 """The playbooks that ship with the library, found, read and checked without PyPSA.
 
-Anything driving Manta - the backend, a UI - lists playbooks from here, in an
+An orchestrator, such as a web backend or a UI, lists playbooks from here, in an
 environment that cannot import the blocks they name. So most tests here only read
 documents, and check each playbook against the committed catalogue, the way the
 backend does. The few that need the blocks themselves carry the pypsa marker.
@@ -25,7 +25,7 @@ SHIPPED_PLAYBOOKS = sorted(library_playbooks())
 def described_only(playbook: Playbook) -> Playbook:
     """`playbook` with every block known only from the committed catalogue.
 
-    That is all Manta's backend has, since it cannot import the blocks. Swapping each
+    That is all an orchestrator has, since it cannot import the blocks. Swapping each
     block for its catalogue entry makes it so here too, even where PyPSA is installed,
     so settings are checked against the blocks' JSON schemas, as the backend checks
     them.
@@ -55,7 +55,7 @@ EXPANSIONS = ["expansion_overnight", "expansion_myopic", "expansion_perfect"]
 
 
 def test_the_library_ships_two_playbooks_that_start_by_clustering():
-    steps = {name: [step.id for step in p.doc.steps] for name, p in library_playbooks().items()}
+    steps = {name: [step.id for step in doc.steps] for name, doc in library_playbooks().items()}
     assert steps == {
         "capacity-expansion": ["cluster", *EXPANSIONS],
         "capacity-expansion-plus-dispatch": ["cluster", *EXPANSIONS, "dispatch"],
@@ -80,11 +80,6 @@ DISPATCH = {
 
 
 @pytest.mark.parametrize("name", SHIPPED_PLAYBOOKS)
-def test_a_shipped_playbook_ships_no_default_settings(name):
-    assert library_playbooks()[name].default_settings == {}
-
-
-@pytest.mark.parametrize("name", SHIPPED_PLAYBOOKS)
 @pytest.mark.parametrize("inputs", [None, {}])
 def test_a_shipped_playbook_has_no_issues_with_its_default_inputs(
     as_the_backend_sees_it, name, inputs
@@ -95,8 +90,8 @@ def test_a_shipped_playbook_has_no_issues_with_its_default_inputs(
 def _out_of_bounds() -> list[tuple[str, str, int | float, str]]:
     """Each value one past a bound of a shipped playbook's input, with the message it gives."""
     cases = []
-    for name, library_playbook in sorted(library_playbooks().items()):
-        for input_name, spec in library_playbook.doc.inputs.items():
+    for name, doc in sorted(library_playbooks().items()):
+        for input_name, spec in doc.inputs.items():
             if not isinstance(spec, NumberItem):
                 continue
             if spec.minimum is not None:

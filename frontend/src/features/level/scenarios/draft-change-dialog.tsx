@@ -51,6 +51,7 @@ import { FormSelect } from "../../../components/form-select";
 import {
   DRAFT_NOTICE,
   DraftNotice,
+  NOT_APPLIED_NOTICE,
   Field,
   INPUT_CLASS,
   PRIMARY_BUTTON_CLASS,
@@ -473,7 +474,11 @@ export function DraftChangeDialog() {
       onClose={close}
       title={isEditing ? "Edit change" : "Add a change"}
       description="The change is added to a draft scenario, kept in this browser until you save it to the project."
-      notice={<DraftNotice>{DRAFT_NOTICE}</DraftNotice>}
+      notice={
+        <DraftNotice>
+          {DRAFT_NOTICE} {NOT_APPLIED_NOTICE}
+        </DraftNotice>
+      }
       footer={
         <>
           {isEditing && seed?.draftId && seed.change && (

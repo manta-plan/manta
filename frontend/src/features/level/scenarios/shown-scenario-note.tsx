@@ -4,6 +4,7 @@
 
 import { useProjectStore } from "../../project/store/project-store";
 import { useShownDraft } from "../../project/lib/use-shown-draft";
+import { draftNotAppliedWords } from "./change-wording";
 import { isRunResult } from "../../project/lib/record-scenarios";
 import type { RecordInfo, Revision } from "../../project/lib/record-server/types";
 import { useResultName } from "../../analyse/lib/use-runs";
@@ -42,7 +43,7 @@ export function ShownScenarioNote() {
   if (!shown) return null;
   return (
     <div
-      className="border-surface-700 text-surface-500 shrink-0 truncate border-b px-3 py-1 text-[11px]"
+      className="border-surface-700 text-surface-500 shrink-0 border-b px-3 py-1 text-[11px] break-words"
       title="What the map, tree and drawers show"
     >
       {switching ? (
@@ -51,11 +52,10 @@ export function ShownScenarioNote() {
         </>
       ) : shownDraft ? (
         <>
-          Showing: <RevisionName info={record.info} revision={shown} /> ›{" "}
-          <span className="text-warn-500" title={shownDraft.name}>
-            {shownDraft.name}
-          </span>{" "}
-          (draft)
+          Showing: <RevisionName info={record.info} revision={shown} /> ·{" "}
+          <span className="text-warn-500" title={draftNotAppliedWords(shownDraft).title}>
+            {draftNotAppliedWords(shownDraft).text}
+          </span>
         </>
       ) : (
         <>
