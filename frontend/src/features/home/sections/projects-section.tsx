@@ -90,7 +90,7 @@ function ProjectCard({
   const preparing = readiness.status === "loading";
   const details = (
     <>
-      <LuFolder size={22} className="text-accent-400" />
+      <LuFolder size={22} className="text-navigation" />
       <div className="min-w-0">
         <div className="text-surface-50 line-clamp-3 text-[13px] font-medium wrap-anywhere">
           {project.name}

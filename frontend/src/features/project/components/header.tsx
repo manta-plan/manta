@@ -208,9 +208,6 @@ export function Header() {
                     data-tour={`${tab.id}-tab`}
                     value={tab.id}
                     onClick={() => goToTab(tab.id)}
-                    // aria-selected text is fixed white, not the theme-following
-                    // text-surface-50 — the indicator behind it is a constant
-                    // brand blue in both themes, so the text color must be too.
                     className="text-surface-300 rounded px-4 py-1 text-[12px] font-medium transition-colors outline-none aria-selected:text-white"
                   >
                     {tab.label}
@@ -224,7 +221,7 @@ export function Header() {
                   )}
                 </div>
               ))}
-              <Tabs.Indicator className="bg-accent-600 absolute top-1 bottom-1 left-[var(--active-tab-left)] z-0 w-[var(--active-tab-width)] rounded transition-all duration-200" />
+              <Tabs.Indicator className="bg-navigation-fill absolute top-1 bottom-1 left-[var(--active-tab-left)] z-0 w-[var(--active-tab-width)] rounded transition-all duration-200" />
             </Tabs.List>
           </Tabs.Root>
         </div>
