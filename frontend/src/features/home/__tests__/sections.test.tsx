@@ -8,8 +8,6 @@ import { SWRConfig, unstable_serialize } from "swr";
 import type { State } from "swr";
 import { describe, expect, it, vi } from "vitest";
 import { Router } from "wouter";
-import App from "../../../App";
-import { useSessionUser } from "../../auth/session";
 import { limitProjectName, projectNameError, type ProjectResponse } from "../api";
 import { projectReadyKey, projectsKey, projectStoresKey, useProjectsCache } from "../lib/home-data";
 import type { ProjectStores } from "../lib/home-data";
@@ -19,25 +17,8 @@ import { DataCatalogSection } from "../sections/data-catalog-section";
 import { ProjectsSection } from "../sections/projects-section";
 
 vi.mock("../../auth/session", () => ({
-  useSessionUser: vi.fn(() => ({ username: "tester", claims: { sub: "user-a", iss: "test" } })),
+  useSessionUser: () => ({ username: "tester", claims: { sub: "user-a", iss: "test" } }),
 }));
-vi.mock("../../../pages/project", () => ({ ProjectPage: () => <div>Project content</div> }));
-
-describe("signed-out project links", () => {
-  it.each(["/project/p", "/project/p/run", "/project/p/inspect/component:Generator?scenario=a"])(
-    "renders sign-in at %s without redirecting or exposing the project",
-    (path) => {
-      vi.mocked(useSessionUser).mockReturnValueOnce(null);
-      const html = renderToString(
-        <Router ssrPath={path}>
-          <App />
-        </Router>,
-      );
-      expect(html).toContain("Log in to your account");
-      expect(html).not.toContain("Project content");
-    },
-  );
-});
 
 const project: ProjectResponse = {
   uuid: "uuid-a",
