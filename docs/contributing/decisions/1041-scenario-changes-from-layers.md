@@ -3,12 +3,12 @@ SPDX-FileCopyrightText: Manta contributors
 SPDX-License-Identifier: CC-BY-4.0
 -->
 
-# ADR NNNN: Build a scenario's changes from its own layers
+# ADR 1041: Build a scenario's changes from its own layers
 
-| ADR        | NNNN                                                    |
+| ADR        | 1041                                                    |
 | ---------- | ------------------------------------------------------- |
 | Status     | Proposed                                                |
-| Decided in | PR [#NNNN](https://github.com/manta-plan/manta/pull/NNNN) |
+| Decided in | PR [#1041](https://github.com/manta-plan/manta/pull/1041) |
 
 <!-- The author writes their intent and motivation here, by hand. -->
 
