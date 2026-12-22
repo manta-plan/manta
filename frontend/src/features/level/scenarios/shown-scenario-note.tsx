@@ -31,8 +31,6 @@ function RevisionName({ info, revision }: { info: RecordInfo; revision: Revision
   return <Name name={revision.label} />;
 }
 
-// Which scenario the map, tree and drawers currently show; sits under the
-// Record header since it describes the tree below it.
 export function ShownScenarioNote() {
   const record = useProjectStore((s) => s.record);
   const switchingScenario = useProjectStore((s) => s.switchingScenario);
@@ -41,6 +39,8 @@ export function ShownScenarioNote() {
   const shown = record.info.revisions.find((revision) => revision.name === record.scenario);
   const switching = record.info.revisions.find((revision) => revision.name === switchingScenario);
   if (!shown) return null;
+  const parent = record.info.revisions.find((item) => item.name === shown.parent);
+  if (!switching && !shownDraft && !isRunResult(shown) && !parent) return null;
   return (
     <div
       className="border-surface-700 text-surface-500 shrink-0 border-b px-3 py-1 text-[11px] break-words"
@@ -56,6 +56,10 @@ export function ShownScenarioNote() {
           <span className="text-warn-500" title={draftNotAppliedWords(shownDraft).title}>
             {draftNotAppliedWords(shownDraft).text}
           </span>
+        </>
+      ) : !isRunResult(shown) && parent ? (
+        <>
+          Starts from <Name name={parent.label} />
         </>
       ) : (
         <>

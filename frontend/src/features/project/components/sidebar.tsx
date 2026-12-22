@@ -12,6 +12,7 @@ import { RunsPanel } from "../../runs/components/runs-panel";
 import { RunsPanelActions } from "../../runs/components/runs-panel-actions";
 import { ScenarioPlaybooksPanel } from "../../runs/components/scenario-playbooks-panel";
 import { getActiveProjectTab } from "../lib/project-route";
+import { useShownScenarioLabel } from "../lib/use-shown-draft";
 import { useProjectStore } from "../store/project-store";
 import { SidebarPanel } from "./sidebar-panel";
 
@@ -104,8 +105,7 @@ export function Sidebar() {
   const sidebarRef = useRef<HTMLElement>(null);
   const { width, divider } = useSidebarWidth();
   const [primaryPanelHeight, setPrimaryPanelHeight] = useState<number | null>(null);
-  // The Record panel is titled with the project's record.
-  const record = useProjectStore((s) => s.record);
+  const scenarioLabel = useShownScenarioLabel();
   const openScenarioDialog = useProjectStore((s) => s.openScenarioDialog);
   const updatePrimaryPanelHeight = (height: number) => {
     const sidebarHeight = sidebarRef.current?.clientHeight ?? 0;
@@ -192,7 +192,7 @@ export function Sidebar() {
       >
         <SidebarPanel
           icon={isRunTab ? LuLayers : LuBoxes}
-          label={isRunTab ? "Playbooks by Scenario" : (record?.info.label ?? "Record")}
+          label={isRunTab ? "Playbooks by Scenario" : scenarioLabel}
           onHeaderPointerDown={startResize}
           onHeaderPointerMove={continueResize}
         >

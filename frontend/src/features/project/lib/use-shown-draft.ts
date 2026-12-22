@@ -7,6 +7,13 @@ import { useLocation } from "wouter";
 import { useProjectStore } from "../store/project-store";
 import type { DraftScenario } from "./draft-scenarios";
 import { getActiveProjectTab } from "./project-route";
+import { activeScenarioLabel } from "./record-scenarios";
+
+export function useShownScenarioLabel() {
+  const record = useProjectStore((s) => s.record);
+  if (!record) return "Record";
+  return activeScenarioLabel(record.info, record.scenario) ?? "No scenario selected";
+}
 
 /** The draft the Build tab shows: only there, and while the record shows its parent. */
 export function useShownDraft(): DraftScenario | null {
