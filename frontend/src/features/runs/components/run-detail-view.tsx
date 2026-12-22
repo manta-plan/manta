@@ -295,8 +295,9 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
 
   const draft: RunDraft | null = selected.kind === "draft" ? selected.draft : null;
   const answer = check?.answer ?? null;
-  const selections = answer?.resolved_select;
-  const resolvedSettings = draft === null ? resolvedRunSettings : answer?.resolved_settings;
+  const plan = check?.plan ?? null;
+  const selections = plan?.resolved_select;
+  const resolvedSettings = draft === null ? resolvedRunSettings : plan?.resolved_settings;
   const selectedPeriods = selections
     ? Object.values(selections).flatMap((step) =>
         step.period === undefined ? [] : [String(step.period)],
@@ -304,11 +305,14 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
     : [];
   const runSteps = expanded?.steps ?? null;
   const skippedStepIds =
-    draft !== null ? toSkippedStepIds(answer?.skipped_steps ?? []) : getSkippedRunStepIds(runSteps);
+    draft !== null ? toSkippedStepIds(plan?.skipped_steps ?? []) : getSkippedRunStepIds(runSteps);
   const steps = playbook === undefined ? [] : getActiveSteps(playbook, skippedStepIds);
-  // A started run's flow waits for its steps, so the skipped ones never show first.
-  const isLoadingRunSteps =
-    draft === null && runSteps === null && expanded?.error == null && expanded?.stepsError == null;
+  // The flow waits for the steps of a started run, or for the first check of a draft, so the
+  // skipped ones never show first.
+  const isLoadingSteps =
+    draft === null
+      ? runSteps === null && expanded?.error == null && expanded?.stepsError == null
+      : answer === null && check?.state !== "failed";
   const runStatus =
     selected.kind === "run"
       ? normalizeRunStatus(
@@ -328,7 +332,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
         )
       : null;
   const issueCounts = new Map([...(issues?.byStep ?? [])].map(([id, found]) => [id, found.length]));
-  const blockedReason = issues === null ? null : describeDraftIssues(issues);
+  const blockedReason = issues === null ? null : describeDraftIssues(issues, "starting");
   const selectedStep = steps.find((step) => step.id === configuringRunNodeId);
   const settingsOpen = selectedStep !== undefined && playbook !== undefined;
   const isReady = check?.state === "checked" && answer?.valid === true && playbook !== undefined;
@@ -552,7 +556,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
           >
             {playbookError}
           </div>
-        ) : playbook === undefined || isLoadingRunSteps ? (
+        ) : playbook === undefined || isLoadingSteps ? (
           <div className="text-surface-400 border-surface-600 flex h-64 shrink-0 items-center justify-center gap-2 border-b text-[12px]">
             <FiRefreshCw className="size-4 animate-spin" aria-hidden="true" />
             {playbook === undefined ? "Loading playbook..." : "Loading steps..."}

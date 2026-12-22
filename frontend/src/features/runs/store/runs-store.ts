@@ -50,7 +50,7 @@ export const runSearchMaxLength = 200;
 // A draft's id starts with this, which tells it from a run's UUID in the URL.
 export const draftIdPrefix = "draft-";
 // A text field changes with every key: an edited draft is checked once the typing pauses.
-const checkDelayMs = 300;
+export const checkDelayMs = 300;
 export const emptyRunSummary: GetRunSummaryResponse = { total: 0, statuses: {} };
 
 export type NewDraftInput = {
@@ -291,7 +291,12 @@ export const useRunsStore = create<RunsState>((set, get) => {
   }
 
   function setCheck(id: string, change: Partial<DraftCheck>): DraftCheck {
-    const previous = get().draftChecks[id] ?? { state: "outdated", error: null, answer: null };
+    const previous = get().draftChecks[id] ?? {
+      state: "outdated",
+      error: null,
+      answer: null,
+      plan: null,
+    };
     const check = { ...previous, ...change };
 
     set((state) => ({ draftChecks: { ...state.draftChecks, [id]: check } }));
@@ -318,7 +323,9 @@ export const useRunsStore = create<RunsState>((set, get) => {
         signal,
       );
 
-      return isCurrent() ? setCheck(id, { state: "checked", answer }) : null;
+      const plan = answer.skipped_steps === null ? {} : { plan: answer };
+
+      return isCurrent() ? setCheck(id, { state: "checked", answer, ...plan }) : null;
     } catch (error) {
       return isCurrent()
         ? setCheck(id, { state: "failed", error: toMessage(error, "The check failed.") })

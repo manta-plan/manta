@@ -432,7 +432,12 @@ describe("the check of a draft", () => {
       { inputs, settings: { cluster: { segments: 730 } } },
       expect.any(AbortSignal),
     );
-    expect(checkOf(draft.id)).toEqual({ state: "checked", error: null, answer: refused });
+    expect(checkOf(draft.id)).toEqual({
+      state: "checked",
+      error: null,
+      answer: refused,
+      plan: refused,
+    });
   });
 
   it("waits for the playbook, which tells which settings to send", async () => {
@@ -489,10 +494,25 @@ describe("the check of a draft", () => {
     await useRunsStore.getState().checkDraft(draft.id);
 
     const again = useRunsStore.getState().checkDraft(draft.id);
-    expect(checkOf(draft.id)).toEqual({ state: "checking", error: null, answer: validPlan });
+    expect(checkOf(draft.id)).toMatchObject({ state: "checking", error: null, answer: validPlan });
     await again;
 
-    expect(checkOf(draft.id)).toEqual({ state: "failed", error: "Offline", answer: validPlan });
+    expect(checkOf(draft.id)).toMatchObject({
+      state: "failed",
+      error: "Offline",
+      answer: validPlan,
+    });
+  });
+
+  it("keeps the last plan while an issue with an input leaves none", async () => {
+    const unplanned = { ...refused, skipped_steps: null, resolved_settings: null };
+    validate.mockResolvedValueOnce(validPlan).mockResolvedValueOnce(unplanned);
+    const draft = newDraft();
+
+    await useRunsStore.getState().checkDraft(draft.id);
+    await useRunsStore.getState().checkDraft(draft.id);
+
+    expect(checkOf(draft.id)).toMatchObject({ answer: unplanned, plan: validPlan });
   });
 
   it("keeps the checks of two drafts apart", async () => {
@@ -642,7 +662,7 @@ describe("startDraft", () => {
 
     expect(await useRunsStore.getState().startDraft(draft.id)).toBeNull();
 
-    expect(useRunsStore.getState().draftChecks[draft.id]).toEqual({
+    expect(useRunsStore.getState().draftChecks[draft.id]).toMatchObject({
       state: "checked",
       error: null,
       answer: validPlan,

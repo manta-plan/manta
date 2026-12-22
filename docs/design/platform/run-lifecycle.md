@@ -106,8 +106,10 @@ An editor cannot work these out for itself, because only the backend evaluates t
 
 The web app keeps a run that a user has set up but not started (a draft run) in the browser's local storage, because the backend stores no drafts.
 It builds the form of a draft run from the first two endpoints.
+The **New Run** panel checks the input values in the same way before the draft run exists.
 The web app calls `validate` with the input values and the settings when the user opens a draft run, and again 300 ms after the last of a series of edits.
 It has no copy of the rules of a block, so the last answer decides everything the page shows: the issues, the steps, and the inputs.
+While an issue with an input value leaves no plan, the page keeps the steps of the last answer that had one.
 Each issue appears on its field, at the top of the settings of its step when no single field is at fault, or in a list below the inputs.
 The user can start the draft run only while the last answer is about the current values and has no issues.
 The web app then calls `validate` once more before it sends `POST /v1/runs`.

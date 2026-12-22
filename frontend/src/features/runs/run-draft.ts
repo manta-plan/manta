@@ -61,14 +61,17 @@ export function appendLogLines(lines: string[], offset: number, newLines: string
   return seen < 0 || seen >= newLines.length ? lines : [...lines, ...newLines.slice(seen)];
 }
 
-/** What to resolve before a draft with `issues` can start; null when there are none. */
-export function describeDraftIssues({ byInput, byStep, other }: DraftIssues): string | null {
+/** What to resolve before the user can go on with `next`; null when there are no issues. */
+export function describeDraftIssues(
+  { byInput, byStep, other }: DraftIssues,
+  next: "creating" | "starting",
+): string | null {
   const names = [...byInput.keys(), ...byStep.keys()].map(humanize);
   const subjects = other.length === 0 ? names : [...names, "the playbook"];
 
   return subjects.length === 0
     ? null
-    : `Resolve the issues of ${subjectList.format(subjects)} before starting the run.`;
+    : `Resolve the issues of ${subjectList.format(subjects)} before ${next} the run.`;
 }
 
 /** `message` with a capital: the backend writes an issue to follow the name of its subject. */

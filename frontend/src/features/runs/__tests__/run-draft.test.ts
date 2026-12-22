@@ -91,7 +91,9 @@ describe("describeDraftIssues", () => {
   };
 
   it("is null without issues", () => {
-    expect(describeDraftIssues({ byInput: new Map(), byStep: new Map(), other: [] })).toBeNull();
+    expect(
+      describeDraftIssues({ byInput: new Map(), byStep: new Map(), other: [] }, "starting"),
+    ).toBeNull();
   });
 
   it.each([
@@ -105,7 +107,7 @@ describe("describeDraftIssues", () => {
     ],
     [{ byInput: new Map(), byStep: new Map(), other: [issue] }, "the playbook"],
   ])("names what to resolve: %#", (issues, subjects) => {
-    expect(describeDraftIssues(issues)).toBe(
+    expect(describeDraftIssues(issues, "starting")).toBe(
       `Resolve the issues of ${subjects} before starting the run.`,
     );
   });

@@ -43,7 +43,8 @@ It assumes you have a Manta account and have prepared the scenario you want to r
     Manta checks the inputs and settings while you are typing.
     If it finds a problem, a message appears next to the input or setting, and the step in the flow diagram shows how many issues it has.
     A problem that involves several settings appears at the top of the step's settings.
-    You can select **start run** once there are no problems left.
+    You can select **Create Run** once the inputs in the dialog have no problems left, and **start run** once the settings have none either.
+    While an input has a problem, the flow diagram keeps the steps for the last valid inputs.
     An input that has no effect with your other choices is hidden, and Manta keeps its value in case you need it again.
     If you're unsure what the default value is for a setting, you can select **reset** at the setting level to return to it.
     If Manta cannot check the run, for example because the connection failed, select **Retry** at the top of the page.

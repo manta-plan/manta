@@ -2,20 +2,23 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { FiLoader } from "react-icons/fi";
 import { LuHistory, LuPlus, LuX } from "react-icons/lu";
 import { useLocation, useParams } from "wouter";
 import type { NewRunDrawerProps, RunInputs } from "../../../utils/playbookTypes";
 import { FormSelect } from "../../../components/form-select";
 import { listRevisions } from "../../project/lib/record-server/api";
+import { splitDraftIssues } from "../../playbook-config/issues";
 import { getInitialInputs } from "../../playbook-config/inputs";
 import { getInitialSettings } from "../../playbook-config/steps";
 import { projectRunHref } from "../../project/lib/project-route";
 import { useProjectStore } from "../../project/store/project-store";
 import { listRecordScenarios } from "../list-record-scenarios";
+import { describeDraftIssues } from "../run-draft";
 import { runRevision } from "../run-revision";
 import { useRunsStore } from "../store/runs-store";
+import { useInputsCheck } from "../use-inputs-check";
 import { PlaybookInputsForm } from "./playbook-inputs-form";
 
 const labelClassName = "text-surface-400 text-[11px] font-medium";
@@ -97,12 +100,21 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
 
   const detail = playbook === null ? undefined : playbookDetails[playbook];
   const detailError = playbook === null ? undefined : playbookDetailErrors[playbook];
+  const initialInputs = useMemo(
+    () => (detail === undefined ? {} : getInitialInputs(detail)),
+    [detail],
+  );
   const inputs =
     editedInputs !== null && editedInputs.playbook === playbook
       ? editedInputs.inputs
-      : detail === undefined
-        ? {}
-        : getInitialInputs(detail);
+      : initialInputs;
+  const { answer, error: checkError } = useInputsCheck(detail, inputs);
+  const skippedInputs = answer?.skipped_inputs ?? [];
+  const { byInput } = splitDraftIssues(
+    answer?.issues ?? [],
+    Object.keys(detail?.inputs ?? {}).filter((name) => !skippedInputs.includes(name)),
+    [],
+  );
   const scenarios = record === null ? [] : listRecordScenarios(record.info.revisions);
   const scenarioName = pickedScenario ?? record?.info.defaultScenario ?? null;
   const scenarioRevision = record?.info.revisions.find((item) => item.name === scenarioName);
@@ -120,7 +132,7 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
           ? "The playbook could not be loaded."
           : dataRecordName === null
             ? (recordError ?? "Loading the project's data record...")
-            : null;
+            : describeDraftIssues({ byInput, byStep: new Map(), other: [] }, "creating");
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -161,7 +173,7 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <form className="flex min-h-0 flex-1 flex-col" onSubmit={handleSubmit}>
+    <form className="flex min-h-0 flex-1 flex-col" noValidate onSubmit={handleSubmit}>
       <div className="flex flex-1 flex-col gap-3 overflow-y-auto p-3">
         <div className="flex flex-col gap-1">
           <span className={labelClassName}>Scenario</span>
@@ -223,8 +235,10 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
         {playbook === null || detail === undefined ? null : (
           <PlaybookInputsForm
             idPrefix="new-run-input"
+            issues={byInput}
             onChange={(next) => setEditedInputs({ playbook, inputs: next })}
             record={scenarioRecord}
+            skipped={skippedInputs}
             specs={detail.inputs}
             value={inputs}
           />
@@ -240,6 +254,11 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
       </div>
 
       <div className="border-surface-600/60 flex shrink-0 flex-col gap-2 border-t p-3">
+        {checkError === null ? null : (
+          <p className="text-[12px] text-red-300" role="alert">
+            The inputs could not be checked: {checkError}
+          </p>
+        )}
         {submitError === null ? null : (
           <p className="text-[12px] text-red-300" role="alert">
             {submitError}

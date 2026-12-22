@@ -16,7 +16,7 @@ const answer: ValidatePlaybookConfigResponse = {
   resolved_settings: {},
   resolved_select: {},
 };
-const checked: DraftCheck = { state: "checked", error: null, answer };
+const checked: DraftCheck = { state: "checked", error: null, answer, plan: answer };
 
 function render(check: DraftCheck | undefined) {
   return renderToStaticMarkup(<DraftCheckNotice check={check} onRetry={() => {}} />);
@@ -34,9 +34,14 @@ describe("DraftCheckNotice", () => {
       "Resolve the issues first.",
     ],
     [
-      "an input with an issue, which leaves no plan",
-      { ...checked, answer: { ...answer, valid: false, skipped_steps: null } },
+      "an input with an issue before any plan",
+      { ...checked, answer: { ...answer, valid: false, skipped_steps: null }, plan: null },
       "The flow shows every step until the inputs are valid.",
+    ],
+    [
+      "an input with an issue after a plan",
+      { ...checked, answer: { ...answer, valid: false, skipped_steps: null } },
+      "The flow shows the steps for the last valid inputs.",
     ],
   ])("describes %s", (_case, check, text) => {
     const html = render(check);

@@ -23,9 +23,13 @@ function describeCheck(check: DraftCheck | undefined): string {
   }
 
   if (check.answer?.valid === false) {
-    return check.answer.skipped_steps === null
+    if (check.answer.skipped_steps !== null) {
+      return "Not ready to start. Resolve the issues first.";
+    }
+
+    return check.plan === null
       ? "Not ready to start. The flow shows every step until the inputs are valid."
-      : "Not ready to start. Resolve the issues first.";
+      : "Not ready to start. The flow shows the steps for the last valid inputs.";
   }
 
   return "Not started yet. Review the Planned Flow, then Start.";

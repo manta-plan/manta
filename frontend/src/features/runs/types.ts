@@ -189,4 +189,9 @@ export type DraftCheck = {
   error: string | null;
   /** The last answer, which stays until the next one; null before the first. */
   answer: ValidatePlaybookConfigResponse | null;
+  /**
+   * The last answer with a plan, which the flow shows: an issue with an input leaves none. null
+   * before the first.
+   */
+  plan: ValidatePlaybookConfigResponse | null;
 };
