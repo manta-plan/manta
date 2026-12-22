@@ -13,9 +13,9 @@ SPDX-License-Identifier: CC-BY-4.0
 This page follows a playbook from the moment its blocks are built into an image to the moment a user reads its result.
 It starts with the calls of one run, then covers what happens before any run, while a user prepares a run, when the run starts, inside each step, and when something fails.
 It is for Manta developers and assumes you have read [The parts of Manta](../parts.md).
-Prefect runs each playbook and each of its steps as one run of a flow (a flow run), as [Orchestration with Prefect](orchestration.md) explains.
+[Prefect](orchestration.md) runs each playbook and each of its steps as one run of a flow (a flow run).
 Manta checks a playbook against the description of every block (the catalogue).
-Each step receives and returns a pointer to one revision of a data record (a record): a store URL, a revision uuid, and an optional selection.
+Each step receives and returns a pointer to one revision of a data record (a revision reference): a store URL, a revision uuid, and an optional selection.
 
 ## A run from click to result
 
@@ -34,22 +34,22 @@ sequenceDiagram
     participant C as Block container
     participant S3 as Object store
 
-    B->>API: POST /v1/runs (project, playbook, inputs, settings, starting record)
+    B->>API: POST /v1/runs (project, playbook, inputs, settings, starting revision reference)
     API->>API: Check the inputs and settings against the catalogue
     API->>S3: Check that the starting revision exists in the project's storage
-    API->>P: Start a run-playbook flow run (document, input values, record, catalogue)
+    API->>P: Start a run-playbook flow run (document, input values, revision reference, catalogue)
     API->>DB: Insert a run row with the flow run id
     API-->>B: 201 Created, with the run's uuid
     PW->>P: Pick up the run-playbook flow run
     PW->>PW: Check the playbook again and work out the active steps
     loop Each active step, in order
-        PW->>P: Start a run-block flow run (block, step path, settings, record, image)
+        PW->>P: Start a run-block flow run (block, step path, settings, revision reference, image)
         BW->>P: Pick up the run-block flow run
         BW->>C: Start a fresh container from the environment's image
         C->>S3: Read the input revision, write a new revision
-        C->>P: Publish the output record as a table artifact
+        C->>P: Publish the output revision reference as a table artifact
         C->>P: Report the flow run as completed
-        PW->>P: Read the output record from the table artifact
+        PW->>P: Read the output revision reference from the table artifact
     end
     PW->>P: Report the run-playbook flow run as completed
     B->>API: GET /v1/runs/{uuid}/steps
@@ -60,7 +60,7 @@ sequenceDiagram
 
 The backend takes part in calls 1 to 6 and again from call 17, when the web app asks for the state of each step.
 Between those calls, the run passes only between Prefect, the two workers, and the block containers, so it carries on while the backend restarts.
-Each step reads the model from the revision that the step before it wrote and gets the record of that revision from the playbook worker.
+Each step reads the model from the revision that the step before it wrote and gets the reference to that revision from the playbook worker.
 
 [When a run starts](#when-a-run-starts) gives the reasons for calls 1 to 6.
 [Where a playbook is checked](#where-a-playbook-is-checked) compares the check of call 2 with the check of call 8.
@@ -83,10 +83,10 @@ The two workers start once `playbooks-provision` has finished.
 
 Each playbook library builds its catalogue in its own environment, because only there can its blocks be imported.
 `playbook-library` commits the result as `catalogue.json`.
-The backend reads that file from the installed package and passes it to every run.
+The backend reads that file from the installed package at start-up, merges it with the catalogues of the other libraries listed in the `MANTA_BLOCK_SOURCES` environment variable, and passes the result to every run.
 
-The block image, the catalogue, and the backend all use the `playbook-library` package in this repository.
-To add a block, you currently regenerate the catalogue, rebuild the block image, run `playbooks-provision` again so that it pins the new image, and run the backend with the new `playbook-library`.
+The block image is built from the `playbook-library` package in this repository.
+To add a block to `playbook-library`, you currently regenerate the catalogue, rebuild the block image, run `playbooks-provision` again so that it pins the new image, and restart the backend with the new `playbook-library`.
 [What Manta will become](../../roadmap/what-manta-will-become.md#playbook-libraries-outside-this-repository) describes how that is meant to change.
 
 ## While a user prepares a run
@@ -94,7 +94,7 @@ To add a block, you currently regenerate the catalogue, rebuild the block image,
 While a user prepares a run, the backend starts no flow run and no solver.
 It serves everything from the catalogue, without importing a block.
 
-`GET /v1/playbooks` lists the playbooks `playbook-library` ships.
+`GET /v1/playbooks` lists the playbooks of every library listed in `MANTA_BLOCK_SOURCES`.
 `GET /v1/playbooks/{playbook_id}` returns one: its inputs, its steps as written in the playbook, and the summary and settings schema of each block.
 
 `POST /v1/playbooks/{playbook_id}/validate` checks a set of input values and settings and returns every issue it finds.
@@ -115,27 +115,28 @@ It sends `POST /v1/runs` only once the check finds no issues.
 `POST /v1/runs` does seven things, in this order:
 
 1. It finds the project and refuses a user who does not own it.
-2. It finds the playbook in `playbook-library` by its id, the stem of its filename.
+2. It finds the playbook among those of its libraries by its id (the stem of its filename).
    The request contains the input values under `playbook.inputs` and the settings of each step under `playbook.settings`, keyed by step path such as `plan/expansion_myopic`.
 3. It merges the request's settings into each step's `with` using `apply_settings`.
    Last, it merges the solver threads that [the block CPU limit](orchestration.md#how-much-memory-and-cpu-a-block-may-use) sets.
    It then checks the playbook against the input values.
    If it finds any issues, it refuses the run with HTTP 422 and returns every one of them.
-4. It checks the starting record.
+4. It checks the starting revision reference.
    It refuses the run with HTTP 403 if the store is not a folder of the project's own storage.
    It refuses the run with HTTP 404 if the store has no such revision.
-   When the request names a `scenario` under `data_record`, it also checks that the store has a scenario of that name, which is not a result and points to the revision the run starts from, and refuses the run with HTTP 422 if not.
+   When the request names a `scenario` under `data_record`, the store must have a scenario of that name that is not a result and that points to the revision the run starts from.
+   Otherwise, it refuses the run with HTTP 422.
 5. It counts the user's active runs and refuses the run with HTTP 429 if they already have [as many as one user may have at once](orchestration.md#how-many-runs-one-user-has-at-once).
 6. It starts a `run-playbook` flow run, without waiting for it.
-   The flow run gets the playbook document with the merged settings, the input values, the starting record, and the catalogue.
+   The flow run gets the playbook document with the merged settings, the input values, the starting revision reference, and the catalogue.
 7. It inserts a `runs` row that has the project, the playbook name, and the flow run id, with the inputs, the settings, and the scenario as the request gave them.
 
-The request currently states the starting record, as a store URL and a revision uuid under `data_record`, because the backend does not look up a project's model for itself.
+The request currently states the starting revision reference, as a store URL and a revision uuid under `data_record`, because the backend does not look up a project's model for itself.
 The run writes its revisions into that store, which is why the store has to be one of the project's own.
 
 !!! note "Runs that start from a project's model"
 
-    We plan to record in Manta's own database the layers of a data record that each run reads and writes, as [The layers of a run](../../roadmap/what-manta-will-become.md#the-layers-of-a-run) describes.
+    We plan to record in Manta's own database [the layers of a data record that each run reads and writes](../../roadmap/what-manta-will-become.md#the-layers-of-a-run).
 
 The flow run receives the playbook as its document, not as a name.
 The run uses the playbook as it was at step 6, even if the library changes a second later.
@@ -149,7 +150,7 @@ Manta checks a run's playbook, input values, and settings in three places, each 
 | -------------------------- | ------------------------------------------ | ----------------------------------------------------------------------------------------- |
 | The backend                | The catalogue's JSON schemas               | Every structure, reference, input, dimension, settings, and environment problem           |
 | The `run-playbook` flow run | The catalogue it was handed                | The same, before any block container starts                                               |
-| The `run-block` flow run   | The block's own configuration              | Rules the block states in code                                                            |
+| The `run-block` flow run   | The block's own configuration              | Rules defined in the block's code                                                         |
 
 The backend checks first, so that it refuses a run that cannot work before anything is queued.
 It checks the input values and settings that the run carries, because the input values decide which steps run and so which checks apply.
@@ -160,8 +161,7 @@ Any caller that dispatches a playbook gets the same check, whether or not it is 
 The second check is cheap, because it uses only data and imports nothing.
 
 The block's own configuration is the last check.
-It is also the only one that can test rules a JSON schema cannot state.
-For example, only the configuration of `time_partition` contains the rule that it needs exactly one of `n_hours` and `segments`.
+It is also the only one that can test rules a JSON schema cannot state, such as [the rule of `time_partition`](../../reference/playbook/syntax.md#with) that joins two settings.
 The backend has already checked everything a JSON schema can state, such as types, required settings, and unknown settings.
 
 ## Dispatching the steps
@@ -173,8 +173,8 @@ It imports no block, reads nothing from the object store, and loads no modelling
 Before any step runs, `execute_playbook` works out two things from the input values: which block steps run and the settings of each step from its `with` and those values.
 Then, for each of those steps in order, it:
 
-1. starts a `run-block` flow run with the block's name, the step's path of ids, the settings, the input record, and the image of the block's environment
-2. waits for that flow run to end and takes the record it returns as the input record of the next step
+1. starts a `run-block` flow run with the block's name, the step's path of ids, the settings, the input revision reference, and the image of the block's environment
+2. waits for that flow run to end and takes the revision reference it returns as the input of the next step
 
 A nested playbook runs inside the same `run-playbook` flow run.
 Its blocks become child flow runs of the top-level run, each named after its path of step ids and its block.
@@ -182,13 +182,13 @@ Its blocks become child flow runs of the top-level run, each named after its pat
 ### Reusing an earlier output
 
 Manta does not run a step again when an earlier run already wrote its output.
-Before the worker starts a `run-block` flow run, it looks for an output of the same block class, written with the same settings from the same input record, in the same image.
-If it finds one, it takes that output as the input record of the next step and starts no container.
+Before the worker starts a `run-block` flow run, it looks for an output of the same block class, written with the same settings from the same input revision, in the same image.
+If it finds one, it takes that output as the input of the next step and starts no container.
 So when you run a playbook again with one setting changed, only the step with that setting and the steps after it run again.
 A step's path of ids plays no part in the match, so a different playbook that runs a block with the same settings on the same input reuses the output too.
 
-Manta currently treats every block as deterministic: the same block code, settings, and input record give the same output.
-Because a record never changes once it is written and provisioning pins each image to a digest, the block, the settings, the input record, and the image identify an output.
+Manta currently treats every block as deterministic: the same block code, settings, and input revision give the same output.
+Because a revision never changes once it is written and provisioning pins each image to a digest, the block, the settings, the input revision reference, and the image identify an output.
 A block whose output varies from run to run would therefore be reused when it should run again.
 One example is a block that samples at random without a seed among its settings.
 
@@ -199,16 +199,16 @@ Defaults inside a list of settings groups, or inside a setting that takes anythi
 The defaults come from the catalogue the run was started with, so an output is reused only for a run whose catalogue describes the block's settings in the same way.
 This matters for a run that waits in the queue while provisioning installs a newer image: its catalogue may then give a default that the new image does not use.
 Such a run matches no earlier output.
-Its block refuses to start once it finds that its own settings differ from the catalogue's.
+`run-block` then refuses to run the block, because the settings defined in the image differ from those in the catalogue.
 Start the run again to run it in the new image.
 
 The worker finds earlier outputs through table artifacts in Prefect.
-After a step completes, the worker publishes one, keyed `block-cache-` followed by a hash of the block, the settings, the input record, the image, and the catalogue's description of the block's settings.
+After a step completes, the worker publishes one, keyed `block-cache-` followed by a hash of the block, the settings, the input revision reference, the image, and the catalogue's description of the block's settings.
 It publishes none for a step that fails.
 Deleting a project deletes these artifacts with its runs, as it deletes the data records the outputs are stored in.
 
 A reused step appears among the run's steps as a completed `run-block` flow run with the state name `Cached`.
-It has an output artifact of its own, which holds the reused record.
+It has an output artifact of its own, which holds the reused revision reference.
 The REST API reports it as a `COMPLETED` step with `cached: true`.
 The Run tab labels it **Reused**, with a link to the run that computed the output.
 
@@ -219,9 +219,9 @@ The process in that container is the first to import the block's class.
 It is also the only process that can.
 
 `run-block` imports the block's class from the module that the catalogue lists for it, and no other block module.
-It checks the settings against the block's configuration, creates a fresh instance of the block, and calls `run` with the input record.
+It checks the settings against the block's configuration, creates a fresh instance of the block, and calls `run` with the input revision.
 The block reads its input revision from the store, does its work, and writes its result as a new revision.
-`run-block` then publishes the new record as a table artifact on its flow run, through the Prefect API.
+`run-block` then publishes the new revision reference as a table artifact on its flow run, through the Prefect API.
 
 The container gets the Prefect API address and login and the object store address and credentials.
 It learns which block to import from the parameters of each `run-block` flow run.
@@ -234,19 +234,19 @@ Steps run in separate containers, possibly on separate machines, and share no me
 ```mermaid
 flowchart LR
     a["Step A<br/>(block container)"] -- "Writes a revision" --> store[("Datarecord store<br/>(object store)")]
-    a -- "Publishes the record" --> results[("Table artifact<br/>(Prefect API)")]
-    results -- "Reads the record" --> pw["Playbook worker"]
-    pw -- "Passes the record" --> b["Step B<br/>(block container)"]
+    a -- "Publishes the<br/>revision reference" --> results[("Table artifact<br/>(Prefect API)")]
+    results -- "Reads the<br/>revision reference" --> pw["Playbook worker"]
+    pw -- "Passes the<br/>revision reference" --> b["Step B<br/>(block container)"]
     store -- "Reads the revision" --> b
 ```
 
 Two paths have to work for a step to read the step before it.
-The record goes through a table artifact in Prefect to the playbook worker, which passes it to the next step.
+The revision reference goes through a table artifact in Prefect to the playbook worker, which passes it to the next step.
 The model data goes through the `datarecord` store: one container writes it and the next reads it.
 
 The model data is on the object store, because a shared volume would tie every container to one machine.
 The table artifact is in Prefect's database, which every container reaches through the Prefect API.
-Because a record is a pointer, the playbook worker passes records along without opening the object store.
+Because a revision reference is a pointer, the playbook worker passes it along without opening the object store.
 It has no object store credentials in its environment.
 
 ## Following a run
@@ -263,7 +263,8 @@ The [REST API](../../reference/backend/rest-api.md) reference lists the argument
 The response also names the scenario that the run started from, the run's `number` among the runs of that scenario, and the revision of its results once they are published.
 The scenario is the one that the run was created with, which Manta keeps on the run's `runs` row.
 Manta reads the other two from the project's stores, not from Prefect.
-For a run created without a scenario, such as an older run, it also reads the scenario from the stores: the one whose reference points to the run's revision now, so the run has none once that scenario has been saved to a new revision.
+For a run created without a scenario, such as an older run, Manta also reads the scenario from the stores.
+It takes the scenario whose reference currently points to the run's revision, so the run has none once that scenario has been saved to a new revision.
 The number is the run's position among the runs of that scenario that the project has now, in the order they were created.
 `GET /v1/runs?project_uuid=<uuid>&scenario=<name>` lists the runs of one scenario, oldest first by `number`.
 
@@ -332,12 +333,12 @@ The table below shows where each failure stops and who notices it.
 | A playbook exceeds the playbook timeout       | The `run-playbook` flow run ends as timed out. The step it was waiting for is cancelled, which stops and removes its container. | The user, from the run's state      |
 | The playbook worker stops during a run        | Prefect ends the `run-playbook` flow run as `CRASHED` and cancels the step it was waiting for, once both have been [silent for the heartbeat timeout](orchestration.md#what-ends-a-run-whose-process-is-gone). | The user, from the run's state      |
 | The backend restarts during a run             | The run carries on. The next request reads its state from Prefect.                           | Nobody                              |
-| A block cannot reach the object store         | The block fails to read or write its record, so its step fails.                                 | The user, from the run's state      |
+| A block cannot reach the object store         | The block fails to read or write its revision, so its step fails.                                 | The user, from the run's state      |
 
 A stopped playbook worker is the failure to design against, because the worker holds a run for its whole length.
 Manta runs it as [a long-lived process worker](orchestration.md#why-the-playbook-flow-runs-on-a-process-pool) and not as a container per run, which makes that failure rare but not impossible.
 A run that ends this way cannot resume from its last finished step.
-The user starts a new run with the same settings on the same record, in which each step that finished before [reuses its earlier output](#reusing-an-earlier-output).
+The user starts a new run with the same settings on the same revision, in which each step that finished before [reuses its earlier output](#reusing-an-earlier-output).
 
 ## What the user sees
 
@@ -358,8 +359,8 @@ The web app currently shows the run's state, the state of each step, the run's l
 
 !!! note "A run's results in Manta's database"
 
-    We plan to record the layers that a run wrote in Manta's own database, so that Manta lists a run's results without asking Prefect, as [The layers of a run](../../roadmap/what-manta-will-become.md#the-layers-of-a-run) describes.
+    We plan to record [the layers that a run wrote](../../roadmap/what-manta-will-become.md#the-layers-of-a-run) in Manta's own database, so that Manta lists a run's results without asking Prefect.
 
 From this lifecycle, you can judge where a new kind of failure is caught.
 A problem that the catalogue can describe is caught before the run starts.
-A problem that only the block can see is caught in its container.
+A problem that can be found only with the block's own code is caught in its container.

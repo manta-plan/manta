@@ -17,20 +17,20 @@ To learn more about the reasons behind Manta's design, see [Manta's purpose](pur
 
 ## The stages of a project
 
-The diagram below shows the seven stages and the layers of data that they add to a project.
+The diagram below shows the seven stages and the revisions of the data record that they add to a project.
 
 <div class="manta-figure">
 --8<-- "docs/user-guide/project-flow.svg"
 </div>
 
 The top row shows what you do, from left to right.
-The bottom part shows the [data record](concepts.md), the store in which Manta keeps the project's model, scenarios, and results as layers.
-A solid arrow marks a stage where Manta adds a layer.
-A dashed arrow marks a stage where Manta reads existing layers.
+The bottom part shows the [data record](concepts.md), where Manta keeps the project's model, scenarios, and results as a chain of revisions.
+A solid arrow marks a stage where Manta adds revisions.
+A dashed arrow marks a stage where Manta reads existing revisions.
 
 In the Run stage, you run a [playbook](#playbooks): an analysis made of units of work called [blocks](#blocks).
-Manta adds one result layer to the data record for each block.
-Manta adds each new layer on top of the layers before it and leaves those layers as they were.
+Each block commits at least one [revision](concepts.md#data-record) of the data record,
+which Manta adds on top of the revisions before it, leaving those revisions as they were.
 The diagram shows three blocks as an example.
 
 ## Projects
@@ -53,7 +53,7 @@ It contains the network of the system, its technologies and their costs, and its
 
 Every project starts from a model.
 You can bring in an existing model of your own system or a ready-made model.
-Manta stores the model as the first layer of the project's data record.
+Manta stores the model as the first revision of the project's data record.
 In the Model stage, you view the model's network on a map and browse its components and their values.
 
 !!! note "Your own models"
@@ -86,8 +86,8 @@ Manta asks you to confirm a save that takes minutes and refuses a save that is t
 Currently, you cannot save a draft that adds a component.
 Once you have saved a scenario, you can start a run from it.
 
-Manta stores each scenario not as a full copy of the model but as layers of changes on top of the model layer, called patch layers.
-To show you the network of a scenario, Manta reads the model layer together with the patch layers of that scenario.
+Manta stores each scenario not as a full copy of the model but as revisions on top of the model's revision, which hold only the scenario's changes.
+To show you the network of a scenario, Manta reads the scenario's latest revision, which combines the model with those changes.
 You can compare scenarios side by side to see which changes each one makes and how those changes affect the results.
 
 ## Playbooks
@@ -149,18 +149,10 @@ The example playbook for resource adequacy starts from capacities that are alrea
 Both playbooks use the same blocks for the rolling horizon dispatch and for the adequacy metrics.
 Because playbooks can share blocks, a community could build any number of playbooks from one library of blocks that it manages.
 
-### Configuration
+### Inputs and settings
 
-Each block has a configuration: the settings of the block, each with its type and its default.
-A playbook also has inputs of its own, values that apply to the whole playbook, such as the investment periods to optimise or the number of weather years to sample.
-By changing the inputs and the configuration, you can use the same playbook to run a different kind of analysis or the same analysis under different assumptions.
-
-Before a run starts, Manta checks every input and setting and lists every problem that it finds.
-You can then fix a mistake in the inputs or the configuration before any block runs.
-
-!!! info "See also"
-
-    For more detail on playbooks, see [Playbooks and blocks](playbooks.md).
+You can use one playbook for different kinds of analysis, or for one analysis under different assumptions, by changing its inputs and the settings of its blocks.
+[Playbooks and blocks](playbooks.md) explains both and how Manta checks them before a run.
 
 ## Runs and results
 
@@ -169,13 +161,13 @@ In the Run stage, you pick a playbook and a scenario, adjust the playbook's inpu
 While the run is in progress, you follow its status and its log.
 
 Manta runs each block in turn.
-Each block reads the layers it needs, which can include the input model, scenario layers, and the result layers of earlier blocks.
-It then adds its own result layer on top.
-The result layer of the last block is the final result layer.
-Manta keeps the result layer of every block, so you can inspect the intermediate results of a run.
-When a final result is unexpected, you can use the intermediate results to find the block that caused it.
+Each block reads the revision it starts from, which can be the input model, a scenario, or the result of an earlier block.
+It then commits at least one revision of its own on top.
+The revision of the last block is the final revision of the run.
+Manta keeps the revision that each block commits and shows the output revision of each step in the step list of the run.
+When a final result is unexpected, those revisions tell you which block's output to check first.
 
-In the Inspect stage, you read the final result layer of a run.
+In the Inspect stage, you read the final revision of a run.
 This stage has the same layout as the Model stage, with the result data added.
 You can see overviews of your system or drill down to specific points of interest, to check that your results look sensible and to prepare for analysis.
 
@@ -202,7 +194,7 @@ With these stages in mind, you can judge what a study in Manta shows and how to 
 You can trace each result back to a model, a scenario, a playbook and its settings, and the result of every block in between.
 Two parts of Manta's design make this possible:
 
-- Manta keeps the model, each scenario, and the result of every block as separate layers of the data record.
+- Manta keeps the model, each scenario, and the result of every block as separate revisions of the data record.
   Every state that the study passed through is still there to read.
 - Manta and the modelling tools that its blocks use are all open source.
   Anyone can read how a block computes its result.
@@ -211,7 +203,8 @@ Together, they let anyone with access to a project see how the study reached a r
 
 !!! note "Reproducing a study"
 
-    Currently, Manta records the playbook and the settings of each run but not the version of each tool that its blocks used.
+    Currently, Manta records the playbook and the settings of each run.
+    Prefect also records the digest (an identifier of one exact build) of the container image that each block ran in, but Manta does not record the version of each tool in that image.
     You can trace a result to its playbook and its settings, but you need the tool versions from outside Manta to reproduce the study.
     We plan for each run to record the version of each tool as well, so that anyone with access to the same tools and data can reproduce the study.
     Milestone [M4](https://github.com/manta-plan/manta/milestone/2) tracks this work.

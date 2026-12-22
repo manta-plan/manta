@@ -5,7 +5,7 @@
 """Checking a playbook, and the inputs it is about to run with, before anything runs.
 
 Settings are checked two ways: by the block's own settings model where the block can
-be imported, and by its catalogue description where it cannot - the ordinary case for
+be imported, and by its catalogue description where it cannot, which is the ordinary case for
 anything driving playbooks from outside. Where both apply, they have to agree.
 """
 

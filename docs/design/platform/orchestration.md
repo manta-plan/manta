@@ -85,7 +85,7 @@ Because the parent does the waiting itself, it can cancel a step when its playbo
 ### Results and logs
 
 A flow can publish a small table that Prefect stores and serves through its API (a [table artifact](https://docs.prefect.io/v3/concepts/artifacts)).
-Because a parent and its child run in different processes, `run-block` publishes its output record as a table artifact, which the parent reads through the API.
+Because a parent and its child run in different processes, `run-block` publishes its output revision reference as a table artifact, which the parent reads through the API.
 
 Prefect captures the log of each flow run and serves it through its API.
 Manta reads logs from there and captures none itself.
@@ -109,7 +109,7 @@ Manta has two flows, each with one deployment of the same name:
 | Flow           | Deployment                  | Work pool                       | What one flow run does                                                       |
 | -------------- | --------------------------- | ------------------------------- | ---------------------------------------------------------------------------- |
 | `run-playbook` | `run-playbook/run-playbook` | `manta-playbooks`, type `process` | Rebuilds a playbook from its document, checks it, and starts one `run-block` flow run per active step |
-| `run-block`    | `run-block/run-block`       | `manta-blocks`, type `docker`     | Imports the one block class that the catalogue lists for the step, runs it on its input record, and returns the output record |
+| `run-block`    | `run-block/run-block`       | `manta-blocks`, type `docker`     | Imports the one block class that the catalogue lists for the step, runs it on its input revision, and returns the output revision reference |
 
 One `run-playbook` deployment serves every playbook, because the playbook arrives as a parameter.
 One `run-block` deployment serves every block, because the block's name arrives as a parameter.
@@ -229,7 +229,7 @@ A block at its CPU limit is never killed.
 Docker gives its threads less CPU time instead, so the block takes longer and can reach the block timeout.
 A container under a CPU limit still sees every core of the machine.
 A library that starts one thread per core then starts more threads than can run at once, which slows the block down further.
-To prevent this, Manta tells the block its limit in three ways:
+To prevent this, Manta passes the limit to the block in three ways:
 
 - `python -m runner.deploy` sets `OMP_NUM_THREADS` in the block's container to the number of whole CPUs in the limit, which the numerical libraries read.
 - The backend writes the number of whole CPUs into the `with` of each step that has the solver option `threads`, so HiGHS starts that many threads.

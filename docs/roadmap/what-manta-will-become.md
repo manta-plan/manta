@@ -44,10 +44,10 @@ A playbook library is a Python package of blocks and playbooks, with the modelli
 
 ### Playbook libraries outside this repository
 
-Today the only playbook library is `playbook-library`, in the Manta repository.
-The backend reads its playbooks and the description of every block (its catalogue) from the copy of the library installed with the backend.
-The block image is also built from it, in the same repository.
-So a new block, or a new modelling framework, requires a change to the Manta repository.
+Today Manta ships one playbook library, `playbook-library`, in the Manta repository.
+The backend reads the playbooks and the description of every block (its catalogue) of each library listed in the `MANTA_BLOCK_SOURCES` environment variable, from the copy of the library installed with the backend.
+The block image, however, is built from `playbook-library` alone, in the same repository.
+So a block of another library can be listed and checked, but it runs only once its environment has [an image that you build yourself](../howto/add-a-playbook-library.md#build-an-image-for-your-blocks).
 
 We plan four changes, which [issue #188](https://github.com/manta-plan/manta/issues/188) tracks in M4:
 
@@ -68,11 +68,11 @@ In M5, we plan to investigate a marketplace of blocks and playbooks, with a stru
 
 ### Resource requirements
 
-Today no block states the CPU or the memory that it requires.
-An instance applies one memory limit and one CPU limit to every block container, which [Orchestration with Prefect](../design/platform/orchestration.md#how-much-memory-and-cpu-a-block-may-use) describes.
+Today the CPU and the memory that a block requires cannot be defined in the block.
+An instance applies [one memory limit and one CPU limit](../design/platform/orchestration.md#how-much-memory-and-cpu-a-block-may-use) to every block container.
 A block that requires more memory than that limit fails.
 
-Only the author of a block knows that a model requires 32 GiB, so we plan for a block to declare its requirements.
+Only the author of a block knows that a model requires 32 GiB, so we plan for these requirements to be defined in the block.
 Manta then passes them with each step to the infrastructure that starts the step and can override them.
 [Issue #192](https://github.com/manta-plan/manta/issues/192) tracks this work in M4.
 The first form is a fixed default that the author declares, which a user can override in the web app.
@@ -112,7 +112,8 @@ Each step saves a layer and reports it to Prefect, the tool that schedules a run
 The backend reads the results of a run from Prefect.
 Manta's own database has no list of the layers that a run read or wrote.
 
-We plan to record those layers in Manta's database, which [issue #370](https://github.com/manta-plan/manta/issues/370) tracks in M4.
+We plan to record those layers in Manta's database.
+This is tracked by [issue #370](https://github.com/manta-plan/manta/issues/370) in M4.
 Where Manta keeps the description of each layer after the MVP is not decided.
 [Issue #369](https://github.com/manta-plan/manta/issues/369) has the options.
 
@@ -122,12 +123,13 @@ The platform is the web app, the backend, the runner, and the datarecord session
 
 ### Playbooks that users write
 
-Today a run names one of the playbooks that `playbook-library` includes and gives values for the inputs and settings of that playbook.
+Today a run names one of the playbooks that a playbook library installed with the backend includes (e.g. `playbook-library`) and gives values for the inputs and settings of that playbook.
 A user cannot save a playbook of their own in Manta.
 
 We plan for Manta to store playbooks in each project and for a run to refer to a stored playbook.
 [Issue #187](https://github.com/manta-plan/manta/issues/187) tracks how Manta stores playbooks and runs, in M4.
-Users can then arrange blocks into playbooks of their own, as text or in the web app, which [issue #18](https://github.com/manta-plan/manta/issues/18) tracks in M5.
+Users can then arrange blocks into playbooks of their own, as text or in the web app.
+This is tracked by [issue #18](https://github.com/manta-plan/manta/issues/18) in M5.
 
 A playbook can contain another playbook.
 Manta checks that no playbook contains itself.
@@ -174,7 +176,7 @@ We plan three changes in M4, for organisations that handle confidential data:
 
 Today Manta runs as a Docker Compose stack, on a developer's laptop and on one virtual machine for each hosted instance.
 We plan to run Manta on Kubernetes, in the cloud and on an organisation's own servers.
-Each step of a run then runs in a pod of its own, with the resources that its block declares and with credentials for the data of its own run only.
+Each step of a run then runs in a pod of its own, with the resources defined by its block and with credentials for the data of its own run only.
 To learn more about that target and the changes it requires, see [Deployment](../design/deployment/deployment.md#kubernetes).
 
 This work is in M4.
@@ -202,4 +204,4 @@ Both are in M4.
 
 With these sections, you can judge whether a feature you need is built, planned for a milestone, or not planned yet.
 A developer can also judge whether a change builds on the design or on a stopgap.
-Code that relies on a stopgap, such as the backend's import of `playbook-library`, has to change again when the planned design is built.
+Code that relies on a stopgap, such as the backend's dependency on `playbook-library`, has to change again when the planned design is built.

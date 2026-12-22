@@ -70,13 +70,14 @@ This is an MVP shortcut: once data records are tracked in Manta's own database, 
 ### The catalogue crosses as a JSON string, never a dict
 
 `run-playbook` never imports a playbook library, so it cannot resolve a block by name on its own the way `playbook.blocks.resolve_block` normally would.
-Whatever dispatches a run has to hand it a `Catalogue` describing every block the playbook could use; `catalogue_parameter()` / `parse_catalogue_parameter()` are how that crosses.
+Whatever dispatches a run has to hand it a `Catalogue` describing every block the playbook could use.
+`catalogue_parameter()` / `parse_catalogue_parameter()` are how that crosses.
 
 It must be a JSON **string**, never a plain dict parameter: Prefect walks a dict flow parameter and resolves any `{"$ref": ...}` inside it as its own block-document reference.
 A catalogue of JSON schemas is full of `$ref`s, so passing one as a dict crashes the flow run with `Block document ID '#/$defs/...' is not a valid UUID`.
 This cost a full debug cycle once — don't revert it.
 
-### Job containers must import their playbook library before looking anything up
+### Job containers import only the block they run
 
 `run-block` executes inside a fresh container that has a playbook library installed but has imported nothing yet.
 `PrefectBlockRunner` passes the block's `module:Class` from the backend's catalogue as the `locator` parameter, and `run_block` imports that module and nothing else.
@@ -111,7 +112,7 @@ TODO(post-MVP): this file bakes one specific playbook library into the image at 
 Two things should change together, post-MVP, once `playbook` is published and a playbook library can be its own, separately versioned thing:
 
 - `docker/block-image.Dockerfile`'s `bare` stage belongs in the library's own repo — it should build and publish its own bare image, and this file should only build `block-prefect-runtime`, `FROM` whatever the library publishes.
-- Per-step, run-time resolution could replace the static `MANTA_ENV_IMAGES` mapping entirely: a playbook names the blocks it needs, and the container fetches exactly those from whichever library publishes them (see `Block.MANIFEST` / `EnvironmentSpec.manifest` / `.image`, unused today), so the targeted library could change per run with no image rebuild.
+- Per-step, run-time resolution could replace the static `MANTA_ENV_IMAGES` mapping entirely: the container fetches exactly the blocks listed in the playbook from whichever library publishes them (see `Block.MANIFEST` / `EnvironmentSpec.manifest` / `.image`, unused today), so the targeted library could change per run with no image rebuild.
   Not a decision, just one option — it would need real design work of its own, a fetch mechanism, and a cached or prebuilt environment layer underneath it, since installing a solver stack from scratch at container start takes minutes, not seconds.
 
 Neither is done now because `playbook` isn't published yet — a library's own build still needs `playbook`'s source copied in alongside it, so the two can't really be built or resolved independently until that changes.

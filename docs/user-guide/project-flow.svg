@@ -4,7 +4,7 @@ SPDX-License-Identifier: CC-BY-4.0
 -->
 <svg class="mpf" viewBox="0 0 1180 400" width="100%" role="img" aria-labelledby="mpf-title mpf-desc" xmlns="http://www.w3.org/2000/svg">
   <title id="mpf-title">How a project moves through Manta</title>
-  <desc id="mpf-desc">Seven stages run left to right: sign in, project, bring in a model, model, run, inspect and analyse. Underneath, the project's data record grows in layers: a model layer, scenario patch layers, a result layer per block and a final result layer. Bringing in a model adds the model layer. The Model stage adds the patch layers and reads the layers below. The Run stage reads the scenario, adds a result layer per block and adds the final result layer. Inspect and Analyse read the final result layer.</desc>
+  <desc id="mpf-desc">Seven stages run left to right: sign in, project, bring in a model, model, run, inspect and analyse. Underneath, the project's data record grows as a chain of revisions: a model revision, scenario revisions, a result revision per block and a final result revision. Bringing in a model adds the model revision. The Model stage adds the scenario revisions and reads the revisions below. The Run stage reads the scenario, adds a result revision per block and adds the final result revision. Inspect and Analyse read the final result revision.</desc>
   <style>
     .mpf text { font-family: inherit; fill: var(--md-default-fg-color); }
     .mpf .mpf-band { font-size: 13px; font-weight: 700; fill: var(--md-default-fg-color--light); letter-spacing: 0.04em; }
@@ -59,17 +59,17 @@ SPDX-License-Identifier: CC-BY-4.0
   <line class="mpf-flow" x1="831" y1="73" x2="848" y2="73" marker-end="url(#mpf-m-flow)"/>
   <line class="mpf-flow" x1="997" y1="73" x2="1014" y2="73" marker-end="url(#mpf-m-flow)"/>
   <text class="mpf-band" x="20" y="214">THE PROJECT'S DATA RECORD</text>
-  <text class="mpf-s" x="20" y="236">Each stage adds its layer on top</text>
-  <text class="mpf-s" x="20" y="252">of the layers before it, and reads</text>
-  <text class="mpf-s" x="20" y="268">the layers beneath it.</text>
+  <text class="mpf-s" x="20" y="236">Each stage adds its revisions on top</text>
+  <text class="mpf-s" x="20" y="252">of the ones before it and reads</text>
+  <text class="mpf-s" x="20" y="268">the ones beneath it.</text>
   <line class="mpf-add" x1="20" y1="318" x2="58" y2="318" marker-end="url(#mpf-m-add)"/>
-  <text class="mpf-s" x="68" y="322">adds a layer</text>
+  <text class="mpf-s" x="68" y="322">adds a revision</text>
   <line class="mpf-read" x1="20" y1="346" x2="58" y2="346" marker-end="url(#mpf-m-read)"/>
-  <text class="mpf-s" x="68" y="350">reads the layers beneath</text>
+  <text class="mpf-s" x="68" y="350">reads the revisions beneath</text>
   <rect class="mpf-layer" x="352" y="340" width="809" height="40" rx="4" fill-opacity="0.12" stroke-opacity="0.5"/>
-  <text class="mpf-l" x="362" y="365">Model layer</text>
+  <text class="mpf-l" x="362" y="365">Model revision</text>
   <rect class="mpf-layer" x="518" y="296" width="643" height="40" rx="4" fill-opacity="0.2" stroke-opacity="0.5"/>
-  <text class="mpf-l" x="528" y="321">Scenario patch layers</text>
+  <text class="mpf-l" x="528" y="321">Scenario revisions</text>
   <rect class="mpf-layer" x="690" y="280" width="471" height="14" rx="3" fill-opacity="0.28" stroke-opacity="0.5"/>
   <text class="mpf-b" x="840" y="291">Block 1 result</text>
   <rect class="mpf-layer" x="700" y="264" width="461" height="14" rx="3" fill-opacity="0.28" stroke-opacity="0.5"/>
@@ -77,7 +77,7 @@ SPDX-License-Identifier: CC-BY-4.0
   <rect class="mpf-layer" x="710" y="248" width="451" height="14" rx="3" fill-opacity="0.28" stroke-opacity="0.5"/>
   <text class="mpf-b" x="840" y="259">Block 3 result</text>
   <rect class="mpf-layer" x="780" y="204" width="381" height="40" rx="4" fill-opacity="0.36" stroke-opacity="0.6"/>
-  <text class="mpf-l" x="790" y="229">Final result layer</text>
+  <text class="mpf-l" x="790" y="229">Final result revision</text>
   <line class="mpf-add" x1="424.5" y1="112" x2="424.5" y2="337" marker-end="url(#mpf-m-add)"/>
   <line class="mpf-add" x1="575" y1="112" x2="575" y2="293" marker-end="url(#mpf-m-add)"/>
   <line class="mpf-read" x1="606" y1="294" x2="606" y2="113" marker-end="url(#mpf-m-read)"/>

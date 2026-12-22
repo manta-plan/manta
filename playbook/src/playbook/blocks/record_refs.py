@@ -146,7 +146,7 @@ class RecordProperty(_RecordRef):
 class RecordDimCoord(_RecordRef):
     """Mark a setting as naming a coordinate of dimension `dim` (e.g., `H2` of `carrier`).
 
-    Use as `Annotated[str, RecordDimCoord("carrier")]`; in a list, each item is checked.
+    Use as `Annotated[str, RecordDimCoord("carrier")]`. In a list, each item is checked.
     Without a record in the validation context, any string is accepted.
     """
 

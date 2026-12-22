@@ -26,6 +26,13 @@ For what each key does, see [Playbook syntax](syntax.md).
 
 """
 
+FOOTER = """
+!!! info "See also"
+
+    - [Playbook syntax](syntax.md): what each key does, with examples.
+    - [playbook](api.md): the Python API, generated from the docstrings.
+"""
+
 
 def anchor(name: str) -> str:
     return name.lower()
@@ -61,15 +68,29 @@ def type_of(schema: dict, nested: bool = False) -> str:
     return f"`{kind}`" if kind else "any value"
 
 
+def plural(count: int, one: str, many: str | None = None) -> str:
+    return f"{count} {one if count == 1 else many or one + 's'}"
+
+
 def constraints(schema: dict, prefix: str = "") -> list[str]:
     found = []
     if "pattern" in schema:
         found.append(f"{prefix}matches `{schema['pattern']}`")
     for pattern, value in schema.get("patternProperties", {}).items():
-        found.append(f"names of {prefix}match `{pattern}`" if prefix else f"names match `{pattern}`")
+        found.append(
+            f"names of {prefix}match `{pattern}`"
+            if prefix
+            else f"names match `{pattern}`"
+        )
         found.extend(constraints(value, f"{prefix}each value "))
+    if "minLength" in schema:
+        found.append(f"{prefix}at least {plural(schema['minLength'], 'character')}")
+    if "minProperties" in schema:
+        found.append(
+            f"{prefix}at least {plural(schema['minProperties'], 'entry', 'entries')}"
+        )
     if "minItems" in schema:
-        found.append(f"{prefix}at least {schema['minItems']} item{'s' * (schema['minItems'] != 1)}")
+        found.append(f"{prefix}at least {plural(schema['minItems'], 'item')}")
     if "items" in schema:
         found.extend(constraints(schema["items"], f"{prefix}each item "))
     if "discriminator" in schema:
@@ -81,6 +102,10 @@ def constraints(schema: dict, prefix: str = "") -> list[str]:
 
 def cell(text: str) -> str:
     return text.replace("\n", " ")
+
+
+def sentences(text: str) -> str:
+    return " ".join(text.split()).replace(". ", ".\n")
 
 
 def refs_in(value: object) -> list[str]:
@@ -95,14 +120,16 @@ def refs_in(value: object) -> list[str]:
 def ordered(defs: dict[str, dict], root: str) -> list[str]:
     order = [root]
     for name in order:
-        order.extend(found for found in dict.fromkeys(refs_in(defs[name])) if found not in order)
+        order.extend(
+            found for found in dict.fromkeys(refs_in(defs[name])) if found not in order
+        )
     return order + sorted(set(defs) - set(order))
 
 
 def definition(name: str, schema: dict) -> str:
     lines = [f"## {name} {{#{anchor(name)}}}", ""]
     if "description" in schema:
-        lines += [schema["description"], ""]
+        lines += [sentences(schema["description"]), ""]
     properties = schema.get("properties", {})
     required = set(schema.get("required", []))
     described = any("description" in prop for prop in properties.values())
@@ -128,7 +155,8 @@ def render(schema: dict) -> str:
     defs = schema["$defs"]
     root = ref_name(schema["$ref"])
     header = HEADER.format(root=root, anchor=anchor(root))
-    return header + "\n".join(definition(name, defs[name]) for name in ordered(defs, root))
+    body = "\n".join(definition(name, defs[name]) for name in ordered(defs, root))
+    return header + body + FOOTER
 
 
 def main() -> None:

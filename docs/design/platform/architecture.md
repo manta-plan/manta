@@ -14,7 +14,7 @@ Manta keeps its modelling code separate from the code that schedules and runs it
 This page covers the design principles, Manta's users and external systems, the packages and their dependencies, the running services, the interfaces between the parts, and the home of each kind of data.
 It is for Manta developers and assumes you have read [The parts of Manta](../parts.md).
 
-A project in Manta moves through seven stages, which the [user guide](../../user-guide/index.md) describes.
+A project in Manta moves through [seven stages](../../user-guide/index.md).
 In the Run stage, Manta runs a playbook.
 A run saves its results after every block (at each [step](../playbooks/blocks-and-playbooks.md)) as revisions in a [data record](../../user-guide/concepts.md).
 
@@ -41,7 +41,7 @@ Because that run never ran in the deployment's Prefect, its row has a `snapshot`
 
 3. The environment is the unit of isolation.
 
-Manta runs each step in a container from the image of the environment that the step's block names.
+Manta runs each step in a container from the image of the environment defined by the step's block.
 This isolation lets one playbook chain blocks whose dependencies could never be installed side by side, such as two modelling frameworks.
 
 
@@ -76,12 +76,12 @@ A modeller uses Manta through the web app.
 
 A block author never deploys code into the backend process.
 Their blocks reach Manta in two forms: a container image that runs them and an entry in the catalogue that describes them.
-`playbook-library`, in this repository, is currently the only playbook library.
+`playbook-library`, in this repository, is currently the only playbook library whose block image Manta builds.
 The local stack builds its block image; a deployed instance pulls the image that the [`publish-images.yml`](https://github.com/manta-plan/manta/blob/main/.github/workflows/publish-images.yml) workflow publishes.
 
 !!! note "Playbook libraries outside this repository"
 
-    We plan to move `playbook-library` to a repository of its own and to have each playbook library build and publish its own image, as [What Manta will become](../../roadmap/what-manta-will-become.md#playbook-libraries-outside-this-repository) describes.
+    We plan to move `playbook-library` to a repository of its own and to have [each playbook library build and publish its own image](../../roadmap/what-manta-will-become.md#playbook-libraries-outside-this-repository).
 
 Manta signs users in through an identity provider over OpenID Connect.
 The local stack runs Keycloak for this.
@@ -106,14 +106,14 @@ Manta is a monorepo of six packages.
 | `datarecord-session` | `datarecord-session/` | The service that serves read-only SQL on one project's datarecord stores over Quack, in one container per user and project. |
 
 The diagram below shows which package imports which.
-A solid arrow points from a package to what it imports.
+A solid arrow points from a package to what it imports, or to what it reads where its label says so.
 A dotted arrow marks an import that is forbidden, with the test that fails if that import appears.
 
 ```mermaid
 flowchart TB
     frontend["frontend"] -- "HTTP /v1" --> backend["manta (backend)"]
     backend --> runner["runner"]
-    backend --> library["playbook-library"]
+    backend -- "Reads catalogue.json<br/>and playbooks/" --> library["playbook-library"]
     backend --> framework["playbook"]
     backend --> orchestration["Prefect"]
     runner --> framework
@@ -134,10 +134,14 @@ The frontend calls the backend over HTTP, as the backend calls `datarecord-sessi
 
 Each dotted arrow is a rule, checked by an import scan in the test file written on it:
 
-- `runner` must not import `manta` or `playbook_library`, which [`runner/tests/test_isolation.py`](https://github.com/manta-plan/manta/blob/main/runner/tests/test_isolation.py) checks.
-- `playbook` must not import `manta`, Prefect, Docker, Kubernetes, Celery, or Airflow, which [`playbook/src/playbook/tests/test_isolation.py`](https://github.com/manta-plan/manta/blob/main/playbook/src/playbook/tests/test_isolation.py) checks.
-- `playbook-library` must not import the same set, which [`playbook-library/src/playbook_library/tests/test_isolation.py`](https://github.com/manta-plan/manta/blob/main/playbook-library/src/playbook_library/tests/test_isolation.py) checks.
-- Inside `playbook`, the `playbook.blocks` layer must not import `playbook.playbooks`, which the `playbook` test file above also checks.
+- `runner` must not import `manta` or `playbook_library`.
+  This is checked by [`runner/tests/test_isolation.py`](https://github.com/manta-plan/manta/blob/main/runner/tests/test_isolation.py).
+- `playbook` must not import `manta`, Prefect, Docker, Kubernetes, Celery, or Airflow.
+  This is checked by [`playbook/src/playbook/tests/test_isolation.py`](https://github.com/manta-plan/manta/blob/main/playbook/src/playbook/tests/test_isolation.py).
+- `playbook-library` must not import the same set.
+  This is checked by [`playbook-library/src/playbook_library/tests/test_isolation.py`](https://github.com/manta-plan/manta/blob/main/playbook-library/src/playbook_library/tests/test_isolation.py).
+- Inside `playbook`, the `playbook.blocks` layer must not import `playbook.playbooks`.
+  This is also checked by the `playbook` test file above.
 
 These rules let `playbook` and `playbook-library` work outside Manta.
 You can run a block as a plain method call and test it with no Prefect server or Docker daemon.
@@ -146,13 +150,13 @@ Code outside `playbook` schedules a block through the `BlockRunner` protocol in 
 The `runner` rule keeps `runner` reusable by any playbook library, because depending on one library would tie the runtime to it.
 Because of the `playbook.blocks` rule, the blocks of a playbook library can depend on `playbook.blocks` alone, without the playbook layer.
 
-The backend's import of `playbook-library` is the one edge that goes against this design.
-The backend reads the shipped playbooks and the block catalogue from `playbook-library` directly.
-A comment in `backend/pyproject.toml` marks the dependency as a shortcut.
+The backend's dependency on `playbook-library` is the one edge that goes against this design.
+The backend imports no playbook library, but it reads the `catalogue.json` and the `playbooks/` of each library listed in the `MANTA_BLOCK_SOURCES` environment variable as files from the installed package, so each library has to be installed with the backend.
+A comment in `backend/pyproject.toml` marks the dependency on `playbook-library` as a shortcut.
 
 !!! note "A backend without playbook libraries"
 
-    We plan to stop the backend importing any playbook library, so that the catalogue and the playbooks of a library reach the backend through routes for syncing, as [What Manta will become](../../roadmap/what-manta-will-become.md#playbook-libraries-outside-this-repository) describes.
+    We plan to stop the backend installing any playbook library, so that the catalogue and the playbooks of a library [reach the backend through routes for syncing](../../roadmap/what-manta-will-become.md#playbook-libraries-outside-this-repository).
 
 The backend imports `playbook` itself, rather than talking to Prefect alone.
 With Prefect alone, the backend could start runs, but it could neither check a playbook nor describe its blocks.
@@ -189,10 +193,10 @@ flowchart LR
     session -- "Reads the project's<br/>datarecord stores" --> seaweed
     keycloak -- "Own database" --> postgres
     prefect -- "Own database" --> postgres
-    pworker["Playbook worker<br/>(process pool manta-playbooks)"] -- "Polls, starts run-block,<br/>reads each step's record" --> prefect
+    pworker["Playbook worker<br/>(process pool manta-playbooks)"] -- "Polls, starts run-block,<br/>reads each step's revision reference" --> prefect
     bworker["Block worker<br/>(docker pool manta-blocks)"] -- "Polls" --> prefect
     bworker -- "Docker socket:<br/>starts a container per step<br/>without a cached output" --> blocks["Block containers"]
-    blocks -- "State, logs and<br/>the output record" --> prefect
+    blocks -- "State, logs and<br/>the output revision reference" --> prefect
     blocks -- "Read and write<br/>model revisions" --> seaweed
 ```
 
@@ -216,7 +220,7 @@ The backend calls the session's internal API by container name on the stack's `s
 Neither of the two Prefect workers that run playbooks imports a block.
 The playbook worker polls the process pool `manta-playbooks` and runs the `run-playbook` flow, which starts one `run-block` flow run for each step that runs.
 The block worker polls the docker pool `manta-blocks` and starts a fresh container for each `run-block` flow run through the host's Docker socket.
-Each container runs from the image of the environment the block declares.
+Each container runs from the image of the environment defined by the block.
 That image contains `playbook-library`, the block's dependencies, Prefect, and `runner`.
 A step whose output an earlier run already wrote gets a `run-block` flow run that is completed from the start, so no container starts for it (see [Reusing an earlier output](run-lifecycle.md#reusing-an-earlier-output)).
 
@@ -243,9 +247,9 @@ The table below shows each pair, what they share, and where that is defined.
 | ----- | --------------- | ------------------- |
 | The web app and the backend | The REST API under `/v1` | The backend's OpenAPI schema, which the [REST API](../../reference/backend/rest-api.md) reference shows |
 | The backend and Prefect | The Prefect API, through which the backend starts a `run-playbook` flow run and reads back its state, its child flow runs, and its logs | Prefect's Python client, which the backend and `runner` pin to the version of the Prefect server |
-| The backend and `runner` | The parameters of a `run-playbook` flow run: the playbook document, the input values, the starting record, and the catalogue | `runner.flows`, from which the backend imports the deployment name, the encoding of the catalogue, the key of each step's output artifact, and the names of the states and the tag that mark a reused or timed-out step |
+| The backend and `runner` | The parameters of a `run-playbook` flow run: the playbook document, the input values, the starting revision reference, and the catalogue | `runner.flows`, from which the backend imports the deployment name, the encoding of the catalogue, the key of each step's output artifact, and the names of the states and the tag that mark a reused or timed-out step |
 | `playbook` and `runner` | The `BlockRunner` protocol, which `runner` implements as `PrefectBlockRunner` | `playbook.playbooks` |
-| One step and the next | A record: a store URL, a revision uuid, and an optional selection | The table artifact that each `run-block` flow run publishes in Prefect |
+| One step and the next | A revision reference: a store URL, a revision uuid, and an optional selection | The table artifact that each `run-block` flow run publishes in Prefect |
 | The backend and `playbook-library` | The shipped playbooks and the catalogue | The installed package, with the catalogue in its `catalogue.json` |
 | The browser and the datarecord session | Quack, DuckDB's remote query protocol, through `/quack` | DuckDB. Caddy asks the backend's `/v1/datarecord-session/quack-auth` to check each request before it passes the request on. |
 | The backend and the datarecord session | The session's internal HTTP API, through which the backend registers the revisions a user queries and sends the changes a user commits | `datarecord-session/src/datarecord_session/main.py` |
@@ -254,7 +258,7 @@ The table below shows each pair, what they share, and where that is defined.
 
 A part may assume about another only what their shared document or protocol states.
 The web app relies on the shape of each response in the OpenAPI schema, but not on the tables behind it.
-The playbook worker relies on a record pointing at one revision, but never opens the store.
+The playbook worker relies on a revision reference pointing at one revision, but never opens the store.
 The backend relies on the state of a run as Prefect reports it, but not on what a worker does to reach it.
 
 Because of this, you can change what is inside a part, such as the tables of the backend or the image of a block environment, without a change to any other part.
@@ -270,11 +274,11 @@ Prefect holds pointers to model data, but never the data itself.
 | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Postgres           | The backend's `users`, `projects`, `runs`, `datarecord_sessions`, `dashboards`, and `saved_elements` tables, plus Keycloak's and Prefect's own databases. A `runs` row has the project, the playbook name, the Prefect flow run id, and the inputs and settings the run was created with. A `datarecord_sessions` row has a session's state, tokens, and container. The chat's index of the docs, the `doc_chunks` table, is on the second Postgres server, `vector-postgres`. |
 | Object store       | The versioned stores of model data (`datarecord` stores), where every block writes a new revision of the model. |
-| Prefect            | The parameters, state, and logs of each flow run, plus the table artifact that holds each step's output record. |
+| Prefect            | The parameters, state, and logs of each flow run, plus the table artifact that holds each step's output revision reference. |
 
-A record is a pointer, never the model itself: a store URL, the uuid of one revision in that store, and an optional selection.
-Model data never passes through Prefect or the workers, because only records cross between processes.
-[Records](../playbooks/blocks-and-playbooks.md#records) describes a record, and [How data moves between steps](run-lifecycle.md#how-data-moves-between-steps) follows one from step to step.
+A [revision reference](../playbooks/blocks-and-playbooks.md#revision-references) is a pointer, never the model itself: a store URL, the uuid of one revision in that store, and an optional selection.
+Model data never passes through Prefect or the workers, because only revision references cross between processes.
+[How data moves between steps](run-lifecycle.md#how-data-moves-between-steps) follows one revision reference from step to step.
 
 You find the models a run produces as revisions in the `datarecord` store.
 
@@ -284,8 +288,8 @@ You find the models a run produces as revisions in the `datarecord` store.
 
 The package READMEs go into each package in detail:
 
-- [`playbook/README.md`](https://github.com/manta-plan/manta/blob/main/playbook/README.md) explains how to write a block and a playbook and how a playbook is checked.
-- [`playbook-library/README.md`](https://github.com/manta-plan/manta/blob/main/playbook-library/README.md) lists the shipped blocks and playbooks and their environments.
+- [`playbook/README.md`](https://github.com/manta-plan/manta/blob/main/playbook/README.md) describes the modules of the package and how to test it.
+- [`playbook-library/README.md`](https://github.com/manta-plan/manta/blob/main/playbook-library/README.md) describes its environments, its tests, and the rules for a block that uses PyPSA.
 - [`runner/README.md`](https://github.com/manta-plan/manta/blob/main/runner/README.md) explains the two flows, the work pools, and the block images.
 - [`docker/README.md`](https://github.com/manta-plan/manta/blob/main/docker/README.md) describes each local service.
 - [`CONTRIBUTING.md`](https://github.com/manta-plan/manta/blob/main/CONTRIBUTING.md) sets out the backend's layers and the coding standards.
@@ -294,7 +298,7 @@ The other explanation pages go deeper into one part each:
 
 - [The backend](backend.md) explains what is inside the backend and what it never does.
 - [Orchestration with Prefect](orchestration.md) explains the two flows, the work pools, and why run state stays in Prefect.
-- [Blocks, playbooks, and the catalogue](../playbooks/blocks-and-playbooks.md) explains how a playbook names its blocks and how a process that cannot import them still checks the playbook.
+- [Blocks, playbooks, and the catalogue](../playbooks/blocks-and-playbooks.md) explains how blocks are listed by name in a playbook and how a process that cannot import them still checks the playbook.
 - [Run lifecycle](run-lifecycle.md) follows one run from click to result and explains where a run is checked and what happens when part of it fails.
 - [Deployment](../deployment/deployment.md) explains how the stack is set up and what changes on Kubernetes.
 - [Trust boundaries](../deployment/trust-boundaries.md) explains where Manta's trust boundaries are and what crosses each one.

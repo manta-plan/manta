@@ -41,7 +41,7 @@ class MyopicCapacityExpansion(PyPSABlock[MyopicCapacityExpansionConfig]):
     """Decide what to build one investment period at a time, in order.
 
     Each period sees only what came before it, so decisions are made without
-    knowledge of later periods - closer to how investment actually happens. No period
+    knowledge of later periods, which is closer to how investment actually happens. No period
     keeps a cohort of an earlier build year that an earlier period solved did not build,
     so the first period starts from what exists alone. Only what this block built in the
     periods before counts as built: it ignores the optimal capacities of earlier

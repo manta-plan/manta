@@ -11,7 +11,7 @@ reports a list of issues. Each issue has the step and, where it applies, the inp
 the setting, so that a user interface can mark the right field.
 
 Most of this works for a block that cannot be imported here, since its description in
-a catalogue says enough. What cannot travel is a rule a block expresses in code, such
+a catalogue says enough. What cannot travel is a rule defined in a block's code, such
 as "exactly one of these two settings": where the block cannot be imported, that is
 only enforced once the block runs.
 """
@@ -51,7 +51,7 @@ def find_playbook_issues(
     """Every problem with `playbook`, returned rather than raised.
 
     Without `inputs`, only the checks that need no input values run. With `inputs`,
-    the input values are checked first, and then every block that runs with them. With
+    the input values are checked first, then every block that runs with them. With
     `record` as well, settings that name part of the record have to name something the
     record, or an earlier step, provides. `selection` is the selection of the revision the
     playbook will run on, which no step can select another member of.
@@ -93,9 +93,9 @@ def raise_for_playbook_issues(
 def records_by_step(
     playbook: Playbook, inputs: dict, record: RecordContents
 ) -> dict[tuple[str, ...], RecordContents]:
-    """Get the record contents each step that runs will see with the given input values.
+    """Get the record contents each step that runs will receive with the given input values.
 
-    A step sees the input record plus the properties added by earlier steps that run
+    A step receives the input record plus the properties added by earlier steps that run
     (e.g., a time aggregation created by a time partition step), less the coordinates and
     properties of each dimension that an earlier step removes.
 
@@ -287,7 +287,7 @@ def _dims_issues(group: PlannedGroup, outer: Selection) -> tuple[BlockDims, list
     A step's `select` needs each dimension it names, and removes it from what the step
     receives: its block, or every step of its nested playbook, runs without it. The
     dimension is back once the step ends. A block requires its `requires` in what it
-    receives, and refuses its `excludes` there. The outer playbook treats a nested
+    receives, and cannot run on its `excludes`. The outer playbook treats a nested
     playbook as one step, which requires the dimensions that its `initial_data` states.
     The steps of the nested playbook are checked against those dimensions. The nested
     step removes each dimension that one of its steps removes and no later step adds
@@ -364,7 +364,7 @@ def _select_issues(group: PlannedGroup, outer: Selection) -> list[PlaybookIssue]
 def _config_issues(
     blocks: list[PlannedBlock], records: Mapping[tuple[str, ...], RecordContents]
 ) -> list[PlaybookIssue]:
-    """Return an issue for each setting that does not fit what its block accepts."""
+    """Return an issue for each setting that does not fit the configuration of its block."""
     return [
         PlaybookIssue(kind="config", message=message, step_path=step.path, setting_path=where)
         for step in blocks
@@ -377,12 +377,12 @@ def _config_issues(
 def _block_settings_problems(
     block: BlockSpec, values: dict, record: RecordContents | None
 ) -> list[tuple[SettingPath, str]]:
-    """Return each place where `values` do not fit what `block` accepts, and the reason.
+    """Return each place where `values` do not fit the configuration of `block`, and the reason.
 
     Where the block can be imported, its own settings model does the checking and
-    catches everything. Where it cannot - because it belongs to another environment -
+    catches everything. Where it cannot, because it belongs to another environment,
     the description of its settings is used instead, which catches wrong types,
-    missing and unknown settings, but not rules the block expresses in code. Either
+    missing and unknown settings, but not rules defined in the block's code. Either
     way, a setting naming part of `record` has to name something in it.
     """
     model = block.config_model()
@@ -439,7 +439,7 @@ def _settings_schema_problems(schema: dict, values: dict) -> list[tuple[SettingP
 
 
 def _environment_issues(blocks: list[PlannedBlock]) -> list[PlaybookIssue]:
-    """Return an issue for each block that describes an environment unlike an earlier block."""
+    """Return an issue for each block whose environment is defined differently earlier on."""
     issues = []
     first_described: dict[str, EnvironmentSpec] = {}
     for step in blocks:
@@ -447,8 +447,8 @@ def _environment_issues(blocks: list[PlannedBlock]) -> list[PlaybookIssue]:
         described = first_described.setdefault(environment.name, environment)
         if described != environment:
             message = (
-                f"describes environment {environment.name!r} as {environment!r}, "
-                f"but an earlier step describes it as {described!r}"
+                f"environment {environment.name!r} is defined as {environment!r} in the block, "
+                f"but as {described!r} in the block of an earlier step"
             )
             issues.append(PlaybookIssue(kind="environment", message=message, step_path=step.path))
     return issues

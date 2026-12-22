@@ -1,0 +1,237 @@
+<!--
+SPDX-FileCopyrightText: Manta contributors
+SPDX-License-Identifier: CC-BY-4.0
+-->
+<svg class="mpl" viewBox="0 0 690 796" width="100%" role="img" aria-labelledby="mpl-title mpl-desc" xmlns="http://www.w3.org/2000/svg">
+  <title id="mpl-title">The data record revisions that a run of the capacity-expansion-plus-dispatch playbook commits, and what reading the last one gives</title>
+  <desc id="mpl-desc">Three simplified tables of a data record, shown for one data record revision at a time: the snapshot dimension with its properties, the capacity p_nom_opt of each asset cohort, and the dispatch p. Each band shows the rows that its revision stores itself. A cell filled with the revision's colour is a new value; a cell outlined in that colour repeats the value of a revision below. The input model holds four snapshots, two in 2030 and two in 2050, and no results. The time_partition revision restates the four snapshots with the new property seg_730, which names the first snapshot of each segment: 2030 · 00:00 for both 2030 snapshots and 2050 · 00:00 for both 2050 snapshots. The myopic_capacity_expansion revision writes new capacities for the cohorts solar-2030 (40), solar-2050 (55), and gas-2030 (30), and the dispatch of gas-2030 at every snapshot: 12, 12, 8, and 8. The rolling_horizon_dispatch revision repeats the three capacities and the 2030 dispatch of 12 and 12, and writes new 2050 dispatch of 6 and 11. Reading the last revision gives each row from the newest revision that holds it: the snapshots and seg_730 from time_partition, the capacities and the dispatch from rolling_horizon_dispatch.</desc>
+  <style>
+    .mpl text { font-family: inherit; fill: var(--md-default-fg-color); }
+    .mpl .mpl-mono, .mpl .mpl-s.mpl-mono { font-family: var(--md-code-font-family, monospace); }
+    .mpl .mpl-h { font-size: 14px; font-weight: 700; }
+    .mpl .mpl-t { font-size: 14px; font-weight: 700; }
+    .mpl .mpl-s { font-size: 12px; font-weight: 400; font-family: inherit; fill: var(--md-default-fg-color--light); }
+    .mpl .mpl-col { font-size: 12px; font-weight: 700; fill: var(--md-default-fg-color--light); font-family: var(--md-code-font-family, monospace); }
+    .mpl .mpl-cell { font-size: 12px; font-family: var(--md-code-font-family, monospace); }
+    .mpl .mpl-key { font-size: 12px; font-family: var(--md-code-font-family, monospace); fill: var(--md-default-fg-color--light); }
+    .mpl .mpl-none { font-size: 12px; font-style: italic; fill: var(--md-default-fg-color--lighter); }
+    .mpl .mpl-frame { fill: none; stroke: var(--md-default-fg-color--lighter); stroke-width: 1.2; }
+    .mpl .mpl-empty { fill: none; stroke: var(--md-default-fg-color--lightest); stroke-width: 1.2; stroke-dasharray: 4 4; }
+    .mpl .mpl-rule { stroke: var(--md-default-fg-color--lightest); stroke-width: 1; }
+    .mpl .mpl-sep { stroke: var(--md-default-fg-color--lighter); stroke-width: 1; stroke-dasharray: 2 4; }
+    .mpl .mpl-f-in { fill: var(--md-default-fg-color--lighter); fill-opacity: 0.3; stroke: var(--md-default-fg-color--lighter); stroke-width: 1; }
+    .mpl .mpl-o-in { fill: none; stroke: var(--md-default-fg-color--light); stroke-width: 1.5; }
+    .mpl .mpl-f-a { fill: #56B4E9; fill-opacity: 0.3; stroke: #56B4E9; stroke-width: 1; }
+    .mpl .mpl-f-b { fill: #E69F00; fill-opacity: 0.3; stroke: #E69F00; stroke-width: 1; }
+    .mpl .mpl-f-c { fill: #CC79A7; fill-opacity: 0.3; stroke: #CC79A7; stroke-width: 1; }
+    .mpl .mpl-o-a { fill: none; stroke: #56B4E9; stroke-width: 1.5; }
+    .mpl .mpl-o-c { fill: none; stroke: #CC79A7; stroke-width: 1.5; }
+    .mpl .mpl-s-in, .mpl .mpl-s-out { fill: var(--md-default-fg-color--lighter); }
+    .mpl .mpl-s-a { fill: #56B4E9; }
+    .mpl .mpl-s-b { fill: #E69F00; }
+    .mpl .mpl-s-c { fill: #CC79A7; }
+  </style>
+  <rect class="mpl-f-in" x="20" y="8" width="12" height="12" rx="2"/>
+  <text class="mpl-s" x="38" y="18">Input model</text>
+  <rect class="mpl-f-a" x="126" y="8" width="12" height="12" rx="2"/>
+  <text class="mpl-s mpl-mono" x="144" y="18">time_partition</text>
+  <rect class="mpl-f-b" x="258" y="8" width="12" height="12" rx="2"/>
+  <text class="mpl-s mpl-mono" x="276" y="18">myopic_capacity_expansion</text>
+  <rect class="mpl-f-c" x="472" y="8" width="12" height="12" rx="2"/>
+  <text class="mpl-s mpl-mono" x="490" y="18">rolling_horizon_dispatch</text>
+  <rect class="mpl-f-in" x="20" y="30" width="24" height="12" rx="2"/>
+  <text class="mpl-s" x="50" y="40">filled: a new value in the revision</text>
+  <rect class="mpl-o-in" x="290" y="30" width="24" height="12" rx="2"/>
+  <text class="mpl-s" x="320" y="40">outlined: repeats the value below</text>
+  <text x="20" y="72"><tspan class="mpl-h mpl-mono">snapshot</tspan><tspan class="mpl-s" dx="8">dimension</tspan></text>
+  <text x="248" y="72"><tspan class="mpl-h mpl-mono">p_nom_opt</tspan><tspan class="mpl-s" dx="8">capacity</tspan></text>
+  <text x="416" y="72"><tspan class="mpl-h mpl-mono">p</tspan><tspan class="mpl-s" dx="8">dispatch</tspan></text>
+  <rect class="mpl-s-in" x="6" y="84" width="4" height="128" rx="2"/>
+  <text x="20" y="99"><tspan class="mpl-t">Input model</tspan><tspan class="mpl-s" dx="10">the revision the run starts from</tspan></text>
+  <text class="mpl-col" x="26" y="125">snapshot</text>
+  <text class="mpl-col" x="126" y="125">seg_730</text>
+  <line class="mpl-rule" x1="20" y1="132" x2="220" y2="132"/>
+  <rect class="mpl-f-in" x="22" y="134" width="96" height="16" rx="2"/>
+  <text class="mpl-cell" x="26" y="146">2030 · 00:00</text>
+  <rect class="mpl-f-in" x="22" y="154" width="96" height="16" rx="2"/>
+  <text class="mpl-cell" x="26" y="166">2030 · 01:00</text>
+  <rect class="mpl-f-in" x="22" y="174" width="96" height="16" rx="2"/>
+  <text class="mpl-cell" x="26" y="186">2050 · 00:00</text>
+  <rect class="mpl-f-in" x="22" y="194" width="96" height="16" rx="2"/>
+  <text class="mpl-cell" x="26" y="206">2050 · 01:00</text>
+  <rect class="mpl-frame" x="20" y="110" width="200" height="102" rx="4"/>
+  <rect class="mpl-empty" x="248" y="110" width="140" height="102" rx="4"/>
+  <text class="mpl-none" x="318.0" y="165.0" text-anchor="middle">no rows</text>
+  <rect class="mpl-empty" x="416" y="110" width="230" height="102" rx="4"/>
+  <text class="mpl-none" x="531.0" y="165.0" text-anchor="middle">no rows</text>
+  <rect class="mpl-s-a" x="6" y="228" width="4" height="128" rx="2"/>
+  <text x="20" y="243"><tspan class="mpl-t mpl-mono">time_partition</tspan><tspan class="mpl-s" dx="10">restates each snapshot with its seg_730</tspan></text>
+  <text class="mpl-col" x="26" y="269">snapshot</text>
+  <text class="mpl-col" x="126" y="269">seg_730</text>
+  <line class="mpl-rule" x1="20" y1="276" x2="220" y2="276"/>
+  <rect class="mpl-o-a" x="22" y="278" width="96" height="16" rx="2"/>
+  <text class="mpl-cell" x="26" y="290">2030 · 00:00</text>
+  <rect class="mpl-f-a" x="122" y="278" width="96" height="16" rx="2"/>
+  <text class="mpl-cell" x="126" y="290">2030 · 00:00</text>
+  <rect class="mpl-o-a" x="22" y="298" width="96" height="16" rx="2"/>
+  <text class="mpl-cell" x="26" y="310">2030 · 01:00</text>
+  <rect class="mpl-f-a" x="122" y="298" width="96" height="16" rx="2"/>
+  <text class="mpl-cell" x="126" y="310">2030 · 00:00</text>
+  <rect class="mpl-o-a" x="22" y="318" width="96" height="16" rx="2"/>
+  <text class="mpl-cell" x="26" y="330">2050 · 00:00</text>
+  <rect class="mpl-f-a" x="122" y="318" width="96" height="16" rx="2"/>
+  <text class="mpl-cell" x="126" y="330">2050 · 00:00</text>
+  <rect class="mpl-o-a" x="22" y="338" width="96" height="16" rx="2"/>
+  <text class="mpl-cell" x="26" y="350">2050 · 01:00</text>
+  <rect class="mpl-f-a" x="122" y="338" width="96" height="16" rx="2"/>
+  <text class="mpl-cell" x="126" y="350">2050 · 00:00</text>
+  <rect class="mpl-frame" x="20" y="254" width="200" height="102" rx="4"/>
+  <rect class="mpl-empty" x="248" y="254" width="140" height="102" rx="4"/>
+  <text class="mpl-none" x="318.0" y="309.0" text-anchor="middle">no rows</text>
+  <rect class="mpl-empty" x="416" y="254" width="230" height="102" rx="4"/>
+  <text class="mpl-none" x="531.0" y="309.0" text-anchor="middle">no rows</text>
+  <rect class="mpl-s-b" x="6" y="372" width="4" height="128" rx="2"/>
+  <text x="20" y="387"><tspan class="mpl-t mpl-mono">myopic_capacity_expansion</tspan><tspan class="mpl-s" dx="10">writes capacities and dispatch in every period</tspan></text>
+  <rect class="mpl-empty" x="20" y="398" width="200" height="102" rx="4"/>
+  <text class="mpl-none" x="120.0" y="453.0" text-anchor="middle">no rows</text>
+  <text class="mpl-col" x="254" y="413">entity</text>
+  <text class="mpl-col" x="344" y="413">value</text>
+  <line class="mpl-rule" x1="248" y1="420" x2="388" y2="420"/>
+  <text class="mpl-key" x="254" y="434">solar-2030</text>
+  <rect class="mpl-f-b" x="340" y="422" width="46" height="16" rx="2"/>
+  <text class="mpl-cell" x="344" y="434">40</text>
+  <text class="mpl-key" x="254" y="454">solar-2050</text>
+  <rect class="mpl-f-b" x="340" y="442" width="46" height="16" rx="2"/>
+  <text class="mpl-cell" x="344" y="454">55</text>
+  <text class="mpl-key" x="254" y="474">gas-2030</text>
+  <rect class="mpl-f-b" x="340" y="462" width="46" height="16" rx="2"/>
+  <text class="mpl-cell" x="344" y="474">30</text>
+  <rect class="mpl-frame" x="248" y="398" width="140" height="82" rx="4"/>
+  <text class="mpl-col" x="422" y="413">entity</text>
+  <text class="mpl-col" x="502" y="413">snapshot</text>
+  <text class="mpl-col" x="602" y="413">value</text>
+  <line class="mpl-rule" x1="416" y1="420" x2="646" y2="420"/>
+  <text class="mpl-key" x="422" y="434">gas-2030</text>
+  <text class="mpl-key" x="502" y="434">2030 · 00:00</text>
+  <rect class="mpl-f-b" x="598" y="422" width="46" height="16" rx="2"/>
+  <text class="mpl-cell" x="602" y="434">12</text>
+  <text class="mpl-key" x="422" y="454">gas-2030</text>
+  <text class="mpl-key" x="502" y="454">2030 · 01:00</text>
+  <rect class="mpl-f-b" x="598" y="442" width="46" height="16" rx="2"/>
+  <text class="mpl-cell" x="602" y="454">12</text>
+  <text class="mpl-key" x="422" y="474">gas-2030</text>
+  <text class="mpl-key" x="502" y="474">2050 · 00:00</text>
+  <rect class="mpl-f-b" x="598" y="462" width="46" height="16" rx="2"/>
+  <text class="mpl-cell" x="602" y="474">8</text>
+  <text class="mpl-key" x="422" y="494">gas-2030</text>
+  <text class="mpl-key" x="502" y="494">2050 · 01:00</text>
+  <rect class="mpl-f-b" x="598" y="482" width="46" height="16" rx="2"/>
+  <text class="mpl-cell" x="602" y="494">8</text>
+  <rect class="mpl-frame" x="416" y="398" width="230" height="102" rx="4"/>
+  <rect class="mpl-s-c" x="6" y="516" width="4" height="128" rx="2"/>
+  <text x="20" y="531"><tspan class="mpl-t mpl-mono">rolling_horizon_dispatch</tspan><tspan class="mpl-s" dx="10">writes the 2050 dispatch, repeats the rest</tspan></text>
+  <rect class="mpl-empty" x="20" y="542" width="200" height="102" rx="4"/>
+  <text class="mpl-none" x="120.0" y="597.0" text-anchor="middle">no rows</text>
+  <text class="mpl-col" x="254" y="557">entity</text>
+  <text class="mpl-col" x="344" y="557">value</text>
+  <line class="mpl-rule" x1="248" y1="564" x2="388" y2="564"/>
+  <text class="mpl-key" x="254" y="578">solar-2030</text>
+  <rect class="mpl-o-c" x="340" y="566" width="46" height="16" rx="2"/>
+  <text class="mpl-cell" x="344" y="578">40</text>
+  <text class="mpl-key" x="254" y="598">solar-2050</text>
+  <rect class="mpl-o-c" x="340" y="586" width="46" height="16" rx="2"/>
+  <text class="mpl-cell" x="344" y="598">55</text>
+  <text class="mpl-key" x="254" y="618">gas-2030</text>
+  <rect class="mpl-o-c" x="340" y="606" width="46" height="16" rx="2"/>
+  <text class="mpl-cell" x="344" y="618">30</text>
+  <rect class="mpl-frame" x="248" y="542" width="140" height="82" rx="4"/>
+  <text class="mpl-col" x="422" y="557">entity</text>
+  <text class="mpl-col" x="502" y="557">snapshot</text>
+  <text class="mpl-col" x="602" y="557">value</text>
+  <line class="mpl-rule" x1="416" y1="564" x2="646" y2="564"/>
+  <text class="mpl-key" x="422" y="578">gas-2030</text>
+  <text class="mpl-key" x="502" y="578">2030 · 00:00</text>
+  <rect class="mpl-o-c" x="598" y="566" width="46" height="16" rx="2"/>
+  <text class="mpl-cell" x="602" y="578">12</text>
+  <text class="mpl-key" x="422" y="598">gas-2030</text>
+  <text class="mpl-key" x="502" y="598">2030 · 01:00</text>
+  <rect class="mpl-o-c" x="598" y="586" width="46" height="16" rx="2"/>
+  <text class="mpl-cell" x="602" y="598">12</text>
+  <text class="mpl-key" x="422" y="618">gas-2030</text>
+  <text class="mpl-key" x="502" y="618">2050 · 00:00</text>
+  <rect class="mpl-f-c" x="598" y="606" width="46" height="16" rx="2"/>
+  <text class="mpl-cell" x="602" y="618">6</text>
+  <text class="mpl-key" x="422" y="638">gas-2030</text>
+  <text class="mpl-key" x="502" y="638">2050 · 01:00</text>
+  <rect class="mpl-f-c" x="598" y="626" width="46" height="16" rx="2"/>
+  <text class="mpl-cell" x="602" y="638">11</text>
+  <rect class="mpl-frame" x="416" y="542" width="230" height="102" rx="4"/>
+  <line class="mpl-sep" x1="12" y1="652.0" x2="678" y2="652.0"/>
+  <rect class="mpl-s-out" x="6" y="660" width="4" height="128" rx="2"/>
+  <text x="20" y="675"><tspan class="mpl-t">Reading the last revision</tspan><tspan class="mpl-s" dx="10">each row from the newest revision that holds it</tspan></text>
+  <text class="mpl-col" x="26" y="701">snapshot</text>
+  <text class="mpl-col" x="126" y="701">seg_730</text>
+  <line class="mpl-rule" x1="20" y1="708" x2="220" y2="708"/>
+  <rect class="mpl-f-a" x="22" y="710" width="96" height="16" rx="2"/>
+  <text class="mpl-cell" x="26" y="722">2030 · 00:00</text>
+  <rect class="mpl-f-a" x="122" y="710" width="96" height="16" rx="2"/>
+  <text class="mpl-cell" x="126" y="722">2030 · 00:00</text>
+  <rect class="mpl-f-a" x="22" y="730" width="96" height="16" rx="2"/>
+  <text class="mpl-cell" x="26" y="742">2030 · 01:00</text>
+  <rect class="mpl-f-a" x="122" y="730" width="96" height="16" rx="2"/>
+  <text class="mpl-cell" x="126" y="742">2030 · 00:00</text>
+  <rect class="mpl-f-a" x="22" y="750" width="96" height="16" rx="2"/>
+  <text class="mpl-cell" x="26" y="762">2050 · 00:00</text>
+  <rect class="mpl-f-a" x="122" y="750" width="96" height="16" rx="2"/>
+  <text class="mpl-cell" x="126" y="762">2050 · 00:00</text>
+  <rect class="mpl-f-a" x="22" y="770" width="96" height="16" rx="2"/>
+  <text class="mpl-cell" x="26" y="782">2050 · 01:00</text>
+  <rect class="mpl-f-a" x="122" y="770" width="96" height="16" rx="2"/>
+  <text class="mpl-cell" x="126" y="782">2050 · 00:00</text>
+  <rect class="mpl-frame" x="20" y="686" width="200" height="102" rx="4"/>
+  <text class="mpl-col" x="254" y="701">entity</text>
+  <text class="mpl-col" x="344" y="701">value</text>
+  <line class="mpl-rule" x1="248" y1="708" x2="388" y2="708"/>
+  <rect class="mpl-f-c" x="250" y="710" width="86" height="16" rx="2"/>
+  <text class="mpl-cell" x="254" y="722">solar-2030</text>
+  <rect class="mpl-f-c" x="340" y="710" width="46" height="16" rx="2"/>
+  <text class="mpl-cell" x="344" y="722">40</text>
+  <rect class="mpl-f-c" x="250" y="730" width="86" height="16" rx="2"/>
+  <text class="mpl-cell" x="254" y="742">solar-2050</text>
+  <rect class="mpl-f-c" x="340" y="730" width="46" height="16" rx="2"/>
+  <text class="mpl-cell" x="344" y="742">55</text>
+  <rect class="mpl-f-c" x="250" y="750" width="86" height="16" rx="2"/>
+  <text class="mpl-cell" x="254" y="762">gas-2030</text>
+  <rect class="mpl-f-c" x="340" y="750" width="46" height="16" rx="2"/>
+  <text class="mpl-cell" x="344" y="762">30</text>
+  <rect class="mpl-frame" x="248" y="686" width="140" height="82" rx="4"/>
+  <text class="mpl-col" x="422" y="701">entity</text>
+  <text class="mpl-col" x="502" y="701">snapshot</text>
+  <text class="mpl-col" x="602" y="701">value</text>
+  <line class="mpl-rule" x1="416" y1="708" x2="646" y2="708"/>
+  <rect class="mpl-f-c" x="418" y="710" width="76" height="16" rx="2"/>
+  <text class="mpl-cell" x="422" y="722">gas-2030</text>
+  <rect class="mpl-f-c" x="498" y="710" width="96" height="16" rx="2"/>
+  <text class="mpl-cell" x="502" y="722">2030 · 00:00</text>
+  <rect class="mpl-f-c" x="598" y="710" width="46" height="16" rx="2"/>
+  <text class="mpl-cell" x="602" y="722">12</text>
+  <rect class="mpl-f-c" x="418" y="730" width="76" height="16" rx="2"/>
+  <text class="mpl-cell" x="422" y="742">gas-2030</text>
+  <rect class="mpl-f-c" x="498" y="730" width="96" height="16" rx="2"/>
+  <text class="mpl-cell" x="502" y="742">2030 · 01:00</text>
+  <rect class="mpl-f-c" x="598" y="730" width="46" height="16" rx="2"/>
+  <text class="mpl-cell" x="602" y="742">12</text>
+  <rect class="mpl-f-c" x="418" y="750" width="76" height="16" rx="2"/>
+  <text class="mpl-cell" x="422" y="762">gas-2030</text>
+  <rect class="mpl-f-c" x="498" y="750" width="96" height="16" rx="2"/>
+  <text class="mpl-cell" x="502" y="762">2050 · 00:00</text>
+  <rect class="mpl-f-c" x="598" y="750" width="46" height="16" rx="2"/>
+  <text class="mpl-cell" x="602" y="762">6</text>
+  <rect class="mpl-f-c" x="418" y="770" width="76" height="16" rx="2"/>
+  <text class="mpl-cell" x="422" y="782">gas-2030</text>
+  <rect class="mpl-f-c" x="498" y="770" width="96" height="16" rx="2"/>
+  <text class="mpl-cell" x="502" y="782">2050 · 01:00</text>
+  <rect class="mpl-f-c" x="598" y="770" width="46" height="16" rx="2"/>
+  <text class="mpl-cell" x="602" y="782">11</text>
+  <rect class="mpl-frame" x="416" y="686" width="230" height="102" rx="4"/>
+</svg>

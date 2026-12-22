@@ -5,13 +5,13 @@
 """Running a playbook.
 
 Each step receives the revision of the last step above it that ran. Each block writes
-its result into the store of the revision it receives, so the engine never decides
+its result into the data record of the revision it receives, so the engine never decides
 where a result goes.
 
 How a single block actually runs is behind `BlockRunner`. The default runner executes
 blocks in this process, which is what tests and plain local use want. An orchestrator
-plugs in a runner that hands each block to an isolated environment it manages, such
-as a container or a cluster job. This package never learns which orchestration tool
+plugs in a runner that hands each block to an isolated environment it manages (e.g.
+a container or a cluster job), so this package never learns which orchestration tool
 that is.
 
 The `select` of a step narrows the revision to one member of each dimension it names,
@@ -80,12 +80,12 @@ def execute_playbook(
     *,
     runner: BlockRunner | None = None,
 ) -> RevisionRef:
-    """Run `playbook` with `inputs`, and return the revision of the last step.
+    """Run `playbook` with `inputs` and return the revision of the last step.
 
     Raises:
         PlaybookHasIssuesError: If the playbook fails a check against `inputs`, or a
-            step selects another member than `revision` is narrowed to. No step runs,
-            and the error lists every issue.
+            step selects another member than `revision` is narrowed to. No step runs.
+            The error lists every issue.
     """
     raise_for_playbook_issues(playbook, inputs, selection=revision.selection)
     return _run(plan(playbook, inputs), revision, runner or LocalBlockRunner())

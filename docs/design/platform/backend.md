@@ -76,11 +76,11 @@ The token of each later request is checked by `authenticated_user`, a function i
 `ProjectService` creates, lists, updates, and deletes a user's projects.
 To delete a project, it also deletes the project's flow runs through `RunService` and its files through `S3FileStorageService`.
 
-`PlaybookService` serves the playbooks that `playbook-library` ships.
+`PlaybookService` serves the playbooks of every playbook library listed in the `MANTA_BLOCK_SOURCES` environment variable (e.g. `playbook_library`).
 It lists them, returns one with each step's block summary and settings schema from the catalogue, and checks a set of input values and settings against one.
 Before it starts a run, `RunService` checks the input values and settings through `PlaybookService` and checks that the starting revision exists in the project's storage.
 It then starts the `run-playbook` flow run in Prefect and records it in the `runs` table.
-Later, it reads the run's state, its steps, its log, and the output data record of each step back from Prefect.
+Later, it reads the run's state, its steps, its log, and the output revision reference of each step back from Prefect.
 
 `DatarecordStoreService` lists a project's data records (`datarecord` stores) and the revisions of one store, which it reads from the object store through `datarecord`.
 `DatarecordReferenceService` creates, edits, and deletes the named references of a store, such as the reference of a scenario.
@@ -134,7 +134,7 @@ Four things stay outside the backend: modelling code, solvers, run state, and ca
 The first three follow from the [design principles on Architecture](architecture.md#design-principles).
 
 The backend never runs modelling code.
-It reads the catalogue and the playbooks from `playbook-library`, but a block runs only in its block container.
+It reads the catalogue and the playbooks of each playbook library listed in `MANTA_BLOCK_SOURCES` as files, without importing the library, but a block runs only in its block container.
 A block that crashes, or uses all the memory it can get, then takes down its container and leaves the backend serving every other user.
 The cost is that the backend cannot answer a question that needs a block, such as a rule that only a block's own configuration states.
 [Where a playbook is checked](run-lifecycle.md#where-a-playbook-is-checked) shows what each place can catch.

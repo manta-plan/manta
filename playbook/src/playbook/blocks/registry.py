@@ -4,14 +4,14 @@
 
 """Which blocks exist, and how to describe them without running them.
 
-Blocks are looked up by name so that a playbook can name a block it cannot import:
+Blocks are looked up by name so that a playbook can include a block that cannot be imported here:
 each block only works inside its own environment, and no single environment has all
 of them. That is also why the catalogue exists. Run
 
     python -m playbook.blocks <block library module>
 
 once per environment and merge the results, and you get a description of every block
-in the system - enough to describe it, offer its settings, and check a playbook using it -
+in the system (enough to describe it, offer its settings, and check a playbook using it)
 without needing an environment that can import them all.
 
 Block libraries (such as `playbook_library`) announce their blocks by calling
@@ -111,7 +111,7 @@ class BlockUnavailableError(Exception):
 class BlockDescription(BaseModel):
     """Everything about a block that can be known without importing it.
 
-    This is what a playbook needs in order to name a block, offer its settings, and
+    This is enough to add a block to a playbook by name, offer its settings, and
     check them, in a process that cannot import it.
     """
 
@@ -172,9 +172,10 @@ class BlockSpec:
     """A block a playbook can use, whether or not it can be imported here.
 
     Every step in a playbook holds one of these instead of a block class, so that a
-    playbook can be built, read, and dispatched from a process that cannot import the
-    blocks it names. Actually running a block needs the real class, and asking for one
-    that is not available says so plainly.
+    playbook can be built, read, and dispatched from a process that cannot import its
+    blocks. Running a block needs the real class, so asking for a class that
+    is not available raises `BlockUnavailableError`, whose message states the
+    environment the block needs.
     """
 
     def __init__(self, description: BlockDescription, block_cls: type[Block] | None = None) -> None:
@@ -247,8 +248,8 @@ def register_lazy(name: str, locator: str) -> None:
     """Register a block as `module:Class` without importing it.
 
     This is how a block library announces its blocks: the name becomes known in every
-    environment, while the import - and with it the library's heavy dependencies -
-    happens only where the block actually runs. Registering the same name with the
+    environment, but the import, and with it the library's heavy dependencies,
+    happens only where the block runs. Registering the same name with the
     same locator twice is harmless, so a library module can be imported freely.
     """
     if _LAZY.get(name) == locator:
@@ -259,7 +260,7 @@ def register_lazy(name: str, locator: str) -> None:
 
 
 def load_block_sources(sources: "Iterable[str]") -> list[str]:
-    """Import the block libraries, and return their names.
+    """Import the block libraries and return their names.
 
     Importing a library runs its `register_lazy` calls, which is all it takes for its
     blocks to become known here.
@@ -353,7 +354,7 @@ def block_name(cls: type[Block]) -> str:
 
 
 def available_blocks() -> dict[str, str]:
-    """Every known block name, and where its class lives."""
+    """Every known block name and where its class lives."""
     known = dict(_LAZY)
     known.update({name: f"{cls.__module__}:{cls.__qualname__}" for name, cls in _REGISTRY.items()})
     return known
@@ -372,8 +373,8 @@ def resolve_block(name: str, catalogue: Catalogue | None = None) -> BlockSpec:
     is used instead. That is enough to build, check, draw, and deploy a playbook; only
     running the block itself needs the real class. This covers a block that is known
     here but whose import failed (`BlockUnavailableError`) as well as one nothing in
-    this process has registered at all (`BlockNotRegisteredError`) — an orchestrator that
-    never imports any block library hits the latter for every block it resolves.
+    this process has registered at all (`BlockNotRegisteredError`). An orchestrator
+    that never imports any block library hits the latter for every block it resolves.
     """
     try:
         return describe_block(get_block(name), name)
@@ -387,7 +388,7 @@ def catalogue() -> Catalogue:
     """Describe every block that can be imported in this environment.
 
     Blocks belonging to other environments are left out, since nothing here can read
-    their settings; make a catalogue in each environment and merge the results.
+    their settings. Make a catalogue in each environment and merge the results.
     """
     blocks: dict[str, BlockDescription] = {}
     environments: dict[str, EnvironmentSpec] = {}
@@ -459,8 +460,8 @@ def merge_catalogues(parts: "list[Catalogue] | tuple[Catalogue, ...]") -> Catalo
     """Combine catalogues made in different environments into one.
 
     The same block may appear in more than one part, but only if it is described
-    identically; two different blocks under one name would leave a playbook unable to
-    say which it meant.
+    identically, because two different blocks under one name would leave a playbook
+    unable to say which it meant.
     """
     blocks: dict[str, BlockDescription] = {}
     environments: dict[str, EnvironmentSpec] = {}

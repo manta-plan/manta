@@ -5,26 +5,26 @@ SPDX-License-Identifier: CC-BY-4.0
 
 # Playbooks and blocks
 
-A playbook is a ready-made sequence of modelling steps, which Manta runs on a model in the Run stage.
+A playbook is a set of blocks chained together into something you can run on a model in the Run stage.
 With a playbook you can formulate an analysis of your energy system without writing model code.
 
 ## What a playbook is made of
 
 A **block** is one unit of work in an energy model workflow, such as aggregating a model's time series or optimising future technology capacities.
-A **playbook** is a set of blocks in a fixed order, together with the settings it gives each of them.
+Each **playbook** sets the order of its blocks and the settings it gives each of them.
 Each block takes the model the previous block produced and does its work.
 It then passes a new version of the model to the next block or back to the app.
 An **input** is a value that you set for the whole playbook, such as the expansion mode.
 An input can switch a block on or off, so one playbook can cover several ways of running a study.
 
-Manta includes the **Long term + short term planning** playbook.
+Manta includes the **Long term + short term planning** playbook (`capacity-expansion-plus-dispatch` in code).
 It aggregates the time series, optimises capacity expansion decisions, and then runs a rolling horizon dispatch optimisation to verify them.
 
 ```mermaid
 flowchart LR
     start[("Starting model")] -- model --> cluster["Aggregate the<br/>time series"]
     cluster -- model --> mode{"Expansion mode<br/>input"}
-    mode -- overnight --> overnight["Optimise capacities<br/>for a single future year"]
+    mode -- overnight --> overnight["Optimise capacities<br/>for a single investment period"]
     mode -- myopic --> myopic["Optimise capacities<br/>one investment period at a time"]
     mode -- perfect --> perfect["Optimise capacities<br/>for all investment periods together"]
     overnight -- "model and<br/>optimised capacities" --> dispatch["Rolling horizon dispatch:<br/>verify supply meets demand"]
@@ -34,29 +34,17 @@ flowchart LR
 ```
 
 The diagram follows the model through the playbook from left to right.
-First, the playbook aggregates the model's time series into segments, so that the chosen capacity expansion block can solve a smaller model.
-The time segments input sets the number of segments in each investment period.
-Each investment period needs at least that many time steps (snapshots).
+First, the playbook groups the model's [snapshots](concepts.md#snapshot) into segments, so that the chosen capacity expansion block can solve a smaller model.
+The time segments input sets the number of segments in each [investment period](concepts.md#investment-period),
+so each investment period needs at least that many snapshots.
 The expansion mode input then picks one of three blocks that optimise technology capacities.
-With the overnight mode, the playbook treats the whole study period as one moment in time: an end-state or greenfield model run.
-With the myopic mode, it optimises capacities one investment period at a time.
-The investment decisions from one period inform the starting conditions for the next.
-With the perfect foresight mode, it plans all investment periods together.
-Every optimisation merges the buses by country and the assets by technology group.
-By default, the playbook aggregates into 730 segments and uses the overnight mode. A run can give from 1 to 1000 segments.
+The overnight mode optimises a single investment period (the one that the dispatch period input names) as one moment in time:
+an end-state run that starts from the capacities that exist today.
+The myopic mode optimises capacities one investment period at a time, so that the investment decisions from one period inform the starting conditions for the next.
+The perfect foresight mode plans all investment periods together.
 
 Whichever expansion mode runs, a rolling horizon dispatch at hourly resolution follows it.
 The dispatch covers the one investment period that the dispatch period input names, 2050 by default.
-With the overnight mode, the expansion optimises capacities for that same period.
-
-The **Long-term planning** playbook stops after the capacity expansion, with no dispatch.
-It has the same expansion mode and time segments inputs and merges the same buses and assets.
-
-An optimisation can group buses, assets, or snapshots and solve the model at that coarser resolution.
-Manta uses heuristics to distribute the grouped results back to the original resolution, so some of the values you see are estimates.
-In Inspect and Analyse, hover over **Aggregated** or focus it with the keyboard to see how the run grouped the model.
-Where a tab or an element of a dashboard picks its own result, Analyse shows the label as an amber icon without the word **Aggregated**, and the icon works the same way.
-Older results may lack the grouping information needed to show this label.
 
 ## How Manta runs a playbook
 
@@ -71,88 +59,58 @@ flowchart LR
     check -- "lists every problem" --> inputs
     check -- "no problems" --> run["Manta runs each block<br/>in turn"]
     model[("Your starting model")] --> run
-    run --> layers[("A result layer in the<br/>data record for each block")]
+    run --> revisions[("At least one data record<br/>revision for each block")]
     run --> look["Follow the run status,<br/>then read its logs"]
 ```
 
-The diagram reads from left to right.
-You pick a playbook, set its inputs, and then adjust the settings of each block.
-If Manta finds a problem with the inputs or the settings, it lists every problem at once before running.
-You then go back and change them.
-Once it finds no problems, Manta runs each block of the playbook on your starting model, in order.
-Each block adds a result layer to the data record on top of the layer it started from, so the intermediate models of a run are always available.
-You can follow the run status while it is running and read its logs when it has finished.
+If Manta finds a problem with the inputs or the settings, it lists every problem at once, so you can change them all before anything runs.
+Each block commits at least one [data record revision](concepts.md#data-record) on top of the revision it started from.
 
 [Start and follow a run](../howto/start-and-follow-a-run.md) shows how to follow this flow in the web app.
 
-## Playbooks and blocks currently available in Manta
+### The revisions a run adds to the data record
 
-We maintain the following core blocks and playbooks in the Manta project:
+A block that solves the model writes every result of its solve into the layer of its revision (the rows that the revision stores itself), including values that equal the ones below.
 
-### Blocks
+The figure below follows a run of the **Long term + short term planning** playbook, in the myopic expansion mode, through three simplified tables of the data record:
+the `snapshot` dimension with its properties, the capacity `p_nom_opt` of each asset, and the dispatch `p` of one gas asset at each snapshot.
+An asset that can be built in more than one investment period is one entity per build year (e.g. `gas-2030`), of which the figure shows three, with four snapshots in two investment periods.
+Each band shows the layer of one revision in that revision's colour,
+where a filled cell holds a new value and an outlined cell repeats the value of a revision below.
 
-- `myopic_capacity_expansion`: This block optimises the investment capacities (and associated dispatch) of a model over multiple investment periods using _myopic foresight_ capacity expansion.
-  That is, it optimises each investment period in turn, using the decisions made in the previous period as the starting conditions for the next.
-  It converts a data record to a PyPSA model to undertake this optimisation.
-  Its output is one result layer with the capacity investment and time series dispatch decision result attributes of every investment period.
-- `overnight_capacity_expansion`: This block optimises the investment capacities (and associated dispatch) of a model over a single investment period using _overnight_ (a.k.a. end-state) capacity expansion.
-  That is, it optimises a single future investment period with only information about capacities installed today.
-  It cannot run on a model with investment periods, so a playbook step that runs it selects one period, such as 2050, with [`select`](../reference/playbook/syntax.md#select).
-  Because it optimises only the end state of the system, it does not consider decisions made in intermediate periods.
-  It converts a data record to a PyPSA model to undertake this optimisation.
-  Its output is single-period capacity investment and time series dispatch decision result attributes.
-- `perfect_capacity_expansion`: This block optimises the investment capacities (and associated dispatch) of a model over multiple investment periods using _perfect foresight_ capacity expansion.
-  That is, it optimises all investment periods together, with perfect knowledge of the system state and constraints between periods.
-  For example, a decision in 2050 can influence one in 2030 and vice versa.
-  It converts a data record to a PyPSA model to undertake this optimisation.
-  Its output is per-period capacity investment and time series dispatch decision result attributes.
-- `rolling_horizon_dispatch`: This block optimises the dispatch (and, optionally, unit commitment) decisions of assets with pre-defined capacities.
-  In a model with investment periods, it dispatches every period, unless a playbook step selects one period with [`select`](../reference/playbook/syntax.md#select).
-  It solves the snapshots over a rolling horizon, one window of time at a time.
-  Each optimisation looks ahead over a limited foresight window, two weeks by default, but keeps only the dispatch decisions of its first week, because the next window starts there and replaces the rest.
-  The window then shifts forward by that same amount.
-  It converts a data record to a PyPSA model to undertake this optimisation.
-  Its output is time series dispatch decision result attributes.
-- `time_partition`: This block takes a PyPSA-schema data record and generates a time series property from it.
-  The property maps the input time series (e.g. hourly) to a lower resolution that you configure (e.g. 3-hourly or chronological segmentation).
-  Its output is a single property column attached to the `snapshot` dimension of the data record, with a name that you configure.
+<div class="manta-figure">
+--8<-- "docs/user-guide/playbook-layers.svg"
+</div>
 
-### Playbooks
+The time series aggregation (`time_partition` in the figure) restates every snapshot with one new property column, `seg_730`, which names the first snapshot of the segment that each snapshot falls in.
+A segment never spans two investment periods, so both 2030 snapshots read `2030 · 00:00` and both 2050 snapshots read `2050 · 00:00`.
+The aggregation changes no other table.
+The myopic capacity expansion (`myopic_capacity_expansion`) then writes the capacity and dispatch results of every investment period.
+Because it solves the model by segment, the dispatch of `gas-2030` is the same at both snapshots of a segment: 12 in 2030 and 8 in 2050.
 
-Each heading below is the `name` that the app shows for a playbook.
-The REST API and the runs it lists use the playbook's id instead, which is the stem of its filename: `capacity-expansion` for `capacity-expansion.yaml`.
-A playbook may also have a one-sentence `description`, which the app shows beside its name.
-For every key of a playbook document, see [the playbook syntax](../reference/playbook/syntax.md).
+The rolling horizon dispatch (`rolling_horizon_dispatch`) solves only the period that the dispatch period input selects, 2050 by default, at hourly resolution, so its layer holds new dispatch for the 2050 snapshots.
+It also repeats the 2030 dispatch from the revision below, as well as the capacities of the assets active in 2050, which it dispatched against.
+Its layer also holds the load that the solver shed (`p_shed`) and the cost of shedding it (`marginal_cost_shed`), which the figure leaves out.
 
-#### Long-term planning { #capacity-expansion }
+When Manta reads a revision, it combines the layers of every revision from the input model up to that one, where the newer layer wins if two layers hold the same row.
+So reading the last revision of the run gives the snapshots and `seg_730` from the time series aggregation,
+and the capacities and the dispatch from the rolling horizon dispatch, whose 2030 values equal those of the capacity expansion.
+The revisions below stay as they were.
 
-=== "Description"
+## Aggregated results
 
-    A playbook that aggregates the time series, then runs only capacity expansion.
-    It defines three capacity expansion steps, but only one of them runs, according to the playbook's `expansion_mode` input.
-    Each solve merges the buses by `country` and the assets by `technology_group`, so it needs a model with those two properties.
-    We use this purposefully simple playbook mainly in our tests.
+An optimisation can group buses, assets, or snapshots and solve the model at that coarser resolution.
+Manta uses heuristics to distribute the grouped results back to the original resolution, so some of the values you see are estimates.
+In Inspect and Analyse, hover over **Aggregated** or focus it with the keyboard to see how the run grouped the model.
+Where a tab or an element of a dashboard picks its own result, Analyse shows the label as an amber icon that works the same way but without the word **Aggregated**.
+Manta shows this label only for results that record how the run grouped the model.
 
-=== "Implementation"
+## Playbooks that Manta includes
 
-    ```yaml
-    --8<-- "playbook-library/src/playbook_library/playbooks/capacity-expansion.yaml"
-    ```
+Manta includes two playbooks:
 
-#### Long term + short term planning { #capacity-expansion-plus-dispatch }
+- **Long-term planning** optimises capacities.
+- **Long term + short term planning** optimises capacities, then runs an hourly dispatch with them.
 
-=== "Description"
-
-    A multi-step playbook, presented earlier on this page under [what a playbook is made of](#what-a-playbook-is-made-of).
-    It runs the same steps as the **Long-term planning** playbook, then the rolling horizon dispatch block.
-    Together, these steps represent a simple integrated planning study.
-    The capacity expansion optimises the future capacities of a simplified version of a large model, aggregated over time, space, and assets.
-    The dispatch then runs a more highly resolved model, with the capacities fixed to their optimal values.
-    We are developing a more advanced playbook on this basis.
-    In that playbook, any load shedding in the dispatch run informs updated constraints in the capacity expansion step, as part of a convergence loop.
-
-=== "Implementation"
-
-    ```yaml
-    --8<-- "playbook-library/src/playbook_library/playbooks/capacity-expansion-plus-dispatch.yaml"
-    ```
+Both need a model with investment periods, a `country` property on each bus, and a `technology_group` property on each asset.
+[Blocks and playbooks in `playbook-library`](../reference/playbook/library.md) describes each playbook, its inputs, and the blocks it runs.

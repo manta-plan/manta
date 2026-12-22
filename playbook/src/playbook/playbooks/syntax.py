@@ -311,10 +311,10 @@ StepDoc = Annotated[
 class InitialDataDoc(Strict):
     """What the data already looks like before the playbook starts.
 
-    The author of the playbook states these dimensions. We aim to drop this key once
-    the backend can read the data record itself. The dimensions check needs to know
-    whether a dimension is populated, and the manifest of the record shows only that
-    the dimension is recorded.
+    The author of the playbook states these dimensions. The dimensions check needs to
+    know whether a dimension is populated, but the manifest of the data record shows
+    only that the dimension is recorded. We aim to drop this key once the backend can
+    read the data record itself.
     """
 
     dims: list[str] = Field(default_factory=list)
@@ -328,7 +328,8 @@ class PlaybookDoc(Strict):
         description="The name of the playbook that people read, such as `Capacity expansion`.",
     )
     description: str = Field(
-        default="", description="One sentence on what the playbook does, shown beside its name."
+        default="",
+        description="One sentence on what the playbook does, shown in a tooltip on its name.",
     )
     initial_data: InitialDataDoc = Field(default_factory=InitialDataDoc)
     inputs: dict[Identifier, InputSpec] = Field(
