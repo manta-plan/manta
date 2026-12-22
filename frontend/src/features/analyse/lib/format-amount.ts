@@ -27,3 +27,8 @@ export function signedAmount(value: number): string {
   if (Math.abs(value) < NEGLIGIBLE) return NEGLIGIBLE_TEXT;
   return `${value > 0 ? "+" : MINUS}${formatAmount(Math.abs(value))}`;
 }
+
+/** A value as a chart tooltip shows it: the amount and its unit, a missing one as a dash. */
+export function tooltipAmount(value: unknown, unit: string): string {
+  return value === null || value === undefined ? "—" : `${formatAmount(Number(value))} ${unit}`;
+}

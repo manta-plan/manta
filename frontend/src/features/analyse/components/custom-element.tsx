@@ -60,7 +60,7 @@ import { useRegionFeatures } from "../lib/record-geo";
 import { NO_REGIONS, useHasMapRegions } from "../lib/map-availability";
 import { BAR_COLOR, useChartColors } from "../../project/lib/use-element-chart";
 import { categoryData, type ElementData } from "../lib/element-data";
-import { formatAmount, signedAmount } from "../lib/format-amount";
+import { formatAmount, signedAmount, tooltipAmount } from "../lib/format-amount";
 import { escapeHtml } from "../lib/escape-html";
 import { edgesOf, sankeyGraph } from "../lib/sankey-graph";
 import {
@@ -359,10 +359,7 @@ function useChartOption(
         backgroundColor: colors.tooltipBackground,
         borderColor: colors.axisLine,
         textStyle: { color: colors.strongText, fontSize: 11 },
-        valueFormatter: (value) =>
-          value === null || value === undefined
-            ? "—"
-            : `${formatAmount(Number(value))} ${table.unit}`,
+        valueFormatter: (value) => tooltipAmount(value, table.unit),
       },
       xAxis: {
         type: "category",
@@ -674,6 +671,7 @@ function ResultDurationPanel({ result, decor }: { result: QueryResult; decor: Ch
         backgroundColor: colors.tooltipBackground,
         borderColor: colors.axisLine,
         textStyle: { color: colors.strongText, fontSize: 11 },
+        valueFormatter: (value) => tooltipAmount(value, table.unit),
       },
       xAxis: {
         type: "value",

@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { formatAmount, signedAmount } from "./format-amount";
+import { formatAmount, signedAmount, tooltipAmount } from "./format-amount";
 
 describe("formatAmount", () => {
   it("keeps three significant digits below one", () => {
@@ -86,5 +86,18 @@ describe("signedAmount", () => {
 
   it("reads a negligible amount as about zero without a sign", () => {
     expect(signedAmount(-0.000000536)).toBe("≈0");
+  });
+});
+
+describe("tooltipAmount", () => {
+  it("rounds a full-precision value for display and adds its unit", () => {
+    expect(tooltipAmount(52.123456789, "EUR/MWh")).toBe("52.1 EUR/MWh");
+    expect(tooltipAmount(0.321966, "MW")).toBe("0.322 MW");
+    expect(tooltipAmount(0, "MW"), "a zero is a value, not a missing one").toBe("0 MW");
+  });
+
+  it("shows a missing value as a dash", () => {
+    expect(tooltipAmount(null, "MW")).toBe("—");
+    expect(tooltipAmount(undefined, "MW")).toBe("—");
   });
 });
