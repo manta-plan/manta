@@ -370,9 +370,29 @@ A `playbook` step needs the dimensions that the `initial_data` of its nested pla
 
 Where a block can be imported, its own settings model checks its settings.
 Where it cannot, its JSON schema from a [catalogue](#describing-every-block-at-once) does.
-The schema catches wrong types, missing settings and unknown ones.
-It cannot carry a rule a block writes in code, such as `time_partition` needing exactly one of `n_hours` and `segments`.
-Where the block cannot be imported, that rule is only enforced when the block runs.
+Both catch wrong types, missing settings, unknown settings and broken rules between settings.
+
+A block writes a rule between settings once, in the `json_schema_extra` of its settings model:
+
+```python
+class WindowConfig(ConfigSchema):
+    model_config = ConfigDict(json_schema_extra={"x-less-than": {"overlap": "horizon"}})
+
+    horizon: int = 336
+    overlap: int = 168
+```
+
+`WindowConfig(horizon=100)` is refused with:
+
+```
+`overlap` must be smaller than `horizon`, but they are 168 and 100.
+```
+
+`x-at-most` also accepts equal values.
+Any other rule is an entry of `allOf` with a `description`, which is the message a user reads.
+`x-less-than` and `x-at-most` are keywords of this package, so a general JSON schema validator ignores them.
+A settings model with a pydantic validator is refused as soon as it is defined, because a validator cannot be serialised to JSON.
+Every group of settings within it has to be a `ConfigSchema` too.
 
 ## Running a playbook
 

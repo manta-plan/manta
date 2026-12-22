@@ -304,15 +304,18 @@ def test_an_input_value_the_playbook_does_not_offer_is_reported(
 
 
 @pytest.mark.pypsa
-def test_a_rule_a_block_writes_in_code_is_only_checked_where_the_block_imports(tuned_playbook):
-    # `rolling_horizon_dispatch` needs `overlap_hours` below `horizon_hours`: a rule
-    # written in Python, which its JSON schema cannot carry. So the backend, knowing the
-    # block only from the catalogue, lets this through; the block refuses it when it runs.
+@pytest.mark.parametrize(
+    "optimize_config", [{"horizon_hours": 24, "overlap_hours": 24}, {"horizon_hours": 100}]
+)
+def test_the_overlap_of_a_window_is_checked_alike_with_and_without_the_block(
+    tuned_playbook, optimize_config
+):
     pytest.importorskip("pypsa", reason="checking with the blocks' own models means importing them")
-    settings = {"dispatch": {"optimize_config": {"horizon_hours": 24, "overlap_hours": 24}}}
+    settings = {"dispatch": {"optimize_config": optimize_config}}
     tuned = tuned_playbook("capacity-expansion-plus-dispatch", settings)
 
-    assert described_only(tuned).find_issues({}) == []
-
     issues = tuned.find_issues({})
-    assert [(i.kind, i.step_path) for i in issues] == [("settings", ("dispatch",))]
+    assert [(i.kind, i.step_path, i.setting_path) for i in issues] == [
+        ("settings", ("dispatch",), ("optimize_config", "overlap_hours"))
+    ]
+    assert described_only(tuned).find_issues({}) == issues

@@ -41,6 +41,11 @@ export type JsonSchemaType =
 
 export type JsonSchemaProperty = {
   "x-enabled-by"?: string;
+  /** Rules between settings: each setting has to be below, or at most, the one it maps to. */
+  "x-less-than"?: Record<string, string>;
+  "x-at-most"?: Record<string, string>;
+  /** Other rules between settings, each with the message of a broken rule as `description`. */
+  allOf?: Record<string, unknown>[];
   type?: JsonSchemaType | JsonSchemaType[];
   /** e.g. `int | None` is [{ type: "integer" }, { type: "null" }]. */
   anyOf?: JsonSchemaProperty[];

@@ -6,10 +6,13 @@ import Ajv, { type ErrorObject, type ValidateFunction } from "ajv";
 import type { BlockConfigSchema, StepSettings } from "../../utils/playbookTypes";
 import { checkableGroups, exactlyOneErrors, exactlyOneOf } from "./exclusiveSettings";
 import { applySettings, isSetByExpression } from "./overrides";
+import { addSettingsRules } from "./settingsRules";
 import type { PlaybookStep } from "./steps";
 
-const ajv = new Ajv({ allErrors: true, strict: false });
+// Ajv's check of a schema itself needs the `allOf` that `addSettingsRules` replaces.
+const ajv = new Ajv({ allErrors: true, strict: false, meta: false, validateSchema: false });
 ajv.addKeyword({ keyword: "x-enabled-by", schemaType: "string", valid: true });
+addSettingsRules(ajv);
 
 const compiled = new WeakMap<BlockConfigSchema, ValidateFunction>();
 

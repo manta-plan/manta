@@ -26,7 +26,7 @@ from duckdb import DuckDBPyRelation
 from duckdb import FunctionExpression as fn
 from playbook.blocks import CreatesProperty
 from playbook.blocks.core import Block, BlockDims, ConfigSchema
-from pydantic import ConfigDict, Field, field_validator, model_validator
+from pydantic import ConfigDict, Field
 from scipy.sparse import diags
 from sklearn.cluster import AgglomerativeClustering
 from sklearn.preprocessing import MinMaxScaler
@@ -298,22 +298,6 @@ class TimePartitionConfig(ConfigSchema):
 
     segments: int | None = Field(default=None, ge=1, le=8784)
     """Group the snapshots into this many stretches of similar conditions, of varying length."""
-
-    @field_validator("name")
-    @classmethod
-    def name_is_not_reserved(cls, name: str) -> str:
-        if name in RESERVED:
-            raise ValueError(f"`name` is {name!r}. {NAME_IS_RESERVED}")
-        return name
-
-    @model_validator(mode="after")
-    def exactly_one_way_to_cluster(self):
-        if (self.segments is None) == (self.n_hours is None):
-            raise ValueError(
-                f"`n_hours` is {self.n_hours} and `segments` is {self.segments}. "
-                f"{ONE_WAY_TO_CLUSTER}"
-            )
-        return self
 
 
 class TimePartition(Block[TimePartitionConfig]):

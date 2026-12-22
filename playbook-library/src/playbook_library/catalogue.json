@@ -30,10 +30,7 @@
                     "ungrouped": {
                       "const": "drop"
                     }
-                  },
-                  "required": [
-                    "ungrouped"
-                  ]
+                  }
                 },
                 "then": {
                   "properties": {
@@ -319,10 +316,7 @@
                     "ungrouped": {
                       "const": "drop"
                     }
-                  },
-                  "required": [
-                    "ungrouped"
-                  ]
+                  }
                 },
                 "then": {
                   "properties": {
@@ -607,10 +601,7 @@
                     "ungrouped": {
                       "const": "drop"
                     }
-                  },
-                  "required": [
-                    "ungrouped"
-                  ]
+                  }
                 },
                 "then": {
                   "properties": {
@@ -894,10 +885,7 @@
                     "ungrouped": {
                       "const": "drop"
                     }
-                  },
-                  "required": [
-                    "ungrouped"
-                  ]
+                  }
                 },
                 "then": {
                   "properties": {
@@ -1159,7 +1147,10 @@
               }
             },
             "title": "Rolling Horizon Optimisation",
-            "type": "object"
+            "type": "object",
+            "x-less-than": {
+              "overlap_hours": "horizon_hours"
+            }
           },
           "_PyPSAOptimizeTransmissionLossesSchema": {
             "additionalProperties": false,

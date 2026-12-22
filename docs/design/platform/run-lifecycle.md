@@ -149,7 +149,7 @@ Manta checks a run's playbook, input values, and settings in three places, each 
 | -------------------------- | ------------------------------------------ | ----------------------------------------------------------------------------------------- |
 | The backend                | The catalogue's JSON schemas               | Every structure, reference, input, dimension, settings, and environment problem           |
 | The `run-playbook` flow run | The catalogue it was handed                | The same, before any block container starts                                               |
-| The `run-block` flow run   | The block's own configuration              | Rules the block states in code                                                            |
+| The `run-block` flow run   | The block's own configuration              | The same settings again, then what the block checks in the data                           |
 
 The backend checks first, so that it refuses a run that cannot work before anything is queued.
 It checks the input values and settings that the run carries, because the input values decide which steps run and so which checks apply.
@@ -160,9 +160,9 @@ Any caller that dispatches a playbook gets the same check, whether or not it is 
 The second check is cheap, because it uses only data and imports nothing.
 
 The block's own configuration is the last check.
-It is also the only one that can test rules a JSON schema cannot state.
-For example, only the configuration of `rolling_horizon_dispatch` contains the rule that `overlap_hours` is smaller than `horizon_hours`, because the rule compares two settings.
-The backend has already checked everything a JSON schema can state, such as types, required settings, and unknown settings.
+The backend has already checked the same types, required settings, unknown settings, and rules between settings, because they are all in the block's JSON schema.
+Once the block runs, it can also check its settings against the data.
+For example, `rolling_horizon_dispatch` refuses a `horizon_hours` that is not a whole number of snapshots.
 
 ## Dispatching the steps
 

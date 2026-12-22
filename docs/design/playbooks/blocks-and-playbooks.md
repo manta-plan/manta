@@ -214,11 +214,11 @@ Every other check depends on which steps run, which in turn depend on the input 
 
 Where a block can be imported, its own configuration checks its settings.
 Where it cannot, `playbook` checks them against the block's JSON schema from the catalogue instead.
-This check catches wrong types, missing or unknown settings, and each rule that a block states in its JSON schema as well as in code.
-A JSON schema cannot express a rule that compares two settings.
+Both checks catch wrong types, missing or unknown settings, and broken rules between settings.
 For example, `rolling_horizon_dispatch` needs `overlap_hours` to be smaller than `horizon_hours`.
-A process without PyPSA cannot check that rule.
-`rolling_horizon_dispatch` checks the rule when it runs and refuses settings that break it.
+A block states such a rule once, in its JSON schema, so a process without PyPSA can check it too.
+Standard JSON Schema cannot compare two settings, so `playbook` adds its own keywords for that, `x-less-than` and `x-at-most`.
+Only a check that needs the data, such as whether `horizon_hours` is a whole number of snapshots, waits until the block runs.
 [Run lifecycle](../platform/run-lifecycle.md#where-a-playbook-is-checked) lists where each check runs.
 
 ## What this design costs

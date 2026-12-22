@@ -79,8 +79,8 @@ def _check_default_factories(
             if _factory_overrides_defaults(field, nested):
                 raise BlockDefinitionError(
                     f"{model.__name__}.{name} defaults to something other than "
-                    f"{nested.__name__}() with its own defaults, which its JSON schema "
-                    f"cannot say. Use `default_factory={nested.__name__}` and change "
+                    f"{nested.__name__}() with its own defaults, which cannot be "
+                    f"serialised to JSON. Use `default_factory={nested.__name__}` and change "
                     f"the defaults on {nested.__name__} instead."
                 )
             if nested not in seen:

@@ -578,11 +578,10 @@ A value that `with` sets through an expression follows an input, so a run sets t
 
 Where the block can be imported, `find_playbook_issues` checks `with` against the settings model of the block.
 Where the block cannot be imported, `find_playbook_issues` checks `with` against the JSON schema of the block in the catalogue.
-That check finds wrong types, missing settings, and unknown settings.
+Both checks find wrong types, missing settings, unknown settings, and broken rules between settings.
+For example, `time_partition` needs exactly one of `n_hours` and `segments`, and `rolling_horizon_dispatch` needs `overlap_hours` to be smaller than `horizon_hours`.
+A rule counts a setting that is left out as its default.
 A setting that does not fit is a `settings` issue, which contains the path to the setting.
-
-A JSON schema cannot state a rule that a block states in code.
-`time_partition` needs exactly one of `n_hours` and `segments`, so where `time_partition` cannot be imported, the block enforces this rule only when it runs.
 
 ### `if`
 

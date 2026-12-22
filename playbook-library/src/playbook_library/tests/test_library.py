@@ -219,8 +219,8 @@ def test_clustering_leaves_the_network_it_read_alone(record):
 @pytest.mark.parametrize(
     ("config", "match"),
     [
-        ({"name": "period", "n_hours": 3}, "`name` is 'period'"),
-        ({"name": "timestep", "n_hours": 3}, "`name` is 'timestep'"),
+        ({"name": "period", "n_hours": 3}, "`period` and `timestep` are the parts of a snapshot"),
+        ({"name": "timestep", "n_hours": 3}, "`period` and `timestep` are the parts of a snapshot"),
         ({"name": "agg", "n_hours": 3, "segments": 2}, "Set exactly one of"),
         ({"name": "agg"}, "Set exactly one of"),
         ({"n_hours": 3}, "name"),

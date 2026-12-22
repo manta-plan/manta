@@ -8,9 +8,8 @@ import { isSetByExpression } from "./overrides";
 /**
  * Settings of which exactly one must be set, per block.
  *
- * Blocks enforce these in code (a pydantic validator), so neither the catalogue's JSON
- * schema nor the backend's config check knows them: a config that breaks one is
- * accepted and only fails minutes later when the block runs.
+ * The same rule is in the JSON schema of the block. This list lets the form lock the other
+ * settings of a group, and check a setting that `with` sets through an expression.
  */
 export const exactlyOneOf: Record<string, string[][]> = {
   time_partition: [["segments", "n_hours"]],

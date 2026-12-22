@@ -2,10 +2,10 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-from typing import Annotated, Literal, Self
+from typing import Annotated, Literal
 
 from playbook.blocks import ConfigSchema, RecordProperty
-from pydantic import ConfigDict, Field, model_validator
+from pydantic import ConfigDict, Field
 
 from playbook_library import linopy_configs
 
@@ -59,7 +59,10 @@ class PyPSAOptimizeRollingHorizonConfig(PyPSAOptimizeSchema):
     # TODO: dynamically generate this schema from the PyPSA
     # optimize.optimize_with_rolling_horizon function signature, so that we don't have
     # to maintain it manually.
-    model_config = ConfigDict(title="Rolling Horizon Optimisation")
+    model_config = ConfigDict(
+        title="Rolling Horizon Optimisation",
+        json_schema_extra={"x-less-than": {"overlap_hours": "horizon_hours"}},
+    )
 
     horizon_hours: int = Field(default=336, gt=0, le=8784)
     """Hours of each window to solve at once.
@@ -78,12 +81,6 @@ class PyPSAOptimizeRollingHorizonConfig(PyPSAOptimizeSchema):
     overlapping snapshots are superseded by those of the next window.
     """
 
-    @model_validator(mode="after")
-    def overlap_must_be_shorter_than_horizon(self: Self) -> Self:
-        if self.overlap_hours >= self.horizon_hours:
-            raise ValueError("`overlap_hours` must be smaller than `horizon_hours`.")
-        return self
-
 
 DROP_NEEDS_ENTITY = "`ungrouped: drop` needs `entity`. Set `entity`, or set `ungrouped` to `keep`."
 
@@ -95,10 +92,7 @@ class Aggregation(ConfigSchema):
             "allOf": [
                 {
                     "description": DROP_NEEDS_ENTITY,
-                    "if": {
-                        "required": ["ungrouped"],
-                        "properties": {"ungrouped": {"const": "drop"}},
-                    },
+                    "if": {"properties": {"ungrouped": {"const": "drop"}}},
                     "then": is_set("entity"),
                 }
             ]
@@ -120,12 +114,6 @@ class Aggregation(ConfigSchema):
     ungrouped: Literal["keep", "drop"] = "keep"
     """What to do with an asset that has no value for the `entity` property: `keep` solves it
     on its own, `drop` leaves it out. Applies to the entity aggregation only."""
-
-    @model_validator(mode="after")
-    def drop_needs_entity(self: Self) -> Self:
-        if self.ungrouped == "drop" and self.entity is None:
-            raise ValueError(DROP_NEEDS_ENTITY)
-        return self
 
 
 class Preparation(ConfigSchema):

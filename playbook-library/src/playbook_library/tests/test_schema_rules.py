@@ -2,28 +2,27 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-"""Check that a rule between settings is the same in a block's code and in its JSON schema.
+"""Check that the same settings are refused with a block's model and with its JSON schema.
 
-The backend checks settings only against the JSON schema in the catalogue. If a rule is
-missing from the schema, or differs from the rule in the code, a problem is not reported
-while a user edits.
+The backend checks settings only against the JSON schema in the catalogue, so a rule that
+differed there would not be reported while a user edits.
 """
 
 import pytest
 
 pytest.importorskip("pypsa", reason="checking with the blocks' own models means importing them")
 
-from jsonschema import Draft202012Validator
 from playbook.blocks import ConfigSchema
+from playbook.blocks.settings_rules import SettingsValidator
 from pydantic import ValidationError
 
-from playbook_library.pypsa_configs import Aggregation
+from playbook_library.pypsa_configs import Aggregation, PyPSAOptimizeRollingHorizonConfig
 from playbook_library.time_partition import TimePartitionConfig
 
 
 def is_valid(model: type[ConfigSchema], values: dict) -> bool:
     """Return whether `values` fit the JSON schema of `model`."""
-    return Draft202012Validator(model.model_json_schema()).is_valid(values)
+    return SettingsValidator(model.model_json_schema()).is_valid(values)
 
 
 @pytest.mark.parametrize(
@@ -34,6 +33,8 @@ def is_valid(model: type[ConfigSchema], values: dict) -> bool:
         (TimePartitionConfig, {"name": "period", "n_hours": 3}),
         (Aggregation, {"ungrouped": "drop"}),
         (Aggregation, {"ungrouped": "drop", "entity": None}),
+        (PyPSAOptimizeRollingHorizonConfig, {"horizon_hours": 24, "overlap_hours": 24}),
+        (PyPSAOptimizeRollingHorizonConfig, {"horizon_hours": 100}),
     ],
 )
 def test_the_json_schema_of_a_block_refuses_what_its_code_refuses(
@@ -51,6 +52,9 @@ def test_the_json_schema_of_a_block_refuses_what_its_code_refuses(
         (TimePartitionConfig, {"name": "agg", "n_hours": 3}),
         (Aggregation, {"ungrouped": "drop", "entity": "carrier"}),
         (Aggregation, {"ungrouped": "keep"}),
+        (Aggregation, {}),
+        (PyPSAOptimizeRollingHorizonConfig, {"horizon_hours": 24, "overlap_hours": 12}),
+        (PyPSAOptimizeRollingHorizonConfig, {}),
     ],
 )
 def test_the_json_schema_of_a_block_accepts_what_its_code_accepts(

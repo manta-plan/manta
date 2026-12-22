@@ -10,19 +10,14 @@ because the input values decide which steps run and with which settings. Every c
 reports a list of issues. Each issue has the step and, where it applies, the input or
 the setting, so that a user interface can mark the right field.
 
-Most of this works for a block that cannot be imported here, since its description in
-a catalogue says enough. What cannot travel is a rule a block expresses in code, such
-as "exactly one of these two settings": where the block cannot be imported, that is
-only enforced once the block runs.
+This also works for a block that cannot be imported here, since its description in a
+catalogue includes the rules between its settings. Only what a block checks in the data
+itself, once it runs, cannot be reported here.
 """
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Mapping
 
-from jsonschema import Draft202012Validator
-from jsonschema.exceptions import ValidationError as SchemaError
 from jsonschema.exceptions import best_match
-from jsonschema.protocols import Validator
-from jsonschema.validators import extend
 from pydantic import ValidationError
 
 from playbook.blocks import (
@@ -35,6 +30,7 @@ from playbook.blocks import (
     record_schema,
 )
 from playbook.blocks.record_refs import created_properties
+from playbook.blocks.settings_rules import SettingsValidator
 from playbook.playbooks.expressions import Ref, expressions_in, refs
 from playbook.playbooks.inputs import collect_inputs
 from playbook.playbooks.issues import (
@@ -433,11 +429,10 @@ def _block_settings_problems(
 ) -> list[SettingProblem]:
     """Return each place where `values` do not fit what `block` accepts, and the reason.
 
-    Where the block can be imported, its own settings model does the checking and
-    catches everything. Where it cannot - because it belongs to another environment -
-    the description of its settings is used instead, which catches wrong types,
-    missing and unknown settings, but not rules the block expresses in code. Either
-    way, a setting naming part of `record` has to name something in it.
+    Where the block can be imported, its own settings model does the checking. Where it
+    cannot - because it belongs to another environment - the JSON schema of its settings
+    is used instead, which states the same rules (see `playbook.blocks.settings_rules`).
+    Either way, a setting naming part of `record` has to name something in it.
     """
     model = block.config_model()
     if model is not None:
@@ -467,33 +462,11 @@ def _settings_model_problems(
     return []
 
 
-def _described_all_of(
-    validator: Validator, all_of: list[dict], instance: object, schema: dict
-) -> Iterator[SchemaError]:
-    """Yield the errors from `allOf`, but only one for each rule that has a `description`.
-
-    The description is then the message of that error."""
-    for index, rule in enumerate(all_of):
-        errors = validator.descend(instance, rule, schema_path=index)
-        if "description" not in rule:
-            yield from errors
-            continue
-        error = next(errors, None)
-        if error is not None:
-            error.message = rule["description"]
-            error.validator = "allOf"
-            error.context = []
-            yield error
-
-
-_SettingsValidator = extend(Draft202012Validator, {"allOf": _described_all_of})
-
-
 def _settings_schema_problems(schema: dict, values: dict) -> list[SettingProblem]:
     if not schema:
         return []
     problems: list[SettingProblem] = []
-    for error in _SettingsValidator(schema).iter_errors(values):
+    for error in SettingsValidator(schema).iter_errors(values):
         error = best_match([error])
         where = tuple(error.absolute_path)
         if error.validator == "required":
