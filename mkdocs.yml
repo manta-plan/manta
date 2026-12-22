@@ -221,3 +221,4 @@ nav:
           - contributing/decisions/0755-keep-the-scenario-a-run-was-created-from-on-the-run.md
           - contributing/decisions/0766-result-aggregation.md
           - contributing/decisions/0938-browser-tables-in-analyse.md
+          - contributing/decisions/NNNN-scenario-changes-from-layers.md
