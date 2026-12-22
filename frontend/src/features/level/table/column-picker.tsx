@@ -22,15 +22,19 @@ export function ColumnPicker({
   columns,
   hidden,
   onChange,
+  fixed = [],
 }: {
   columns: Pick<TableColumn<unknown>, "header" | "source">[];
   hidden: Set<string>;
   onChange: (hidden: string[]) => void;
+  fixed?: string[];
 }) {
   const headers = columns.map((column) => column.header);
   const hiddenHere = headers.filter((header) => hidden.has(header));
   const shown =
-    hiddenHere.length === headers.length ? headers.length : headers.length - hiddenHere.length;
+    fixed.length === 0 && hiddenHere.length === headers.length
+      ? headers.length
+      : headers.length - hiddenHere.length;
   const toggle = (header: string) =>
     onChange(
       hidden.has(header) ? [...hidden].filter((item) => item !== header) : [...hidden, header],
@@ -63,6 +67,7 @@ export function ColumnPicker({
                   <label className="hover:bg-surface-700/60 flex cursor-pointer items-center gap-2 px-3 py-1">
                     <input
                       type="checkbox"
+                      disabled={fixed.includes(header)}
                       checked={!hidden.has(header)}
                       onChange={() => toggle(header)}
                       className="accent-accent-600"
@@ -83,7 +88,9 @@ export function ColumnPicker({
                 Show all
               </button>
               <span className="text-surface-500 text-[11px]">
-                Hidden columns keep their filters
+                {fixed.length
+                  ? `${fixed.join(" and ")} stay visible`
+                  : "Hidden columns keep their filters"}
               </span>
             </div>
           </Popover.Popup>

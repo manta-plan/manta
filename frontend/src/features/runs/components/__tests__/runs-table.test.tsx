@@ -21,11 +21,12 @@ const run: RunListItem = {
 };
 
 /** The table's column headings, in order. */
-function headings() {
+function headings(hidden: string[] = []) {
   const markup = renderToStaticMarkup(
     <Router ssrPath="/project/p1/run">
       <Route path="/project/:projectId/:tab?/:detailId?">
         <RunsTable
+          hidden={hidden}
           expandedRunId={null}
           expandedRuns={{}}
           onRefreshRunDetails={() => {}}
@@ -39,9 +40,17 @@ function headings() {
 }
 
 describe("RunsTable", () => {
+  it("keeps the run and its details when optional columns are hidden", () => {
+    expect(
+      headings(["Playbook", "Scenario", "Owner", "Status", "Started", "Duration", "Trigger"]),
+    ).toEqual(["Run", "Details"]);
+  });
+
   it("names the column that opens a run's details after what it does", () => {
     expect(headings(), "the last column shows details, it offers no other actions").toEqual([
       "Run",
+      "Playbook",
+      "Scenario",
       "Status",
       "Started",
       "Duration",
