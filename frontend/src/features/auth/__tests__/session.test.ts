@@ -11,6 +11,7 @@ import {
   clearSession,
   getSignedInAccessToken,
   isGuestSession,
+  isSessionExpired,
   refreshAccessToken,
   startSession,
 } from "../session";
@@ -173,5 +174,67 @@ describe("refreshAccessToken", () => {
 
     expect(getDeploymentNotice()).toBe("instance-reset");
     expect(getSignedInAccessToken()).toBeNull();
+  });
+
+  it("tells the sign-in page the session expired when the backend refuses the refresh token", async () => {
+    startSession(tokens, true, "password");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(null, { status: 401 })),
+    );
+
+    await expect(refreshAccessToken("access")).resolves.toBeNull();
+
+    expect(isSessionExpired(), "a refused refresh is an expiry").toBe(true);
+  });
+
+  it("keeps the session and reports no expiry when the refresh fails for another reason", async () => {
+    startSession(tokens, true, "password");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(null, { status: 503 })),
+    );
+
+    await expect(refreshAccessToken("access")).rejects.toThrow();
+
+    expect(getSignedInAccessToken()).toBe("access");
+    expect(isSessionExpired(), "an outage is not an expiry").toBe(false);
+  });
+});
+
+describe("isSessionExpired", () => {
+  it("is false before any session and after the user signs out", async () => {
+    expect(isSessionExpired()).toBe(false);
+
+    startSession(tokens, true, "password");
+    clearSession();
+
+    expect(isSessionExpired(), "signing out is not an expiry").toBe(false);
+  });
+
+  it("is true when the stored refresh token ran out while the user was away", () => {
+    startSession({ ...tokens, refresh_expires_in: 1 }, true, "password");
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.now() + 5_000);
+
+    try {
+      expect(getSignedInAccessToken()).toBeNull();
+      expect(isSessionExpired()).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("is cleared by the next sign-in", async () => {
+    startSession(tokens, true, "password");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(null, { status: 401 })),
+    );
+    await refreshAccessToken("access");
+
+    startSession(tokens, true, "password");
+
+    expect(isSessionExpired()).toBe(false);
   });
 });
