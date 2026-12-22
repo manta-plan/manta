@@ -37,49 +37,6 @@ function prune(value: StepSettings, properties: Properties, defs: Defs): StepSet
 }
 
 /**
- * `value`, with each setting of `defaults` that it leaves out set to its block's own default.
- *
- * The backend merges a run's settings over the playbook's defaults. A setting the user reset
- * would get the playbook's default back, while the form shows the block's. Sending the block's
- * default makes the run use what the form shows.
- */
-function withResetDefaults(
-  value: StepSettings,
-  defaults: StepSettings,
-  properties: Properties,
-  defs: Defs,
-): StepSettings {
-  const result = { ...value };
-
-  for (const [key, fallback] of Object.entries(defaults)) {
-    const property = properties[key];
-
-    if (property === undefined || isConstant(property)) {
-      continue;
-    }
-
-    const resolved = resolveSchema(key, property, defs);
-    const entry = value[key];
-
-    if (resolved.kind === "object" && isObject(fallback)) {
-      // null switches the whole group off, which already replaces the playbook's default.
-      if (entry === undefined || isObject(entry)) {
-        result[key] = withResetDefaults(
-          entry ?? {},
-          fallback,
-          resolved.schema.properties ?? {},
-          defs,
-        );
-      }
-    } else if (entry === undefined && resolved.hasDefault) {
-      result[key] = resolved.defaultValue;
-    }
-  }
-
-  return result;
-}
-
-/**
  * The settings to send: every step key kept, but only settings its block declares and a user
  * may set. A setting that the `with` of the step sets is left out.
  */
@@ -101,15 +58,7 @@ export function buildSettings(playbook: PlaybookDetail, settings: RunSettings): 
     const properties = schema.properties ?? {};
     const defs = schema.$defs ?? {};
 
-    result[stepId] = withoutFixed(
-      step.with,
-      withResetDefaults(
-        prune(value, properties, defs),
-        playbook.default_settings[stepId] ?? {},
-        properties,
-        defs,
-      ),
-    );
+    result[stepId] = withoutFixed(step.with, prune(value, properties, defs));
   }
 
   return result;

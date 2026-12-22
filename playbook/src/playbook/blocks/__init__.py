@@ -5,12 +5,12 @@
 """Blocks: single units of work on a model, and everything needed to describe them."""
 
 from playbook.blocks.core import (
+    Block,
     BlockDefinitionError,
     BlockDims,
     BlockRunError,
     ConfigSchema,
     DataRecordError,
-    MantaBlock,
     RevisionRef,
     Selection,
     SolveError,
@@ -21,6 +21,7 @@ from playbook.blocks.record_refs import (
     RecordContents,
     RecordDimCoord,
     RecordProperty,
+    record_contents,
     record_schema,
 )
 from playbook.blocks.registry import (
@@ -34,6 +35,9 @@ from playbook.blocks.registry import (
     catalogue,
     describe_block,
     get_block,
+    import_block,
+    known_catalogue,
+    library_catalogue,
     load_block_sources,
     merge_catalogues,
     register,
@@ -56,7 +60,7 @@ __all__ = [
     "DataRecordError",
     "EnvironmentConflictError",
     "EnvironmentSpec",
-    "MantaBlock",
+    "Block",
     "RecordContents",
     "RecordDimCoord",
     "RecordProperty",
@@ -68,8 +72,12 @@ __all__ = [
     "current_env",
     "describe_block",
     "get_block",
+    "import_block",
+    "known_catalogue",
+    "library_catalogue",
     "load_block_sources",
     "merge_catalogues",
+    "record_contents",
     "record_schema",
     "register",
     "register_lazy",

@@ -96,6 +96,11 @@ export interface InsertTarget {
   beforeItemId: string | null;
 }
 
+export interface FreshItem {
+  id: string;
+  scrollIntoView: boolean;
+}
+
 export interface CreateScenarioInput {
   name: string;
   baseScenarioId?: string;
@@ -188,6 +193,7 @@ export interface ProjectState {
   // The record asked for: a project's recordId, or null for the server's
   // default; undefined before any.
   recordRequest: string | null | undefined;
+  clearRecord: () => void;
   loadRecord: (project: string, store: string | null) => void;
   /** Adds the scenarios and run results the store gained since the record loaded. */
   refreshRevisions: () => Promise<void>;
@@ -255,8 +261,8 @@ export interface ProjectState {
   setFooterHint: (hint: string | null) => void;
   isElementsPanelOpen: boolean;
   setElementsPanelOpen: (isOpen: boolean) => void;
-  freshItemId: string | null;
-  setFreshItemId: (id: string | null) => void;
+  freshItem: FreshItem | null;
+  setFreshItem: (item: FreshItem | null) => void;
   insertTarget: InsertTarget | null;
   setInsertTarget: (target: InsertTarget | null) => void;
   /** Makes and selects "Untitled dashboard", with one tab, in edit mode. */

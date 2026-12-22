@@ -6,6 +6,8 @@ from unittest.mock import MagicMock
 from uuid import uuid4
 
 import pytest
+from docker import DockerClient
+from docker.errors import NotFound
 
 from manta.config.s3_config import S3Credential
 from manta.services.datarecord_session_launcher import (
@@ -101,3 +103,17 @@ def test_a_session_container_starts_with_the_limits_of_its_launcher() -> None:
     assert arguments["nano_cpus"] == 2_000_000_000
     assert arguments["network"] == "manta_default"
     assert arguments["detach"] is True
+
+
+def test_a_container_removed_while_the_sessions_are_listed_does_not_fail_the_listing() -> None:
+    # Given a container that is gone once Docker has listed it
+    client = DockerClient(version="1.41")
+    client.api = MagicMock()
+    client.api.containers.return_value = [{"Id": "kept"}, {"Id": "removed"}]
+    client.api.inspect_container.side_effect = NotFound("No such container")
+    launcher = DockerDatarecordSessionLauncher(
+        client, image="session", network="manta_default", s3_endpoint="http://s3"
+    )
+
+    # When / Then
+    assert launcher.list() == {"kept", "removed"}, "stop() copes with a container that is gone"

@@ -5,11 +5,12 @@
 """Run a single block from the command line.
 
     python -m playbook.blocks.run_one <block> --revision '{"store": ..., "id": ...}' \
-        [--source <block library>] [--config '<json>']
+        --source <block library> [--config '<json>']
 
-This is the whole contract between a block container and whatever drives it -
-Manta, a shell, a CI job: plain arguments in, ordinary log output, and one final
-`RESULT_MARKER` line on stdout saying where the output revision landed. The exit
+This is the whole contract between a block container and whatever drives it, such
+as an orchestrator, a shell or a CI job. Plain arguments go in. Ordinary log output
+comes out, followed by one final `RESULT_MARKER` line on stdout that says where the
+output revision landed. The exit
 code says whether the block succeeded. Nothing here knows or cares what is doing
 the driving, which is what lets block images stay free of any orchestration code.
 """
@@ -21,7 +22,7 @@ import sys
 from playbook.blocks.core import RevisionRef
 from playbook.blocks.registry import get_block, load_block_sources
 
-RESULT_MARKER = "MANTA_BLOCK_RESULT "
+RESULT_MARKER = "PLAYBOOK_BLOCK_RESULT "
 """Prefix of the one stdout line that carries the block's result revision as JSON."""
 
 
@@ -57,20 +58,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--source",
         action="append",
-        default=[],
+        required=True,
         metavar="MODULE",
         help=(
-            "a block library whose import registers blocks, e.g. playbook_library; "
-            "may be repeated. Without it, MANTA_BLOCK_SOURCES is used."
+            "a block library whose import registers blocks, e.g. playbook_library; may be repeated"
         ),
     )
     args = parser.parse_args(argv)
 
     from playbook.blocks.run import run_block_on
 
-    # Blocks live in libraries this package knows nothing about, so the library
-    # holding the one being asked for has to be named before it can be looked up.
-    load_block_sources(args.source or None)
+    load_block_sources(args.source)
 
     block_cls = get_block(args.block)
     revision = RevisionRef.from_dict(json.loads(args.revision))

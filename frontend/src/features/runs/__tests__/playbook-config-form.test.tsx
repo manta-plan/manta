@@ -280,7 +280,6 @@ describe("RunNodeConfigForm", () => {
         step={step}
         draft={draft}
         runSettings={null}
-        defaults={{}}
         errors={[{ path: "horizon", message: "Invalid horizon" }]}
         startIssues={[
           { ...issue, step_path: ["expansion"], message: "Other step" },
@@ -302,7 +301,6 @@ describe("RunNodeConfigForm", () => {
         step={step}
         draft={null}
         runSettings={settings}
-        defaults={{}}
         errors={[]}
         startIssues={[]}
       />,
@@ -310,5 +308,22 @@ describe("RunNodeConfigForm", () => {
     expect(form).toMatch(/<fieldset[^>]*disabled/);
     expect(form).toMatch(/id="dispatch.horizon"[^>]*value="336"/);
     expect(form).toContain("read-only");
+  });
+
+  it("names the block and the run's read-only state above the settings", () => {
+    const form = renderToString(
+      <RunNodeConfigForm
+        step={{ ...step, summary: "Decide how to run a system." }}
+        draft={null}
+        runSettings={settings}
+        errors={[]}
+        startIssues={[]}
+      />,
+    );
+    const header = form.slice(0, form.indexOf("<fieldset"));
+    expect(header, "the block type heads the panel").toContain(">dispatch</span>");
+    expect(header, "the step title follows it").toContain(">Dispatch</div>");
+    expect(header).toContain("Decide how to run a system.");
+    expect(header, "the read-only note sits in the header").toContain("read-only");
   });
 });

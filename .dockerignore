@@ -3,13 +3,15 @@
 # SPDX-License-Identifier: CC0-1.0
 
 # Build-context allowlist for images built from the repo root
-# (docker/block-image.Dockerfile and docker/runner-image.Dockerfile): everything is
+# (docker/block-image.Dockerfile, docker/runner-image.Dockerfile and
+# docker/test-block-image.Dockerfile): everything is
 # excluded except the packages those images install, so local venvs, the
 # frontend, backend, git history etc. never reach the docker daemon.
 *
 !playbook
 !playbook-library
 !runner
+!backend/tests/integration/block_library
 playbook/.venv
 playbook-library/.pixi
 runner/.venv

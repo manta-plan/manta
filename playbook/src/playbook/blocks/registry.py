@@ -16,19 +16,24 @@ without needing an environment that can import them all.
 
 Block libraries (such as `playbook_library`) announce their blocks by calling
 `register_lazy` when they are imported, naming the module each block lives in without
-importing it. Which libraries a process should know about is either said explicitly or
-read from the `MANTA_BLOCK_SOURCES` environment variable; see `load_block_sources`.
+importing it. A block library also ships `catalogue.json`, the committed description of
+its blocks, and may ship playbooks (see `playbook.playbooks.library`). Whoever drives
+this package names the libraries it wants; this package reads no setting to find them.
 """
 
 import importlib
-import os
+import json
 import re
+from importlib import util
+from importlib.machinery import ModuleSpec, PathFinder
+from pathlib import Path
+from types import ModuleType
 from typing import TYPE_CHECKING, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, field_serializer
 from pydantic.fields import FieldInfo
 
-from playbook.blocks.core import BlockDefinitionError, BlockDims, ConfigSchema, MantaBlock
+from playbook.blocks.core import Block, BlockDefinitionError, BlockDims, ConfigSchema
 from playbook.blocks.environments import EnvironmentSpec, current_env
 
 if TYPE_CHECKING:
@@ -135,7 +140,7 @@ class BlockDescription(BaseModel):
         }
 
     @classmethod
-    def for_block(cls, block: type[MantaBlock], name: str) -> "BlockDescription":
+    def for_block(cls, block: type[Block], name: str) -> "BlockDescription":
         _check_default_factories(block.CONFIG)
         return cls(
             name=name,
@@ -172,9 +177,7 @@ class BlockSpec:
     that is not available says so plainly.
     """
 
-    def __init__(
-        self, description: BlockDescription, block_cls: type[MantaBlock] | None = None
-    ) -> None:
+    def __init__(self, description: BlockDescription, block_cls: type[Block] | None = None) -> None:
         self.description = description
         self._block_cls = block_cls
 
@@ -215,7 +218,7 @@ class BlockSpec:
         """The block's settings class, if the block can be imported here."""
         return self._block_cls.CONFIG if self._block_cls is not None else None
 
-    def block_class(self) -> type[MantaBlock]:
+    def block_class(self) -> type[Block]:
         """The real block class, for running it."""
         if self._block_cls is None:
             raise BlockUnavailableError(
@@ -236,11 +239,8 @@ class BlockSpec:
         return f"BlockSpec({self.name!r})"
 
 
-_REGISTRY: dict[str, type[MantaBlock]] = {}
+_REGISTRY: dict[str, type[Block]] = {}
 _LAZY: dict[str, str] = {}
-
-BLOCK_SOURCES_ENV_VAR = "MANTA_BLOCK_SOURCES"
-"""Comma-separated modules whose import registers blocks, e.g. `playbook_library`."""
 
 
 def register_lazy(name: str, locator: str) -> None:
@@ -258,19 +258,12 @@ def register_lazy(name: str, locator: str) -> None:
     _LAZY[name] = locator
 
 
-def load_block_sources(sources: "Iterable[str] | None" = None) -> list[str]:
-    """Import the modules that register blocks, and return their names.
+def load_block_sources(sources: "Iterable[str]") -> list[str]:
+    """Import the block libraries, and return their names.
 
-    Without an argument, module names are read from the `MANTA_BLOCK_SOURCES`
-    environment variable (comma-separated); unset means there is nothing to load.
-    Importing a source module runs its `register_lazy` calls, which is all it takes
-    for its blocks to become known here.
+    Importing a library runs its `register_lazy` calls, which is all it takes for its
+    blocks to become known here.
     """
-    # TODO: replace with packaging entry points once block libraries are published
-    # packages, so installing a library is enough for its blocks to be found.
-    if sources is None:
-        raw = os.environ.get(BLOCK_SOURCES_ENV_VAR, "")
-        sources = (part.strip() for part in raw.split(",") if part.strip())
     loaded = []
     for module_name in sources:
         importlib.import_module(module_name)
@@ -285,7 +278,7 @@ def register(name: str | None = None):
     `my_block`.
     """
 
-    def _decorate(cls: type[MantaBlock]) -> type[MantaBlock]:
+    def _decorate(cls: type[Block]) -> type[Block]:
         registered_name = name or _snake_case(cls.__name__)
         if registered_name in _REGISTRY or registered_name in _LAZY:
             raise BlockRegistrationError(
@@ -297,21 +290,13 @@ def register(name: str | None = None):
     return _decorate
 
 
-def get_block(name: str) -> type[MantaBlock]:
+def get_block(name: str) -> type[Block]:
     """The block class registered under `name`, imported now if not already."""
     if name in _REGISTRY:
         return _REGISTRY[name]
 
     if name in _LAZY:
-        module_name, _, class_name = _LAZY[name].partition(":")
-        try:
-            module = importlib.import_module(module_name)
-        except ImportError as exc:
-            raise BlockUnavailableError(
-                f"Block {name!r} could not be imported ({exc}). Is the "
-                "environment providing its ENV active?"
-            ) from exc
-        block = getattr(module, class_name)
+        block = import_block(_LAZY[name])
         _REGISTRY[name] = block
         return block
 
@@ -320,7 +305,35 @@ def get_block(name: str) -> type[MantaBlock]:
     )
 
 
-def block_name(cls: type[MantaBlock]) -> str:
+def import_block(locator: str) -> type[Block]:
+    """The block class at `locator`, written `module:Class` as a catalogue has it.
+
+    This needs no block library to be loaded first, so a process told which block to
+    run by its catalogue entry imports that block's module and nothing else.
+
+    Raises:
+        BlockUnavailableError: If the module cannot be imported here.
+    """
+    module_name, _, class_name = locator.partition(":")
+    try:
+        module = importlib.import_module(module_name)
+    except ImportError as exc:
+        raise BlockUnavailableError(
+            f"Block {locator!r} could not be imported ({exc}). Is the "
+            "environment providing its ENV active?"
+        ) from exc
+    found: object = module
+    for part in class_name.split("."):
+        found = vars(found).get(part) if isinstance(found, ModuleType | type) else None
+    if not (isinstance(found, type) and issubclass(found, Block)):
+        raise BlockUnavailableError(
+            f"Block {locator!r} names no Block subclass: {module_name} has no block "
+            f"class called {class_name!r}. Rebuild the catalogue that gave this locator"
+        )
+    return found
+
+
+def block_name(cls: type[Block]) -> str:
     """The registered name of a block class.
 
     A block that was never registered has no name to deploy or dispatch it under, so
@@ -346,7 +359,7 @@ def available_blocks() -> dict[str, str]:
     return known
 
 
-def describe_block(cls: type[MantaBlock], name: str | None = None) -> BlockSpec:
+def describe_block(cls: type[Block], name: str | None = None) -> BlockSpec:
     """Describe an imported block class, for use as a playbook step."""
     resolved = name or block_name(cls)
     return BlockSpec(BlockDescription.for_block(cls, resolved), cls)
@@ -387,6 +400,59 @@ def catalogue() -> Catalogue:
         spec = EnvironmentSpec.for_block(block)
         environments[spec.name] = spec
     return Catalogue(generated_in_env=current_env(), blocks=blocks, environments=environments)
+
+
+def library_catalogue(library: str) -> Catalogue:
+    """The committed `catalogue.json` of a block library, readable in any environment.
+
+    Raises:
+        BlockRegistrationError: If the library has no `catalogue.json`.
+    """
+    path = library_folder(library) / "catalogue.json"
+    if not path.is_file():
+        raise BlockRegistrationError(
+            f"block library {library!r} has no catalogue.json. Write one with "
+            f"`python -m playbook.blocks {library}` in each environment its blocks need"
+        )
+    return Catalogue.model_validate(json.loads(path.read_text(encoding="utf-8")))
+
+
+def library_folder(library: str) -> Path:
+    """The installed folder of a block library, found without importing the library.
+
+    Finding it this way runs none of the library's code, so whoever reads its
+    catalogue or playbooks need not trust the library or install what it imports.
+
+    Raises:
+        BlockRegistrationError: If `library` is not an installed package.
+    """
+    spec = _package_spec(library)
+    if spec is None or spec.submodule_search_locations is None:
+        raise BlockRegistrationError(
+            f"block library {library!r} is not an installed package. Install it in "
+            "this environment, or remove it from the libraries you name"
+        )
+    return Path(next(iter(spec.submodule_search_locations)))
+
+
+def _package_spec(library: str) -> ModuleSpec | None:
+    """The import spec of `library`, found one dotted part at a time.
+
+    `importlib.util.find_spec` imports the parents of a dotted name, so each part below
+    the first is looked up in its parent's folders instead, running no parent's code.
+    """
+    head, *rest = library.split(".")
+    spec = util.find_spec(head)
+    for part in rest:
+        if spec is None or spec.submodule_search_locations is None:
+            return None
+        spec = PathFinder.find_spec(f"{spec.name}.{part}", list(spec.submodule_search_locations))
+    return spec
+
+
+def known_catalogue(libraries: "Iterable[str]") -> Catalogue:
+    """The merged catalogues of `libraries`."""
+    return merge_catalogues([library_catalogue(library) for library in libraries])
 
 
 def merge_catalogues(parts: "list[Catalogue] | tuple[Catalogue, ...]") -> Catalogue:

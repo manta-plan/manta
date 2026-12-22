@@ -34,12 +34,12 @@ Because the block layer never imports the playbook layer, a block can depend on 
 
 ## The block class
 
-A block is a subclass of [`MantaBlock`](../../reference/playbook/api.md), with its work in a `run` method.
+A block is a subclass of [`Block`](../../reference/playbook/api.md), with its work in a `run` method.
 Everything else a block states about itself is a class attribute: its environment in `ENV`, its settings with their types and defaults (its [configuration](../../user-guide/how-a-project-works.md)) in `CONFIG`, and its dimensions in `DIMS`.
 Tools read these attributes without calling `run`.
 A process can also read them from the catalogue, without importing the class at all.
 
-`MantaBlock` checks a new subclass as soon as Python creates it.
+`Block` checks a new subclass as soon as Python creates it.
 A subclass that implements `run` has to set `ENV` and `CONFIG`.
 A block class that leaves out either raises `BlockDefinitionError` when Python imports it, not partway through a run.
 
@@ -77,7 +77,8 @@ We aim to drop `initial_data` once the backend can read the data record itself, 
 A playbook refers to its blocks by name, as strings such as `time_partition`, because no single Python environment can import every block.
 
 A playbook library registers each block with `register_lazy`, as a name and the location of its class, such as `playbook_library.time_partition:TimePartition`.
-A process learns which libraries to import from the `MANTA_BLOCK_SOURCES` environment variable.
+`playbook` reads no setting to find libraries, so the process that uses it names them.
+The backend reads them from the `MANTA_BLOCK_SOURCES` environment variable at startup, and offers the blocks and playbooks of every library it names.
 Importing a library then makes every name known without importing a single block module.
 `playbook_library` therefore imports in an environment with no PyPSA.
 Its `dev` test environment has no PyPSA on purpose.

@@ -5,6 +5,7 @@
 import useSWR from "swr";
 import { getJson, postStream } from "../../api/manta";
 import { isObject } from "../../utils/jsonObject";
+import { toMarkers } from "./citations";
 import { readSseEvents, type SseEvent } from "./sse";
 import type {
   ChatErrorCode,
@@ -134,14 +135,17 @@ export function toChatStreamEvent({ event, data }: SseEvent): ChatStreamEvent | 
         : null;
     case "citation": {
       const headingPath = toHeadingPath(body.heading_path);
+      const markers = toMarkers(body.markers, body.index);
 
       return typeof body.index === "number" &&
+        markers !== null &&
         typeof body.title === "string" &&
         headingPath !== null &&
         typeof body.url === "string"
         ? {
             type: "citation",
             index: body.index,
+            markers,
             title: body.title,
             heading_path: headingPath,
             url: body.url,

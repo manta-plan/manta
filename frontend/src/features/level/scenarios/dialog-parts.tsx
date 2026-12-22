@@ -15,6 +15,8 @@ export const SECONDARY_BUTTON_CLASS =
   "h-8 rounded px-3 text-[12px] font-medium text-surface-300 outline-none hover:bg-surface-700 hover:text-surface-50";
 
 export const DRAFT_NOTICE = "Drafts are kept in this browser until you save them to the project.";
+export const NOT_APPLIED_NOTICE =
+  "The values on screen don't change until you save: a draft's changes are applied when it is saved.";
 export const COMING_SOON_HINT = "Coming soon";
 
 /** Sits above a dialog's footer, and says where a draft is kept. */

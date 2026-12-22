@@ -98,10 +98,11 @@ Set `QUACK_PROXY_URL` if the frontend is published on another port.
 - **keycloak** - identity provider, you can access it with bootstrap credentials via [localhost:8080](http://localhost:8080)
 - **datarecord-session-image-builder** (in `compose-dev-backend.yaml`) builds the image `${DATARECORD_SESSION_IMAGE}` of the [datarecord session](../datarecord-session/README.md) and exits.
   From that image the backend container starts a session per user and project on `${DATARECORD_SESSION_NETWORK}`, through the Docker socket.
-  A backend on the host cannot reach those containers by name.
+  A backend on the host cannot reach those containers by name, so its attempt to open a session ends with `The datarecord session did not become healthy`.
+  Without the image, as after `compose-dev-services.yaml` alone, the attempt ends with `The backend failed to continue the stream`.
   The backend stops a session that has not been used for `${DATARECORD_SESSION_MAX_IDLE_MINUTES}` (`10`) and removes session containers on `${DATARECORD_SESSION_NETWORK}` that no active session points to (`DATARECORD_SESSION_SWEEP=false` turns both off).
   Each session container can have a memory limit, `${DATARECORD_SESSION_MEMORY_LIMIT_MB}` in MiB, and a CPU limit, `${DATARECORD_SESSION_CPU_LIMIT}` in CPUs (`0` is no limit).
-  `backend/.env` sets 1536 MiB and 1 CPU.
+  `backend/.env` sets 3072 MiB and 1 CPU.
   The backend reads them when it starts, so a changed limit applies to the sessions started after a restart of the backend.
 
 ### Upgrading from the single pgvector Postgres
@@ -174,7 +175,8 @@ The `docs-ingest` service runs it on every deployment of an instance with the ch
 
 ## Testing
 
-`compose-test-services.yaml` is used only by the backend's integration test suite — see [backend/tests/integration/conftest.py](../backend/tests/integration/conftest.py).
-It `include`s `compose-dev-services.yaml` wholesale (every service, as-is) and gives the stack its own Compose project name.
+`compose-test-services.yaml` is used only by the backend's integration test suite — see [backend/tests/integration/stack.py](../backend/tests/integration/stack.py).
+It is loaded on top of `compose-dev-services.yaml` (`-f compose-dev-services.yaml -f compose-test-services.yaml`) and gives the stack its own Compose project name.
+It also swaps the block image: blocks run from the backend's test block library in a slim image built from [`test-block-image.Dockerfile`](test-block-image.Dockerfile), and `block-image-builder-pypsa` is left out, so a test run never builds the PyPSA image.
 Host ports are randomized via [`.env.test`](.env.test), loaded on top of `backend/.env`, so a test run never clashes with a locally running dev stack.
 You don't need to run any of this yourself; `uv run pytest tests/integration` boots and tears it down automatically.

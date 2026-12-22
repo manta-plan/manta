@@ -45,8 +45,6 @@ export function LoginPage() {
     setSignInError(null);
 
     try {
-      // A successful login updates the session, and the router then moves on
-      // to the home page.
       await login({
         username: String(formData.get("username") ?? "").trim(),
         password: String(formData.get("password") ?? ""),
