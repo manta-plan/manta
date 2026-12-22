@@ -38,6 +38,8 @@ describe("RunDetailView", () => {
   const initialState = { ...useRunsStore.getInitialState() };
   const run: RunListItem = {
     id: "r1",
+    storeUrl: "s3://manta/p1/model",
+    resultRevision: null,
     name: "dispatch",
     playbook: "dispatch",
     status: "FAILED",

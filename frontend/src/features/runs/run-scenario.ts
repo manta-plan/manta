@@ -3,6 +3,27 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useProjectStore } from "../project/store/project-store";
+import { blockResultOf, isRunResult } from "../project/lib/record-scenarios";
+import type { RecordInfo } from "../project/lib/record-server/types";
+import type { RunListItem } from "./types";
+import { shortRunId, storeNameOf } from "./utils";
+
+export function inspectResultName(
+  info: Pick<RecordInfo, "id" | "revisions">,
+  run: Pick<RunListItem, "id" | "status" | "storeUrl" | "scenario" | "resultRevision">,
+): string | undefined {
+  if (run.status !== "COMPLETED" || storeNameOf(run.storeUrl) !== info.id) return;
+  const results = info.revisions.filter(
+    (revision) =>
+      isRunResult(revision) &&
+      (run.scenario === null || revision.parent === run.scenario) &&
+      (run.resultRevision === null || revision.id === run.resultRevision),
+  );
+  const shortId = shortRunId(run.id);
+  const own = results.findLast((revision) => blockResultOf(revision)?.runId === shortId);
+  if (own) return own.name;
+  if (run.resultRevision !== null && results.length === 1) return results[0].name;
+}
 
 interface RunScenario {
   scenario: string | null;

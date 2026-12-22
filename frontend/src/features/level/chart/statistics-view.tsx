@@ -84,6 +84,7 @@ export function StatisticsView({ inspect }: { inspect: boolean }) {
             value={statistic?.label ?? null}
             items={items}
             onChange={setChosen}
+            tourId="statistic-list"
           />
         )
       }

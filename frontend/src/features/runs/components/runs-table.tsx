@@ -13,7 +13,7 @@ import { useRunScenarioText } from "../run-scenario";
 import { usePlaybookName } from "../playbook-name";
 import { RerunButton } from "./rerun-button";
 import { RunDetailsPanel } from "./run-details-panel";
-import { RunId } from "./run-id";
+import { InspectRunButton, RunId } from "./run-id";
 import { RunStatusBadge } from "./run-status-badge";
 import { StopRunButton } from "./stop-run-button";
 
@@ -66,6 +66,7 @@ export function RunsTable({
                     >
                       {name}
                     </Link>
+                    <InspectRunButton projectId={projectId} run={run} />
                     <div className="text-surface-400 mt-1 flex items-center gap-2">
                       <RunId uuid={run.id} />
                       <span aria-hidden="true">/</span>

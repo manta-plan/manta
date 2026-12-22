@@ -16,6 +16,7 @@ import type { RecordInfo } from "../../project/lib/record-server/types";
 
 /** One run of a scenario as the pickers list it. */
 export interface Run {
+  runUuid?: string;
   /** The name of the result the run wrote, or the run's uuid while it has none. */
   id: string;
   scenario: string;
@@ -126,6 +127,7 @@ export function runsOf({ results, scenarios, store, runs, playbooks }: RunSource
   const labelOf = (name: string) => scenarios.find((item) => item.name === name)?.label ?? name;
   const ours = runs.filter((run) => storeNameOf(run.data_record.store_url) === store);
   const ofRun = (run: GetRunResponse) => ({
+    runUuid: run.uuid,
     playbookName: playbookName(playbooks, run.playbook),
     shortId: shortRunId(run.uuid),
     submittedAt: run.created_at,

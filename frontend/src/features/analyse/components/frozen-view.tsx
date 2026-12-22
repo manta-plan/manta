@@ -22,19 +22,30 @@ export function RunLabels({
   labelled?: boolean;
 }) {
   return (
-    <span className="text-surface-400 flex items-center gap-1.5 text-[11px]">
+    <span className="text-surface-400 flex max-w-full min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-[11px]">
       {result !== null && (
-        <span className="flex items-center gap-1">
-          Result <span className="text-surface-100 font-medium">{labelOf(result)}</span>
+        <span className="flex max-w-full min-w-0 items-center gap-1">
+          <span className="shrink-0">Result</span>
+          <RunName label={labelOf(result)} />
           <AggregationMark result={result} labelled={labelled} />
         </span>
       )}
       {comparison !== null && (
-        <span className="flex items-center gap-1">
-          vs <span className="text-surface-100 font-medium">{labelOf(comparison)}</span>
+        <span className="flex max-w-full min-w-0 items-center gap-1">
+          <span className="shrink-0">vs</span>
+          <RunName label={labelOf(comparison)} />
           <AggregationMark result={comparison} labelled={labelled} />
         </span>
       )}
+    </span>
+  );
+}
+
+/** A run's name that shortens with an ellipsis where its card is narrow, the full name on hover. */
+function RunName({ label }: { label: string }) {
+  return (
+    <span className="text-surface-100 min-w-0 truncate font-medium" title={label}>
+      {label}
     </span>
   );
 }
