@@ -2,9 +2,28 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+from typing import Annotated
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
+
+MAX_RUN_NAME_LENGTH = 128
+
+
+def _check_no_nul(name: str) -> str:
+    """Refuses a name with a U+0000 in it, which Postgres cannot store in a text column."""
+    if "\x00" in name:
+        raise ValueError("name holds a U+0000 character, which cannot be stored")
+    return name
+
+
+RunName = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=MAX_RUN_NAME_LENGTH),
+    AfterValidator(_check_no_nul),
+]
+"""The name a user gives a run: 1 to `MAX_RUN_NAME_LENGTH` characters once the whitespace
+around it is trimmed, without U+0000."""
 
 
 class PlaybookRequest(BaseModel):
@@ -56,6 +75,11 @@ class CreateRunRequest(BaseModel):
     project_uuid: UUID
     playbook: PlaybookRequest
     data_record: DataRecordRequest
+
+
+class UpdateRunRequest(BaseModel):
+    name: RunName
+    """The run's new name. A rename cannot clear it: a null or blank name is refused."""
 
 
 class GetRunLogsRequest(BaseModel):

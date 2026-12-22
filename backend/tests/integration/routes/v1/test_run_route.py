@@ -717,6 +717,116 @@ def test_get_run_returns_the_inputs_and_settings_it_was_started_with(
     ]
 
 
+def test_rename_run_gives_a_run_a_name_that_every_read_returns(
+    app_server: str,
+    prefect_service: dict[str, str],
+    new_user_headers: dict[str, str],
+    example_store: Callable[[str], dict[str, dict[str, str]]],
+) -> None:
+    # Given two runs that were never renamed
+    headers = new_user_headers
+    project_uuid = _create_project(app_server, headers)
+    _wait_for_deployment_registered(prefect_service)
+    run_uuid, other_run_uuid = (
+        _create_run(app_server, project_uuid, example_store, headers)["uuid"] for _ in range(2)
+    )
+    before = httpx2.get(f"{app_server}/v1/runs/{run_uuid}", headers=headers)
+
+    # When one is renamed, with whitespace around the name
+    rename_response = httpx2.patch(
+        f"{app_server}/v1/runs/{run_uuid}", json={"name": "  Windy winter "}, headers=headers
+    )
+
+    # Then the rename answers with the name as stored
+    assert before.status_code == 200
+    assert before.json()["name"] is None, "a run that was never renamed has a null name"
+    assert rename_response.status_code == 200, rename_response.text
+    assert rename_response.json() == {"uuid": run_uuid, "name": "Windy winter"}
+
+    # And the run and the list of its project's runs both return it
+    run_response = httpx2.get(f"{app_server}/v1/runs/{run_uuid}", headers=headers)
+    list_response = httpx2.get(
+        f"{app_server}/v1/runs", params={"project_uuid": project_uuid}, headers=headers
+    )
+    assert run_response.status_code == 200
+    assert run_response.json()["name"] == "Windy winter"
+    assert list_response.status_code == 200
+    assert {item["uuid"]: item["name"] for item in list_response.json()["items"]} == {
+        run_uuid: "Windy winter",
+        other_run_uuid: None,
+    }, "only the renamed run has a name"
+
+    # And a search for part of the name finds that run alone
+    search_response = httpx2.get(
+        f"{app_server}/v1/runs",
+        params={"project_uuid": project_uuid, "search": "windy"},
+        headers=headers,
+    )
+    assert search_response.status_code == 200
+    assert [item["uuid"] for item in search_response.json()["items"]] == [run_uuid]
+
+
+def test_rename_run_refuses_a_name_it_cannot_store_with_a_422(
+    app_server: str,
+    prefect_service: dict[str, str],
+    new_user_headers: dict[str, str],
+    example_store: Callable[[str], dict[str, dict[str, str]]],
+) -> None:
+    # Given a run with a name. One run takes every refused body, as each run a test
+    # starts holds block containers on the shared stack.
+    headers = new_user_headers
+    project_uuid = _create_project(app_server, headers)
+    _wait_for_deployment_registered(prefect_service)
+    run_uuid = _create_run(app_server, project_uuid, example_store, headers)["uuid"]
+    named = httpx2.patch(
+        f"{app_server}/v1/runs/{run_uuid}", json={"name": "Windy winter"}, headers=headers
+    )
+    assert named.status_code == 200, named.text
+    refused = {
+        "blank": {"name": "   "},
+        "empty": {"name": ""},
+        "null": {"name": None},
+        "missing": {},
+        "too long": {"name": "x" * 129},
+        "U+0000": {"name": "a\x00b"},
+    }
+
+    # When
+    statuses = {
+        case: httpx2.patch(
+            f"{app_server}/v1/runs/{run_uuid}", json=body, headers=headers
+        ).status_code
+        for case, body in refused.items()
+    }
+
+    # Then
+    assert statuses == dict.fromkeys(refused, 422), "a bad name is a client error, never a 500"
+    run_response = httpx2.get(f"{app_server}/v1/runs/{run_uuid}", headers=headers)
+    assert run_response.json()["name"] == "Windy winter", "a refused rename keeps the name"
+
+
+def test_rename_run_rejects_non_owner(
+    app_server: str,
+    new_user_headers: dict[str, str],
+    second_user_headers: dict[str, str],
+    example_store: Callable[[str], dict[str, dict[str, str]]],
+) -> None:
+    # Given a run owned by one user
+    headers = new_user_headers
+    project_uuid = _create_project(app_server, headers)
+    run_uuid = _create_run(app_server, project_uuid, example_store, headers)["uuid"]
+
+    # When another user renames it
+    response = httpx2.patch(
+        f"{app_server}/v1/runs/{run_uuid}", json={"name": "Mine now"}, headers=second_user_headers
+    )
+
+    # Then
+    assert response.status_code == 403
+    run_response = httpx2.get(f"{app_server}/v1/runs/{run_uuid}", headers=headers)
+    assert run_response.json()["name"] is None, "the run keeps the name it had"
+
+
 def test_run_is_cascade_deleted_when_project_is_deleted(
     app_server: str,
     db_connection: psycopg.Connection,
@@ -1065,6 +1175,9 @@ def test_run_endpoints_require_authentication(app_server: str) -> None:
     cancel_response = httpx2.post(f"{app_server}/v1/runs/{run_uuid}/cancel")
     assert cancel_response.status_code == 401
 
+    rename_response = httpx2.patch(f"{app_server}/v1/runs/{run_uuid}", json={"name": "Renamed"})
+    assert rename_response.status_code == 401
+
 
 def test_run_endpoints_reject_malformed_uuid(
     app_server: str, new_user_headers: dict[str, str]
@@ -1106,6 +1219,11 @@ def test_run_endpoints_reject_malformed_uuid(
     cancel_response = httpx2.post(f"{app_server}/v1/runs/not-a-uuid/cancel", headers=headers)
     assert cancel_response.status_code == 422
 
+    rename_response = httpx2.patch(
+        f"{app_server}/v1/runs/not-a-uuid", json={"name": "Renamed"}, headers=headers
+    )
+    assert rename_response.status_code == 422
+
 
 def test_list_runs_rejects_invalid_pagination_params(
     app_server: str, new_user_headers: dict[str, str]
@@ -1146,6 +1264,7 @@ def test_run_endpoints_return_404_for_unknown_ids(
     #   GET    /runs/{run_uuid}/logs
     #   GET    /runs/{run_uuid}/steps
     #   POST   /runs/{run_uuid}/cancel
+    #   PATCH  /runs/{run_uuid}
     # (list_runs's equivalent is covered by test_list_runs_with_unknown_project_returns_404)
     headers = new_user_headers
     unknown_uuid = str(uuid4())
@@ -1177,6 +1296,11 @@ def test_run_endpoints_return_404_for_unknown_ids(
 
     cancel_response = httpx2.post(f"{app_server}/v1/runs/{unknown_uuid}/cancel", headers=headers)
     assert cancel_response.status_code == 404
+
+    rename_response = httpx2.patch(
+        f"{app_server}/v1/runs/{unknown_uuid}", json={"name": "Renamed"}, headers=headers
+    )
+    assert rename_response.status_code == 404
 
 
 def test_get_run_rejects_non_owner(

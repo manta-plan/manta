@@ -72,6 +72,7 @@ from manta.services.results.run_result import (
     ListUserRunsResult,
     PublishedRunResult,
     PublishRunResultsResult,
+    RenameRunResult,
     RunStepResult,
     UserRunResult,
 )
@@ -611,13 +612,14 @@ def _normalize_status_filters(status_filters: list[str] | None) -> set[str] | No
 
 
 def _matches_search(run_result: GetRunResult, search: str | None) -> bool:
-    """Whether `search` is in the run's UUID, its playbook, its scenario, the name of its
-    data record or a member the record is narrowed to, whatever the case. Every run matches
-    no search."""
+    """Whether `search` is in the run's UUID, its name, its playbook, its scenario, the name
+    of its data record or a member the record is narrowed to, whatever the case. Every run
+    matches no search."""
     needle = (search or "").strip().casefold()
     data_record = run_result.data_record
     searched = [
         str(run_result.uuid),
+        run_result.name or "",
         run_result.playbook,
         run_result.scenario or "",
         data_record.store_url.rstrip("/").rsplit("/", 1)[-1],
@@ -916,6 +918,7 @@ class RunService:
                     uuid=run.uuid,
                     project_uuid=project.uuid,
                     project_name=project.name,
+                    name=run.name,
                     playbook=run.playbook,
                     status=_run_status(run, flow_runs),
                     created_at=run.created_at,
@@ -1135,6 +1138,7 @@ class RunService:
         return GetRunResult(
             uuid=run.uuid,
             project_uuid=project_uuid,
+            name=run.name,
             playbook=run.playbook,
             inputs=run.inputs,
             settings=run.settings,
@@ -1244,6 +1248,19 @@ class RunService:
             stores,
         )
         return next(result for result in placed if result.uuid == run_uuid)
+
+    def rename_run(
+        self, run_uuid: UUID, name: str, user: AuthenticatedUserResult
+    ) -> RenameRunResult:
+        """Gives the run the name its user chose, replacing any it had. Reads and writes
+        the database only, so it works without Prefect and for a snapshot run. The log
+        names the run by its uuid alone, since the name is its user's own text."""
+        run, _ = self._get_run_with_project(run_uuid, user)
+        run.name = name
+        self.db.commit()
+
+        logger.info(f"Run {run_uuid} was renamed by its user")
+        return RenameRunResult(uuid=run_uuid, name=name)
 
     def cancel_run(self, run_uuid: UUID, user: AuthenticatedUserResult) -> GetRunResult:
         """Asks Prefect to cancel the run, and returns the run as it is then: `CANCELLED`

@@ -50,6 +50,10 @@ class RunStatus(StrEnum):
 class GetRunResult(BaseModel):
     uuid: UUID
     project_uuid: UUID
+    name: str | None = None
+    """The name its user gave the run (see `PATCH /v1/runs/{run_uuid}`). None for a run
+    that was never renamed."""
+
     playbook: str
     """The id of the library playbook the run was created with, e.g.
     `capacity-expansion` (see PlaybookSummaryResult.id)."""
@@ -93,6 +97,12 @@ class GetRunResult(BaseModel):
     the revision its last step wrote."""
 
 
+class RenameRunResult(BaseModel):
+    uuid: UUID
+    name: str
+    """The run's name as stored: the one sent, without the whitespace around it."""
+
+
 class GetRunSummaryResult(BaseModel):
     total: int
     statuses: dict[str, int]
@@ -113,6 +123,9 @@ class UserRunResult(BaseModel):
     uuid: UUID
     project_uuid: UUID
     project_name: str
+    name: str | None = None
+    """As GetRunResult.name."""
+
     playbook: str
     """The id of the library playbook the run was created with, e.g.
     `capacity-expansion` (see PlaybookSummaryResult.id)."""

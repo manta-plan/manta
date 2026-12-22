@@ -45,3 +45,35 @@ def test_a_run_has_either_a_flow_run_or_a_snapshot(
         with nullcontext() if valid else pytest.raises(IntegrityError, match="xor_snapshot"):
             db.flush()
         db.rollback()
+
+
+def test_a_run_has_no_name_until_it_is_given_one(db_engine: Engine) -> None:
+    # Given
+    with Session(db_engine) as db:
+        owner = User(username=f"user-{uuid4()}", idp_subject=str(uuid4()), idp_source="test")
+        db.add(owner)
+        db.flush()
+        project = Project(name="Runs", owner_id=owner.id)
+        db.add(project)
+        db.flush()
+        run = Run(
+            project_id=project.id,
+            prefect_flow_run_id=uuid4(),
+            playbook=EXAMPLE_RUNS[0]["playbook"],
+            inputs={},
+            settings={},
+        )
+        db.add(run)
+        db.flush()
+
+        # When
+        db.refresh(run)
+        unnamed = run.name
+        run.name = "Windy winter"
+        db.flush()
+        db.refresh(run)
+
+        # Then
+        assert unnamed is None, "a run is created without a name"
+        assert run.name == "Windy winter", "the name a run is given is stored"
+        db.rollback()
