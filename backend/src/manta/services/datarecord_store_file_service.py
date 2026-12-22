@@ -98,12 +98,16 @@ class DatarecordStoreFileService:
         label: str,
         description: str | None,
     ) -> StoreReferenceResult:
-        """Create reference `name` from reference `base`, which must point to `revision`."""
+        """Create reference `name` from reference `base`, which must point to `revision`.
+
+        A taken label is refused before a taken name: two saves of one scenario name ask
+        for the same reference name too, and the later one is told to pick another name.
+        """
         _refuse_root(name, store, "pick another name for the new reference")
 
         def change(file: StoreFile) -> StoreReferenceResult:
+            _refuse_taken_label(file, label)
             _refuse_taken(file, name, store)
-            _refuse_taken_label(file, label, name)
             base_reference = file.references.get(base)
             if base_reference is None:
                 raise HTTPException(
@@ -142,7 +146,7 @@ class DatarecordStoreFileService:
         def change(file: StoreFile) -> StoreReferenceResult:
             reference = _reference(file, name, store).model_copy(update=update)
             if changes.label is not UNSET:
-                _refuse_taken_label(file, changes.label, name)
+                _refuse_taken_label(file, changes.label, own=name)
             if renamed:
                 _refuse_taken(file, new, store)
                 _rebase(file, name, new)
@@ -298,12 +302,12 @@ def _refuse_taken(file: StoreFile, name: str, store: str) -> None:
         )
 
 
-def _refuse_taken_label(file: StoreFile, label: str, name: str) -> None:
-    """Refuse `label` when a reference other than `name` has it."""
+def _refuse_taken_label(file: StoreFile, label: str, own: str | None = None) -> None:
+    """Refuse `label` when a reference has it, other than reference `own`, which keeps its label."""
     wanted = _label_key(label)
     if any(
-        other != name and _label_key(reference.label) == wanted
-        for other, reference in file.references.items()
+        name != own and _label_key(reference.label) == wanted
+        for name, reference in file.references.items()
     ):
         raise HTTPException(status_code=409, detail=LABEL_TAKEN.format(label=label.strip()))
 

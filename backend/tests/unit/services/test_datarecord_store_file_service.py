@@ -166,6 +166,91 @@ def test_create_reference_refuses_a_label_a_concurrent_create_took(
     assert s3_client.writes == 0
 
 
+def test_create_reference_refuses_the_label_of_a_concurrent_create_of_the_same_name(
+    service: DatarecordStoreFileService, s3_client: _FakeS3Client
+) -> None:
+    # Given
+    s3_client.before_write = lambda: s3_client.add("dear-wind", "Dearer offshore wind")
+
+    # When
+    with pytest.raises(HTTPException) as error:
+        _create(service, "dear-wind", "dearer offshore wind")
+
+    # Then
+    assert error.value.status_code == 409
+    assert error.value.detail == LABEL_TAKEN.format(label="dearer offshore wind"), (
+        "the later of two saves of one scenario name is asked for another name, not told "
+        "that its reference exists"
+    )
+    assert s3_client.file()["references"]["dear-wind"]["label"] == "Dearer offshore wind", (
+        "the first save keeps its reference"
+    )
+    assert s3_client.writes == 0
+
+
+def test_create_reference_refuses_a_name_taken_under_another_label(
+    service: DatarecordStoreFileService, s3_client: _FakeS3Client
+) -> None:
+    # Given
+    s3_client.before_write = lambda: s3_client.add("dear-wind", "Dear wind!")
+
+    # When
+    with pytest.raises(HTTPException) as error:
+        _create(service, "dear-wind", "Dearer offshore wind")
+
+    # Then
+    assert error.value.status_code == 409
+    assert error.value.detail == "Reference 'dear-wind' already exists in store 'store'", (
+        "a free label does not hide a taken reference name"
+    )
+    assert s3_client.writes == 0
+
+
+def test_update_reference_refuses_a_label_a_concurrent_create_took(
+    service: DatarecordStoreFileService, s3_client: _FakeS3Client
+) -> None:
+    # Given
+    s3_client.before_write = lambda: s3_client.add("dear-wind", "Dearer offshore wind")
+
+    # When
+    with pytest.raises(HTTPException) as error:
+        service.update_reference(
+            PROJECT, STORE, "cheap-wind", UpdateReferenceChanges(label="Dearer offshore wind")
+        )
+
+    # Then
+    assert error.value.status_code == 409
+    assert error.value.detail == LABEL_TAKEN.format(label="Dearer offshore wind"), (
+        "the retry on a fresh read sees the concurrent label"
+    )
+    assert s3_client.file()["references"]["cheap-wind"]["label"] == "Cheaper offshore wind"
+    assert s3_client.writes == 0
+
+
+def test_update_reference_refuses_the_label_of_a_concurrent_create_while_renaming_to_its_name(
+    service: DatarecordStoreFileService, s3_client: _FakeS3Client
+) -> None:
+    # Given
+    s3_client.before_write = lambda: s3_client.add("dear-wind", "Dearer offshore wind")
+
+    # When
+    with pytest.raises(HTTPException) as error:
+        service.update_reference(
+            PROJECT,
+            STORE,
+            "cheap-wind",
+            UpdateReferenceChanges(name="dear-wind", label="Dearer offshore wind"),
+        )
+
+    # Then
+    assert error.value.status_code == 409
+    assert error.value.detail == LABEL_TAKEN.format(label="Dearer offshore wind"), (
+        "a taken label is refused before a taken name"
+    )
+    assert "cheap-wind" in s3_client.file()["references"]
+    assert s3_client.writes == 0
+
+
 @pytest.mark.parametrize(
     "label", ["Cheaper offshore wind", "CHEAPER offshore wind "], ids=["same", "other_case"]
 )
