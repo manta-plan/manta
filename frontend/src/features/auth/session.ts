@@ -17,6 +17,8 @@ const sessionStorageKey = "manta.session";
 // leave with a token that expires in flight.
 const accessTokenRefreshLeewayMs = 30_000;
 const refreshLockName = "manta.refresh";
+// Kept per tab, so the sign-in page still explains itself after a reload.
+const sessionExpiredKey = "manta.sessionExpired";
 
 export type TokenClaims = {
   sub: string;
@@ -154,8 +156,32 @@ export function onSignOut(forget: () => void) {
 }
 
 export function clearSession() {
+  endSession(false);
+}
+
+/** Ends a session the user did not end themselves, so the sign-in page can say why they are there. */
+export function expireSession() {
+  endSession(true);
+}
+
+/**
+ * Whether this tab is signed out because its session ran out, either ended by
+ * expireSession or left in storage with a refresh token past its expiry.
+ */
+export function isSessionExpired() {
+  if (window.sessionStorage.getItem(sessionExpiredKey) !== null) return true;
+  const stored = readStoredSession();
+  return stored !== null && isRefreshTokenExpired(stored.session);
+}
+
+function endSession(expired: boolean) {
   for (const storage of [window.sessionStorage, window.localStorage]) {
     storage.removeItem(sessionStorageKey);
+  }
+  if (expired) {
+    window.sessionStorage.setItem(sessionExpiredKey, "1");
+  } else {
+    window.sessionStorage.removeItem(sessionExpiredKey);
   }
   // The chat this tab keeps belongs to the user who is leaving.
   clearStoredChats();
@@ -190,7 +216,7 @@ async function runRefresh(staleAccessToken: string): Promise<string | null> {
   }
 
   if (isRefreshTokenExpired(stored.session)) {
-    clearSession();
+    expireSession();
     return null;
   }
 
@@ -208,7 +234,7 @@ async function runRefresh(staleAccessToken: string): Promise<string | null> {
     // if it's still the one we tried: the user may have signed in again in
     // another tab while this request was in flight.
     if (readStoredSession()?.session.refreshToken === stored.session.refreshToken) {
-      clearSession();
+      expireSession();
     }
     return null;
   }
