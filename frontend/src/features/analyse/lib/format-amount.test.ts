@@ -28,6 +28,49 @@ describe("formatAmount", () => {
 
   it("keeps an exact zero as zero", () => {
     expect(formatAmount(0)).toBe("0");
+    expect(formatAmount(-0), "a negative zero has no sign").toBe("0");
+  });
+
+  it.each([
+    0.001, 0.00100001, 0.0123456, 0.1005, 0.123456, 0.3214567, 0.5, 0.999, 0.9995, -0.001, -0.5,
+    -0.99951,
+  ])("prints %s below one as toLocaleString does with three significant digits", (value) => {
+    expect(formatAmount(value), "the shared formatter prints what toLocaleString printed").toBe(
+      value.toLocaleString(undefined, { maximumSignificantDigits: 3 }),
+    );
+  });
+
+  it.each([
+    1,
+    -1,
+    1.04,
+    1.05,
+    1.95,
+    2.5,
+    42,
+    999.95,
+    1000,
+    1234.56,
+    -1234.56,
+    1e6,
+    123456789.987,
+    1e15,
+    1e21,
+    Number.MAX_SAFE_INTEGER,
+    Number.MAX_VALUE,
+    NaN,
+    Infinity,
+    -Infinity,
+  ])("prints %s as toLocaleString does with one decimal", (value) => {
+    expect(formatAmount(value), "the shared formatter prints what toLocaleString printed").toBe(
+      value.toLocaleString(undefined, { maximumFractionDigits: 1 }),
+    );
+  });
+
+  it("prints a value that is not finite as the locale writes it", () => {
+    expect(formatAmount(NaN)).toBe("NaN");
+    expect(formatAmount(Infinity)).toBe("∞");
+    expect(formatAmount(-Infinity)).toBe("-∞");
   });
 });
 
