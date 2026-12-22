@@ -227,10 +227,6 @@ function GridCell({
   const columns = itemColumns(item);
   const height = itemHeight(item);
   const label = itemLabel(item);
-  const span =
-    item.kind === "preset"
-      ? `${COLUMN_SPAN_CLASS[columns]} @max-[56rem]/built-in:col-span-full`
-      : COLUMN_SPAN_CLASS[columns];
   return (
     <div
       ref={cellRef}
@@ -258,7 +254,7 @@ function GridCell({
           : undefined
       }
       style={height === null ? undefined : ({ "--cell-height": `${height}px` } as CSSProperties)}
-      className={`relative min-w-0 break-inside-avoid ${span} has-[[data-editing]]:col-span-full ${height === null ? "" : "h-[var(--cell-height)] has-[[data-editing]]:h-auto"} ${
+      className={`relative min-w-0 break-inside-avoid ${COLUMN_SPAN_CLASS[columns]} has-[[data-editing]]:col-span-full @max-[56rem]/built-in:col-span-full ${height === null ? "" : "h-[var(--cell-height)] has-[[data-editing]]:h-auto"} ${
         isEditing
           ? `outline-1 outline-offset-2 outline-dashed ${isInsertTarget || isOver ? "outline-accent-500" : "outline-surface-500"}`
           : ""
@@ -378,6 +374,7 @@ function EndDropZone({ onDrop }: { onDrop: (data: DataTransfer) => void }) {
 /** A tab's elements on a 12-column grid, flowing in order. In edit mode each one carries its layout controls. */
 export function DashboardGrid({
   items,
+  groupFilters = false,
   isEditing,
   insertBeforeId,
   renderItem,
@@ -391,6 +388,7 @@ export function DashboardGrid({
   children,
 }: {
   items: ElementSetItem[];
+  groupFilters?: boolean;
   isEditing: boolean;
   insertBeforeId: string | null;
   renderItem: (item: ElementSetItem) => ReactNode;
@@ -408,6 +406,28 @@ export function DashboardGrid({
   const isLibraryDragging = useLibraryDragging();
   const leadingFilters = items.findIndex((item) => item.kind !== "filter");
   const pinnedCount = leadingFilters === -1 ? items.length : leadingFilters;
+  const groupedCount = groupFilters && !isEditing ? pinnedCount : 0;
+  const cells = items.map((item, index) => (
+    <GridCell
+      key={item.id}
+      isFirst={index === 0}
+      isLast={index === items.length - 1}
+      isPinned={!groupFilters && index < pinnedCount}
+      onMove={(step) => onMove(item.id, step)}
+      item={item}
+      isEditing={isEditing}
+      gridRef={gridRef}
+      isInsertTarget={insertBeforeId === item.id}
+      drag={drag}
+      isDeferred={deferOffscreen}
+      onResize={(patch) => onResize(item.id, patch)}
+      onRemove={() => onRemove(item.id)}
+      onInsert={(added) => onInsert(item.id, added)}
+      onChooseFromLibrary={() => onChooseFromLibrary(item.id)}
+    >
+      {renderItem(item)}
+    </GridCell>
+  ));
   return (
     <div
       ref={gridRef}
@@ -416,27 +436,15 @@ export function DashboardGrid({
       style={{ gap: GRID_GAP_PX }}
       className="grid shrink-0 grid-cols-12 content-start p-4"
     >
-      {items.map((item, index) => (
-        <GridCell
-          key={item.id}
-          isFirst={index === 0}
-          isLast={index === items.length - 1}
-          isPinned={index < pinnedCount}
-          onMove={(step) => onMove(item.id, step)}
-          item={item}
-          isEditing={isEditing}
-          gridRef={gridRef}
-          isInsertTarget={insertBeforeId === item.id}
-          drag={drag}
-          isDeferred={deferOffscreen}
-          onResize={(patch) => onResize(item.id, patch)}
-          onRemove={() => onRemove(item.id)}
-          onInsert={(added) => onInsert(item.id, added)}
-          onChooseFromLibrary={() => onChooseFromLibrary(item.id)}
+      {groupedCount > 0 && (
+        <div
+          className="sticky top-0 z-20 col-span-full grid grid-cols-12"
+          style={{ gap: GRID_GAP_PX }}
         >
-          {renderItem(item)}
-        </GridCell>
-      ))}
+          {cells.slice(0, groupedCount)}
+        </div>
+      )}
+      {cells.slice(groupedCount)}
       {isEditing && (drag.draggingId !== null || isLibraryDragging) && (
         <EndDropZone onDrop={(data) => dropOn(data, drag, null)} />
       )}
