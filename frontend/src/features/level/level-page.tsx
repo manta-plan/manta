@@ -419,7 +419,7 @@ function SourceValue({ value }: { value: string }) {
 }
 
 /** A result by its run's name within its scenario, which the note gives beside it; it reads the project's runs to do so. */
-function ResultRunName({ result }: { result: InspectResult }) {
+export function ResultRunName({ result }: { result: InspectResult }) {
   const { projectId } = useParams<{ projectId: string }>();
   const run = useRuns().find((item) => item.id === result.id);
   if (run?.runUuid) {

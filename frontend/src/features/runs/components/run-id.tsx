@@ -27,7 +27,14 @@ export function InspectRunButton({ projectId, run }: { projectId: string; run: R
     if (ready) navigate(projectInspectHref(projectId));
   }, [ready, navigate, projectId]);
 
-  if (!result) return null;
+  if (!result) {
+    if (run.status !== "COMPLETED" || record?.handle.project !== projectId) return null;
+    return (
+      <span className="text-surface-400 inline-block px-2 text-[12px]">
+        Results unavailable in this record
+      </span>
+    );
+  }
   const label = opening
     ? "Opening…"
     : requested === result && !ready
