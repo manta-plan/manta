@@ -5,6 +5,7 @@
 import type { ViewRegistration } from "./api";
 import { fillBrowserTable, serverQuery } from "./client";
 import { serverQueries } from "./batch";
+import { coalescer, type Coalescer } from "./coalesce";
 import { diffPrefix, registerDiff, registerView, registrationPrefix } from "./registrations";
 import { viewName } from "./view-names";
 
@@ -12,6 +13,33 @@ import { viewName } from "./view-names";
 export interface DiffPair {
   after: string;
   before: string;
+}
+
+/**
+ * The most queries that share one request. A request answers when its slowest query does, so a
+ * page's first figures would wait for all of its queries if they all went together.
+ */
+export const QUERIES_PER_REQUEST = 8;
+
+const requests = new Map<string, Coalescer>();
+
+const identities = new WeakMap<object, number>();
+
+let identityCount = 0;
+
+function identityOf(value: object | undefined): number {
+  if (value === undefined) return 0;
+  if (!identities.has(value)) identities.set(value, ++identityCount);
+  return identities.get(value)!;
+}
+
+/**
+ * Which queries can share a request: those of one revision, with the same diffs registered and
+ * the same stop signal. Handles are compared by these, not as objects, because each reader may
+ * hold a handle object of its own.
+ */
+function requestGroup(handle: RecordHandle): string {
+  return `${handle.project}\n${handle.revision}\n${identityOf(handle.diffs)}\n${identityOf(handle.signal)}`;
 }
 
 /**
@@ -77,8 +105,24 @@ export class RecordHandle {
     ]);
   }
 
+  /**
+   * The rows of `sql`, in a request shared with the other queries of this revision asked in the
+   * same turn (see coalesce.ts). Rows that went in a shared request were sent as JSON, so a query
+   * returns plain values: text for a time, for example, rather than a date.
+   */
   serverQuery<T>(sql: string): Promise<T[]> {
-    return serverQuery<T>(this.project, sql, this.signal, () => this.registerReads(sql));
+    const group = requestGroup(this);
+    let queries = requests.get(group);
+    if (!queries) {
+      queries = coalescer(
+        (sqls) => this.serverQueries(sqls),
+        (one) => serverQuery(this.project, one, this.signal, () => this.registerReads(one)),
+        () => requests.delete(group),
+        QUERIES_PER_REQUEST,
+      );
+      requests.set(group, queries);
+    }
+    return queries.ask(sql) as Promise<T[]>;
   }
 
   /** Stores the rows of `sql`, as serverQuery answers it, as the table `name` of the browser's DuckDB. */

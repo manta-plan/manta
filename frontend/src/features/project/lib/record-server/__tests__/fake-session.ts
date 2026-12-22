@@ -28,6 +28,17 @@ const match = (sql: string, pattern: RegExp) => {
   return found[1];
 };
 
+/**
+ * The queries of a statement of `combinedSql`, in order, so that each is answered from
+ * `session.rows` as if it went alone; null for any other statement.
+ */
+function combinedQueries(sql: string): string[] | null {
+  if (!sql.includes(" AS q, coalesce(to_json(list(")) return null;
+  return [...sql.matchAll(/ AS r FROM \(\n([\s\S]*?)\n\) t\)(?=\nUNION ALL\n|\$\$)/g)].map(
+    (found) => found[1],
+  );
+}
+
 const connection = {
   async query(sql: string) {
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -46,14 +57,11 @@ const connection = {
     } else if (sql !== "LOAD quack") {
       session.queries.push({ sql, attached: session.attached });
     }
-    const given = session.rows(sql);
     const rows =
-      given.length === 0 && sql.includes("AS q, coalesce(to_json(list(t))")
-        ? [...sql.matchAll(/SELECT (\d+) AS q/g)].map((found) => ({
-            q: Number(found[1]),
-            rows: "[]",
-          }))
-        : given;
+      combinedQueries(sql)?.map((query, q) => ({
+        q,
+        rows: JSON.stringify(session.rows(query)),
+      })) ?? session.rows(sql);
     return { toArray: () => rows.map((row) => ({ toJSON: () => row })) };
   },
 };
