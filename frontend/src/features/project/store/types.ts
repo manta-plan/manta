@@ -56,8 +56,8 @@ export interface LoadedRecord {
   entityCounts: EntityCount[];
   locations: Location[];
   zones: LocationZone[];
-  // Per scenario, the attributes it changes.
-  scenarioChanges: ScenarioChangeSummary[];
+  // Per scenario, the attributes it changes; null until read, after the record is shown.
+  scenarioChanges: ScenarioChangeSummary[] | null;
   // The scenario shown (a revision name; null for a plain record), and the
   // values it changes against its parent, by changeKey. Everything above but
   // info and scenarioChanges is this scenario's, handle included.

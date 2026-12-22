@@ -119,8 +119,7 @@ async function fetchRecord(
   const scenario = initialScenario(opened, likelyDashboardResult(opened, window.location.pathname));
   const info = withOpen(opened, await openRevision(recordHandle, opened, scenario));
   const parts = await fetchScenario(recordHandle, info, scenario);
-  const scenarioChanges = await getScenarioChanges(parts.handle, changedScenarios(info));
-  return { info, scenarioChanges, ...parts };
+  return { info, scenarioChanges: null, ...parts };
 }
 
 export function createRecordSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
@@ -140,6 +139,26 @@ export function createRecordSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
       scenarioChange: null,
     });
   }
+
+  /**
+   * Adds the changes of every changed scenario to the record once they are read: the page shows
+   * without them, and only the Scenarios panel lists them. A record that was replaced meanwhile,
+   * or whose changes refreshRevisions already read, keeps its own.
+   */
+  function readScenarioChanges(loaded: LoadedRecord) {
+    getScenarioChanges(loaded.handle, changedScenarios(loaded.info))
+      .then((scenarioChanges) => {
+        const current = get().record;
+        if (!current || current.handle.signal !== loaded.handle.signal) return;
+        if (current.scenarioChanges !== null) return;
+        set({ record: { ...current, scenarioChanges } });
+      })
+      .catch((error: unknown) => {
+        if (loaded.handle.signal?.aborted) return;
+        console.error("Failed to read the changes of the record's scenarios", error);
+      });
+  }
+
   return {
     connectionStatus: connectionStatus(),
     // Restores the link and keeps what's loaded; loads the record only if it
@@ -177,6 +196,7 @@ export function createRecordSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
           controller.signal.throwIfAborted();
           writeScenarioToUrl(record.info, record.scenario);
           set({ record, recordStatus: "ready" });
+          readScenarioChanges(record);
         })
         .catch((error: unknown) => {
           if (controller.signal.aborted) return;
