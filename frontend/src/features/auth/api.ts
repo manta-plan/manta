@@ -32,7 +32,7 @@ export async function loginAsGuest() {
   startSession(tokens, true, "guest");
 }
 
-export function requestLogout(showGuestConfirmation: () => void) {
+export async function requestLogout(showGuestConfirmation: () => void) {
   if (isGuestSession()) {
     showGuestConfirmation();
     return;

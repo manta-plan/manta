@@ -101,7 +101,7 @@ describe("guest logout", () => {
     const auth = await import("../api");
     await restored.refreshAccessToken("access");
 
-    await auth.requestLogout(showConfirmation);
+    await expect(auth.requestLogout(showConfirmation)).resolves.toBeUndefined();
     expect(showConfirmation).toHaveBeenCalledOnce();
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(restored.getSignedInAccessToken()).toBe("renewed");

@@ -108,6 +108,7 @@ export function HomeLayout({ children }: HomeLayoutProps) {
         title="Log out of your guest account?"
         description="You’ll lose access to your projects and runs. Choosing “Continue as guest” again creates a new account."
         confirmLabel="Log out"
+        cancelLabel="Stay signed in"
         onConfirm={() => void logout()}
       />
 
