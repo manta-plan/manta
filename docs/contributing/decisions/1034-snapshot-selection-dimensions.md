@@ -10,7 +10,8 @@ SPDX-License-Identifier: CC-BY-4.0
 | Status     | Proposed, 22 December 2026 |
 | Decided in | [PR #1034](https://github.com/manta-plan/manta/pull/1034), following [PR #624](https://github.com/manta-plan/manta/pull/624) and [issue #613](https://github.com/manta-plan/manta/issues/613) |
 
-TODO(human): why this matters to you, in your own words.
+For build and inspect tabs we add selection dimensions as the fields in the struct snapshot without the `timestep`, like `planning_horizon` or `weather_year` and `period`, but also add `scenario` if it is defined.
+These selection dimensions exist there as UI elements and for selecting the scope of draft edits.
 
 > [!NOTE]
 > The rest of this ADR was drafted with AI assistance.
