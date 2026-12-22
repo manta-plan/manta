@@ -783,6 +783,30 @@ describe("run details", () => {
     ],
   };
 
+  it.each(["success", "failure"])(
+    "discards late run details after a project switch (%s)",
+    async (outcome) => {
+      const detail = vi.mocked(runsApi.getRun);
+      if (outcome === "success") detail.mockResolvedValue(run("a"));
+      else detail.mockRejectedValue(new Error("offline"));
+      vi.mocked(runsApi.getRunLogs).mockResolvedValue({
+        uuid: "a",
+        logs: [],
+        run_status: "COMPLETED",
+      });
+      vi.mocked(runsApi.getRunSteps).mockResolvedValue(steps);
+      vi.mocked(runsApi.getRunSummary).mockResolvedValue(page([run("a")]).summary);
+      vi.mocked(runsApi.listRuns).mockResolvedValue(page([]));
+
+      const pending = useRunsStore.getState().refreshRunDetails("a");
+      await useRunsStore.getState().init("project-2", "ada");
+      await pending;
+
+      expect(useRunsStore.getState().runSummary.total).toBe(0);
+      expect(useRunsStore.getState().expandedRuns).toEqual({});
+    },
+  );
+
   it("loads a run's steps with its logs", async () => {
     vi.mocked(runsApi.getRun).mockResolvedValue(run("a", "FAILED"));
     vi.mocked(runsApi.getRunLogs).mockResolvedValue({ uuid: "a", logs: [], run_status: "FAILED" });

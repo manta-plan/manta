@@ -239,6 +239,7 @@ const detailRequests = new Set<string>();
 
 export const useRunsStore = create<RunsState>((set, get) => {
   let latestLookup = 0;
+  let projectVersion = 0;
 
   async function loadPage(project: string, offset: number, selected: RunStatus[]) {
     const search = get().activeSearch;
@@ -329,6 +330,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
     init: async (projectId, owner) => {
       if (get().projectId !== projectId) {
         latestLookup++;
+        projectVersion++;
         // Another project: it starts on its first page, with no filter, search or open run
         // of the last one. (The tab is not remounted when only the project changes.)
         set({
@@ -421,6 +423,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
     },
 
     refreshRunDetails: async (runId, step = null) => {
+      const version = projectVersion;
       const previous = get().expandedRuns[runId];
       const knownLines = previous?.logs?.logs ?? [];
       const knownStepLines =
@@ -450,6 +453,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
           loadRunSteps(runId),
           projectId === null ? Promise.resolve(null) : getRunSummary(projectId),
         ]);
+        if (version !== projectVersion) return;
         const status = normalizeRunStatus(newLogs.run_status || detail.status);
 
         set((state) => {
@@ -489,6 +493,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
           };
         });
       } catch (error) {
+        if (version !== projectVersion) return;
         set((state) => ({
           expandedRuns: {
             ...state.expandedRuns,
