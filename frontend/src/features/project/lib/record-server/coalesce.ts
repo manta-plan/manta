@@ -4,8 +4,8 @@
 
 // The browser's DuckDB sends the session one request at a time, so each query costs a round trip of
 // its own. Queries asked in the same turn of the event loop go as one request instead (see
-// batch.ts). If that request fails, each query is asked on its own, so that one bad query does not
-// fail the ones asked with it.
+// batch.ts), a few at most, because a request answers when its slowest query does. If that request
+// fails, each query is asked on its own, so that one bad query does not fail the ones asked with it.
 
 interface Asked {
   sql: string;
@@ -19,13 +19,15 @@ export interface Coalescer {
 }
 
 /**
- * Answers each `ask` through `many` together with the others asked in the same turn, or through
- * `one` alone. `onIdle` is called when a request is done and nothing else is waiting.
+ * Answers each `ask` through `many` together with the others asked in the same turn, up to `limit`
+ * in one request, or through `one` alone. `onIdle` is called when the requests are done and nothing
+ * else is waiting.
  */
 export function coalescer(
   many: (sqls: string[]) => Promise<unknown[][]>,
   one: (sql: string) => Promise<unknown[]>,
   onIdle: () => void = () => {},
+  limit = Infinity,
 ): Coalescer {
   let asked: Asked[] = [];
 
@@ -35,17 +37,24 @@ export function coalescer(
       .then(() => one(item.sql))
       .then(item.resolve, item.reject);
 
+  /** One request for the asks of `batch`, or one for each if the combined request fails. */
+  async function send(batch: Asked[]) {
+    if (batch.length === 1) return askedAlone(batch[0]);
+    try {
+      const answers = await many(batch.map((item) => item.sql));
+      batch.forEach((item, index) => item.resolve(answers[index]));
+    } catch {
+      await Promise.all(batch.map(askedAlone));
+    }
+  }
+
   async function flush() {
-    const batch = asked;
+    const turn = asked;
     asked = [];
-    if (batch.length === 1) await askedAlone(batch[0]);
-    else
-      try {
-        const answers = await many(batch.map((item) => item.sql));
-        batch.forEach((item, index) => item.resolve(answers[index]));
-      } catch {
-        await Promise.all(batch.map(askedAlone));
-      }
+    const batches = [];
+    for (let start = 0; start < turn.length; start += limit)
+      batches.push(turn.slice(start, start + limit));
+    await Promise.all(batches.map(send));
     if (asked.length === 0) onIdle();
   }
 

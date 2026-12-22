@@ -18,6 +18,12 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock("../../project/lib/record-server/api", () => api);
 
+const client = vi.hoisted(() => ({ serverQuery: vi.fn() }));
+vi.mock("../../project/lib/record-server/client", async (original) => ({
+  ...(await original<object>()),
+  serverQuery: client.serverQuery,
+}));
+
 const record = new RecordHandle("project", "store", "base", new Map());
 
 const registration = (name: string, attributes: string[] = []) => ({
@@ -96,14 +102,12 @@ describe("element queries", () => {
   const roles = { variable: [], shedding: "VOLL" };
 
   it("asked in one turn by readers with handles of the same revision share one request", async () => {
+    vi.restoreAllMocks();
     const record = new RecordHandle("project", "store", "base", new Map());
-    const single = vi
-      .spyOn(RecordHandle.prototype, "serverQuery")
-      .mockImplementation(async () => []);
+    client.serverQuery.mockReset().mockImplementation(async () => []);
     const shared = vi
       .spyOn(RecordHandle.prototype, "serverQueries")
       .mockImplementation(async (sqls: string[]) => sqls.map(() => []));
-    single.mockClear();
 
     await Promise.all(
       [1, 2, 3].map(() =>
@@ -117,7 +121,10 @@ describe("element queries", () => {
 
     expect(shared, "the three element queries went in one request").toHaveBeenCalledTimes(1);
     expect(shared.mock.calls[0][0]).toHaveLength(3);
-    expect(single, "only the shape of the snapshot was asked on its own").toHaveBeenCalledTimes(1);
+    expect(
+      client.serverQuery,
+      "only the shape of the snapshot was asked on its own",
+    ).toHaveBeenCalledTimes(1);
   });
 });
 
