@@ -222,14 +222,15 @@ export function AttributesTable({
             </thead>
             <tbody>
               {shown.map((row) => (
-                <tr key={row.key} className="group text-surface-200 hover:bg-surface-800 h-[27px]">
+                <tr key={row.key} className="text-surface-200 hover:bg-surface-800 h-[27px]">
                   <td className="border-surface-800 text-surface-100 border-b px-3 py-0 font-mono text-[11.5px] whitespace-nowrap">
                     {row.attribute}
                     {row.bus && <span className="text-surface-500 ml-1.5">{row.bus}</span>}
                     {onChange && row.changeable && (
                       <button
                         type="button"
-                        aria-label={`Change ${row.attribute} in a draft scenario`}
+                        aria-label={`Edit ${row.attribute} in a draft scenario`}
+                        aria-haspopup="dialog"
                         title={
                           row.series
                             ? "Change this series in a draft scenario"
@@ -242,9 +243,10 @@ export function AttributesTable({
                             series: row.series,
                           })
                         }
-                        className="text-surface-400 hover:text-accent-300 focus-visible:text-accent-300 ml-2 inline-flex align-middle opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                        className="text-accent-200 hover:bg-accent-600/15 focus-visible:outline-accent-400 float-right ml-2 inline-flex h-6 items-center gap-1 rounded px-1.5 font-sans text-[11px] font-medium focus-visible:outline-2"
                       >
-                        <LuPencil size={11} />
+                        <LuPencil size={11} aria-hidden="true" />
+                        Edit
                       </button>
                     )}
                   </td>
