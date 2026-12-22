@@ -153,7 +153,7 @@ export function RecordScenariosPanel({
     <div className="flex h-full flex-col overflow-hidden">
       <div className="min-h-0 flex-1 overflow-y-auto py-1">
         {scenarios.map((scenario) => {
-          const changes = record.scenarioChanges.filter(
+          const changes = (record.scenarioChanges ?? []).filter(
             (change) => change.scenario === scenario.name,
           );
           const runResults = runResultsOf(info, scenario.name);
@@ -181,7 +181,7 @@ export function RecordScenariosPanel({
             ) : activeTab === "results" ? (
               ""
             ) : parent ? (
-              plural(changes.length, "change", "changes")
+              record.scenarioChanges && plural(changes.length, "change", "changes")
             ) : (
               "Base"
             );
