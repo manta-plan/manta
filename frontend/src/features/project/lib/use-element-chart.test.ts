@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from "vitest";
 import { graphic } from "echarts";
-import { ZOOM_HANDLE_HEIGHT, ZOOM_HANDLE_ICON, timeZoom } from "./use-element-chart";
+import { ZOOM_HANDLE_HEIGHT, ZOOM_HANDLE_ICON, timeWindow, timeZoom } from "./use-element-chart";
 
 const colors = {
   text: "#a0b6ca",
@@ -14,9 +14,26 @@ const colors = {
   strongText: "#e6eef6",
 };
 
+describe("timeWindow", () => {
+  it("zooms around the current center and restores the entire span", () => {
+    expect(timeWindow(20, 60, "in")).toEqual({ start: 30, end: 50 });
+    expect(timeWindow(30, 50, "out")).toEqual({ start: 20, end: 60 });
+    expect(timeWindow(15, 20, "reset")).toEqual({ start: 0, end: 100 });
+  });
+  it("widens near either edge without going outside the series", () => {
+    expect(timeWindow(0, 15, "out")).toEqual({ start: 0, end: 30 });
+    expect(timeWindow(75, 100, "out")).toEqual({ start: 50, end: 100 });
+    expect(timeWindow(10, 90, "out")).toEqual({ start: 0, end: 100 });
+  });
+});
+
 describe("timeZoom", () => {
   it("has no slider for short series", () => {
-    expect(timeZoom(colors, 48)).toEqual({ gridBottom: 8 });
+    expect(timeZoom(colors, 1)).toEqual({ gridBottom: 8 });
+    expect(timeZoom(colors, 48)).toMatchObject({
+      gridBottom: 8,
+      dataZoom: [{ type: "inside", zoomOnMouseWheel: "ctrl" }],
+    });
   });
 
   it("gives long series a slider with large handles and a hover state", () => {

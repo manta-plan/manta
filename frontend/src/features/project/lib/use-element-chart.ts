@@ -74,23 +74,36 @@ export const ZOOM_HANDLE_HEIGHT = 40;
 const ZOOM_SLIDER_HEIGHT = 32;
 const ZOOM_SLIDER_BOTTOM = 6;
 
+export function timeWindow(start: number, end: number, action: "in" | "out" | "reset") {
+  if (action === "reset") return { start: 0, end: 100 };
+  const width = Math.min(100, (end - start) * (action === "in" ? 0.5 : 2));
+  const left = Math.max(0, Math.min(100 - width, (start + end - width) / 2));
+  return { start: left, end: left + width };
+}
+
 /**
  * A time series' zoom: a slider under the chart, and dragging the plot to
  * pan. The wheel zooms only with Ctrl/Cmd held, so it still scrolls the page.
- * Only for series longer than two days of hourly snapshots; `gridBottom` is
- * the room the slider needs under the plot.
  */
 export function timeZoom(
   colors: ChartColors,
   count: number,
 ): { dataZoom?: EChartsOption["dataZoom"]; gridBottom: number } {
-  if (count <= 48) return { gridBottom: 8 };
+  if (count < 2) return { gridBottom: 8 };
+  const inside = {
+    type: "inside",
+    zoomOnMouseWheel: "ctrl",
+    moveOnMouseWheel: false,
+    moveOnMouseMove: true,
+    minSpan: 100 / count,
+  } as const;
+  if (count <= 48) return { gridBottom: 8, dataZoom: [{ ...inside, filterMode: "none" }] };
   return {
     // The handles stand out past the slider by half their extra height; keep
     // the plot 12px clear of them.
     gridBottom: ZOOM_SLIDER_BOTTOM + (ZOOM_SLIDER_HEIGHT + ZOOM_HANDLE_HEIGHT) / 2 + 12,
     dataZoom: [
-      { type: "inside", zoomOnMouseWheel: "ctrl", moveOnMouseWheel: false, moveOnMouseMove: true },
+      inside,
       {
         type: "slider",
         height: ZOOM_SLIDER_HEIGHT,
