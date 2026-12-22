@@ -47,7 +47,8 @@ They join the stack's `default` network so that they can reach the object store.
 Access to the Docker socket gives control of the host's Docker, which is acceptable for a development stack only.
 
 The backend's integration tests start the same services from `docker/compose-test-services.yaml`.
-That file includes the development services as they are, but under its own Compose project name, `manta-test`.
+That file is loaded on top of the development services, under its own Compose project name, `manta-test`.
+It runs blocks from a test block library in a slim image instead of building the PyPSA one.
 `docker/.env.test` gives every service a random host port.
 You can therefore run the tests while a development stack is running.
 

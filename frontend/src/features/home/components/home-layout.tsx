@@ -2,14 +2,15 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import { ConfirmDialog } from "../../../components/confirm-dialog";
 import { RaiButton } from "../../../components/dialog-support-actions";
 import { DocumentationLink } from "../../../components/documentation-link";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
 import { LuLogOut, LuMoon, LuSun } from "react-icons/lu";
 import { FaFly } from "react-icons/fa";
 import { useAppStore } from "../store";
-import { logout } from "../../auth/api";
+import { logout, requestLogout } from "../../auth/api";
 import { useSessionUser } from "../../auth/session";
 import { MantaLogo } from "./manta-logo";
 import { FeedbackButton } from "./feedback-dialog";
@@ -44,6 +45,7 @@ export function HomeLayout({ children }: HomeLayoutProps) {
   // The router only renders this layout for signed-in users, and signing out
   // sends them back to the login page.
   const username = useSessionUser()?.username ?? "";
+  const [logoutDialogOpen, setLogoutDialogOpen] = useState(false);
   const tourUserId = useTourUserId();
   const projects = useProjects();
   const homeReady = location === "/" && projects.status === "ready";
@@ -92,7 +94,7 @@ export function HomeLayout({ children }: HomeLayoutProps) {
           <span aria-hidden="true" className="bg-surface-600 mx-1 h-5 w-px" />
           <RaiButton modal={false} tourId="home-rai" />
           <button
-            onClick={() => void logout()}
+            onClick={() => void requestLogout(() => setLogoutDialogOpen(true))}
             className="text-surface-300 hover:bg-surface-700 hover:text-surface-50 flex h-7 items-center gap-1.5 rounded px-2 text-[12px] font-medium"
           >
             <LuLogOut size={14} />
@@ -100,6 +102,15 @@ export function HomeLayout({ children }: HomeLayoutProps) {
           </button>
         </div>
       </header>
+      <ConfirmDialog
+        open={logoutDialogOpen}
+        onOpenChange={setLogoutDialogOpen}
+        title="Log out of your guest account?"
+        description="You’ll lose access to your projects and runs. Choosing “Continue as guest” again creates a new account."
+        confirmLabel="Log out"
+        cancelLabel="Stay signed in"
+        onConfirm={() => void logout()}
+      />
 
       <div className="flex flex-1 overflow-hidden">
         <aside className="border-surface-600 bg-surface-800 flex w-56 shrink-0 flex-col border-r">

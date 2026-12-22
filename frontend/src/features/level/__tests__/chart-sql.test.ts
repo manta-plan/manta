@@ -9,6 +9,7 @@ import { DEFAULT_CARRIER_ROLES } from "../../analyse/lib/carrier-roles";
 import { RecordHandle } from "../../project/lib/record-server/handle";
 import { statisticsFor } from "../chart/statistics";
 import { ALL_ENTITIES } from "../level";
+import type { CrossFilter } from "../level-pick";
 import type { QueryContext, LevelQueryScope } from "../level-sql";
 import {
   attributeDim,
@@ -25,6 +26,14 @@ import {
   levelBusesSql,
   loadSupply,
 } from "../chart/chart-sql";
+
+const BE0: CrossFilter = { kind: "location", location: "BE0" };
+const component = (ctype: string): CrossFilter => ({ kind: "component", ctype });
+const carrier = (ctype: string, name: string): CrossFilter => ({
+  kind: "carrier",
+  ctype,
+  carrier: name,
+});
 
 const scope: LevelQueryScope = { level: ALL_ENTITIES, period: "2030", timeWindow: null };
 
@@ -294,6 +303,27 @@ describe("chart SQL", () => {
       /SELECT 'Load shedding', s\.snapshot, s\.value[\s\S]*WHERE s\.bus IN \(SELECT b\.bus FROM [^)]*b\.carrier = 'AC'/,
     );
   });
+
+  it.each<[string, Partial<LevelQueryScope>, boolean]>([
+    ["a location", { level: BE0 }, true],
+    ["a location's storage units", { level: BE0, filter: component("StorageUnit") }, false],
+    ["a location's generators", { level: BE0, filter: component("Generator") }, true],
+    ["a location's solar generators", { level: BE0, filter: carrier("Generator", "solar") }, false],
+    [
+      "a location's shedding generators",
+      { level: BE0, filter: carrier("Generator", "VOLL") },
+      true,
+    ],
+    ["the loads of a location", { level: component("Load"), filter: BE0 }, false],
+  ])(
+    "balances %s with p_shed only where the filter keeps load shed",
+    async (_name, narrowed, kept) => {
+      declares(["p_shed"]);
+      await loadBalance({ ...voll, scope: { ...scope, ...narrowed } });
+      const reads = queries.at(-1)!.includes(`${handle.prefix}.attributes."p_shed"`);
+      expect(reads, "p_shed counts as a generator of the shedding carrier").toBe(kept);
+    },
+  );
 
   it("balances a location at its AC buses, so a branch across its border shows its flow", async () => {
     await loadBalance({

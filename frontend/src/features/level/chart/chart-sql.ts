@@ -10,6 +10,7 @@ import { injection } from "../../project/lib/record-server/power-sql";
 import {
   isPlant,
   levelCtes,
+  narrowingFilters,
   spanCondition,
   type QueryContext,
   type LevelQueryScope,
@@ -392,6 +393,20 @@ async function unionShed(context: QueryContext, labels: string, acOnly = false):
     WHERE s.bus IN (${levelBusesSql(context, acOnly)}) AND ${spanCondition("s.snapshot", scope.period, scope.timeWindow)}`;
 }
 
+/**
+ * Whether the level and its cross-tree filter leave p_shed in. It has no entity of its own, so it
+ * counts as a generator of the shedding carrier does: a type or carrier that is not that
+ * generator's, or a single entity, leaves it out.
+ */
+function keepsShed({ scope, roles }: QueryContext): boolean {
+  return narrowingFilters(scope.level, scope.locations, scope.filter ?? null, scope.lines).every(
+    (filter) =>
+      (filter.ctype === null || filter.ctype === "Generator") &&
+      (filter.carrier === null || filter.carrier === roles.shedding) &&
+      filter.entity === null,
+  );
+}
+
 /** Power per snapshot (MW), per carrier or in all: a run result's p of the level's `ctypes`, without the shedding generators for `vreOnly`. */
 export function loadPower(
   context: QueryContext,
@@ -427,11 +442,13 @@ export async function loadSupply(
  * The power that enters the level's AC buses (the bus itself on a bus level) per snapshot
  * (MW), per carrier: every port of the level's members on one of those buses, as PyPSA counts
  * it (a one-port as sign × p, so a load and a charging store are negative; each port of a link
- * or line as −p), with all load shed as LOAD_SHEDDING. A member without a carrier counts under
- * its type. A branch with one end on those buses adds what it brings in; with both, its losses.
+ * or line as −p), with the load shed as LOAD_SHEDDING: p_shed too, where `keepsShed`. A member
+ * without a carrier counts under its type. A branch with one end on those buses adds what it
+ * brings in; with both, its losses.
  */
 export async function loadBalance(context: QueryContext): Promise<Map<string, (number | null)[]>> {
   const { handle, scope } = context;
+  const shed = keepsShed(context) ? await unionShed(context, sqlString(LOAD_SHEDDING), true) : "";
   return loadLists(
     context,
     [
@@ -441,7 +458,7 @@ export async function loadBalance(context: QueryContext): Promise<Map<string, (n
         FROM ${handle.name("attributes.p")} p
         JOIN ${handle.name("properties.connection")} c ON c.connection = p.connection
         JOIN members m ON m.entity = c.connection.entity
-        WHERE c.bus IN (${levelBusesSql(context, true)}) AND ${spanCondition("p.snapshot", scope.period, scope.timeWindow)}${await unionShed(context, sqlString(LOAD_SHEDDING), true)})`,
+        WHERE c.bus IN (${levelBusesSql(context, true)}) AND ${spanCondition("p.snapshot", scope.period, scope.timeWindow)}${shed})`,
     ],
     `SELECT carrier AS key, snapshot, sum(p) AS v FROM pw GROUP BY ALL`,
     true,

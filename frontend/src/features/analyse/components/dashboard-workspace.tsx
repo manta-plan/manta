@@ -47,7 +47,7 @@ import {
   FrozenTabRuns,
   UnavailableRun,
 } from "./frozen-view";
-import { DashboardGrid, type ResizePatch, type ElementDrag } from "./dashboard-grid";
+import { DashboardGrid, type ElementDrag } from "./dashboard-grid";
 import { FilterElement } from "./filter-element";
 import { InsertMenu } from "./insert-menu";
 import { DATA_DRAWER_DEFAULT_HEIGHT, ElementDataDrawer } from "./element-data-drawer";
@@ -58,7 +58,7 @@ import { BUILT_IN_ELEMENT_SPECS } from "../lib/built-in-element-specs";
 import { itemScrollDelta, moveItem, placeItem, snapHeight } from "../lib/dashboard-layout";
 import { InspectFilterContext } from "../lib/inspect-filters";
 import { selectionOf, tabFilters, type FilterPicks } from "../lib/tab-filters";
-import { copyElementItem, newCustomItem, type ElementSetItem } from "../lib/element-sets";
+import { copyElementItem, type ElementSetItem, type ItemLayout } from "../lib/element-sets";
 import { useAddElement } from "../lib/use-add-element";
 import {
   ElementDataDrawerContext,
@@ -82,7 +82,7 @@ import {
   useLoadResultCatalogue,
   useResultCatalogue,
 } from "../lib/use-result-data";
-import { itemLabel } from "../lib/element-library";
+import { editableCopyOf, itemLabel } from "../lib/element-library";
 import { showToast } from "../../../utils/toasts";
 
 const buttonClassName =
@@ -267,7 +267,11 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
       label,
       mergeKey,
     );
-  const resizeItem = (id: string, patch: ResizePatch) => {
+  const resizeItem = (id: string, patch: ItemLayout) => {
+    if (patch.startRow !== undefined) {
+      patchItem(id, patch, patch.startRow ? "Start a new row" : "Remove row break");
+      return;
+    }
     const next: Partial<ElementSetItem> = {};
     if (patch.cols !== undefined) next.cols = patch.cols;
     if (patch.height !== undefined)
@@ -279,21 +283,11 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
       (list) => list.flatMap((item) => (item.id === id ? [item, copyElementItem(item)] : [item])),
       "Duplicate element",
     );
-  const editCopy = (id: string, elementId: string) => {
-    const spec = BUILT_IN_ELEMENT_SPECS[elementId];
-    if (!spec) return;
-    const copy = newCustomItem({
-      title: spec.label,
-      subtitle: spec.subtitle,
-      query: spec.query,
-      chart: spec.chart,
-      options: spec.options,
-      mapViewState: store().viewState,
-      overlay: spec.overlay,
-      mapScale: spec.mapScale,
-    });
+  const editCopy = (source: ElementSetItem) => {
+    const copy = editableCopyOf(source, store().viewState);
+    if (!copy) return;
     store().setFreshItem({ id: copy.id, scrollIntoView: false });
-    updateItems((list) => list.map((item) => (item.id === id ? copy : item)), "Edit a copy");
+    updateItems((list) => list.map((item) => (item.id === source.id ? copy : item)), "Edit a copy");
   };
   const elementDrag: ElementDrag = {
     draggingId,
@@ -367,7 +361,7 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
     if (item.kind === "preset") {
       const onEditCopy =
         !isBuiltIn && !isFrozen && BUILT_IN_ELEMENT_SPECS[item.elementId]
-          ? () => editCopy(item.id, item.elementId)
+          ? () => editCopy(item)
           : undefined;
       return (
         <ElementItemContext.Provider
@@ -639,9 +633,14 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
 
       <InspectFilterContext.Provider value={filterContext}>
         <ElementDataDrawerContext.Provider value={dataDrawer}>
-          <main ref={viewportRef} className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+          <main
+            ref={viewportRef}
+            data-built-in-dashboard={isBuiltIn ? "" : undefined}
+            className={`flex min-h-0 flex-1 flex-col overflow-y-auto ${isBuiltIn ? "@container/built-in" : ""}`}
+          >
             <DashboardGrid
               items={items}
+              groupFilters={isBuiltIn}
               deferOffscreen
               isEditing={isEditing}
               insertBeforeId={insertTarget?.tabId === tab.id ? insertTarget.beforeItemId : null}

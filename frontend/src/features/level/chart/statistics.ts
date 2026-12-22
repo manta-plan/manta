@@ -48,7 +48,9 @@ export interface Statistic {
 
 const GW = 1e-3;
 /** The label of the Entities and Locations chart of what enters the AC buses. */
-const ELECTRICITY_BALANCE = "Electricity balance";
+export const ELECTRICITY_BALANCE = "Electricity balance";
+/** The label of the same chart on a bus, which may not be an AC one. */
+export const ENERGY_BALANCE = "Energy balance";
 const WIND_SOLAR = "#f2c94c";
 const RED = "#e06c5b";
 const SHED_LOOK: CarrierLook = { name: LOAD_SHEDDING, color: RED };
@@ -671,7 +673,7 @@ function levelStatistics(level: Level, inspect: boolean): Statistic[] {
         ),
         level.kind === "bus"
           ? result(
-              "Energy balance",
+              ENERGY_BALANCE,
               balanceNote("the bus", "each end of a link or line on it as −p"),
               balance,
             )

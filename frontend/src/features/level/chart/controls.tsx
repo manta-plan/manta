@@ -27,12 +27,14 @@ export function ChartSelect({
   onChange,
   ariaLabel,
   placeholder,
+  tourId,
 }: {
   value: string | null;
   items: ChartSelectItem[];
   onChange: (value: string) => void;
   ariaLabel: string;
   placeholder?: string;
+  tourId?: string;
 }) {
   const groups = [...new Set(items.map((item) => item.group ?? ""))];
   const renderItem = (item: ChartSelectItem) => (
@@ -77,7 +79,10 @@ export function ChartSelect({
           alignItemWithTrigger={false}
           className="z-50"
         >
-          <Select.Popup className="border-surface-600 bg-surface-800 max-h-[min(24rem,var(--available-height))] min-w-[var(--anchor-width)] overflow-y-auto rounded border p-1 shadow-xl outline-none">
+          <Select.Popup
+            data-tour={tourId}
+            className="border-surface-600 bg-surface-800 max-h-[min(24rem,var(--available-height))] min-w-[var(--anchor-width)] overflow-y-auto rounded border p-1 shadow-xl outline-none"
+          >
             <Select.List>
               {groups.map((group) =>
                 group ? (

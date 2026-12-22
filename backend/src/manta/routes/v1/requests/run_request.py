@@ -24,8 +24,7 @@ class PlaybookRequest(BaseModel):
     """The settings of the steps that the run sets, by step path: the id of the step
     after the ids of the nested playbook steps that contain it, joined with `/`, e.g.
     `dispatch` or `plan/expansion_myopic`. The settings of a step are merged into its
-    `with`, over the playbook's default_settings (see GetPlaybookResult). A setting
-    replaces a value that `with` writes out. A value that `with` sets through an
+    `with`. A setting replaces a value that `with` writes out. A value that `with` sets through an
     expression follows an input, so the run sets that input instead.
 
     The inputs and the settings are checked before anything is dispatched, and a run

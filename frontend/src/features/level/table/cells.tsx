@@ -145,15 +145,23 @@ export function CopyId({ text }: { text: string }) {
 const samePick = (a: PickedSeries, b: PickedSeries) =>
   a.entity === b.entity && a.attribute === b.attribute && a.bus === b.bus;
 
-/** A series chip: "<attribute> · <n> h" picks the series into the chart drawer, or drops it. */
+/**
+ * A series chip: "<attribute> · <n> h" picks the series into the chart drawer, or drops it.
+ * A picked chip is highlighted and ticked, and its tooltip says that is because the chart shows it.
+ */
 export function SeriesChip({ series, hours }: { series: PickedSeries; hours: number }) {
   const picked = useLevelStore((s) => s.pickedSeries.some((item) => samePick(item, series)));
   const toggle = useLevelStore((s) => s.togglePickedSeries);
+  const Icon = picked ? LuCheck : LuChartLine;
   return (
     <button
       type="button"
       aria-pressed={picked}
-      title={picked ? "Remove from the chart" : "Add to the chart"}
+      title={
+        picked
+          ? "Highlighted because the chart drawer shows this series. Click to remove it from the chart"
+          : "Add to the chart"
+      }
       onClick={stop(() => toggle(series))}
       className={`focus-visible:ring-accent-500 inline-flex h-5 max-w-full items-center gap-1 rounded border px-1.5 text-[11px] whitespace-nowrap not-italic outline-none focus-visible:ring-1 ${
         picked
@@ -161,7 +169,7 @@ export function SeriesChip({ series, hours }: { series: PickedSeries; hours: num
           : "border-surface-600 text-accent-300 hover:border-accent-500"
       }`}
     >
-      <LuChartLine size={11} className="shrink-0" />
+      <Icon size={11} aria-hidden className="shrink-0" />
       <span className="truncate">
         {series.attribute} · {formatNumber(Math.round(hours))} h
       </span>

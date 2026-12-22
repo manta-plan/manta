@@ -11,6 +11,7 @@ import {
   waitsFor,
   whenTrue,
 } from "../../tours/tour-runner";
+import { ELECTRICITY_BALANCE, ENERGY_BALANCE } from "../../level/chart/statistics";
 import { type ProjectState } from "../store/project-store";
 import { isRunResult } from "./record-scenarios";
 import { storeGrows, storeHolds } from "./store-tour-actions";
@@ -222,10 +223,22 @@ export function startRunWorkspaceTour(onStarted?: () => void) {
   );
 }
 
-const ELECTRICITY_BALANCE = "Electricity balance";
-
 /** The Generator level, which the tab switch keeps, has its own chart "Dispatch", which the step takes too. */
 const GENERATOR_DISPATCH = "Dispatch";
+
+/** Whether the chart shows the balance under the name its level gives it, or the Generator level's "Dispatch". */
+function isShowingBalance(): boolean {
+  return isShowingStatistic(ELECTRICITY_BALANCE, ENERGY_BALANCE, GENERATOR_DISPATCH);
+}
+
+/** The open list of statistics, or the chart's controls once the list has closed. */
+function statisticList(): Element {
+  return (
+    document.querySelector('[data-tour="statistic-list"]') ??
+    document.querySelector('[data-tour="chart-controls"]') ??
+    document.body
+  );
+}
 
 function isShowingRunResult(state: ProjectState): boolean {
   const record = state.record;
@@ -260,11 +273,22 @@ export function startInspectWorkspaceTour(onStarted?: () => void) {
       ),
       waitsFor(
         tourStep(
-          "charts",
+          "chart-controls",
           "Charts",
-          `Result charts are now available for your model. Select <strong>Statistics</strong> and then from the drop-down menu on the left pick <strong>${ELECTRICITY_BALANCE}</strong> to see what each technology supplied and drew over time.`,
+          "Result charts are now available for your model. Select <strong>Statistics</strong> and open the drop-down menu next to it.",
         ),
-        whenTrue(() => isShowingStatistic(ELECTRICITY_BALANCE, GENERATOR_DISPATCH)),
+        whenTrue(() => isShown("statistic-list") || isShowingBalance()),
+      ),
+      waitsFor(
+        sideStep({
+          ...tourStep(
+            "statistic-list",
+            "Pick a statistic",
+            `Pick <strong>${ELECTRICITY_BALANCE}</strong> (<strong>${ENERGY_BALANCE}</strong> on a bus) to see what each technology supplied and drew over time.`,
+          ),
+          element: statisticList,
+        }),
+        whenTrue(isShowingBalance),
       ),
       tourStep(
         null,

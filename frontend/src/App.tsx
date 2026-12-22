@@ -8,6 +8,7 @@ import { Redirect, Route, Switch } from "wouter";
 import { SWRConfig } from "swr";
 import { AppToasts } from "./components/app-toasts";
 import { DeploymentBanner } from "./features/deployment/deployment-banner";
+import { watchForDeployment } from "./features/deployment/watch";
 import { BetaLimitsDialog } from "./features/beta/beta-limits";
 import { useSessionUser } from "./features/auth/session";
 import { ChatProvider } from "./features/project/components/ai-chat-view";
@@ -19,7 +20,11 @@ import { PrivacyPage } from "./features/legal/privacy-page";
 import { recordSWRConfig } from "./features/project/lib/record-data";
 import { ProjectPage } from "./pages/project";
 
+const projectPath = "/project/:projectId/:tab?/:detailId?";
+
 function App() {
+  useEffect(() => watchForDeployment(), []);
+
   return (
     <>
       <AppRoutes />
@@ -39,6 +44,9 @@ function AppRoutes() {
   if (user === null) {
     return (
       <Switch>
+        <Route path={projectPath}>
+          <LoginPage />
+        </Route>
         <Route path="/login">
           <LoginPage />
         </Route>
@@ -72,7 +80,7 @@ function SignedInApp() {
             <Route path="/privacy">
               <PrivacyPage />
             </Route>
-            <Route path="/project/:projectId/:tab?/:detailId?">
+            <Route path={projectPath}>
               <ProjectPage />
             </Route>
             {HOME_ROUTES.map((route) => (
