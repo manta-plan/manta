@@ -37,6 +37,10 @@ export function projectsKey(user: string) {
   return ["home", "projects", user] as const;
 }
 
+export function projectKey(user: string, projectUuid: string) {
+  return ["project", user, projectUuid] as const;
+}
+
 /** The cache key of the stores of a user's projects, which a renamed project leaves unchanged. */
 export function projectStoresKey(user: string, projectUuids: string[]) {
   return ["home", "project-stores", user, ...projectUuids] as const;
@@ -134,10 +138,13 @@ export function useProjectsCache() {
     refresh: () => {
       if (user !== null) void mutate(projectsKey(user));
     },
-    replace: (saved: ProjectResponse) =>
+    replace: (saved: ProjectResponse) => {
+      if (user === null) return;
+      void mutate(projectKey(user, saved.uuid), saved, { revalidate: false });
       change((projects) =>
         projects.map((project) => (project.uuid === saved.uuid ? saved : project)),
-      ),
+      );
+    },
     remove: (uuid: string) =>
       change((projects) => projects.filter((project) => project.uuid !== uuid)),
   };

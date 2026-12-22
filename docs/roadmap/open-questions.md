@@ -102,7 +102,7 @@ How Manta then chooses the image for a step is open.
 
 One option is to resolve each step's environment when it runs.
 A step's container would fetch only the blocks its playbook names, from whichever library publishes them.
-`MantaBlock.MANIFEST`, `EnvironmentSpec.manifest`, and `EnvironmentSpec.image` exist for this, but no part of Manta currently chooses an image from them.
+`Block.MANIFEST`, `EnvironmentSpec.manifest`, and `EnvironmentSpec.image` exist for this, but no part of Manta currently chooses an image from them.
 This option needs a way to fetch a library and a cached environment underneath, because installing a solver stack takes minutes.
 
 Once every environment is an image, `MANIFEST` could be dropped, or read as where to build the image from.

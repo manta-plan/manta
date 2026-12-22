@@ -8,15 +8,17 @@ import { aggregationText, metaAggregation, solveAggregation } from "../solve-agg
 describe("solveAggregation", () => {
   const lineage = { base: null, cluster: "base", expansion: "cluster", dispatch: "expansion" };
   const metaOf = new Map<string, Record<string, unknown>>([
-    ["base", { manta: { aggregation: { bus: "zone" } } }],
+    ["base", { playbook: { aggregation: { bus: "zone" } } }],
     ["cluster", {}],
     [
       "expansion",
       {
-        manta: { aggregation: { snapshot: "seg_730", bus: "country", entity: "technology_group" } },
+        playbook: {
+          aggregation: { snapshot: "seg_730", bus: "country", entity: "technology_group" },
+        },
       },
     ],
-    ["dispatch", { manta: { aggregation: { bus: "country", entity: "technology_group" } } }],
+    ["dispatch", { playbook: { aggregation: { bus: "country", entity: "technology_group" } } }],
   ]);
 
   it("gathers what every step back to the scenario merged, each setting once", () => {
@@ -46,7 +48,7 @@ describe("solveAggregation", () => {
 
   it("keeps two settings of one dim, oldest first", () => {
     const regrouped = new Map(metaOf).set("dispatch", {
-      manta: { aggregation: { bus: "region" } },
+      playbook: { aggregation: { bus: "region" } },
     });
     expect(solveAggregation("dispatch", "base", lineage, regrouped)?.bus).toEqual([
       "country",
@@ -56,32 +58,40 @@ describe("solveAggregation", () => {
 });
 
 describe("metaAggregation", () => {
-  it("ignores aggregation metadata outside Manta's namespace", () => {
+  it("ignores aggregation metadata outside the playbook namespace", () => {
     const meta = { aggregation: { bus: "zone" } };
     expect(metaAggregation("r1", meta)).toBeNull();
-    expect(metaAggregation("r1", { ...meta, manta: { aggregation: { bus: "country" } } })).toEqual({
+    expect(
+      metaAggregation("r1", { ...meta, playbook: { aggregation: { bus: "country" } } }),
+    ).toEqual({
       bus: "country",
     });
   });
 
-  it("allows unrelated Manta metadata", () => {
-    expect(metaAggregation("r1", { manta: { other: true } })).toBeNull();
+  it("reads the manta namespace of earlier results", () => {
+    expect(metaAggregation("r1", { manta: { aggregation: { bus: "country" } } })).toEqual({
+      bus: "country",
+    });
   });
 
-  it("refuses malformed Manta metadata", () => {
-    expect(() => metaAggregation("r1", { manta: null })).toThrow(
-      "Revision r1 records its Manta metadata as null.",
+  it("allows unrelated playbook metadata", () => {
+    expect(metaAggregation("r1", { playbook: { other: true } })).toBeNull();
+  });
+
+  it("refuses malformed playbook metadata", () => {
+    expect(() => metaAggregation("r1", { playbook: null })).toThrow(
+      "Revision r1 records its playbook metadata as null.",
     );
   });
 
   it("refuses an aggregation that is no object", () => {
-    expect(() => metaAggregation("r1", { manta: { aggregation: "country" } })).toThrow(
+    expect(() => metaAggregation("r1", { playbook: { aggregation: "country" } })).toThrow(
       'Revision r1 records its aggregation as "country".',
     );
   });
 
   it("refuses a setting that is no text", () => {
-    expect(() => metaAggregation("r1", { manta: { aggregation: { bus: 3 } } })).toThrow(
+    expect(() => metaAggregation("r1", { playbook: { aggregation: { bus: 3 } } })).toThrow(
       "Revision r1 records 3 as the aggregation of bus.",
     );
   });

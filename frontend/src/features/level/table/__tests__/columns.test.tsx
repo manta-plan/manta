@@ -2,7 +2,9 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+import { AttributesTable } from "../attributes-table";
 import {
   columnSeries,
   columnStatistics,
@@ -27,6 +29,46 @@ import { ALL_ENTITIES } from "../../level";
 import type { Manifest } from "../../../project/lib/record-server/types";
 import { OUTPUT, type LocationRow, type MixedRow } from "../table-queries";
 import type { ColumnFilter } from "../../level-store";
+
+vi.mock("../../../project/lib/record-data", () => ({
+  useShownData: (key: string) => ({
+    status: "ready",
+    data:
+      key === "level-table-entity"
+        ? {
+            properties: { ctype: "Generator" },
+            attributes: ["p_nom", "carrier"].map((name) => ({
+              name,
+              bus: null,
+              value: name === "p_nom" ? "100" : "wind",
+              spec: { dims: ["entity"], dtype: name === "p_nom" ? "float" : "string" },
+            })),
+          }
+        : null,
+  }),
+}));
+
+describe("AttributesTable", () => {
+  it("labels the edit action for changeable attributes in Build only", () => {
+    const table = (inspect: boolean) =>
+      renderToStaticMarkup(
+        <AttributesTable
+          entity="Wind"
+          inspect={inspect}
+          results={new Set()}
+          hours={1}
+          changes={null}
+          parentLabel="Base"
+          onChange={inspect ? null : vi.fn()}
+        />,
+      );
+    const build = table(false);
+    expect(build).toContain('aria-label="Edit p_nom in a draft scenario"');
+    expect(build).toContain("Edit</button>");
+    expect(build).not.toContain("Edit carrier");
+    expect(table(true)).not.toContain("Edit</button>");
+  });
+});
 
 interface Row {
   id: string;

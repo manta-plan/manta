@@ -13,7 +13,7 @@ from uuid import uuid4
 
 import httpx2
 import pytest
-from datarecord_session_fake import FakeDatarecordSessionLauncher, ndjson
+from datarecord_session_fake import DATARECORD_SESSIONS, FakeDatarecordSessionLauncher, ndjson
 from dotenv import dotenv_values
 from fastapi import HTTPException
 from sqlalchemy import Engine, select, update
@@ -38,6 +38,8 @@ from manta.services.results.datarecord_session_result import (
 )
 from manta.services.user_service import UserService
 from manta.services.worker_state import worker_state_path
+
+pytestmark = DATARECORD_SESSIONS
 
 BUCKET = dotenv_values(Path(__file__).resolve().parents[3] / ".env")["S3_BUCKET"]
 

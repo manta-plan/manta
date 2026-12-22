@@ -3,7 +3,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mergeBackendProjects, withoutLocalProjects, type Project, type Theme } from "../store";
+import {
+  mergeBackendProjects,
+  useAppStore,
+  withoutLocalProjects,
+  type Project,
+  type Theme,
+} from "../store";
 
 describe("theme preference", () => {
   function setupBrowser(system: Theme | "no-preference" | undefined, saved?: Theme) {
@@ -103,5 +109,17 @@ describe("mergeBackendProjects", () => {
 
   it("returns nothing for an empty backend list", () => {
     expect(mergeBackendProjects([project("uuid-a")], [])).toEqual([]);
+  });
+
+  it("loads a linked project without dropping the others or losing its local record", () => {
+    const other = project("other");
+    useAppStore.setState({ projects: [other, project("known", { recordId: "rec" })] });
+    useAppStore.getState().syncProject(backend("known"));
+    useAppStore.getState().syncProject(backend("new"));
+    expect(useAppStore.getState().projects).toMatchObject([
+      other,
+      { id: "known", name: "Name known", recordId: "rec" },
+      { id: "new", name: "Name new" },
+    ]);
   });
 });

@@ -30,7 +30,7 @@ from datarecord import (
 )
 from duckdb import DuckDBPyConnection, DuckDBPyRelation
 
-from playbook.blocks.core import BlockDims, ConfigSchema, MantaBlock, RevisionRef
+from playbook.blocks.core import Block, BlockDims, ConfigSchema, RevisionRef
 from playbook.blocks.record_refs import CreatesProperty, RecordDimCoord, RecordProperty
 from playbook.blocks.registry import BlockSpec, register
 from playbook.blocks.run import NarrowedRevision, open_revision
@@ -157,7 +157,7 @@ class FakeConfig(ConfigSchema):
     label: str = ""
 
 
-class FakeBlock(MantaBlock[FakeConfig]):
+class FakeBlock(Block[FakeConfig]):
     """Commits a labelled revision on top of its input, and nothing else."""
 
     ENV = "default"
@@ -201,6 +201,13 @@ class FakeRemovesInvestmentPeriod(FakeBlock):
 @register("fake_removes_bus")
 class FakeRemovesBus(FakeBlock):
     DIMS = BlockDims(removes=frozenset({"bus"}))
+
+
+class FakeNamespace:
+    """Holds a block class nested in another class, which a locator names by its qualified name."""
+
+    class Nested(FakeBlock):
+        """Not registered: it is reached only through its locator."""
 
 
 class FakeWritesWhole(FakeBlock):

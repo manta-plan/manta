@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from "vitest";
 import { BUILT_IN_DASHBOARDS } from "../../data/dashboards";
-import { GRID_COLUMNS, isNumberItem, itemColumns } from "../dashboard-layout";
+import { GRID_COLUMNS, isNumberItem, itemColumns, itemHeight } from "../dashboard-layout";
 import { BUILT_IN_ELEMENT_SPECS } from "../built-in-element-specs";
 import { tablePlaceholders } from "../custom-query";
 import { queryTableInfo } from "../record-result-source";
@@ -74,6 +74,34 @@ describe("the built-in elements", () => {
           else if (run.length > 0) close();
         if (run.length > 0) close();
       }
+  });
+
+  it("pairs built-in visuals in full rows of equal height", () => {
+    for (const dashboard of BUILT_IN_DASHBOARDS) {
+      for (const tab of dashboard.tabs) {
+        let used = 0;
+        let height = null;
+        for (const item of tab.items) {
+          if (used === 0) height = itemHeight(item);
+          expect(itemHeight(item), item.id).toBe(height);
+          used += itemColumns(item);
+          expect(used, item.id).toBeLessThanOrEqual(GRID_COLUMNS);
+          if (used === GRID_COLUMNS) used = 0;
+        }
+        expect(used, tab.label).toBe(0);
+      }
+    }
+  });
+
+  it("keeps the capacity chart next to its table and the weekly timeline full width", () => {
+    const items = BUILT_IN_DASHBOARDS.flatMap((dashboard) =>
+      dashboard.tabs.flatMap((tab) => tab.items),
+    );
+    const find = (id: string) =>
+      items.find((item) => item.kind === "preset" && item.elementId === id)!;
+    expect(itemColumns(find("capacity-per-period"))).toBe(6);
+    expect(itemColumns(find("capacity-per-period-table"))).toBe(6);
+    expect(itemColumns(find("weekly-power-balance"))).toBe(GRID_COLUMNS);
   });
 
   it("draws the merit order from the carriers and quantities of merit_order", () => {

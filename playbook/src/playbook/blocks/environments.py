@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING
 from pydantic import BaseModel, ConfigDict, model_validator
 
 if TYPE_CHECKING:
-    from playbook.blocks.core import MantaBlock
+    from playbook.blocks.core import Block
 
 
 class EnvironmentConflictError(Exception):
@@ -29,11 +29,11 @@ class EnvironmentConflictError(Exception):
 def current_env() -> str:
     """The environment this process is running in.
 
-    `MANTA_ENV` wins if set, as an explicit override. Otherwise pixi-style
+    `PLAYBOOK_ENV` wins if set, as an explicit override. Otherwise pixi-style
     environments announce themselves via `PIXI_ENVIRONMENT_NAME`, and outside any
     managed environment this is `"default"`.
     """
-    return os.environ.get("MANTA_ENV") or os.environ.get("PIXI_ENVIRONMENT_NAME", "default")
+    return os.environ.get("PLAYBOOK_ENV") or os.environ.get("PIXI_ENVIRONMENT_NAME", "default")
 
 
 class EnvironmentSpec(BaseModel):
@@ -42,7 +42,7 @@ class EnvironmentSpec(BaseModel):
     At most one of `manifest` or `image` may be set. `manifest` says where a
     third-party block's own dependency manifest lives; `image` names a container
     image that already provides the environment. With neither set, the environment
-    is one of the ones Manta itself provides, known by name alone.
+    is one the orchestrator already provides, known by name alone.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -58,6 +58,6 @@ class EnvironmentSpec(BaseModel):
         return self
 
     @classmethod
-    def for_block(cls, block: "type[MantaBlock]") -> "EnvironmentSpec":
+    def for_block(cls, block: "type[Block]") -> "EnvironmentSpec":
         """The environment the given block says it needs."""
         return cls(name=block.ENV, manifest=block.MANIFEST)

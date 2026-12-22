@@ -21,6 +21,7 @@ from manta.config.app_config import (
     forwarded_allow_ips,
     request_threads,
 )
+from manta.config.block_library_config import block_catalogue, block_playbooks
 from manta.config.database_config import get_engine
 from manta.config.datarecord_session_config import (
     datarecord_session_limits,
@@ -99,6 +100,9 @@ def prepare() -> None:
             example_data.ensure_admin_project(
                 idp_source=well_known(get_keycloak_openid())["issuer"]
             )
+    logger.info("Loading block libraries...")
+    block_catalogue()
+    block_playbooks()
     logger.info("Ensuring Prefect is ready...")
     ensure_prefect_ready()
     logger.info("Datarecord session limits: %s", datarecord_session_limits())
