@@ -188,6 +188,7 @@ export interface ProjectState {
   // The record asked for: a project's recordId, or null for the server's
   // default; undefined before any.
   recordRequest: string | null | undefined;
+  clearRecord: () => void;
   loadRecord: (project: string, store: string | null) => void;
   /** Adds the scenarios and run results the store gained since the record loaded. */
   refreshRevisions: () => Promise<void>;

@@ -2,12 +2,13 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect } from "react";
 import useSWR from "swr";
 import { Link, Redirect, useLocation, useParams } from "wouter";
 import { ApiError } from "../api/manta";
 import { useSessionUser } from "../features/auth/session";
 import { getProject } from "../features/home/api";
+import { projectKey } from "../features/home/lib/home-data";
 import { useAppStore } from "../features/home/store";
 import { levelOfPageId } from "../features/level/level";
 import { AnalyseOverview } from "../features/analyse/components/analyse-overview";
@@ -46,8 +47,15 @@ export function ProjectPage() {
   const { projectId } = useParams<{ projectId: string }>();
   const user = useSessionUser();
   const syncProject = useAppStore((state) => state.syncProject);
+  const clearRecord = useProjectStore((state) => state.clearRecord);
+  const changingProject = useProjectStore(
+    (state) => state.recordRequest != null && !state.recordRequest.startsWith(`${projectId}\n`),
+  );
+  useLayoutEffect(() => {
+    if (changingProject) clearRecord();
+  }, [changingProject, clearRecord]);
   const { data, error, mutate } = useSWR(
-    user && ["project", user.claims.sub, projectId],
+    user && projectKey(user.claims.sub, projectId),
     () => getProject(projectId),
     { revalidateOnFocus: false, shouldRetryOnError: false },
   );
@@ -75,7 +83,7 @@ export function ProjectPage() {
       </main>
     );
   }
-  if (!data) {
+  if (!data || changingProject) {
     return (
       <main className="bg-surface-900 text-surface-300 grid h-svh place-items-center text-sm">
         <p role="status">Loading project…</p>

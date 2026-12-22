@@ -126,6 +126,18 @@ export function createRecordSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
   // The load and the scenario switch under way: a new one aborts the last.
   let loading: AbortController | null = null;
   let switching: AbortController | null = null;
+  function resetRecord(request?: string) {
+    loading?.abort();
+    switching?.abort();
+    set({
+      recordRequest: request,
+      recordStatus: request === undefined ? "idle" : "loading",
+      recordError: null,
+      record: null,
+      switchingScenario: null,
+      scenarioChange: null,
+    });
+  }
   return {
     connectionStatus: connectionStatus(),
     // Restores the link and keeps what's loaded; loads the record only if it
@@ -148,25 +160,16 @@ export function createRecordSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
     recordStatus: "idle" as const,
     recordError: null,
     recordRequest: undefined,
+    clearRecord: () => resetRecord(),
     // Loads a project's store; entering another project with the same store
     // keeps what's loaded.
     loadRecord: (project: string, store: string | null) => {
       const id = `${project}\n${store ?? ""}`;
       const { recordStatus, recordRequest } = get();
       if (id === recordRequest && (recordStatus === "loading" || recordStatus === "ready")) return;
-      loading?.abort();
-      switching?.abort();
+      resetRecord(id);
       const controller = new AbortController();
       loading = controller;
-      // Nothing of the previous record carries over.
-      set({
-        recordRequest: id,
-        recordStatus: "loading",
-        recordError: null,
-        record: null,
-        switchingScenario: null,
-        scenarioChange: null,
-      });
       fetchRecord(project, store, controller.signal)
         .then((record) => {
           controller.signal.throwIfAborted();
