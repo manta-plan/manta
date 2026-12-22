@@ -6,7 +6,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { chatStorageKey, loadStoredChat, saveStoredChat } from "../../chat/storage";
 import { checkInstance, forgetInstance } from "../../deployment/instance";
 import { getDeploymentNotice, resetDeploymentNotice } from "../../deployment/notice";
-import { clearSession, getSignedInAccessToken, refreshAccessToken, startSession } from "../session";
+import { login, loginAsGuest, requestLogout } from "../api";
+import {
+  clearSession,
+  getSignedInAccessToken,
+  isGuestSession,
+  refreshAccessToken,
+  startSession,
+} from "../session";
 
 // sessionStorage and localStorage in memory, as the tests run without a browser.
 function memoryStorage(): Storage {
@@ -29,7 +36,7 @@ const tokens = {
   refresh_token: "refresh",
   expires_in: 300,
   refresh_expires_in: 1800,
-  token_type: "Bearer",
+  token_type: "bearer" as const,
 };
 
 const chat = {
@@ -60,9 +67,69 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe("guest logout", () => {
+  it.each([
+    ["guest-0123456789abcdef@guest.manta.invalid", true],
+    ["person@example.org", false],
+  ] as const)(
+    "checks the generated identity for sessions predating sign-in methods (%s)",
+    (email, guest) => {
+      const claims = { sub: "a", iss: "test", preferred_username: "guest-0123456789abcdef", email };
+      const session = {
+        accessToken: `header.${btoa(JSON.stringify(claims))}.signature`,
+        refreshToken: "refresh",
+        accessExpiresAt: Date.now() + 300000,
+        refreshExpiresAt: Date.now() + 600000,
+      };
+      window.localStorage.setItem("manta.session", JSON.stringify(session));
+      expect(isGuestSession()).toBe(guest);
+    },
+  );
+
+  it("still requires confirmation after a reload and token refresh", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(tokens))
+      .mockResolvedValueOnce(Response.json({ ...tokens, access_token: "renewed" }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const showConfirmation = vi.fn();
+
+    await loginAsGuest();
+    vi.resetModules();
+    const restored = await import("../session");
+    const auth = await import("../api");
+    await restored.refreshAccessToken("access");
+
+    await expect(auth.requestLogout(showConfirmation)).resolves.toBeUndefined();
+    expect(showConfirmation).toHaveBeenCalledOnce();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(restored.getSignedInAccessToken()).toBe("renewed");
+
+    await auth.logout();
+    expect(fetchMock).toHaveBeenLastCalledWith("/v1/auth/logout", expect.anything());
+    expect(restored.getSignedInAccessToken()).toBeNull();
+  });
+
+  it.each([true, false])("does not warn a password user (remember = %s)", async (remember) => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json(tokens)),
+    );
+    const showConfirmation = vi.fn();
+    await loginAsGuest();
+    await login({ username: "guest-0123456789abcdef", password: crypto.randomUUID(), remember });
+
+    await requestLogout(showConfirmation);
+
+    expect(showConfirmation).not.toHaveBeenCalled();
+    expect(getSignedInAccessToken()).toBeNull();
+  });
+});
+
 describe("clearSession", () => {
   it("removes the chat this tab keeps along with the tokens", () => {
-    startSession(tokens as never, false);
+    startSession(tokens, false, "password");
     saveStoredChat("user-a", chat);
     saveStoredChat("user-b", chat);
     window.sessionStorage.setItem("other.key", "kept");
@@ -78,7 +145,7 @@ describe("clearSession", () => {
   it("leaves no chat behind for the next user who signs in", () => {
     saveStoredChat("user-a", chat);
 
-    startSession(tokens as never, true);
+    startSession(tokens, true, "password");
 
     expect(window.sessionStorage.getItem(chatStorageKey("user-a"))).toBeNull();
     expect(getSignedInAccessToken()).toBe("access");
@@ -90,7 +157,7 @@ describe("refreshAccessToken", () => {
     forgetInstance();
     resetDeploymentNotice();
     checkInstance(new Response(null, { headers: { "X-Manta-Instance-Id": "instance-1" } }));
-    startSession(tokens as never, false);
+    startSession(tokens, false, "password");
     vi.stubGlobal(
       "fetch",
       vi.fn(

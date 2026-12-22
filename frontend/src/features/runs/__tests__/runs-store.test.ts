@@ -135,6 +135,28 @@ beforeEach(() => {
 });
 
 describe("loading runs", () => {
+  it("keeps a missing run distinct from a failed lookup", async () => {
+    vi.mocked(runsApi.getProjectRun)
+      .mockResolvedValueOnce(null)
+      .mockRejectedValueOnce(new Error("offline"));
+    await useRunsStore.getState().lookUpRun("gone");
+    expect(useRunsStore.getState().lookedUpRun).toEqual({ id: "gone", run: null, error: null });
+    await useRunsStore.getState().lookUpRun("other");
+    expect(useRunsStore.getState().lookedUpRun?.error).toMatch(/offline/i);
+  });
+
+  it("does not replace a missing run with an older response", async () => {
+    let resolveFirst!: (result: GetRunResponse) => void;
+    vi.mocked(runsApi.getProjectRun)
+      .mockReturnValueOnce(new Promise((resolve) => (resolveFirst = resolve)))
+      .mockResolvedValueOnce(null);
+    const earlier = useRunsStore.getState().lookUpRun("first");
+    await useRunsStore.getState().lookUpRun("gone");
+    resolveFirst(run("first"));
+    await earlier;
+    expect(useRunsStore.getState().lookedUpRun).toEqual({ id: "gone", run: null, error: null });
+  });
+
   it("loads the first page for the owner", async () => {
     vi.mocked(runsApi.listRuns).mockResolvedValue(page([run("a"), run("b")]));
 
@@ -768,6 +790,30 @@ describe("run details", () => {
       },
     ],
   };
+
+  it.each(["success", "failure"])(
+    "discards late run details after a project switch (%s)",
+    async (outcome) => {
+      const detail = vi.mocked(runsApi.getRun);
+      if (outcome === "success") detail.mockResolvedValue(run("a"));
+      else detail.mockRejectedValue(new Error("offline"));
+      vi.mocked(runsApi.getRunLogs).mockResolvedValue({
+        uuid: "a",
+        logs: [],
+        run_status: "COMPLETED",
+      });
+      vi.mocked(runsApi.getRunSteps).mockResolvedValue(steps);
+      vi.mocked(runsApi.getRunSummary).mockResolvedValue(page([run("a")]).summary);
+      vi.mocked(runsApi.listRuns).mockResolvedValue(page([]));
+
+      const pending = useRunsStore.getState().refreshRunDetails("a");
+      await useRunsStore.getState().init("project-2", "ada");
+      await pending;
+
+      expect(useRunsStore.getState().runSummary.total).toBe(0);
+      expect(useRunsStore.getState().expandedRuns).toEqual({});
+    },
+  );
 
   it("loads a run's steps with its logs", async () => {
     vi.mocked(runsApi.getRun).mockResolvedValue(run("a", "FAILED"));

@@ -23,6 +23,7 @@ export type TokenClaims = {
   iss: string;
   exp?: number;
   preferred_username?: string;
+  email?: string;
 };
 
 export type SessionUser = {
@@ -30,7 +31,10 @@ export type SessionUser = {
   claims: TokenClaims;
 };
 
+type SignInMethod = "password" | "guest";
+
 type StoredSession = {
+  signInMethod?: SignInMethod;
   accessToken: string;
   refreshToken: string;
   accessExpiresAt: number;
@@ -123,9 +127,23 @@ export function useSessionUser(): SessionUser | null {
   return { username: claims.preferred_username ?? claims.sub, claims };
 }
 
-export function startSession(tokens: TokenResponse, remember: boolean) {
+export function isGuestSession() {
+  const session = readStoredSession()?.session;
+  if (!session) return false;
+  if (session.signInMethod !== undefined) return session.signInMethod === "guest";
+
+  const claims = decodeTokenClaims(session.accessToken);
+  const username = claims?.preferred_username;
+  return Boolean(
+    username &&
+    /^guest-[a-f0-9]{16}$/.test(username) &&
+    claims.email === `${username}@guest.manta.invalid`,
+  );
+}
+
+export function startSession(tokens: TokenResponse, remember: boolean, signInMethod: SignInMethod) {
   clearSession();
-  writeStoredSession(remember ? window.localStorage : window.sessionStorage, tokens);
+  writeStoredSession(remember ? window.localStorage : window.sessionStorage, tokens, signInMethod);
 }
 
 const signOutListeners = new Set<() => void>();
@@ -203,7 +221,7 @@ async function runRefresh(staleAccessToken: string): Promise<string | null> {
   // Keycloak issues a new refresh token on every refresh; the old one may stop
   // working once used, so the whole set is replaced. Writing to the storage
   // the session already lives in keeps the "stay signed in" choice.
-  writeStoredSession(stored.storage, tokens);
+  writeStoredSession(stored.storage, tokens, stored.session.signInMethod);
 
   return tokens.access_token;
 }
@@ -247,11 +265,16 @@ function readStoredSession(): { session: StoredSession; storage: Storage } | nul
   return null;
 }
 
-function writeStoredSession(storage: Storage, tokens: TokenResponse) {
+function writeStoredSession(
+  storage: Storage,
+  tokens: TokenResponse,
+  signInMethod: SignInMethod | undefined,
+) {
   // Expiries come from the relative lifetimes Keycloak returns, measured from
   // when the response arrived.
   const now = Date.now();
   const session: StoredSession = {
+    signInMethod,
     accessToken: tokens.access_token,
     refreshToken: tokens.refresh_token,
     accessExpiresAt: now + tokens.expires_in * 1000,
