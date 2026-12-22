@@ -79,8 +79,9 @@ This cost a full debug cycle once — don't revert it.
 ### Job containers must import their playbook library before looking anything up
 
 `run-block` executes inside a fresh container that has a playbook library installed but has imported nothing yet.
-`MANTA_BLOCK_SOURCES` (set on every job container by `config.job_environment`) names that library; `run_block` calls `load_block_sources()` — which reads that same variable — before `get_block()`, every time.
-Skip that call and every run fails with `BlockNotRegisteredError`, since nothing has run the library's own `register_lazy` calls yet.
+`PrefectBlockRunner` passes the block's `module:Class` from the backend's catalogue as the `locator` parameter, and `run_block` imports that module and nothing else.
+So a block container needs no list of block libraries, and a playbook library installed in one block image cannot break the blocks of another.
+The backend alone reads `MANTA_BLOCK_SOURCES`, at startup, to know which libraries' catalogues and playbooks to offer.
 
 ## Why block containers hold Prefect, and why the bare image still exists
 
@@ -110,7 +111,7 @@ TODO(post-MVP): this file bakes one specific playbook library into the image at 
 Two things should change together, post-MVP, once `playbook` is published and a playbook library can be its own, separately versioned thing:
 
 - `docker/block-image.Dockerfile`'s `bare` stage belongs in the library's own repo — it should build and publish its own bare image, and this file should only build `block-prefect-runtime`, `FROM` whatever the library publishes.
-- Per-step, run-time resolution could replace the static `MANTA_ENV_IMAGES` mapping entirely: a playbook names the blocks it needs, and the container fetches exactly those from whichever library publishes them (see `MantaBlock.MANIFEST` / `EnvironmentSpec.manifest` / `.image`, unused today), so the targeted library could change per run with no image rebuild.
+- Per-step, run-time resolution could replace the static `MANTA_ENV_IMAGES` mapping entirely: a playbook names the blocks it needs, and the container fetches exactly those from whichever library publishes them (see `Block.MANIFEST` / `EnvironmentSpec.manifest` / `.image`, unused today), so the targeted library could change per run with no image rebuild.
   Not a decision, just one option — it would need real design work of its own, a fetch mechanism, and a cached or prebuilt environment layer underneath it, since installing a solver stack from scratch at container start takes minutes, not seconds.
 
 Neither is done now because `playbook` isn't published yet — a library's own build still needs `playbook`'s source copied in alongside it, so the two can't really be built or resolved independently until that changes.

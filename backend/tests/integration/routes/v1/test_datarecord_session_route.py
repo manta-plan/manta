@@ -8,13 +8,15 @@ from uuid import uuid4
 
 import httpx2
 import pytest
-from datarecord_session_fake import FakeDatarecordSessionLauncher, ndjson
+from datarecord_session_fake import DATARECORD_SESSIONS, FakeDatarecordSessionLauncher, ndjson
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, inspect, select, update
 from sqlalchemy.orm import Session
 
 from manta.entities import DatarecordSession, Project
 from manta.services import datarecord_session_service
+
+pytestmark = DATARECORD_SESSIONS
 
 STORE = "HRV-SVN-aggregated"
 REGISTRATION = {"kind": "view", "store": STORE, "revision": str(uuid4()), "packs": ["pypsa-eur"]}
@@ -24,9 +26,9 @@ QUACK_AUTH_URL = "/v1/datarecord-session/quack-auth"
 
 
 @pytest.fixture
-def project_uuid(app_server: str, admin_headers: dict[str, str]) -> str:
+def project_uuid(app_server: str, new_user_headers: dict[str, str]) -> str:
     response = httpx2.post(
-        f"{app_server}/v1/projects", json={"name": "Sessions"}, headers=admin_headers
+        f"{app_server}/v1/projects", json={"name": "Sessions"}, headers=new_user_headers
     )
     assert response.status_code == 201
     return response.json()["uuid"]
@@ -70,12 +72,12 @@ def _assert_no_session(response: httpx2.Response, project_uuid: str) -> None:
 def test_open_starts_one_instance_and_returns_the_quack_connection(
     datarecord_session_api: TestClient,
     datarecord_session_launcher: FakeDatarecordSessionLauncher,
-    admin_headers: dict[str, str],
+    new_user_headers: dict[str, str],
     session_url: str,
 ) -> None:
     # When the session is opened twice
-    first = datarecord_session_api.post(session_url, headers=admin_headers)
-    second = datarecord_session_api.post(session_url, headers=admin_headers)
+    first = datarecord_session_api.post(session_url, headers=new_user_headers)
+    second = datarecord_session_api.post(session_url, headers=new_user_headers)
 
     # Then the first answers its two steps and the result, the second the result alone
     token = datarecord_session_launcher.started[0].quack_token
@@ -95,14 +97,14 @@ def test_open_starts_one_instance_and_returns_the_quack_connection(
 def test_registrations_do_not_survive_a_suspend(
     datarecord_session_api: TestClient,
     datarecord_session_launcher: FakeDatarecordSessionLauncher,
-    admin_headers: dict[str, str],
+    new_user_headers: dict[str, str],
     project_uuid: str,
     session_url: str,
 ) -> None:
     # Given a registration in an open session
-    _open(datarecord_session_api, admin_headers, session_url)
+    _open(datarecord_session_api, new_user_headers, session_url)
     registration_url = f"{session_url}/registrations/base"
-    put = datarecord_session_api.put(registration_url, json=REGISTRATION, headers=admin_headers)
+    put = datarecord_session_api.put(registration_url, json=REGISTRATION, headers=new_user_headers)
     assert _result(put) == {
         "name": "base",
         "prefix": 'manta."base"',
@@ -114,10 +116,10 @@ def test_registrations_do_not_survive_a_suspend(
     }
 
     # When the session is suspended, and the registration read, then the session opened again
-    suspended = datarecord_session_api.delete(session_url, headers=admin_headers)
+    suspended = datarecord_session_api.delete(session_url, headers=new_user_headers)
     running_after_suspend = dict(datarecord_session_launcher.running)
-    get = datarecord_session_api.get(registration_url, headers=admin_headers)
-    reopened = datarecord_session_api.post(session_url, headers=admin_headers)
+    get = datarecord_session_api.get(registration_url, headers=new_user_headers)
+    reopened = datarecord_session_api.post(session_url, headers=new_user_headers)
 
     # Then the read answers 409, and the new instance starts with no registration to replay
     assert suspended.status_code == 204
@@ -126,26 +128,26 @@ def test_registrations_do_not_survive_a_suspend(
     assert _result(reopened)["generation"] == 2
     [session] = datarecord_session_launcher.running.values()
     assert session.registrations == {}
-    assert datarecord_session_api.get(registration_url, headers=admin_headers).status_code == 404
+    assert datarecord_session_api.get(registration_url, headers=new_user_headers).status_code == 404
 
 
 def test_deleted_registration_is_gone(
     datarecord_session_api: TestClient,
     datarecord_session_launcher: FakeDatarecordSessionLauncher,
-    admin_headers: dict[str, str],
+    new_user_headers: dict[str, str],
     session_url: str,
 ) -> None:
     # Given a registration
-    _open(datarecord_session_api, admin_headers, session_url)
+    _open(datarecord_session_api, new_user_headers, session_url)
     registration_url = f"{session_url}/registrations/base"
-    datarecord_session_api.put(registration_url, json=REGISTRATION, headers=admin_headers)
+    datarecord_session_api.put(registration_url, json=REGISTRATION, headers=new_user_headers)
 
     # When it is deleted
-    deleted = datarecord_session_api.delete(registration_url, headers=admin_headers)
+    deleted = datarecord_session_api.delete(registration_url, headers=new_user_headers)
 
     # Then the session no longer knows it
     assert deleted.status_code == 204
-    assert datarecord_session_api.get(registration_url, headers=admin_headers).status_code == 404
+    assert datarecord_session_api.get(registration_url, headers=new_user_headers).status_code == 404
     [session] = datarecord_session_launcher.running.values()
     assert session.registrations == {}
 
@@ -153,23 +155,24 @@ def test_deleted_registration_is_gone(
 def test_registration_the_session_refuses_is_not_held(
     datarecord_session_api: TestClient,
     datarecord_session_launcher: FakeDatarecordSessionLauncher,
-    admin_headers: dict[str, str],
+    new_user_headers: dict[str, str],
     session_url: str,
 ) -> None:
     # Given a registration of a store the session does not find
-    _open(datarecord_session_api, admin_headers, session_url)
+    _open(datarecord_session_api, new_user_headers, session_url)
     registration_url = f"{session_url}/registrations/base"
     body = {**REGISTRATION, "store": "missing"}
 
     # When it is put
-    put = datarecord_session_api.put(registration_url, json=body, headers=admin_headers)
+    put = datarecord_session_api.put(registration_url, json=body, headers=new_user_headers)
 
     # Then the session's answer is passed on, and the session holds no registration
     assert put.status_code == 404
     assert put.json() == {"detail": "Store missing not found"}
-    assert datarecord_session_api.get(registration_url, headers=admin_headers).status_code == 404
+    assert datarecord_session_api.get(registration_url, headers=new_user_headers).status_code == 404
     assert (
-        _result(datarecord_session_api.post(session_url, headers=admin_headers))["generation"] == 1
+        _result(datarecord_session_api.post(session_url, headers=new_user_headers))["generation"]
+        == 1
     )
     assert len(datarecord_session_launcher.started) == 1
 
@@ -177,16 +180,16 @@ def test_registration_the_session_refuses_is_not_held(
 def test_registration_the_session_rejects_answers_its_status_before_any_line(
     datarecord_session_api: TestClient,
     datarecord_session_launcher: FakeDatarecordSessionLauncher,
-    admin_headers: dict[str, str],
+    new_user_headers: dict[str, str],
     session_url: str,
 ) -> None:
     # Given a store that the session refuses with a 422
-    _open(datarecord_session_api, admin_headers, session_url)
+    _open(datarecord_session_api, new_user_headers, session_url)
     datarecord_session_launcher.refusals[STORE] = 422
 
     # When a registration of it is put
     put = datarecord_session_api.put(
-        f"{session_url}/registrations/base", json=REGISTRATION, headers=admin_headers
+        f"{session_url}/registrations/base", json=REGISTRATION, headers=new_user_headers
     )
 
     # Then the status and detail of the session pass on, and no stream starts
@@ -200,18 +203,18 @@ def test_registration_answer_without_a_json_detail_is_a_bad_gateway(
     status_code: int,
     datarecord_session_api: TestClient,
     datarecord_session_launcher: FakeDatarecordSessionLauncher,
-    admin_headers: dict[str, str],
+    new_user_headers: dict[str, str],
     session_url: str,
 ) -> None:
     # Given a session that answers the registration with a body that is not JSON
-    _open(datarecord_session_api, admin_headers, session_url)
+    _open(datarecord_session_api, new_user_headers, session_url)
     registration_url = f"{session_url}/registrations/base"
     datarecord_session_launcher.answers["/registrations/base"] = lambda request: httpx2.Response(
         status_code, text="Not JSON"
     )
 
     # When it is put
-    put = datarecord_session_api.put(registration_url, json=REGISTRATION, headers=admin_headers)
+    put = datarecord_session_api.put(registration_url, json=REGISTRATION, headers=new_user_headers)
 
     # Then the backend names the session's fault
     assert put.status_code == 502
@@ -221,20 +224,20 @@ def test_registration_answer_without_a_json_detail_is_a_bad_gateway(
 def test_put_of_an_existing_name_replaces_the_registration(
     datarecord_session_api: TestClient,
     datarecord_session_launcher: FakeDatarecordSessionLauncher,
-    admin_headers: dict[str, str],
+    new_user_headers: dict[str, str],
     session_url: str,
 ) -> None:
     # Given a registration
-    _open(datarecord_session_api, admin_headers, session_url)
+    _open(datarecord_session_api, new_user_headers, session_url)
     registration_url = f"{session_url}/registrations/base"
-    datarecord_session_api.put(registration_url, json=REGISTRATION, headers=admin_headers)
+    datarecord_session_api.put(registration_url, json=REGISTRATION, headers=new_user_headers)
 
     # When the name is put again with another revision and packs
     body = {**REGISTRATION, "revision": str(uuid4()), "packs": []}
-    put = datarecord_session_api.put(registration_url, json=body, headers=admin_headers)
+    put = datarecord_session_api.put(registration_url, json=body, headers=new_user_headers)
 
     # Then the session holds the new registration
-    assert datarecord_session_api.get(registration_url, headers=admin_headers).json() == _result(
+    assert datarecord_session_api.get(registration_url, headers=new_user_headers).json() == _result(
         put
     )
     [session] = datarecord_session_launcher.running.values()
@@ -245,22 +248,24 @@ def test_put_of_an_existing_name_replaces_the_registration(
 def test_a_dead_instance_is_restarted_by_open_without_its_registrations(
     datarecord_session_api: TestClient,
     datarecord_session_launcher: FakeDatarecordSessionLauncher,
-    admin_headers: dict[str, str],
+    new_user_headers: dict[str, str],
     project_uuid: str,
     session_url: str,
     suspend: bool,
 ) -> None:
     # Given a registration, and an instance that died and was removed
-    _open(datarecord_session_api, admin_headers, session_url)
+    _open(datarecord_session_api, new_user_headers, session_url)
     registration_url = f"{session_url}/registrations/base"
-    datarecord_session_api.put(registration_url, json=REGISTRATION, headers=admin_headers)
+    datarecord_session_api.put(registration_url, json=REGISTRATION, headers=new_user_headers)
     datarecord_session_launcher.running.clear()
 
     # When the session is (suspended and) read again, then opened
     if suspend:
-        assert datarecord_session_api.delete(session_url, headers=admin_headers).status_code == 204
-    get = datarecord_session_api.get(registration_url, headers=admin_headers)
-    reopened = datarecord_session_api.post(session_url, headers=admin_headers)
+        assert (
+            datarecord_session_api.delete(session_url, headers=new_user_headers).status_code == 204
+        )
+    get = datarecord_session_api.get(registration_url, headers=new_user_headers)
+    reopened = datarecord_session_api.post(session_url, headers=new_user_headers)
 
     # Then the read answers 409 and starts nothing, and the open starts an empty instance
     _assert_no_session(get, project_uuid)
@@ -273,15 +278,15 @@ def test_a_dead_instance_is_restarted_by_open_without_its_registrations(
 def test_every_start_has_a_new_quack_token(
     datarecord_session_api: TestClient,
     datarecord_session_launcher: FakeDatarecordSessionLauncher,
-    admin_headers: dict[str, str],
+    new_user_headers: dict[str, str],
     session_url: str,
 ) -> None:
     # Given an open session, then suspended
-    first = _open(datarecord_session_api, admin_headers, session_url)
-    datarecord_session_api.delete(session_url, headers=admin_headers)
+    first = _open(datarecord_session_api, new_user_headers, session_url)
+    datarecord_session_api.delete(session_url, headers=new_user_headers)
 
     # When the session is opened again
-    second = _open(datarecord_session_api, admin_headers, session_url)
+    second = _open(datarecord_session_api, new_user_headers, session_url)
 
     # Then the new start hands out a new token, so an attach with the old one fails
     tokens = [spec.quack_token for spec in datarecord_session_launcher.started]
@@ -300,19 +305,19 @@ REGISTRATION_ROUTES = [
 def test_a_registration_route_does_not_restart_a_session_that_fails_its_health_check(
     datarecord_session_api: TestClient,
     datarecord_session_launcher: FakeDatarecordSessionLauncher,
-    admin_headers: dict[str, str],
+    new_user_headers: dict[str, str],
     project_uuid: str,
     session_url: str,
     method: str,
     path: str,
 ) -> None:
     # Given an open session whose instance stops answering
-    _open(datarecord_session_api, admin_headers, session_url)
+    _open(datarecord_session_api, new_user_headers, session_url)
     datarecord_session_launcher.healthy = False
 
     # When a registration route is called
     response = datarecord_session_api.request(
-        method, f"{session_url}{path}", json=REGISTRATION, headers=admin_headers
+        method, f"{session_url}{path}", json=REGISTRATION, headers=new_user_headers
     )
 
     # Then the answer is the 409 no_session, and nothing restarted or stopped the instance
@@ -322,7 +327,7 @@ def test_a_registration_route_does_not_restart_a_session_that_fails_its_health_c
 
     # And the session is the same one once it answers again
     datarecord_session_launcher.healthy = True
-    assert _open(datarecord_session_api, admin_headers, session_url)["generation"] == 1
+    assert _open(datarecord_session_api, new_user_headers, session_url)["generation"] == 1
 
 
 @pytest.mark.parametrize(("method", "path"), REGISTRATION_ROUTES)
@@ -330,7 +335,7 @@ def test_a_registration_route_does_not_restart_a_session_that_fails_its_health_c
 def test_a_registration_route_without_a_session_answers_no_session_and_starts_none(
     datarecord_session_api: TestClient,
     datarecord_session_launcher: FakeDatarecordSessionLauncher,
-    admin_headers: dict[str, str],
+    new_user_headers: dict[str, str],
     project_uuid: str,
     session_url: str,
     method: str,
@@ -339,12 +344,12 @@ def test_a_registration_route_without_a_session_answers_no_session_and_starts_no
 ) -> None:
     # Given a session that was never opened, or opened and suspended
     if suspended:
-        _open(datarecord_session_api, admin_headers, session_url)
-        datarecord_session_api.delete(session_url, headers=admin_headers)
+        _open(datarecord_session_api, new_user_headers, session_url)
+        datarecord_session_api.delete(session_url, headers=new_user_headers)
 
     # When a registration route is called
     response = datarecord_session_api.request(
-        method, f"{session_url}{path}", json=REGISTRATION, headers=admin_headers
+        method, f"{session_url}{path}", json=REGISTRATION, headers=new_user_headers
     )
 
     # Then the answer is the 409 no_session, and no instance started for it
@@ -365,12 +370,12 @@ def test_the_backend_keeps_no_table_of_registrations(db_engine: Engine) -> None:
 def test_suspend_without_a_session_answers_204(
     datarecord_session_api: TestClient,
     datarecord_session_launcher: FakeDatarecordSessionLauncher,
-    admin_headers: dict[str, str],
+    new_user_headers: dict[str, str],
     session_url: str,
 ) -> None:
     # When a project that never opened a session is suspended, twice
-    first = datarecord_session_api.delete(session_url, headers=admin_headers)
-    second = datarecord_session_api.delete(session_url, headers=admin_headers)
+    first = datarecord_session_api.delete(session_url, headers=new_user_headers)
+    second = datarecord_session_api.delete(session_url, headers=new_user_headers)
 
     # Then both answer 204
     assert (first.status_code, second.status_code) == (204, 204)
@@ -384,7 +389,7 @@ def test_suspend_without_a_session_answers_204(
 def test_a_registration_route_whose_session_drops_the_connection_answers_no_session(
     datarecord_session_api: TestClient,
     datarecord_session_launcher: FakeDatarecordSessionLauncher,
-    admin_headers: dict[str, str],
+    new_user_headers: dict[str, str],
     project_uuid: str,
     session_url: str,
     method: str,
@@ -392,7 +397,7 @@ def test_a_registration_route_whose_session_drops_the_connection_answers_no_sess
     error: type[httpx2.TransportError],
 ) -> None:
     # Given an open session whose instance drops the connection of the registration
-    _open(datarecord_session_api, admin_headers, session_url)
+    _open(datarecord_session_api, new_user_headers, session_url)
 
     def drop(request: httpx2.Request) -> httpx2.Response:
         raise error("the instance dropped the connection", request=request)
@@ -401,7 +406,7 @@ def test_a_registration_route_whose_session_drops_the_connection_answers_no_sess
 
     # When a registration route is called
     response = datarecord_session_api.request(
-        method, f"{session_url}{path}", json=REGISTRATION, headers=admin_headers
+        method, f"{session_url}{path}", json=REGISTRATION, headers=new_user_headers
     )
 
     # Then the answer is the 409 no_session
@@ -412,11 +417,11 @@ def test_a_registration_route_whose_session_drops_the_connection_answers_no_sess
 def test_a_registration_the_session_takes_too_long_for_is_a_gateway_timeout(
     datarecord_session_api: TestClient,
     datarecord_session_launcher: FakeDatarecordSessionLauncher,
-    admin_headers: dict[str, str],
+    new_user_headers: dict[str, str],
     session_url: str,
 ) -> None:
     # Given an open session that does not answer the registration in time
-    _open(datarecord_session_api, admin_headers, session_url)
+    _open(datarecord_session_api, new_user_headers, session_url)
 
     def too_slow(request: httpx2.Request) -> httpx2.Response:
         raise httpx2.ReadTimeout("the session is busy", request=request)
@@ -425,7 +430,7 @@ def test_a_registration_the_session_takes_too_long_for_is_a_gateway_timeout(
 
     # When the registration is put
     response = datarecord_session_api.put(
-        f"{session_url}/registrations/base", json=REGISTRATION, headers=admin_headers
+        f"{session_url}/registrations/base", json=REGISTRATION, headers=new_user_headers
     )
 
     # Then the answer is the 504, not a 409
@@ -436,7 +441,7 @@ def test_a_registration_the_session_takes_too_long_for_is_a_gateway_timeout(
 def test_an_instance_that_does_not_become_healthy_is_removed(
     datarecord_session_api: TestClient,
     datarecord_session_launcher: FakeDatarecordSessionLauncher,
-    admin_headers: dict[str, str],
+    new_user_headers: dict[str, str],
     session_url: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -445,7 +450,7 @@ def test_an_instance_that_does_not_become_healthy_is_removed(
     monkeypatch.setattr(datarecord_session_service, "HEALTH_TIMEOUT", 0.5)
 
     # When the session is opened
-    response = datarecord_session_api.post(session_url, headers=admin_headers)
+    response = datarecord_session_api.post(session_url, headers=new_user_headers)
 
     # Then the 200 went out with the first line, the stream ends with the error line of the
     # health step, and the started instance is removed again
@@ -466,13 +471,13 @@ def test_an_instance_that_does_not_become_healthy_is_removed(
 def test_put_registration_rejects_a_bad_name(
     datarecord_session_api: TestClient,
     datarecord_session_launcher: FakeDatarecordSessionLauncher,
-    admin_headers: dict[str, str],
+    new_user_headers: dict[str, str],
     session_url: str,
     name: str,
 ) -> None:
     # When a registration with a name the session cannot use is put
     response = datarecord_session_api.put(
-        f"{session_url}/registrations/{name}", json=REGISTRATION, headers=admin_headers
+        f"{session_url}/registrations/{name}", json=REGISTRATION, headers=new_user_headers
     )
 
     # Then it is refused before any session starts
@@ -520,11 +525,11 @@ def test_routes_reject_a_non_owner(
 
 
 def test_open_unknown_project_returns_404(
-    datarecord_session_api: TestClient, admin_headers: dict[str, str]
+    datarecord_session_api: TestClient, new_user_headers: dict[str, str]
 ) -> None:
     # When a session is opened for a project that does not exist
     response = datarecord_session_api.post(
-        f"/v1/projects/{uuid4()}/datarecord-session", headers=admin_headers
+        f"/v1/projects/{uuid4()}/datarecord-session", headers=new_user_headers
     )
 
     # Then it is not found
@@ -538,19 +543,19 @@ def test_open_unknown_project_returns_404(
 def test_quack_auth_returns_the_upstream_of_the_active_session_without_asking_it(
     datarecord_session_api: TestClient,
     datarecord_session_launcher: FakeDatarecordSessionLauncher,
-    admin_headers: dict[str, str],
+    new_user_headers: dict[str, str],
     project_uuid: str,
     session_url: str,
     spoofed: dict[str, str],
     healthy: bool,
 ) -> None:
     # Given an open session, whose instance may have stopped answering
-    datarecord_session_api.post(session_url, headers=admin_headers)
+    datarecord_session_api.post(session_url, headers=new_user_headers)
     datarecord_session_launcher.healthy = healthy
 
     # When Caddy checks a Quack request for the project
     response = datarecord_session_api.get(
-        QUACK_AUTH_URL, headers={**admin_headers, "X-Manta-Project": project_uuid, **spoofed}
+        QUACK_AUTH_URL, headers={**new_user_headers, "X-Manta-Project": project_uuid, **spoofed}
     )
 
     # Then the session's Quack address is the upstream, and no instance was restarted
@@ -564,19 +569,19 @@ def test_quack_auth_returns_the_upstream_of_the_active_session_without_asking_it
 def test_quack_auth_refuses_a_project_without_an_active_session(
     datarecord_session_api: TestClient,
     datarecord_session_launcher: FakeDatarecordSessionLauncher,
-    admin_headers: dict[str, str],
+    new_user_headers: dict[str, str],
     project_uuid: str,
     session_url: str,
     suspended: bool,
 ) -> None:
     # Given a session that was never opened, or opened and suspended
     if suspended:
-        datarecord_session_api.post(session_url, headers=admin_headers)
-        datarecord_session_api.delete(session_url, headers=admin_headers)
+        datarecord_session_api.post(session_url, headers=new_user_headers)
+        datarecord_session_api.delete(session_url, headers=new_user_headers)
 
     # When Caddy checks a Quack request for the project
     response = datarecord_session_api.get(
-        QUACK_AUTH_URL, headers={**admin_headers, "X-Manta-Project": project_uuid}
+        QUACK_AUTH_URL, headers={**new_user_headers, "X-Manta-Project": project_uuid}
     )
 
     # Then it is refused with a pointer to open the session, and no instance starts
@@ -592,14 +597,14 @@ def test_quack_auth_refuses_a_project_without_an_active_session(
 def test_quack_auth_advances_last_used_at_at_most_once_a_minute(
     datarecord_session_api: TestClient,
     db_engine: Engine,
-    admin_headers: dict[str, str],
+    new_user_headers: dict[str, str],
     project_uuid: str,
     session_url: str,
     ago: timedelta,
     advanced: bool,
 ) -> None:
     # Given an open session, last used some time ago
-    datarecord_session_api.post(session_url, headers=admin_headers)
+    datarecord_session_api.post(session_url, headers=new_user_headers)
     last_used = datetime.now(UTC) - ago
     project_id = select(Project.id).filter_by(uuid=project_uuid).scalar_subquery()
     of_project = DatarecordSession.project_id == project_id
@@ -609,7 +614,7 @@ def test_quack_auth_advances_last_used_at_at_most_once_a_minute(
 
     # When Caddy checks a Quack request for the project
     response = datarecord_session_api.get(
-        QUACK_AUTH_URL, headers={**admin_headers, "X-Manta-Project": project_uuid}
+        QUACK_AUTH_URL, headers={**new_user_headers, "X-Manta-Project": project_uuid}
     )
 
     # Then the last use advances only when it is older than a minute
@@ -622,13 +627,13 @@ def test_quack_auth_advances_last_used_at_at_most_once_a_minute(
 def test_quack_auth_answers_a_repeated_check_without_the_database(
     datarecord_session_api: TestClient,
     db_engine: Engine,
-    admin_headers: dict[str, str],
+    new_user_headers: dict[str, str],
     project_uuid: str,
     session_url: str,
 ) -> None:
     # Given an open session that Caddy checked once, and then last used two minutes ago
-    datarecord_session_api.post(session_url, headers=admin_headers)
-    headers = {**admin_headers, "X-Manta-Project": project_uuid}
+    datarecord_session_api.post(session_url, headers=new_user_headers)
+    headers = {**new_user_headers, "X-Manta-Project": project_uuid}
     first = datarecord_session_api.get(QUACK_AUTH_URL, headers=headers)
     last_used = datetime.now(UTC) - timedelta(minutes=2)
     project_id = select(Project.id).filter_by(uuid=project_uuid).scalar_subquery()
@@ -652,18 +657,18 @@ def test_quack_auth_answers_a_repeated_check_without_the_database(
 def test_quack_auth_forgets_the_container_of_a_stopped_session(
     datarecord_session_api: TestClient,
     datarecord_session_launcher: FakeDatarecordSessionLauncher,
-    admin_headers: dict[str, str],
+    new_user_headers: dict[str, str],
     project_uuid: str,
     session_url: str,
     reopened: bool,
 ) -> None:
     # Given an open session that Caddy checked, then suspended, and maybe opened again
-    datarecord_session_api.post(session_url, headers=admin_headers)
-    headers = {**admin_headers, "X-Manta-Project": project_uuid}
+    datarecord_session_api.post(session_url, headers=new_user_headers)
+    headers = {**new_user_headers, "X-Manta-Project": project_uuid}
     first = datarecord_session_api.get(QUACK_AUTH_URL, headers=headers)
-    datarecord_session_api.delete(session_url, headers=admin_headers)
+    datarecord_session_api.delete(session_url, headers=new_user_headers)
     if reopened:
-        datarecord_session_api.post(session_url, headers=admin_headers)
+        datarecord_session_api.post(session_url, headers=new_user_headers)
 
     # When Caddy checks the next Quack request with the same token
     second = datarecord_session_api.get(QUACK_AUTH_URL, headers=headers)
@@ -681,15 +686,15 @@ def test_quack_auth_forgets_the_container_of_a_stopped_session(
 
 def test_quack_auth_remembers_an_answer_for_its_token_only(
     datarecord_session_api: TestClient,
-    admin_headers: dict[str, str],
+    new_user_headers: dict[str, str],
     second_user_headers: dict[str, str],
     project_uuid: str,
     session_url: str,
 ) -> None:
     # Given an open session that Caddy checked for its owner
-    datarecord_session_api.post(session_url, headers=admin_headers)
+    datarecord_session_api.post(session_url, headers=new_user_headers)
     datarecord_session_api.get(
-        QUACK_AUTH_URL, headers={**admin_headers, "X-Manta-Project": project_uuid}
+        QUACK_AUTH_URL, headers={**new_user_headers, "X-Manta-Project": project_uuid}
     )
 
     # When Caddy checks a Quack request of another user for the same project
@@ -708,15 +713,15 @@ def test_quack_auth_remembers_an_answer_for_its_token_only(
         ("none", "own", 401),
         ("invalid", "own", 401),
         ("second_user", "own", 403),
-        ("admin", "unknown", 404),
-        ("admin", "missing", 422),
-        ("admin", "malformed", 422),
+        ("owner", "unknown", 404),
+        ("owner", "missing", 422),
+        ("owner", "malformed", 422),
     ],
 )
 def test_quack_auth_refuses(
     datarecord_session_api: TestClient,
     datarecord_session_launcher: FakeDatarecordSessionLauncher,
-    admin_headers: dict[str, str],
+    new_user_headers: dict[str, str],
     second_user_headers: dict[str, str],
     project_uuid: str,
     auth: str,
@@ -728,7 +733,7 @@ def test_quack_auth_refuses(
         "none": {},
         "invalid": {"Authorization": "Bearer not-a-token"},
         "second_user": second_user_headers,
-        "admin": admin_headers,
+        "owner": new_user_headers,
     }[auth]
     project_headers = {
         "own": {"X-Manta-Project": project_uuid},
@@ -750,19 +755,19 @@ def test_quack_auth_refuses(
 def test_a_diff_registration_is_put_and_not_replayed(
     datarecord_session_api: TestClient,
     datarecord_session_launcher: FakeDatarecordSessionLauncher,
-    admin_headers: dict[str, str],
+    new_user_headers: dict[str, str],
     session_url: str,
 ) -> None:
     # Given a diff registration
-    _open(datarecord_session_api, admin_headers, session_url)
+    _open(datarecord_session_api, new_user_headers, session_url)
     after, before = str(uuid4()), str(uuid4())
     body = {"kind": "diff", "store": STORE, "after": after, "before": before}
     url = f"{session_url}/registrations/diff-wind"
-    put = datarecord_session_api.put(url, json=body, headers=admin_headers)
+    put = datarecord_session_api.put(url, json=body, headers=new_user_headers)
 
     # When the session is suspended and opened again
-    datarecord_session_api.delete(session_url, headers=admin_headers)
-    datarecord_session_api.post(session_url, headers=admin_headers)
+    datarecord_session_api.delete(session_url, headers=new_user_headers)
+    datarecord_session_api.post(session_url, headers=new_user_headers)
 
     # Then the answer named both revisions, and the new instance holds no registration
     assert [line["type"] for line in _lines(put)] == ["step", "result"]
@@ -775,26 +780,26 @@ def test_a_diff_registration_is_put_and_not_replayed(
 
 
 def test_a_diff_registration_needs_both_revisions(
-    datarecord_session_api: TestClient, admin_headers: dict[str, str], session_url: str
+    datarecord_session_api: TestClient, new_user_headers: dict[str, str], session_url: str
 ) -> None:
     body = {"kind": "diff", "store": STORE, "after": str(uuid4())}
 
     response = datarecord_session_api.put(
-        f"{session_url}/registrations/diff", json=body, headers=admin_headers
+        f"{session_url}/registrations/diff", json=body, headers=new_user_headers
     )
 
     assert response.status_code == 422
 
 
 def test_a_registration_streams_its_steps_and_ends_with_the_result(
-    datarecord_session_api: TestClient, admin_headers: dict[str, str], session_url: str
+    datarecord_session_api: TestClient, new_user_headers: dict[str, str], session_url: str
 ) -> None:
     # Given an open session
-    _open(datarecord_session_api, admin_headers, session_url)
+    _open(datarecord_session_api, new_user_headers, session_url)
 
     # When a view with packs is put
     put = datarecord_session_api.put(
-        f"{session_url}/registrations/base", json=REGISTRATION, headers=admin_headers
+        f"{session_url}/registrations/base", json=REGISTRATION, headers=new_user_headers
     )
 
     # Then the lines of the session arrive in order, and the result has the registration's shape
@@ -826,17 +831,17 @@ def test_a_registration_streams_its_steps_and_ends_with_the_result(
 def test_a_connection_that_drops_after_the_first_line_ends_the_stream_with_an_error_line(
     datarecord_session_api: TestClient,
     datarecord_session_launcher: FakeDatarecordSessionLauncher,
-    admin_headers: dict[str, str],
+    new_user_headers: dict[str, str],
     session_url: str,
     error: type[httpx2.TransportError],
 ) -> None:
     # Given a session whose stream breaks after its steps
-    _open(datarecord_session_api, admin_headers, session_url)
+    _open(datarecord_session_api, new_user_headers, session_url)
     datarecord_session_launcher.put_fault = error("the instance dropped the stream")
 
     # When a registration is put
     put = datarecord_session_api.put(
-        f"{session_url}/registrations/base", json=REGISTRATION, headers=admin_headers
+        f"{session_url}/registrations/base", json=REGISTRATION, headers=new_user_headers
     )
 
     # Then the 200 stands, the steps arrived, and the last line names the step it stopped in
@@ -851,16 +856,16 @@ def test_a_connection_that_drops_after_the_first_line_ends_the_stream_with_an_er
 def test_a_stream_that_the_session_ends_without_a_final_line_is_passed_on_as_it_is(
     datarecord_session_api: TestClient,
     datarecord_session_launcher: FakeDatarecordSessionLauncher,
-    admin_headers: dict[str, str],
+    new_user_headers: dict[str, str],
     session_url: str,
 ) -> None:
     # Given a session that closes the stream after its steps
-    _open(datarecord_session_api, admin_headers, session_url)
+    _open(datarecord_session_api, new_user_headers, session_url)
     datarecord_session_launcher.put_ends_early = True
 
     # When a registration is put
     put = datarecord_session_api.put(
-        f"{session_url}/registrations/base", json=REGISTRATION, headers=admin_headers
+        f"{session_url}/registrations/base", json=REGISTRATION, headers=new_user_headers
     )
 
     # Then the answer has the steps and no result or error line, for the frontend to count lost
@@ -871,11 +876,11 @@ def test_a_stream_that_the_session_ends_without_a_final_line_is_passed_on_as_it_
 def test_an_error_line_of_the_session_is_passed_on(
     datarecord_session_api: TestClient,
     datarecord_session_launcher: FakeDatarecordSessionLauncher,
-    admin_headers: dict[str, str],
+    new_user_headers: dict[str, str],
     session_url: str,
 ) -> None:
     # Given a session whose build fails in the summary
-    _open(datarecord_session_api, admin_headers, session_url)
+    _open(datarecord_session_api, new_user_headers, session_url)
     lines = [
         {"type": "step", "step": "summary", "done": 0, "total": 2},
         {"type": "error", "step": "summary", "detail": "Out of memory"},
@@ -886,7 +891,7 @@ def test_an_error_line_of_the_session_is_passed_on(
 
     # When a registration is put
     put = datarecord_session_api.put(
-        f"{session_url}/registrations/base", json=REGISTRATION, headers=admin_headers
+        f"{session_url}/registrations/base", json=REGISTRATION, headers=new_user_headers
     )
 
     # Then both lines arrive as they are
@@ -905,20 +910,20 @@ def test_an_error_line_of_the_session_is_passed_on(
 def test_a_line_the_backend_cannot_read_is_a_bad_gateway_or_an_error_line(
     datarecord_session_api: TestClient,
     datarecord_session_launcher: FakeDatarecordSessionLauncher,
-    admin_headers: dict[str, str],
+    new_user_headers: dict[str, str],
     session_url: str,
     content: bytes,
     lines_before: int,
 ) -> None:
     # Given a session that answers a line of no known shape
-    _open(datarecord_session_api, admin_headers, session_url)
+    _open(datarecord_session_api, new_user_headers, session_url)
     datarecord_session_launcher.answers["/registrations/base"] = lambda request: httpx2.Response(
         200, content=content
     )
 
     # When a registration is put
     put = datarecord_session_api.put(
-        f"{session_url}/registrations/base", json=REGISTRATION, headers=admin_headers
+        f"{session_url}/registrations/base", json=REGISTRATION, headers=new_user_headers
     )
 
     # Then before the first line the status is 502, and after it the stream ends in an error line

@@ -264,12 +264,70 @@ describe("Inspect tour", () => {
       "Scenarios and runs",
       "Model results",
       "Charts",
+      "Pick a statistic",
       "Next steps",
     ]);
   });
 
-  it("waits for the run to be selected and the chart to be picked", () => {
-    expect(waitingSteps(inspectSteps())).toEqual([2, 4]);
+  it("waits for the run to be selected, the list of statistics to open and the chart to be picked", () => {
+    expect(waitingSteps(inspectSteps())).toEqual([2, 4, 5]);
+  });
+
+  it("points at the chart's controls, then at the open list of statistics", () => {
+    const controls = {};
+    const list = {};
+    const found: Record<string, object> = { '[data-tour="chart-controls"]': controls };
+    vi.stubGlobal("document", { querySelector: (selector: string) => found[selector] ?? null });
+    const steps = inspectSteps();
+    const target = steps[4].element as () => Element;
+
+    expect(steps[3].element).toBe('[data-tour="chart-controls"]');
+    expect(target(), "the list has closed").toBe(controls);
+
+    found['[data-tour="statistic-list"]'] = list;
+    expect(target(), "the list is open").toBe(list);
+  });
+
+  it("moves on once the list of statistics opens, then once Dispatch by carrier shows", () => {
+    const found: Record<string, object> = {};
+    const picker = { textContent: "Capacity by carrier" };
+    vi.stubGlobal("document", {
+      body: {},
+      querySelector: (selector: string) => found[selector] ?? null,
+    });
+    const changes = new Set<() => void>();
+    vi.stubGlobal(
+      "MutationObserver",
+      class {
+        onChange: () => void;
+        constructor(onChange: () => void) {
+          this.onChange = onChange;
+        }
+        observe() {
+          changes.add(this.onChange);
+        }
+        disconnect() {
+          changes.delete(this.onChange);
+        }
+      },
+    );
+    const change = () => [...changes].forEach((onChange) => onChange());
+    found['[data-tour="charts"] [aria-label="Choose a statistic"]'] = picker;
+    const steps = inspectSteps();
+
+    const afterOpen = open(steps[3], 3);
+    change();
+    expect(afterOpen, "the list is still closed").not.toHaveBeenCalled();
+    found['[data-tour="statistic-list"]'] = {};
+    change();
+    expect(afterOpen).toHaveBeenCalledOnce();
+
+    const afterPick = open(steps[4], 4);
+    change();
+    expect(afterPick, "another statistic shows").not.toHaveBeenCalled();
+    picker.textContent = "Dispatch by carrier";
+    change();
+    expect(afterPick).toHaveBeenCalledOnce();
   });
 
   it("moves on once a run's results show, not a scenario's or one still switching", () => {

@@ -23,10 +23,10 @@ from datarecord import RecordLike, Revision, Selection
 from datarecord.tools.base import UnsupportedRecordError
 from datarecord.tools.pypsa import PyPSA
 from playbook.blocks.core import (
+    Block,
     BlockDefinitionError,
     ConfigSchema,
     DataRecordError,
-    MantaBlock,
     SolveError,
 )
 
@@ -226,7 +226,7 @@ def refuse_undecided_capacities(n: pypsa.Network) -> None:
         raise ValueError(f"The revision decided no capacity of {undecided}")
 
 
-class PyPSABlock[CONFIG_T: ConfigSchema](MantaBlock[CONFIG_T]):
+class PyPSABlock[CONFIG_T: ConfigSchema](Block[CONFIG_T]):
     """Base class for a block that solves a PyPSA network.
 
     A block subclassing it declares `CAPACITIES`, and calls `fit_capacities` on the
@@ -239,7 +239,7 @@ class PyPSABlock[CONFIG_T: ConfigSchema](MantaBlock[CONFIG_T]):
     def __init_subclass__(cls, **kwargs: object) -> None:
         """Refuse a block that declares no `CAPACITIES`, as no default suits every block."""
         super().__init_subclass__(**kwargs)
-        if cls.run is not MantaBlock.run and "CAPACITIES" not in dir(cls):
+        if cls.run is not Block.run and "CAPACITIES" not in dir(cls):
             raise BlockDefinitionError(
                 f"{cls.__name__} solves a PyPSA network but declares no `CAPACITIES`: "
                 "set it to `Capacities.EXPAND` or `Capacities.FIXED`"
@@ -337,7 +337,7 @@ def write_aggregated_results(
     """
     expanded = expand_network(n_c, n, rev, aggregation)
     merged = aggregation.model_dump(include={"snapshot", "bus", "entity"}, exclude_none=True)
-    meta = {"manta": {"aggregation": merged}} if merged else {}
+    meta = {"playbook": {"aggregation": merged}} if merged else {}
     if aggregation.snapshot is None:
         return expanded, write_network(expanded, rev, results_only=True, meta=meta)
     left_out = dropped_assets(n, rev, aggregation)

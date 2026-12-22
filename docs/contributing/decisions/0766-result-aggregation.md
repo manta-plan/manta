@@ -22,15 +22,15 @@ A later step can also use those estimates even if it solves at full resolution.
 ## Decision
 
 Each solve records its grouping on the result revision it writes.
-The `manta` object in the revision's metadata keeps this information separate from any `aggregation` key another datarecord writer uses.
+The `playbook` object in the revision's metadata keeps this information separate from any `aggregation` key another datarecord writer uses.
 
 ## Design
 
-The block writes the names of the grouping properties under `meta.manta.aggregation`.
+The block writes the names of the grouping properties under `meta.playbook.aggregation`.
 For example, a solve that groups buses by country and time into 730 segments records the following metadata.
 
 ```json
-{"manta": {"aggregation": {"bus": "country", "snapshot": "seg_730"}}}
+{"playbook": {"aggregation": {"bus": "country", "snapshot": "seg_730"}}}
 ```
 
 The keys `bus`, `entity`, and `snapshot` name the dimensions the block grouped.
@@ -39,6 +39,7 @@ The block omits dimensions kept at full resolution and omits the entire aggregat
 The backend returns the nested object with the revision metadata.
 For each result, the frontend follows parent revisions back to, but excluding, the base revision.
 It lists each distinct property once per dimension, in step order.
+Results written before the playbook packages dropped the Manta name hold the same object under `meta.manta`, and the frontend reads that key when `meta.playbook` is missing.
 
 ## Consequences
 

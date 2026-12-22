@@ -19,18 +19,18 @@ def test_for_block_reads_the_environment_off_the_block():
 
 
 def test_current_env_prefers_an_explicit_override(monkeypatch):
-    monkeypatch.setenv("MANTA_ENV", "chosen")
+    monkeypatch.setenv("PLAYBOOK_ENV", "chosen")
     monkeypatch.setenv("PIXI_ENVIRONMENT_NAME", "pixi")
     assert current_env() == "chosen"
 
 
 def test_current_env_falls_back_to_the_active_pixi_environment(monkeypatch):
-    monkeypatch.delenv("MANTA_ENV", raising=False)
+    monkeypatch.delenv("PLAYBOOK_ENV", raising=False)
     monkeypatch.setenv("PIXI_ENVIRONMENT_NAME", "pixi")
     assert current_env() == "pixi"
 
 
 def test_current_env_is_default_outside_any_managed_environment(monkeypatch):
-    monkeypatch.delenv("MANTA_ENV", raising=False)
+    monkeypatch.delenv("PLAYBOOK_ENV", raising=False)
     monkeypatch.delenv("PIXI_ENVIRONMENT_NAME", raising=False)
     assert current_env() == "default"

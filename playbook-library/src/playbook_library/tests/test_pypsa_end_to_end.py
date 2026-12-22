@@ -29,6 +29,7 @@ from playbook_library.overnight_capacity_expansion import OvernightCapacityExpan
 from playbook_library.perfect_capacity_expansion import PerfectCapacityExpansion
 from playbook_library.pypsa_helpers import BUILT_COMPONENTS, nominal_attr, to_network
 from playbook_library.tests.networks import new_zoned_network
+from playbook_library.time_partition import TimePartition
 
 pytestmark = pytest.mark.pypsa
 
@@ -170,32 +171,48 @@ def _period_weighting(rev: Revision, selection: dict[str, str]) -> float:
 
 @pytest.mark.slow
 @pytest.mark.parametrize(
-    ("block_cls", "selection", "dispatched", "objectives"),
+    ("block_cls", "selection", "dispatched", "objectives", "published"),
     [
         pytest.param(
-            PerfectCapacityExpansion, {}, [2030, 2040, 2050], [2.260016202e10], id="perfect"
+            PerfectCapacityExpansion,
+            {},
+            [2030, 2040, 2050],
+            [1.266126985e10],
+            "base/perfect_seg_73",
+            id="perfect",
         ),
         pytest.param(
             OvernightCapacityExpansion,
             {"period": 2050},
             [2050],
-            [9.445219081e9],
+            [5.102234044e9],
+            None,
             id="overnight2050",
         ),
         pytest.param(
             MyopicCapacityExpansion,
             {},
             [2030, 2040, 2050],
-            [5.274919030e9, 4.901029120e9, 7.143927801e9],
+            [3.834071930e9, 1.508292105e9, 3.671956983e9],
+            None,
             id="myopic",
         ),
     ],
 )
 def test_expansion_of_a_real_network_solves_to_the_objectives_it_solved_to_before(
-    block_cls, selection, dispatched, objectives, hrv_svn_aggregated
+    block_cls,
+    selection,
+    dispatched,
+    objectives,
+    published,
+    hrv_svn_aggregated,
+    public_store,
+    workspace,
 ):
     """The objectives were recorded on 9 December 2026 from the `base` revision of
-    `HRV-SVN-aggregated`, and its `base/perfect` results come from the same perfect solve."""
+    `HRV-SVN-aggregated`, segmented again into 73 stretches of each period. Where a
+    reference is `published`, it holds the capacities the same solve built."""
+    segmented = TimePartition({"name": "seg_73", "segments": 73}).run(hrv_svn_aggregated)
     solved = []
     weighting = _period_weighting(hrv_svn_aggregated, selection)
 
@@ -205,26 +222,18 @@ def test_expansion_of_a_real_network_solves_to_the_objectives_it_solved_to_befor
             solved.append(result.objective * weighting)
             return result
 
-    result = run_block(Recorded({}), hrv_svn_aggregated, selection)
+    result = run_block(Recorded({"aggregation": {"snapshot": "seg_73"}}), segmented, selection)
 
     assert result.store is hrv_svn_aggregated.store
-    assert result.ancestry() == [hrv_svn_aggregated.id, result.id]
+    assert result.ancestry() == [hrv_svn_aggregated.id, segmented.id, result.id]
     assert solved == pytest.approx(objectives, rel=1e-5)
     n = to_network(result)
     assert list(n.investment_periods) == [2030, 2040, 2050]
     dispatch = n.c.generators.dynamic.p.sum(axis=1).groupby(level="period").sum()
     assert list(dispatch.index[dispatch > 0]) == dispatched
-
-
-@pytest.mark.slow
-def test_perfect_expansion_of_a_real_network_builds_what_its_published_results_hold(
-    hrv_svn_aggregated, public_store, workspace
-):
-    store_dir = public_store("HRV-SVN-aggregated")
-    references = json.loads((store_dir / "store.json").read_text())["references"]
-    published = RevisionRef(store=str(store_dir), id=UUID(references["base/perfect"]["revision"]))
-
-    result = PerfectCapacityExpansion({}).run(hrv_svn_aggregated)
-
-    expected = _built(to_network(open_revision(workspace, published)))
-    pd.testing.assert_series_equal(_built(to_network(result)), expected, rtol=1e-3, atol=1.0)
+    if published is not None:
+        store_dir = public_store("HRV-SVN-aggregated")
+        references = json.loads((store_dir / "store.json").read_text())["references"]
+        ref = RevisionRef(store=str(store_dir), id=UUID(references[published]["revision"]))
+        expected = _built(to_network(open_revision(workspace, ref)))
+        pd.testing.assert_series_equal(_built(n), expected, rtol=1e-3, atol=1.0)

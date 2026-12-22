@@ -40,7 +40,7 @@ A playbook is blocks chained together into something you can run.
 
 ## What it costs to describe a workflow as blocks
 
-- Each block is a subclass of `MantaBlock` that declares its environment (`ENV`), its settings (`CONFIG`), and the dimensions it needs, adds, and removes (`DIMS`).
+- Each block is a subclass of `Block` that declares its environment (`ENV`), its settings (`CONFIG`), and the dimensions it needs, adds, and removes (`DIMS`).
 - A block reads and writes its data as revisions of a data record, so the model data needs a schema first.
 - A playbook library registers each block by name and keeps a generated catalogue, which is regenerated after every change to a block.
 - A condition in `if` refers only to inputs and cannot look at the data.

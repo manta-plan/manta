@@ -4,11 +4,11 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import fixture from "../../playbook-config/__fixtures__/playbook-detail.json";
-import { getInitialSettings } from "../../playbook-config/steps";
 import type {
   PlaybookDetail,
   PlaybookIssue,
   RunInputs,
+  RunSettings,
   ValidatePlaybookConfigResponse,
 } from "../../../utils/playbookTypes";
 import type { StoreRevisions } from "../../project/lib/record-server/api";
@@ -47,7 +47,15 @@ import {
 } from "../store/runs-store";
 
 const playbook = fixture as unknown as PlaybookDetail;
-const defaultSettings = getInitialSettings(playbook);
+const draftSettings: RunSettings = {
+  cluster: { name: "seg_730", segments: 730 },
+  expansion_overnight: { aggregation: { snapshot: "seg_730" } },
+  expansion_myopic: { aggregation: { snapshot: "seg_730" } },
+  dispatch: {
+    optimize_config: { horizon_hours: 168, overlap_hours: 24 },
+    preparation: { load_shedding: {} },
+  },
+};
 const validPlan: ValidatePlaybookConfigResponse = {
   valid: true,
   issues: [],
@@ -107,7 +115,7 @@ function storeRevisions(scenario: string, revision: string): StoreRevisions {
   } as unknown as StoreRevisions;
 }
 
-function newDraft(settings = defaultSettings, inputs: RunInputs = {}) {
+function newDraft(settings = draftSettings, inputs: RunInputs = {}) {
   return useRunsStore.getState().createDraft({
     projectId: project,
     playbook: playbook.id,
@@ -127,6 +135,28 @@ beforeEach(() => {
 });
 
 describe("loading runs", () => {
+  it("keeps a missing run distinct from a failed lookup", async () => {
+    vi.mocked(runsApi.getProjectRun)
+      .mockResolvedValueOnce(null)
+      .mockRejectedValueOnce(new Error("offline"));
+    await useRunsStore.getState().lookUpRun("gone");
+    expect(useRunsStore.getState().lookedUpRun).toEqual({ id: "gone", run: null, error: null });
+    await useRunsStore.getState().lookUpRun("other");
+    expect(useRunsStore.getState().lookedUpRun?.error).toMatch(/offline/i);
+  });
+
+  it("does not replace a missing run with an older response", async () => {
+    let resolveFirst!: (result: GetRunResponse) => void;
+    vi.mocked(runsApi.getProjectRun)
+      .mockReturnValueOnce(new Promise((resolve) => (resolveFirst = resolve)))
+      .mockResolvedValueOnce(null);
+    const earlier = useRunsStore.getState().lookUpRun("first");
+    await useRunsStore.getState().lookUpRun("gone");
+    resolveFirst(run("first"));
+    await earlier;
+    expect(useRunsStore.getState().lookedUpRun).toEqual({ id: "gone", run: null, error: null });
+  });
+
   it("loads the first page for the owner", async () => {
     vi.mocked(runsApi.listRuns).mockResolvedValue(page([run("a"), run("b")]));
 
@@ -315,14 +345,14 @@ describe("paging", () => {
 describe("drafts", () => {
   it("creates a draft with a copy of the inputs and settings, newest first", () => {
     const inputs = { expansion_mode: "myopic" };
-    const first = newDraft(defaultSettings, inputs);
+    const first = newDraft(draftSettings, inputs);
     const second = newDraft();
 
     expect(useRunsStore.getState().drafts.map((draft) => draft.id)).toEqual([second.id, first.id]);
     expect(first.inputs).toEqual(inputs);
     expect(first.inputs).not.toBe(inputs);
-    expect(first.settings).toEqual(defaultSettings);
-    expect(first.settings).not.toBe(defaultSettings);
+    expect(first.settings).toEqual(draftSettings);
+    expect(first.settings).not.toBe(draftSettings);
     expect(first.scenarioLabel).toBe("Scenario A");
   });
 
@@ -339,7 +369,7 @@ describe("drafts", () => {
   });
 
   it("replaces the inputs with a new object, and clears the start error", () => {
-    const draft = newDraft(defaultSettings, { expansion_mode: "overnight" });
+    const draft = newDraft(draftSettings, { expansion_mode: "overnight" });
     useRunsStore.setState({
       startError: {
         draftId: draft.id,
@@ -381,7 +411,7 @@ describe("planDraft", () => {
       ...validPlan,
       skipped_steps: [["expansion_myopic"], ["plan", "expansion_perfect"]],
     });
-    const draft = newDraft(defaultSettings, { expansion_mode: "overnight" });
+    const draft = newDraft(draftSettings, { expansion_mode: "overnight" });
 
     await useRunsStore.getState().planDraft(draft.id);
 
@@ -553,19 +583,19 @@ describe("startDraft", () => {
   it("sends the inputs and settings it checked, removes the draft and refreshes the list", async () => {
     ready();
     const inputs = { expansion_mode: "overnight" };
-    const draft = newDraft(defaultSettings, inputs);
+    const draft = newDraft(draftSettings, inputs);
 
     const uuid = await useRunsStore.getState().startDraft(draft.id);
 
     expect(uuid).toBe("run-1");
     expect(playbooksApi.validatePlaybookConfig).toHaveBeenCalledWith(playbook.id, {
       inputs,
-      settings: playbook.default_settings,
+      settings: draftSettings,
     });
     expect(runsApi.createRun).toHaveBeenCalledWith(project, {
       playbook: playbook.id,
       inputs,
-      settings: playbook.default_settings,
+      settings: draftSettings,
       dataRecord,
       scenario: "scenario-a",
     });
@@ -617,7 +647,7 @@ describe("startDraft", () => {
 
   it("does not send a draft with a step error", async () => {
     ready();
-    const draft = newDraft({ ...defaultSettings, cluster: { name: "hourly", n_hours: 2.5 } });
+    const draft = newDraft({ ...draftSettings, cluster: { name: "hourly", n_hours: 2.5 } });
 
     expect(await useRunsStore.getState().startDraft(draft.id)).toBeNull();
 
@@ -715,7 +745,7 @@ describe("startDraft", () => {
         ...validPlan,
         resolved_settings: { cluster: { ...cluster, segments: null } },
       });
-      const draft = newDraft({ ...defaultSettings, cluster });
+      const draft = newDraft({ ...draftSettings, cluster });
 
       expect(await useRunsStore.getState().startDraft(draft.id)).toBe(expectedUuid);
       expect(useRunsStore.getState().startError?.message ?? null).toBe(expectedError);
@@ -760,6 +790,30 @@ describe("run details", () => {
       },
     ],
   };
+
+  it.each(["success", "failure"])(
+    "discards late run details after a project switch (%s)",
+    async (outcome) => {
+      const detail = vi.mocked(runsApi.getRun);
+      if (outcome === "success") detail.mockResolvedValue(run("a"));
+      else detail.mockRejectedValue(new Error("offline"));
+      vi.mocked(runsApi.getRunLogs).mockResolvedValue({
+        uuid: "a",
+        logs: [],
+        run_status: "COMPLETED",
+      });
+      vi.mocked(runsApi.getRunSteps).mockResolvedValue(steps);
+      vi.mocked(runsApi.getRunSummary).mockResolvedValue(page([run("a")]).summary);
+      vi.mocked(runsApi.listRuns).mockResolvedValue(page([]));
+
+      const pending = useRunsStore.getState().refreshRunDetails("a");
+      await useRunsStore.getState().init("project-2", "ada");
+      await pending;
+
+      expect(useRunsStore.getState().runSummary.total).toBe(0);
+      expect(useRunsStore.getState().expandedRuns).toEqual({});
+    },
+  );
 
   it("loads a run's steps with its logs", async () => {
     vi.mocked(runsApi.getRun).mockResolvedValue(run("a", "FAILED"));

@@ -72,10 +72,17 @@ export function ProjectLayout({ children }: { children: ReactNode }) {
         {/* Build and Inspect: the record's scenarios over its tree. Run: the runs and the playbooks to run. Analyse: its data and dashboards. */}
         {(activeTab === "build" || activeTab === "inspect" || activeTab === "run") && <Sidebar />}
         {activeTab === "analyse" && <AnalyseSidebar />}
-        <main data-tour="run-main-section" className="relative min-w-0 flex-1 overflow-clip">
-          {children}
-          <RightDrawer />
-        </main>
+        <div className="@container relative min-w-0 flex-1 overflow-clip">
+          <div className="flex h-full flex-col @min-[46rem]:flex-row">
+            <main
+              data-tour="run-main-section"
+              className="relative min-h-0 min-w-0 flex-1 overflow-clip"
+            >
+              {children}
+            </main>
+            <RightDrawer />
+          </div>
+        </div>
       </div>
       <Footer />
       {(activeTab === "build" || activeTab === "inspect") && <ScenarioChangeDrawer />}
