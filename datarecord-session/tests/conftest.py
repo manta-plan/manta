@@ -93,6 +93,7 @@ def _schema(snapshots: Snapshots) -> Schema:
             "connection": Dimension(over=["entity", "port"]),
             "global_constraint": Dimension(dtype="str"),
             "scenario": Dimension(dtype="str"),
+            "planning_horizon": Dimension(dtype="int"),
         },
         properties={
             "entity": {"ctype": PropertySpec(one_of="ctype"), "carrier": PropertySpec(dtype="str")},
@@ -120,8 +121,19 @@ def _schema(snapshots: Snapshots) -> Schema:
             "constant": AttributeSpec(
                 dtype="float", dims={"global_constraint", "scenario"}, default=0.0
             ),
+            "marginal_cost": AttributeSpec(
+                dtype="float", dims={"entity", "scenario", "planning_horizon"}, default=0.0
+            ),
         },
-        partial={"entity", "bus", "port", "connection", "global_constraint", "scenario"},
+        partial={
+            "entity",
+            "bus",
+            "port",
+            "connection",
+            "global_constraint",
+            "scenario",
+            "planning_horizon",
+        },
     )
 
 
@@ -142,6 +154,18 @@ class Revisions:
     root: str
     base: str
     scenario: str
+    child: str
+    series: str
+    everywhere: str
+    central: str
+    priced: str
+    costed: str
+    crossed: str
+    hidden: str
+    flat: str
+    windy: str
+    lined: str
+    tuned: str
 
 
 def _base(root: Revision, snapshots: Snapshots) -> Revision:
@@ -175,7 +199,8 @@ def _base(root: Revision, snapshots: Snapshots) -> Revision:
         w.set("p_nom_extendable", True, entity="wind")
         w.set("efficiency", [0.98, 0.4], entity=["line", "chp"], port=1)
         w.set("busmap_1", ["Z1", "Z2"], bus=["DE0", "DE1"])
-        w.add("scenario", ["central"])
+        w.add("scenario", ["central", "high"])
+        w.add("planning_horizon", [2030, 2040])
         w.add("global_constraint", ["co2", "land DE0"], bus=[None, "DE0"])
         w.set("constant", [1e6, 50.0], global_constraint=["co2", "land DE0"], scenario="central")
         return root.store.commit(w)
@@ -194,6 +219,100 @@ def _scenario(base: Revision, snapshots: Snapshots) -> Revision:
         return base.store.commit(w)
 
 
+def _child(scenario: Revision) -> Revision:
+    """The scenario with wind's p_nom changed again, its p_max_pu one value for every snapshot,
+    chp removed, and pv added with a p_nom and a p_nom_extendable left NULL."""
+    with WorkingRecord(scenario.record) as w:
+        w.set("p_nom", 200.0, entity="wind")
+        w.set("p_max_pu", 0.7, entity="wind")
+        w.remove("entity", ["chp"])
+        w.add("entity", ["pv"], ctype=["Generator"], carrier=["solar"])
+        w.set("p_nom", 30.0, entity="pv")
+        w.set("p_nom_extendable", None, entity="pv")
+        return scenario.store.commit(w)
+
+
+def _series(child: Revision, snapshots: Snapshots) -> Revision:
+    """The child with line's p_max_pu, one value for every snapshot before, a series: the same
+    value at the first snapshot, half of it at the second."""
+    with WorkingRecord(child.record) as w:
+        w.set("p_max_pu", [0.9, 0.45], entity="line", **snapshots.at)
+        return child.store.commit(w)
+
+
+def _everywhere(series: Revision) -> Revision:
+    """The series with co2's constant, one value per scenario before, one for every scenario."""
+    with WorkingRecord(series.record) as w:
+        w.set("constant", 7e5, global_constraint="co2")
+        return series.store.commit(w)
+
+
+def _central(everywhere: Revision) -> Revision:
+    """Everywhere with co2's constant set again for the central scenario alone, to half."""
+    with WorkingRecord(everywhere.record) as w:
+        w.set("constant", 3.5e5, global_constraint="co2", scenario="central")
+        return everywhere.store.commit(w)
+
+
+def _priced(central: Revision) -> Revision:
+    """Central with wind's marginal cost, one value for every scenario and horizon."""
+    with WorkingRecord(central.record) as w:
+        w.set("marginal_cost", 5.0, entity="wind")
+        return central.store.commit(w)
+
+
+def _costed(priced: Revision) -> Revision:
+    """Priced with wind's marginal cost raised for the central scenario, in every horizon."""
+    with WorkingRecord(priced.record) as w:
+        w.set("marginal_cost", 6.0, entity="wind", scenario="central")
+        return priced.store.commit(w)
+
+
+def _crossed(costed: Revision) -> Revision:
+    """Costed with wind's marginal cost raised in 2030, for every scenario: a row crossing the
+    central one, so that the central scenario keeps its value in 2040 alone."""
+    with WorkingRecord(costed.record) as w:
+        w.set("marginal_cost", 6.0, entity="wind", planning_horizon=2030)
+        return costed.store.commit(w)
+
+
+def _hidden(costed: Revision) -> Revision:
+    """Costed with wind's marginal cost back to the priced value in each horizon, for every
+    scenario: rows crossing the central one in all of its horizons, which so holds nowhere."""
+    with WorkingRecord(costed.record) as w:
+        w.set("marginal_cost", 5.0, entity="wind", planning_horizon=[2030, 2040])
+        return costed.store.commit(w)
+
+
+def _flat(central: Revision) -> Revision:
+    """Central with one marginal cost for every entity, scenario and horizon."""
+    with WorkingRecord(central.record) as w:
+        w.set("marginal_cost", 3.0)
+        return central.store.commit(w)
+
+
+def _windy(flat: Revision) -> Revision:
+    """Flat with wind's marginal cost doubled, in every scenario and horizon."""
+    with WorkingRecord(flat.record) as w:
+        w.set("marginal_cost", 6.0, entity="wind")
+        return flat.store.commit(w)
+
+
+def _lined(windy: Revision) -> Revision:
+    """Windy with line's marginal cost raised in 2030, for every scenario."""
+    with WorkingRecord(windy.record) as w:
+        w.set("marginal_cost", 4.0, entity="line", planning_horizon=2030)
+        return windy.store.commit(w)
+
+
+def _tuned(lined: Revision) -> Revision:
+    """Lined with wind's marginal cost raised for the central scenario, in every horizon: a row
+    whose dimensions cross those of line's row, which it never meets."""
+    with WorkingRecord(lined.record) as w:
+        w.set("marginal_cost", 7.0, entity="wind", scenario="central")
+        return lined.store.commit(w)
+
+
 def _first(snapshots: Snapshots) -> dict[str, Any]:
     return {k: v[0] if isinstance(v, list) else v for k, v in snapshots.at.items()}
 
@@ -207,8 +326,32 @@ def project(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, dict[str, R
         empty = Empty(_schema(snapshots), ws.con)
         root = ws.store(str(folder / name)).commit(empty, parent=None)
         base = _base(root, snapshots)
+        scenario = _scenario(base, snapshots)
+        child = _child(scenario)
+        series = _series(child, snapshots)
+        everywhere = _everywhere(series)
+        central = _central(everywhere)
+        priced = _priced(central)
+        costed = _costed(priced)
+        flat = _flat(central)
+        windy = _windy(flat)
+        lined = _lined(windy)
         stores[name] = Revisions(
-            root=str(root.id), base=str(base.id), scenario=str(_scenario(base, snapshots).id)
+            root=str(root.id),
+            base=str(base.id),
+            scenario=str(scenario.id),
+            child=str(child.id),
+            series=str(series.id),
+            everywhere=str(everywhere.id),
+            central=str(central.id),
+            priced=str(priced.id),
+            costed=str(costed.id),
+            crossed=str(_crossed(costed).id),
+            hidden=str(_hidden(costed).id),
+            flat=str(flat.id),
+            windy=str(windy.id),
+            lined=str(lined.id),
+            tuned=str(_tuned(lined).id),
         )
     ws.close()
     return folder, stores

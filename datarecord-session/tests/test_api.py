@@ -60,6 +60,7 @@ def test_get_lists_the_views(api: httpx.Client, registered: str, revisions: Revi
         "busmap_1",
         "constant",
         "efficiency",
+        "marginal_cost",
         "p_max_pu",
         "p_nom",
         "p_nom_extendable",

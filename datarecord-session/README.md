@@ -77,10 +77,14 @@ A registration of a revision contains these views:
 | `<prefix>.static_float`, `static_int`, `static_bool`, `static_str` | Every constant value of an attribute over `entity` or `connection`, as `(entity, bus, attribute, value)`; `bus` is the bus a connection's port attaches to. |
 | `<prefix>."pypsa-eur".<view>` | The map and topology views of PyPSA-Eur, when `packs` lists `pypsa-eur`. Its `snapshot` is a table `(id, snapshot, period, duration, objective_weight)`, built when the revision is registered: each snapshot with a number to join on, its investment period as text, the hours it stands for (`snapshot_weighting_generators`), and its weight in costs and revenue (`snapshot_weighting_objective`). Its `entity_site` is a table `(id, site, connection, entity, ctype, sign, carrier, bus, bus_carrier, bus_id)`, built at the same time: each entity with a number to join on, the location and carrier of the bus at its port 0, and a `site` number per location, bus carrier, and carrier. It leaves out entities at virtual locations. Its `connection_site` is a table `(connection, entity, port, ctype, sign, carrier, bus, country, bus_carrier, virtual, bus_id)`, also built then: every port of every entity, with the location, country, and carrier of its bus. |
 
-A registration of the kind `diff` holds the table `<prefix>.changes(attribute, dim, label, bus, before, after, series_rows, ratio)`: one row per attribute and subject whose value differs between the revisions `before` and `after`.
+A registration of the kind `diff` holds the table `<prefix>.changes(attribute, dim, label, bus, before, after, series_rows, ratio, before_varies)`: one row per attribute and subject whose value differs between the revisions `before` and `after`.
 A subject is an entity, a bus, a carrier or another dimension, and an attribute over `connection` is reported per entity and the bus the port attaches to.
 A value that varies by snapshot has no `before` and `after`, only `series_rows`, how many rows differ, and `ratio`, their median `after / before`.
+A row is compared with the value `before` holds at its labels, or else with the most specific value it holds for every label of some of its dimensions, such as every snapshot or every scenario.
+One value for every label of dimensions that `before` varies over, such as one for every snapshot that replaces a time series, is one row with that value as `after`, with no `series_rows` and no `ratio`.
+Its `before_varies` flags those dimensions, a struct of a BOOLEAN per dimension of the schema as the owner map's `varies`; every flag is false on every other row.
 Only the attributes that the layers between the two revisions wrote are compared.
+A diff is refused with a 422 whose `code` is `diff_refused` where `before` is no ancestor of `after`, and where rows of an attribute cross, each naming a dimension the other leaves out, which is not supported yet.
 A diff has no other views.
 
 ## Tests
