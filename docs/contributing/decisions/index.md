@@ -68,3 +68,4 @@ This includes a decision made for the MVP and revisited after it.
 | [755](0755-keep-the-scenario-a-run-was-created-from-on-the-run.md) | Keep the scenario a run was created from on the run | Accepted |
 | [766](0766-result-aggregation.md) | Record how each solve grouped its inputs | Implemented |
 | [938](0938-browser-tables-in-analyse.md) | Answer charts from tables kept in the browser | Implemented |
+| [NNNN](NNNN-snapshot-selection-dimensions.md) | Select every snapshot field on its own, with the attributes over it | Proposed |
