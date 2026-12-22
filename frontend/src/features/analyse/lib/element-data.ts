@@ -37,11 +37,13 @@ export function formatDataCell(cell: ElementDataCell): string {
   return cell;
 }
 
-/** Whether a cell holds `needle` (already lowercase) in its stored or its shown text. */
+/**
+ * Whether a cell holds `needle` (already lowercase) in its stored or its shown text.
+ * The stored text is tested first, so a cell that matches it is never formatted.
+ */
 function cellMatches(cell: ElementDataCell, needle: string) {
-  return [String(cell ?? ""), formatDataCell(cell)].some((text) =>
-    text.toLowerCase().includes(needle),
-  );
+  const holds = (text: string) => text.toLowerCase().includes(needle);
+  return holds(String(cell ?? "")) || holds(formatDataCell(cell));
 }
 
 export function elementDataCsv(data: ElementData) {
