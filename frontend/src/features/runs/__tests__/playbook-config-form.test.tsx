@@ -280,7 +280,6 @@ describe("RunNodeConfigForm", () => {
         step={step}
         draft={draft}
         runSettings={null}
-        defaults={{}}
         errors={[{ path: "horizon", message: "Invalid horizon" }]}
         startIssues={[
           { ...issue, step_path: ["expansion"], message: "Other step" },
@@ -302,7 +301,6 @@ describe("RunNodeConfigForm", () => {
         step={step}
         draft={null}
         runSettings={settings}
-        defaults={{}}
         errors={[]}
         startIssues={[]}
       />,
@@ -318,7 +316,6 @@ describe("RunNodeConfigForm", () => {
         step={{ ...step, summary: "Decide how to run a system." }}
         draft={null}
         runSettings={settings}
-        defaults={{}}
         errors={[]}
         startIssues={[]}
       />,

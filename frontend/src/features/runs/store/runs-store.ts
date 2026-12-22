@@ -123,10 +123,10 @@ export type RunsState = {
   draftPlanIssues: Record<string, PlaybookIssue[]>;
   /**
    * The settings each block step receives, by draft or run id and step path, as the backend's
-   * check resolved them: block defaults, the playbook's default settings and `with`, expressions
-   * evaluated. A draft's leave out its own settings; a run's are checked with its settings,
-   * against the library's playbook as it is now. No entry until checked or when the check
-   * failed, and none of the steps when the check gave no plan.
+   * check resolved them: block defaults and `with`, expressions evaluated. A draft's leave out
+   * its own settings; a run's are checked with its settings, against the library's playbook as
+   * it is now. No entry until checked or when the check failed, and none of the steps when the
+   * check gave no plan.
    */
   resolvedSettings: Record<string, RunSettings>;
   /** Preselected in the New Run panel: a scenario's name and a playbook's id. */
@@ -192,6 +192,8 @@ async function loadRunSteps(runId: string): Promise<RunStepsResult> {
 export function toRunListItem(run: GetRunResponse, owner: string): RunListItem {
   return {
     id: run.uuid,
+    storeUrl: run.data_record.store_url,
+    resultRevision: run.result_revision_uuid,
     name: run.playbook,
     playbook: run.playbook,
     status: normalizeRunStatus(run.status),
@@ -238,6 +240,9 @@ let latestListRequest = 0;
 const detailRequests = new Set<string>();
 
 export const useRunsStore = create<RunsState>((set, get) => {
+  let latestLookup = 0;
+  let projectVersion = 0;
+
   async function loadPage(project: string, offset: number, selected: RunStatus[]) {
     const search = get().activeSearch;
     const request = ++latestListRequest;
@@ -327,11 +332,16 @@ export const useRunsStore = create<RunsState>((set, get) => {
 
     init: async (projectId, owner) => {
       if (get().projectId !== projectId) {
+        latestLookup++;
+        projectVersion++;
         // Another project: it starts on its first page, with no filter, search or open run
         // of the last one. (The tab is not remounted when only the project changes.)
         set({
           projectId,
           owner,
+          runs: [],
+          runsTotal: 0,
+          runSummary: emptyRunSummary,
           runsOffset: 0,
           selectedStatuses: [],
           searchText: "",
@@ -416,6 +426,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
     },
 
     refreshRunDetails: async (runId, step = null) => {
+      const version = projectVersion;
       const previous = get().expandedRuns[runId];
       const knownLines = previous?.logs?.logs ?? [];
       const knownStepLines =
@@ -445,6 +456,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
           loadRunSteps(runId),
           projectId === null ? Promise.resolve(null) : getRunSummary(projectId),
         ]);
+        if (version !== projectVersion) return;
         const status = normalizeRunStatus(newLogs.run_status || detail.status);
 
         set((state) => {
@@ -484,6 +496,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
           };
         });
       } catch (error) {
+        if (version !== projectVersion) return;
         set((state) => ({
           expandedRuns: {
             ...state.expandedRuns,
@@ -520,6 +533,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
 
     lookUpRun: async (runId) => {
       const project = get().projectId;
+      const request = ++latestLookup;
 
       if (project === null) {
         set({ lookedUpRun: { id: runId, run: null, error: "No project to look the run up in." } });
@@ -528,6 +542,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
 
       try {
         const run = await getProjectRun(project, runId);
+        if (request !== latestLookup) return;
 
         set({
           lookedUpRun: {
@@ -537,6 +552,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
           },
         });
       } catch (error) {
+        if (request !== latestLookup) return;
         set({
           lookedUpRun: { id: runId, run: null, error: toMessage(error, "Failed to load run.") },
         });

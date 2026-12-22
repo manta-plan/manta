@@ -18,12 +18,13 @@ from playbook.blocks.registry import (
     block_name,
     describe_block,
     get_block,
+    import_block,
     load_block_sources,
     register,
     register_lazy,
     resolve_block,
 )
-from playbook.blocks.tests.fakes import FakeBlock, FakePassthrough
+from playbook.blocks.tests.fakes import FakeBlock, FakeNamespace, FakePassthrough
 
 
 def test_get_block_resolves_registered_name():
@@ -74,14 +75,9 @@ def test_a_block_whose_environment_is_missing_says_so_when_asked_for():
         get_block("fake_lazy_elsewhere")
 
 
-def test_block_sources_are_read_from_the_environment(monkeypatch):
-    monkeypatch.setenv("MANTA_BLOCK_SOURCES", "playbook.blocks.tests.fakes")
-    assert load_block_sources() == ["playbook.blocks.tests.fakes"]
-
-
-def test_no_block_sources_configured_is_not_an_error(monkeypatch):
-    monkeypatch.delenv("MANTA_BLOCK_SOURCES", raising=False)
-    assert load_block_sources() == []
+@pytest.mark.parametrize("sources", [[], ["playbook.blocks.tests.fakes"]])
+def test_the_block_libraries_named_are_loaded(sources: list[str]) -> None:
+    assert load_block_sources(sources) == sources
 
 
 def test_register_rejects_duplicate_name():
@@ -169,3 +165,24 @@ def test_resolve_block_falls_back_to_the_catalogue_for_a_name_nothing_has_regist
 def test_resolve_block_raises_when_neither_registered_nor_in_the_catalogue():
     with pytest.raises(BlockNotRegisteredError):
         resolve_block("fake_never_registered_here", Catalogue())
+
+
+@pytest.mark.parametrize(
+    ("qualname", "block"),
+    [("FakePassthrough", FakePassthrough), ("FakeNamespace.Nested", FakeNamespace.Nested)],
+)
+def test_import_block_returns_the_block_class_a_locator_names(qualname: str, block: type) -> None:
+    assert import_block(f"playbook.blocks.tests.fakes:{qualname}") is block
+
+
+def test_a_nested_block_class_round_trips_through_its_described_locator():
+    locator = BlockDescription.for_block(FakeNamespace.Nested, "fake_nested").module
+    assert import_block(locator) is FakeNamespace.Nested
+
+
+@pytest.mark.parametrize(
+    "name", ["Missing", "ROOT_AXES", "FakeConfig", "FakeNamespace", "FakeNamespace.Missing"]
+)
+def test_import_block_refuses_a_locator_that_names_no_block_class(name: str):
+    with pytest.raises(BlockUnavailableError, match=f"no block class called '{name}'"):
+        import_block(f"playbook.blocks.tests.fakes:{name}")

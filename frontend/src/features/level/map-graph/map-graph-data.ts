@@ -234,6 +234,7 @@ export function highlightOf(
       members: row.members,
     };
   const real = new Set(buses.map((bus) => bus.location));
+  const lines = new Set(row.lines ?? []);
   let locations = new Set((row.locations ?? []).filter((location) => real.has(location)));
   let busSet = new Set(row.buses ?? []);
   if (level.kind === "location") {
@@ -244,22 +245,21 @@ export function highlightOf(
     locations = new Set(location ? [location] : []);
     busSet = new Set([level.bus]);
   } else if (level.kind === "entity") {
-    // A Line (not counted above): both its ends.
-    const line = branches?.find(
-      (branch) => branch.entity === level.entity && branch.ctype === "Line",
-    );
-    if (line) {
-      locations.add(line.location0);
-      locations.add(line.location1);
-      busSet.add(line.bus0);
-      busSet.add(line.bus1);
+    for (const branch of branches ?? []) {
+      if (branch.entity !== level.entity || (branch.ctype !== "Line" && branch.ctype !== "Link"))
+        continue;
+      lines.add(branch.entity);
+      locations.add(branch.location0);
+      locations.add(branch.location1);
+      busSet.add(branch.bus0);
+      busSet.add(branch.bus1);
     }
   }
   return {
     all,
     locations,
     buses: busSet,
-    lines: new Set(row.lines ?? []),
+    lines,
     lineEndLocations: new Set(),
     members: row.members,
   };

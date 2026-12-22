@@ -78,7 +78,7 @@ These rules matter most once Manta handles confidential data, which the [scope](
 
 The Prefect server is internal, because it has no sign-in for end users and its UI shows every run.
 It refuses any request without the shared Prefect API login, which every service that calls it holds.
-A block container gets the Prefect API address and login, the object store address and credentials, and the playbook libraries to import.
+A block container gets the Prefect API address and login and the object store address and credentials.
 It gets no credentials for the application database or the identity provider.
 
 Third-party block code runs inside this tier, so these rules and the planned rules below are what contain it.

@@ -66,7 +66,7 @@ RUN apt-get update \
 
 ENV PATH=/opt/manta/playbook-library/.pixi/envs/${ENV_NAME}/bin:${PATH}
 # Used by the block catalogue and error messages, not for dependency resolution.
-ENV MANTA_ENV=${ENV_NAME}
+ENV PLAYBOOK_ENV=${ENV_NAME}
 
 # datarecord runs `INSTALL httpfs` for s3:// stores, which is a no-op once the
 # extension is cached here. Without it, every throwaway block container downloads it.
