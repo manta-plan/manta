@@ -4,7 +4,7 @@
 
 import { playbookName } from "../../runs/playbook-name";
 import { isRunFinished } from "../../runs/status";
-import { shortRunId } from "../../runs/utils";
+import { shortRunId, storeNameOf } from "../../runs/utils";
 import type { GetRunResponse } from "../../runs/types";
 import type { InspectResult } from "../../project/lib/record-results";
 import {
@@ -57,8 +57,6 @@ export interface RunSourceInput {
   /** The library playbooks, to name the playbook each run ran. */
   playbooks: { id: string; name: string }[];
 }
-
-const storeNameOf = (storeUrl: string) => storeUrl.split("/").filter(Boolean).pop();
 
 /**
  * The run that wrote a group of a scenario's results, among the backend's runs on the record's

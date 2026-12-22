@@ -11,6 +11,11 @@ export function shortRunId(uuid: string): string {
   return uuid.slice(0, RUN_ID_LENGTH);
 }
 
+/** The name of a store within its project: the last segment of its URL, or undefined when it has none. */
+export function storeNameOf(storeUrl: string): string | undefined {
+  return storeUrl.split("/").filter(Boolean).pop();
+}
+
 export function formatRunStartedAt(startedAt: string) {
   return format(new Date(startedAt), "MMM d, HH:mm");
 }
