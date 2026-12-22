@@ -132,6 +132,8 @@ export type PublishRunResultsResponse = { results: RunResult[] };
 
 export type RunListItem = {
   id: string;
+  storeUrl: string;
+  resultRevision: string | null;
   /** The name the user gave the run; null for a run that was never renamed. */
   name: string | null;
   playbook: string;

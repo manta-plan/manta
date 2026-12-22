@@ -12,7 +12,7 @@ import { formatRunDuration, formatRunStartedAt, runDisplayName } from "../utils"
 import { useRunScenarioText } from "../run-scenario";
 import { usePlaybookName } from "../playbook-name";
 import { RunDetailsPanel } from "./run-details-panel";
-import { RunId } from "./run-id";
+import { InspectRunButton, RunId } from "./run-id";
 import { RunNameEditor } from "./run-name-editor";
 import { RunStatusBadge } from "./run-status-badge";
 import { StopRunButton } from "./stop-run-button";
@@ -61,15 +61,23 @@ export function RunsTable({
               <Fragment key={run.id}>
                 <tr className="hover:bg-surface-800/70 transition">
                   <td className="px-4 py-3">
-                    <RunNameEditor fallback={playbook} name={run.name} runId={run.id}>
-                      <Link
-                        className="text-surface-50 hover:text-accent-300 focus-visible:outline-accent-400 max-w-xs min-w-0 truncate font-semibold focus-visible:outline-2"
-                        href={projectRunHref(projectId, run.id)}
-                        title={name}
+                    <div className="flex min-w-0 items-center gap-1">
+                      <RunNameEditor
+                        className="has-[form]:flex-1"
+                        fallback={playbook}
+                        name={run.name}
+                        runId={run.id}
                       >
-                        {name}
-                      </Link>
-                    </RunNameEditor>
+                        <Link
+                          className="text-surface-50 hover:text-accent-300 focus-visible:outline-accent-400 max-w-xs min-w-0 truncate font-semibold focus-visible:outline-2"
+                          href={projectRunHref(projectId, run.id)}
+                          title={name}
+                        >
+                          {name}
+                        </Link>
+                      </RunNameEditor>
+                      <InspectRunButton projectId={projectId} run={run} />
+                    </div>
                     <div className="text-surface-400 mt-1 flex items-center gap-2">
                       <RunId uuid={run.id} />
                       <span aria-hidden="true">/</span>

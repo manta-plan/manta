@@ -36,7 +36,7 @@ import { formatRunStartedAt, runDisplayName } from "../utils";
 import { PlaybookInputsForm } from "./playbook-inputs-form";
 import { RecordHandle } from "../../project/lib/record-server/handle";
 import { RunFlowSnapshot } from "./run-flow-snapshot";
-import { RunId } from "./run-id";
+import { InspectRunButton, RunId } from "./run-id";
 import type { RunFlowNodeStatus } from "./run-flow-node";
 import { RunLogsSection, runDetailsRefreshMs } from "./run-logs";
 import { RunNameEditor } from "./run-name-editor";
@@ -446,6 +446,9 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
           </RunNameEditor>
         ) : (
           <h1 className={`${titleClassName} mr-auto`}>{runName}</h1>
+        )}
+        {selected.kind === "run" && (
+          <InspectRunButton key={runId} projectId={projectId} run={selected.run} />
         )}
         {selected.kind === "run" && (runStatus === "FAILED" || runStatus === "CRASHED") ? (
           <button
