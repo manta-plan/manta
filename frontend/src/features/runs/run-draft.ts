@@ -2,11 +2,12 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { getPlaybookSteps, type PlaybookStep } from "../playbook-config/steps";
+import { getInitialSettings, getPlaybookSteps, type PlaybookStep } from "../playbook-config/steps";
 import { validateStep, type FieldError } from "../playbook-config/validation";
 import { humanize } from "../../utils/jsonSchema";
 import type { PlaybookDetail, PlaybookIssue, RunSettings } from "../../utils/playbookTypes";
-import type { RunDraft, RunStep } from "./types";
+import type { GetRunResponse, RunDraft, RunStep } from "./types";
+import { storeNameOf } from "./utils";
 
 /**
  * The top-level steps that run, in step order: every step but the skipped ones. Which steps a
@@ -120,6 +121,38 @@ export function draftMatchesSearch(draft: RunDraft, search: string): boolean {
   return [draft.playbook, draft.dataRecord.name, draft.scenarioLabel ?? ""].some((text) =>
     text.toLowerCase().includes(needle),
   );
+}
+
+/**
+ * What a draft that copies `run` is created from: its playbook, data record, scenario, inputs
+ * and settings. `detail` is the run's playbook as the library has it now, and `scenarioLabel`
+ * the label of the run's scenario.
+ *
+ * Every block step of the playbook has an entry, as a new draft's settings do, and the run's
+ * own settings replace them by key. A key that is no top-level step, such as the nested step
+ * path `plan/expansion_myopic`, is kept as it is. The data record's revision is the one the
+ * run started from: Start replaces it with the scenario's current one when the run has a
+ * scenario.
+ */
+export function draftInputFromRun(
+  run: GetRunResponse,
+  detail: PlaybookDetail,
+  scenarioLabel: string | null,
+): Omit<RunDraft, "id" | "createdAt"> {
+  const storeUrl = run.data_record.store_url;
+
+  return {
+    projectId: run.project_uuid,
+    playbook: run.playbook,
+    dataRecord: {
+      name: storeNameOf(storeUrl) ?? storeUrl,
+      revision_uuid: run.data_record.revision_uuid,
+    },
+    scenarioId: run.scenario,
+    scenarioLabel: run.scenario === null ? null : (scenarioLabel ?? run.scenario),
+    inputs: structuredClone(run.inputs),
+    settings: structuredClone({ ...getInitialSettings(detail), ...run.settings }),
+  };
 }
 
 /** Why the Runs panel has no rows, or null when it has some. */

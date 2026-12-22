@@ -1098,6 +1098,133 @@ describe("stopRun", () => {
   });
 });
 
+describe("copyRunToDraft", () => {
+  const failed = (): GetRunResponse => ({
+    ...run("a", "FAILED"),
+    scenario: "scenario-a",
+    inputs: { expansion_mode: "myopic" },
+    settings: { cluster: { segments: 730 } },
+  });
+
+  async function withLoadedDetail() {
+    vi.mocked(runsApi.getRun).mockResolvedValue(failed());
+    vi.mocked(runsApi.getRunLogs).mockResolvedValue({ uuid: "a", logs: [], run_status: "FAILED" });
+    vi.mocked(runsApi.getRunSteps).mockResolvedValue({
+      uuid: "a",
+      steps: [],
+      run_status: "FAILED",
+    });
+    await useRunsStore.getState().refreshRunDetails("a");
+    vi.mocked(runsApi.getRun).mockClear();
+  }
+
+  it("makes a draft from the run's loaded detail, without asking for the run again", async () => {
+    useRunsStore.setState({ playbookDetails: { [playbook.id]: playbook } });
+    await withLoadedDetail();
+
+    const draftId = await useRunsStore.getState().copyRunToDraft("a", "Scenario A");
+
+    expect(runsApi.getRun).not.toHaveBeenCalled();
+    expect(useRunsStore.getState().drafts).toHaveLength(1);
+    expect(useRunsStore.getState().drafts[0]).toMatchObject({
+      id: draftId,
+      projectId: project,
+      playbook: playbook.id,
+      dataRecord,
+      scenarioId: "scenario-a",
+      scenarioLabel: "Scenario A",
+      inputs: { expansion_mode: "myopic" },
+      settings: { cluster: { segments: 730 }, dispatch: {} },
+    });
+    expect(useRunsStore.getState().copyingRunIds).toEqual({});
+    expect(useRunsStore.getState().copyError).toBeNull();
+  });
+
+  it("asks for a run that is not loaded, and for its playbook", async () => {
+    vi.mocked(runsApi.getRun).mockResolvedValue(failed());
+    vi.mocked(playbooksApi.getPlaybook).mockResolvedValue(playbook);
+
+    const draftId = await useRunsStore.getState().copyRunToDraft("a", null);
+
+    expect(runsApi.getRun).toHaveBeenCalledWith("a");
+    expect(playbooksApi.getPlaybook).toHaveBeenCalledWith(playbook.id);
+    expect(useRunsStore.getState().drafts.map((draft) => draft.id)).toEqual([draftId]);
+  });
+
+  it("says why a run could not be read, and makes no draft", async () => {
+    vi.mocked(runsApi.getRun).mockRejectedValue(new ApiError(500, "backend down"));
+
+    expect(await useRunsStore.getState().copyRunToDraft("a", null)).toBeNull();
+
+    expect(useRunsStore.getState().copyError).toEqual({ runId: "a", message: "Backend down" });
+    expect(useRunsStore.getState().drafts).toEqual([]);
+    expect(useRunsStore.getState().copyingRunIds, "the button is offered again").toEqual({});
+
+    useRunsStore.getState().clearCopyError();
+    expect(useRunsStore.getState().copyError).toBeNull();
+  });
+
+  it("says that the library no longer has the run's playbook", async () => {
+    vi.mocked(runsApi.getRun).mockResolvedValue({ ...failed(), playbook: "gone" });
+    vi.mocked(playbooksApi.getPlaybook).mockRejectedValue(
+      new ApiError(404, "Playbook 'gone' not found"),
+    );
+
+    expect(await useRunsStore.getState().copyRunToDraft("a", null)).toBeNull();
+
+    expect(useRunsStore.getState().copyError).toEqual({
+      runId: "a",
+      message: "Playbook 'gone' not found",
+    });
+    expect(useRunsStore.getState().missingPlaybooks, "the button then says why it is off").toEqual({
+      gone: true,
+    });
+  });
+
+  it("makes no draft from an answer that arrives after the project changed", async () => {
+    useRunsStore.setState({ playbookDetails: { [playbook.id]: playbook } });
+    vi.mocked(runsApi.listRuns).mockResolvedValue(page([]));
+    let answer: (value: GetRunResponse) => void = () => {};
+    vi.mocked(runsApi.getRun).mockReturnValue(new Promise((resolve) => (answer = resolve)));
+
+    const copy = useRunsStore.getState().copyRunToDraft("a", null);
+    await useRunsStore.getState().init("project-2", "ada");
+    answer(failed());
+
+    expect(await copy).toBeNull();
+    expect(useRunsStore.getState().drafts, "the draft would be of the project left").toEqual([]);
+    expect(useRunsStore.getState().copyError).toBeNull();
+    expect(useRunsStore.getState().copyingRunIds).toEqual({});
+  });
+
+  it("reports no failure of a copy the project change overtook", async () => {
+    let fail: (reason: Error) => void = () => {};
+    vi.mocked(runsApi.listRuns).mockResolvedValue(page([]));
+    vi.mocked(runsApi.getRun).mockReturnValue(new Promise((_resolve, reject) => (fail = reject)));
+
+    const copy = useRunsStore.getState().copyRunToDraft("a", null);
+    await useRunsStore.getState().init("project-2", "ada");
+    fail(new Error("backend down"));
+
+    expect(await copy).toBeNull();
+    expect(useRunsStore.getState().copyError).toBeNull();
+  });
+
+  it("makes one draft for a run that is already being copied", async () => {
+    useRunsStore.setState({ playbookDetails: { [playbook.id]: playbook } });
+    let answer: (value: GetRunResponse) => void = () => {};
+    vi.mocked(runsApi.getRun).mockReturnValue(new Promise((resolve) => (answer = resolve)));
+
+    const first = useRunsStore.getState().copyRunToDraft("a", null);
+    expect(useRunsStore.getState().copyingRunIds).toEqual({ a: true });
+    expect(await useRunsStore.getState().copyRunToDraft("a", null)).toBeNull();
+    answer(failed());
+    await first;
+
+    expect(useRunsStore.getState().drafts).toHaveLength(1);
+  });
+});
+
 describe("playbooks", () => {
   it("loads the list once", async () => {
     vi.mocked(playbooksApi.listPlaybooks).mockResolvedValue({
