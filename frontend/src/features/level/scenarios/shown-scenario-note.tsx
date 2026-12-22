@@ -4,7 +4,7 @@
 
 import { useProjectStore } from "../../project/store/project-store";
 import { useShownDraft } from "../../project/lib/use-shown-draft";
-import { draftNotAppliedWords } from "./change-wording";
+import { draftNotAppliedWords, refusedChangesWords } from "./change-wording";
 import { isRunResult } from "../../project/lib/record-scenarios";
 import type { RecordInfo, Revision } from "../../project/lib/record-server/types";
 import { useResultName } from "../../analyse/lib/use-runs";
@@ -41,6 +41,7 @@ export function ShownScenarioNote() {
   const shown = record.info.revisions.find((revision) => revision.name === record.scenario);
   const switching = record.info.revisions.find((revision) => revision.name === switchingScenario);
   if (!shown) return null;
+  const refusal = record.refusedScenarios.get(shown.name);
   return (
     <div
       className="border-surface-700 text-surface-500 shrink-0 border-b px-3 py-1 text-[11px] break-words"
@@ -60,6 +61,14 @@ export function ShownScenarioNote() {
       ) : (
         <>
           Showing: <RevisionName info={record.info} revision={shown} />
+          {refusal && (
+            <>
+              {" · "}
+              <span className="text-warn-500" title={refusedChangesWords(refusal).title}>
+                {refusedChangesWords(refusal).text}
+              </span>
+            </>
+          )}
         </>
       )}
     </div>

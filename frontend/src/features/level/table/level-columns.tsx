@@ -7,6 +7,7 @@ import { isChangeable } from "../../project/lib/draft-scenarios";
 import type { ReactNode } from "react";
 import { componentKind } from "../component-page";
 import { entityLabel, formatValue } from "../../project/lib/record-format";
+import { variedWords } from "../scenarios/change-wording";
 import { changeKey, defaultFor } from "../../project/lib/record-server/queries";
 import type { Manifest, ScenarioChangeValue } from "../../project/lib/record-server/types";
 import type { Level } from "../level";
@@ -72,7 +73,9 @@ function changedTitle(
   const was =
     change.seriesRows > 0
       ? `${change.seriesRows.toLocaleString()} values changed`
-      : formatValue(change.before, { ...ctx.manifest.attributes[attribute], name: attribute });
+      : change.beforeVaries.length > 0
+        ? variedWords(change.beforeVaries)
+        : formatValue(change.before, { ...ctx.manifest.attributes[attribute], name: attribute });
   return `Changed by this scenario; ${ctx.parentLabel} has ${was}`;
 }
 

@@ -183,13 +183,23 @@ function changesOf(handle: RecordHandle, scenarios: string[], columns: string, w
     .join("\nUNION ALL\n");
 }
 
+// A changes row's `before_varies`: one flag per dimension of the schema.
+type Varies = Record<string, boolean>;
+
+// The dimensions any of `varies` flags, sorted.
+export function variedAlong(varies: Varies[]): string[] {
+  return [...new Set(varies.flatMap((flags) => Object.keys(flags).filter((d) => flags[d])))].sort();
+}
+
 // Per scenario, the attributes it changes: what the Scenarios panel lists.
-export function getScenarioChanges(
+export async function getScenarioChanges(
   handle: RecordHandle,
   scenarios: string[],
 ): Promise<ScenarioChangeSummary[]> {
-  if (scenarios.length === 0) return Promise.resolve([]);
-  return handle.serverQuery<ScenarioChangeSummary>(`
+  if (scenarios.length === 0) return [];
+  const rows = await handle.serverQuery<
+    Omit<ScenarioChangeSummary, "beforeVaries"> & { beforeVaries: Varies[] }
+  >(`
     SELECT scenario, attribute, dim, count(DISTINCT (label, bus)) AS subjects,
            sum(series_rows) AS "seriesRows", median(ratio) AS ratio,
            min(before) AS "onlyBefore", min(after) AS "onlyAfter",
@@ -199,21 +209,25 @@ export function getScenarioChanges(
            CASE WHEN count(try_cast(after AS DOUBLE) - try_cast(before AS DOUBLE)) = count(*)
                 THEN max(try_cast(after AS DOUBLE) - try_cast(before AS DOUBLE)) END AS "shiftMax",
            CASE WHEN count(ratio) = count(*) THEN min(ratio) END AS "ratioMin",
-           CASE WHEN count(ratio) = count(*) THEN max(ratio) END AS "ratioMax"
-    FROM (${changesOf(handle, scenarios, "c.attribute, c.dim, c.label, c.bus, c.series_rows, c.ratio, c.before, c.after")})
+           CASE WHEN count(ratio) = count(*) THEN max(ratio) END AS "ratioMax",
+           list(before_varies) AS "beforeVaries"
+    FROM (${changesOf(handle, scenarios, "c.attribute, c.dim, c.label, c.bus, c.series_rows, c.ratio, c.before, c.after, c.before_varies")})
     GROUP BY ALL ORDER BY scenario, attribute`);
+  return rows.map((row) => ({ ...row, beforeVaries: variedAlong(row.beforeVaries) }));
 }
 
 // One change in full: each entity or bus, with where it is. The joins read the
 // shown scenario's network.
-export function getScenarioChange(
+export async function getScenarioChange(
   handle: RecordHandle,
   scenario: string,
   attribute: string,
 ): Promise<ScenarioChange[]> {
-  return handle.serverQuery<ScenarioChange>(`
+  const rows = await handle.serverQuery<
+    Omit<ScenarioChange, "beforeVaries"> & { beforeVaries: Varies }
+  >(`
     SELECT c.dim, c.label, c.bus, c.before, c.after, c.series_rows AS "seriesRows", c.ratio,
-           e.ctype, e.carrier, coalesce(a.location, br.location0, bl.location) AS location
+           c.before_varies AS "beforeVaries", e.ctype, e.carrier, coalesce(a.location, br.location0, bl.location) AS location
     FROM ${handle.diff(scenario)}.changes c
     LEFT JOIN ${handle.name("properties.entity")} e ON c.dim = 'entity' AND e.entity = c.label
     LEFT JOIN ${handle.name("manta.attached")} a ON c.dim = 'entity' AND a.entity = c.label
@@ -222,6 +236,7 @@ export function getScenarioChange(
     LEFT JOIN ${handle.name("manta.bus_location")} bl ON c.dim = 'bus' AND bl.bus = c.label
     WHERE c.attribute = ${sqlString(attribute)}
     ORDER BY c.label, c.bus`);
+  return rows.map((row) => ({ ...row, beforeVaries: variedAlong([row.beforeVaries]) }));
 }
 
 // Every value one scenario changes, keyed by changeKey: the markers in the
@@ -234,14 +249,21 @@ export async function getScenarioChangeValues(
   if (!handle.diffs.has(scenario)) return new Map();
   const prefix = handle.diff(scenario);
   const rows = await handle.serverQuery<
-    ScenarioChangeValue & { attribute: string; dim: string; label: string; bus: string | null }
+    Omit<ScenarioChangeValue, "beforeVaries"> & {
+      attribute: string;
+      dim: string;
+      label: string;
+      bus: string | null;
+      beforeVaries: Varies;
+    }
   >(`
-    SELECT attribute, dim, label, bus, before, after, series_rows AS "seriesRows", ratio
+    SELECT attribute, dim, label, bus, before, after, series_rows AS "seriesRows", ratio,
+           before_varies AS "beforeVaries"
     FROM ${prefix}.changes`);
   return new Map(
-    rows.map(({ attribute, dim, label, bus, ...value }) => [
+    rows.map(({ attribute, dim, label, bus, beforeVaries, ...value }) => [
       changeKey(attribute, dim, label, bus),
-      value,
+      { ...value, beforeVaries: variedAlong([beforeVaries]) },
     ]),
   );
 }

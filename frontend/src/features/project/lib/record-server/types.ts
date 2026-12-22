@@ -74,6 +74,8 @@ export interface ScenarioChangeSummary {
   shiftMax: number | null;
   ratioMin: number | null;
   ratioMax: number | null;
+  /** The dimensions a changed one varied along before, where one value now stands for all. */
+  beforeVaries: string[];
 }
 
 // One entity's (or bus's) changed value; a series change has no before or
@@ -86,13 +88,18 @@ export interface ScenarioChange {
   after: string | null;
   seriesRows: number;
   ratio: number | null;
+  /** The dimensions `before` varied along, where `after` is one value for all their labels. */
+  beforeVaries: string[];
   ctype: string | null;
   carrier: string | null;
   location: string | null;
 }
 
 // A changed value as the drawers and the entity table mark it.
-export type ScenarioChangeValue = Pick<ScenarioChange, "before" | "after" | "seriesRows" | "ratio">;
+export type ScenarioChangeValue = Pick<
+  ScenarioChange,
+  "before" | "after" | "seriesRows" | "ratio" | "beforeVaries"
+>;
 
 // An open record: what the app needs to query it.
 export interface RecordInfo {

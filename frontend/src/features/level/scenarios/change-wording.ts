@@ -40,7 +40,8 @@ const short = (text: string) => (isNumber(text) ? compact.format(Number(text)) :
  * How a saved scenario's change of one attribute reads in the Scenarios panel, with a longer
  * `title`. A scenario keeps values, not the operation that made them, so the operation is the one
  * the values fit: one entity reads "100 → 130", entities that end at one value "= 130", entities
- * that all moved by the same amount "+ 5", and by the same ratio "× 1.3". Anything else reads as
+ * that all moved by the same amount "+ 5", and by the same ratio "× 1.3". One value replacing
+ * what varied reads "replaces a time series with 130" (see `variedWords`). Anything else reads as
  * the median ratio.
  */
 export function savedChangeWords(
@@ -56,6 +57,14 @@ export function savedChangeWords(
       title: noRatio ?? "A time series: the median ratio of its new values to its old",
     };
   const { onlyBefore, onlyAfter } = change;
+  if (change.beforeVaries.length > 0 && change.afters === 1 && onlyAfter !== null) {
+    const replaced = variedWords(change.beforeVaries);
+    const on = change.subjects === 1 ? "" : ` on ${change.subjects} of them`;
+    return {
+      text: `replaces ${replaced} with ${short(onlyAfter)}`,
+      title: `Replaces ${replaced} with ${shown(onlyAfter)}${suffix}${on}`,
+    };
+  }
   if (change.subjects === 1 && onlyBefore !== null && onlyAfter !== null)
     return {
       text: `${short(onlyBefore)} → ${short(onlyAfter)}`,
@@ -78,6 +87,15 @@ export function savedChangeWords(
     text: ratio,
     title: noRatio ?? "The median ratio: the values changed by different amounts",
   };
+}
+
+/**
+ * "a time series", "values per scenario", "a time series and values per scenario": what one value
+ * for every label of `dims` replaced, the dimensions the parent's values varied along.
+ */
+export function variedWords(dims: readonly string[]): string {
+  const words = dims.map((dim) => (dim === "snapshot" ? "a time series" : `values per ${dim}`));
+  return joined(words, "and");
 }
 
 /** "multiply by 1.3", "add −2 MW", "set to 5 MW". */
@@ -136,6 +154,17 @@ export function snapshotWords(narrowed: ReadonlySet<string> | null): string {
 
 export const plural = (count: number, one: string, many: string) =>
   `${count.toLocaleString()} ${count === 1 ? one : many}`;
+
+/**
+ * A scenario's note where its changes would show when the session refused to tell them (its
+ * diff), with `reason`, the session's own words, in the `title`.
+ */
+export function refusedChangesWords(reason: string): { text: string; title: string } {
+  return {
+    text: "changes can't be shown",
+    title: `The datarecord session can't tell what this scenario changed: ${reason}. Its values are shown without its changes marked.`,
+  };
+}
 
 /**
  * The Build tab's note on a shown draft: its changes are not in the values on screen, which are

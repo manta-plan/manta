@@ -23,7 +23,7 @@ vi.mock("../../../../auth/session", async (importOriginal) => ({
 }));
 
 import { RecordHandle } from "../handle";
-import { getEntity } from "../queries";
+import { getEntity, variedAlong } from "../queries";
 import type { AttributeSpec, Manifest } from "../types";
 
 stubBrowser();
@@ -49,5 +49,18 @@ describe("getEntity", () => {
       detail!.attributes.map((attribute) => attribute.name),
       "a failed lookup isn't cached",
     ).toEqual(["p_nom"]);
+  });
+});
+
+describe("variedAlong", () => {
+  it("lists the dimensions any before_varies flags, sorted", () => {
+    const varies = [
+      { snapshot: true, entity: false, scenario: false },
+      { snapshot: false, entity: false, scenario: true },
+      { snapshot: true, entity: false, scenario: false },
+    ];
+
+    expect(variedAlong(varies)).toEqual(["scenario", "snapshot"]);
+    expect(variedAlong([{ snapshot: false, entity: false }])).toEqual([]);
   });
 });

@@ -58,6 +58,8 @@ export interface LoadedRecord {
   zones: LocationZone[];
   // Per scenario, the attributes it changes.
   scenarioChanges: ScenarioChangeSummary[];
+  // Why the session refused to tell a scenario's changes, by scenario: those have none above.
+  refusedScenarios: ReadonlyMap<string, string>;
   // The scenario shown (a revision name; null for a plain record), and the
   // values it changes against its parent, by changeKey. Everything above but
   // info and scenarioChanges is this scenario's, handle included.

@@ -9,6 +9,7 @@ import { isChangeable } from "../../project/lib/draft-scenarios";
 import { componentKind } from "../component-page";
 import { useShownData } from "../../project/lib/record-data";
 import { formatValue } from "../../project/lib/record-format";
+import { variedWords } from "../scenarios/change-wording";
 import { changeKey, getEntity } from "../../project/lib/record-server/queries";
 import type { ScenarioChangeValue } from "../../project/lib/record-server/types";
 import { useProjectStore } from "../../project/store/project-store";
@@ -253,7 +254,7 @@ export function AttributesTable({
                   <td
                     title={
                       row.change
-                        ? `Changed by this scenario; ${parentLabel} has ${row.change.seriesRows > 0 ? `${row.change.seriesRows.toLocaleString()} values changed` : (row.change.before ?? "—")}`
+                        ? `Changed by this scenario; ${parentLabel} has ${row.change.seriesRows > 0 ? `${row.change.seriesRows.toLocaleString()} values changed` : row.change.beforeVaries.length > 0 ? variedWords(row.change.beforeVaries) : (row.change.before ?? "—")}`
                         : row.source === "default"
                           ? "Default: not set for this entity"
                           : undefined
