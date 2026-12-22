@@ -53,3 +53,47 @@ export function formatRunDuration(durationSeconds: number | null) {
 
   return `${minutes}m ${String(seconds).padStart(2, "0")}s`;
 }
+
+/** The longest name the backend accepts for a run (RunName), counted after trimming. */
+export const runNameMaxLength = 128;
+
+/** Why the backend would refuse `name` as a run's name; null when it would accept it. */
+export function runNameError(name: string): string | null {
+  const length = Array.from(name.trim()).length;
+
+  if (length === 0) {
+    return "Enter a name for the run.";
+  }
+
+  if (length > runNameMaxLength) {
+    return `A run name can be at most ${runNameMaxLength} characters long; this one has ${length}.`;
+  }
+
+  return null;
+}
+
+/** What a run is called: the name the user gave it, or `fallback` for a run never renamed. */
+export function runDisplayName(run: { name: string | null }, fallback: string): string {
+  return run.name ?? fallback;
+}
+
+export type RunNameSubmission =
+  | { kind: "unchanged" }
+  | { kind: "invalid"; message: string }
+  | { kind: "rename"; name: string };
+
+/**
+ * What saving `text` as the name of a run shown as `current` comes to: nothing to send when it
+ * is `current` again, a message when the backend would refuse it, and else the trimmed name to
+ * send.
+ */
+export function runNameSubmission(text: string, current: string): RunNameSubmission {
+  const name = text.trim();
+  const message = runNameError(name);
+
+  if (message !== null) {
+    return { kind: "invalid", message };
+  }
+
+  return name === current ? { kind: "unchanged" } : { kind: "rename", name };
+}

@@ -55,7 +55,7 @@ export function RecentRuns() {
         >
           <FiSearch className="size-3.5" aria-hidden="true" />
           <label className="sr-only" htmlFor="run-search">
-            Search runs by playbook, scenario, data record or UUID
+            Search runs by name, playbook, scenario, data record or UUID
           </label>
           <input
             className="placeholder:text-surface-500 text-surface-50 min-w-0 flex-1 bg-transparent outline-none"
@@ -99,7 +99,7 @@ export function RecentRuns() {
               <h3 className="text-surface-50 text-[14px] font-semibold">No matching runs</h3>
               <p className="text-surface-400 mt-2 text-[12px] leading-5">
                 {hasRunSearch
-                  ? `No run has "${activeSearch}" in its playbook, scenario, data record or UUID.`
+                  ? `No run has "${activeSearch}" in its name, playbook, scenario, data record or UUID.`
                   : "Adjust the run filters to bring more executions back into view."}
               </p>
             </div>

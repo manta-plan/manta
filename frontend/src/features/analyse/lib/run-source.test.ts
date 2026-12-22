@@ -23,6 +23,7 @@ const result = (id: string, scenario: string, revision: string): InspectResult =
 const backendRun = (uuid: string, extra: Partial<GetRunResponse> = {}): GetRunResponse => ({
   uuid,
   project_uuid: "p",
+  name: null,
   playbook: "capacity-expansion",
   status: "COMPLETED",
   created_at: "2026-12-01T10:00:00Z",

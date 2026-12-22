@@ -3,8 +3,52 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
-import { ScenarioRow } from "../run-detail-view";
+import { describe, expect, it, vi } from "vitest";
+import { Router } from "wouter";
+import type { RunDraft, RunListItem } from "../../types";
+import { useSelectedRun } from "../../use-selected-run";
+import { RunDetailView, ScenarioRow } from "../run-detail-view";
+
+vi.mock("../../use-selected-run", () => ({ useSelectedRun: vi.fn() }));
+
+const run: RunListItem = {
+  id: "r1",
+  name: "Base run",
+  playbook: "dispatch",
+  status: "COMPLETED",
+  startedAt: "2026-12-09T10:00:00Z",
+  scenario: null,
+  durationSeconds: 60,
+  trigger: "Manual",
+  owner: "someone",
+};
+
+const draft: RunDraft = {
+  id: "draft-1",
+  projectId: "p1",
+  playbook: "dispatch",
+  dataRecord: { name: "model", revision_uuid: "rev-1" },
+  scenarioId: null,
+  scenarioLabel: null,
+  inputs: {},
+  settings: {},
+  createdAt: "2026-12-09T10:00:00Z",
+};
+
+/** The markup of the run page for what the URL's run is found to be. */
+function runPage(selected: ReturnType<typeof useSelectedRun>) {
+  vi.mocked(useSelectedRun).mockReturnValue(selected);
+  return renderToStaticMarkup(
+    <Router ssrPath="/project/p1/run/r1">
+      <RunDetailView projectId="p1" runId="r1" />
+    </Router>,
+  );
+}
+
+/** The text of the page's heading. */
+function heading(markup: string) {
+  return /<h1[^>]*>([^<]*)<\/h1>/.exec(markup)?.[1];
+}
 
 /** The text of `html`, without its markup. */
 function text(html: string) {
@@ -28,5 +72,32 @@ describe("ScenarioRow", () => {
       "Scenario Not found Its data record no longer has the scenario this run started from.",
     );
     expect(shown, "the old wording read as a missing feature").not.toContain("Not recorded");
+  });
+});
+
+describe("the run page's title", () => {
+  it("is the name the user gave the run, with a pencil to rename it", () => {
+    const markup = runPage({ kind: "run", run, detail: null });
+
+    expect(heading(markup)).toBe("Base run");
+    expect(markup).toContain('aria-label="Rename Base run"');
+    expect(
+      text(markup),
+      "the playbook keeps its own field: the title no longer names it",
+    ).toContain("Playbook dispatch");
+  });
+
+  it("is the playbook for a run that was never renamed, as before runs had names", () => {
+    const markup = runPage({ kind: "run", run: { ...run, name: null }, detail: null });
+
+    expect(heading(markup)).toBe("dispatch");
+    expect(markup).toContain('aria-label="Rename dispatch"');
+  });
+
+  it("is the playbook for a draft, which has no name to change", () => {
+    const markup = runPage({ kind: "draft", draft });
+
+    expect(heading(markup)).toBe("dispatch");
+    expect(markup, "only a started run can be renamed").not.toContain("Rename");
   });
 });

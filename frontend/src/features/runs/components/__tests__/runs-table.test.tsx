@@ -20,9 +20,9 @@ const run: RunListItem = {
   owner: "someone",
 };
 
-/** The table's column headings, in order. */
-function headings() {
-  const markup = renderToStaticMarkup(
+/** The table's markup with `runs` as its rows. */
+function table(runs: RunListItem[]) {
+  return renderToStaticMarkup(
     <Router ssrPath="/project/p1/run">
       <Route path="/project/:projectId/:tab?/:detailId?">
         <RunsTable
@@ -30,12 +30,21 @@ function headings() {
           expandedRuns={{}}
           onRefreshRunDetails={() => {}}
           onToggleRunDetails={() => {}}
-          runs={[run]}
+          runs={runs}
         />
       </Route>
     </Router>,
   );
-  return [...markup.matchAll(/<th[^>]*>([^<]*)<\/th>/g)].map((match) => match[1]);
+}
+
+/** The table's column headings, in order. */
+function headings() {
+  return [...table([run]).matchAll(/<th[^>]*>([^<]*)<\/th>/g)].map((match) => match[1]);
+}
+
+/** The text of the link that opens the run of the table's only row. */
+function linkText(markup: string) {
+  return /<a[^>]*href="\/project\/p1\/run\/r1"[^>]*>([^<]*)<\/a>/.exec(markup)?.[1];
 }
 
 describe("RunsTable", () => {
@@ -49,5 +58,23 @@ describe("RunsTable", () => {
       "Owner",
       "Details",
     ]);
+  });
+
+  it("names a run by the name the user gave it, with a pencil to rename it", () => {
+    const markup = table([run]);
+
+    expect(linkText(markup)).toBe("Base run");
+    expect(markup).toContain('aria-label="Rename Base run"');
+    expect(markup, "the row's other controls name the run the same way").toContain(
+      'aria-label="Expand details for Base run"',
+    );
+    expect(markup, "the playbook still shows under the name").toContain("<span>dispatch</span>");
+  });
+
+  it("names a run that was never renamed by its playbook, as before runs had names", () => {
+    const markup = table([{ ...run, name: null }]);
+
+    expect(linkText(markup)).toBe("dispatch");
+    expect(markup).toContain('aria-label="Rename dispatch"');
   });
 });

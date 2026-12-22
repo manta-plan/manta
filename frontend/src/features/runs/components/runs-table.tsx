@@ -8,11 +8,12 @@ import { FiChevronDown } from "react-icons/fi";
 import { Link, useParams } from "wouter";
 import { projectRunHref } from "../../project/lib/project-route";
 import type { ExpandedRunState, RunListItem } from "../types";
-import { formatRunDuration, formatRunStartedAt } from "../utils";
+import { formatRunDuration, formatRunStartedAt, runDisplayName } from "../utils";
 import { useRunScenarioText } from "../run-scenario";
 import { usePlaybookName } from "../playbook-name";
 import { RunDetailsPanel } from "./run-details-panel";
 import { RunId } from "./run-id";
+import { RunNameEditor } from "./run-name-editor";
 import { RunStatusBadge } from "./run-status-badge";
 import { StopRunButton } from "./stop-run-button";
 
@@ -52,19 +53,23 @@ export function RunsTable({
         <tbody className="divide-surface-700 divide-y">
           {runs.map((run) => {
             const isExpanded = expandedRunId === run.id;
-            const name = playbookName(run.playbook);
+            const playbook = playbookName(run.playbook);
+            const name = runDisplayName(run, playbook);
             const expandedRun = expandedRuns[run.id];
 
             return (
               <Fragment key={run.id}>
                 <tr className="hover:bg-surface-800/70 transition">
                   <td className="px-4 py-3">
-                    <Link
-                      className="text-surface-50 hover:text-accent-300 focus-visible:outline-accent-400 font-semibold focus-visible:outline-2"
-                      href={projectRunHref(projectId, run.id)}
-                    >
-                      {name}
-                    </Link>
+                    <RunNameEditor fallback={playbook} name={run.name} runId={run.id}>
+                      <Link
+                        className="text-surface-50 hover:text-accent-300 focus-visible:outline-accent-400 max-w-xs min-w-0 truncate font-semibold focus-visible:outline-2"
+                        href={projectRunHref(projectId, run.id)}
+                        title={name}
+                      >
+                        {name}
+                      </Link>
+                    </RunNameEditor>
                     <div className="text-surface-400 mt-1 flex items-center gap-2">
                       <RunId uuid={run.id} />
                       <span aria-hidden="true">/</span>
