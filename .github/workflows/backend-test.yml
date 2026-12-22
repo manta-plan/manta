@@ -17,8 +17,6 @@ on:
       - ".dockerignore"
       - ".github/workflows/backend-test.yml"
       - "!**/README.md"
-  push:
-    branches: [main]
 
 permissions:
   contents: read
@@ -28,46 +26,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # A merge group and a push run this workflow whatever they change, as neither
-  # takes `paths`. Decides for them whether they change anything the paths above
-  # name. A skipped job counts as passed, for a required check and for the gate.
-  changes:
-    runs-on: ubuntu-latest
-    outputs:
-      backend: ${{ steps.diff.outputs.backend }}
-    steps:
-      - uses: actions/checkout@v4
-        if: github.event_name != 'pull_request'
-      - id: diff
-        env:
-          EVENT: ${{ github.event_name }}
-          BASE: ${{ github.event.merge_group.base_sha || github.event.before }}
-          HEAD: ${{ github.sha }}
-        run: |
-          if [ "$EVENT" = pull_request ]; then
-            echo "backend=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          # A base that cannot be fetched, as after a force push, tests everything.
-          if ! git fetch --no-tags --depth=1 origin "$BASE"; then
-            echo "backend=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          # A rename counts under both of its paths, so a file moved out of the
-          # folders below still tests. Names are not quoted, so the anchors match
-          # one with a character outside ASCII.
-          if git -c core.quotepath=false diff --no-renames --name-only "$BASE" "$HEAD" \
-            | grep -vE '(^|/)README\.md$' \
-            | grep -qE '^(backend|datarecord-session|playbook|playbook-library|runner|docker)/|^\.dockerignore$|^\.github/workflows/backend-test\.yml$'
-          then
-            echo "backend=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "backend=false" >> "$GITHUB_OUTPUT"
-          fi
-
   unit:
-    needs: changes
-    if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -87,8 +46,6 @@ jobs:
           include-hidden-files: true
 
   integration:
-    needs: changes
-    if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -97,7 +54,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
       - run: uv sync
-      - run: uv run pytest tests/integration --cov=manta --cov-report= --durations=20
+      - run: uv run pytest tests/integration --cov=manta --cov-report=
         env:
           COVERAGE_FILE: .coverage.integration
           # Lets coverage.py's auto-installed .pth hook measure the app

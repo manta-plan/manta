@@ -10,8 +10,7 @@ without xdist. The controller writes its description to a file, which each xdist
 reads (see `_deployment_file`). A pytest plugin that tests/conftest.py loads, so the
 controller has these hooks even though it never collects tests/integration itself.
 
-What takes longest to boot runs side by side (see `_boot`), and the run's summary says
-how long each part took."""
+What takes longest to boot runs side by side (see `_boot`)."""
 
 import json
 import os
@@ -74,7 +73,6 @@ class Deployment(TypedDict):
 
 _DEPLOYMENT = pytest.StashKey[Deployment]()
 _DEPLOYMENT_FILE = pytest.StashKey[Path]()
-_BOOT_TIMES = pytest.StashKey[dict[str, float]]()
 _APP = pytest.StashKey[ExitStack]()
 _SERVICES = pytest.StashKey[ExitStack]()
 _WORKERINPUT_KEY = "manta_deployment_file"
@@ -324,7 +322,7 @@ def _in_background(label: str, cmd: list[str], cwd: Path) -> Iterator[Callable[[
                 process.wait()
 
 
-def _start_services(compose: DockerCompose, boot_times: dict[str, float], since: float) -> None:
+def _start_services(compose: DockerCompose) -> None:
     """Brings the whole Compose stack up, and returns once every service runs.
 
     The services of SERVICE_PORTS start first, while the images the other services run
@@ -339,20 +337,17 @@ def _start_services(compose: DockerCompose, boot_times: dict[str, float], since:
         _in_background("docker compose build", [*command, "build"], DOCKER_DIR) as finish_build,
     ):
         finish_build()
-        boot_times["images of the stack built"] = time.monotonic() - since
         finish_up()
     compose.start()
-    boot_times["every service running"] = time.monotonic() - since
 
 
-def _build_session_image(boot_times: dict[str, float], since: float) -> None:
+def _build_session_image() -> None:
     """Builds DATARECORD_SESSION_IMAGE from the working tree."""
     build = ["docker", "build", "--quiet", "--tag", DATARECORD_SESSION_IMAGE, "."]
     with _in_background(
         "the build of the datarecord session image", build, REPO_ROOT / "datarecord-session"
     ) as finish:
         finish()
-    boot_times["datarecord session image built"] = time.monotonic() - since
 
 
 def _endpoints_once_healthy(
@@ -382,8 +377,6 @@ def _boot(config: pytest.Config, services: ExitStack) -> None:
 
     The app migrates the app database at startup, so it runs here before any other app
     subprocess a test starts."""
-    since = time.monotonic()
-    boot_times = config.stash.setdefault(_BOOT_TIMES, {})
     compose = DockerCompose(
         DOCKER_DIR,
         compose_file_name=["compose-dev-services.yaml", "compose-test-services.yaml"],
@@ -396,11 +389,10 @@ def _boot(config: pytest.Config, services: ExitStack) -> None:
     services.callback(_kill_services, compose)
     services.callback(_print_compose_logs, config, compose)
     pool = services.enter_context(ThreadPoolExecutor(max_workers=2))
-    starting = pool.submit(_start_services, compose, boot_times, since)
-    building = pool.submit(_build_session_image, boot_times, since)
+    starting = pool.submit(_start_services, compose)
+    building = pool.submit(_build_session_image)
 
     endpoints = _endpoints_once_healthy(compose, starting)
-    boot_times["services the app needs healthy"] = time.monotonic() - since
     endpoints["prefect-server"]["auth_string"] = os.environ.get(
         "PREFECT_API_AUTH_STRING",
         str(dotenv_values(BACKEND_ENV_FILE)["PREFECT_API_AUTH_STRING"]),
@@ -410,7 +402,6 @@ def _boot(config: pytest.Config, services: ExitStack) -> None:
         log = app.enter_context(tempfile.TemporaryFile("w+"))
         app.callback(_print_file, config, "app server", log)
         app_url = app.enter_context(run_app(app_environment(endpoints), log))
-        boot_times["app healthy"] = time.monotonic() - since
         starting.result()
         building.result()
         config.stash[_DEPLOYMENT] = {"services": endpoints, "app_url": app_url}
@@ -444,18 +435,6 @@ def pytest_sessionstart(session: pytest.Session) -> Generator[None, object, obje
         _boot(config, services)
         config.stash[_SERVICES] = services.pop_all()
     return started
-
-
-def pytest_terminal_summary(terminalreporter: pytest.TerminalReporter) -> None:
-    """Says how long the stack took to boot, as seconds from the start of the boot to
-    the end of each part, so that a slow run shows whether the boot or the tests took
-    the time."""
-    boot_times = terminalreporter.config.stash.get(_BOOT_TIMES, None)
-    if not boot_times:
-        return
-    terminalreporter.section("integration stack boot")
-    for part, seconds in sorted(boot_times.items(), key=lambda item: item[1]):
-        terminalreporter.write_line(f"{seconds:7.1f}s  {part}")
 
 
 @pytest.hookimpl(optionalhook=True)
