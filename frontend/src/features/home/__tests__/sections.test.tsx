@@ -9,13 +9,7 @@ import type { State } from "swr";
 import { describe, expect, it, vi } from "vitest";
 import { Router } from "wouter";
 import type { ProjectResponse } from "../api";
-import {
-  projectKey,
-  projectReadyKey,
-  projectsKey,
-  projectStoresKey,
-  useProjectsCache,
-} from "../lib/home-data";
+import { projectReadyKey, projectsKey, projectStoresKey, useProjectsCache } from "../lib/home-data";
 import type { ProjectStores } from "../lib/home-data";
 import { DEFAULT_STORE } from "../../project/lib/default-store";
 import { ProjectStoresList } from "../components/project-info-dialog";
@@ -282,11 +276,16 @@ describe("project cache updates", () => {
   const other = { ...project, uuid: "uuid-b", name: "Other project" };
 
   it("replaces the cached project on rename even without a cached list", async () => {
-    const key = unstable_serialize(projectKey("user-a", project.uuid));
-    const cache = new Map<string, State>([[key, { data: project }]]);
+    const key = unstable_serialize(["project", "user-a", project.uuid]);
+    const otherKey = unstable_serialize(["project", "user-b", project.uuid]);
+    const cache = new Map<string, State>([
+      [key, { data: project }],
+      [otherKey, { data: project }],
+    ]);
     const renamed = { ...project, name: "Renamed project" };
     getActions({ provider: () => cache }).replace(renamed);
     await vi.waitFor(() => expect(cache.get(key)?.data).toEqual(renamed));
+    expect(cache.get(otherKey)?.data).toEqual(project);
   });
 
   it.each(["rename", "delete"] as const)("updates the cached list after %s", async (operation) => {
