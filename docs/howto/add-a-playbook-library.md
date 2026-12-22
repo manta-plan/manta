@@ -26,7 +26,8 @@ Adding a library requires a change to this repository in three places:
 
 - `docker/block-image.Dockerfile` copies `playbook-library` and installs one of its pixi environments into the image that a block runs in.
 - `MANTA_ENV_IMAGES`, which `runner/src/runner/config.py` reads, maps the name of each environment to its image.
-- The backend depends on `playbook-library` and imports its catalogue and its playbooks from `playbook_library`.
+- The backend depends on `playbook-library`, and `MANTA_BLOCK_SOURCES` in its environment names `playbook_library`.
+  The backend reads the library's `catalogue.json` and `playbooks` folder as files, without importing the library.
 
 ## Add a library from its own repository
 

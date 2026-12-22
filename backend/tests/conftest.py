@@ -19,6 +19,8 @@ from manta.services.results.datarecord_store_result import (
     ListDatarecordRevisionsResult,
 )
 
+pytest_plugins = ["integration.stack"]
+
 _SCHEMA = Schema(
     dimensions={"entity": Dimension(dtype="str")},
     attributes={"p_nom": AttributeSpec(dtype="float", dims={"entity"}, default=0.0)},

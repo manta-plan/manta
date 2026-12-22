@@ -24,8 +24,9 @@ export function toSkippedStepIds(skippedSteps: string[][]): string[] {
 /**
  * The issues of a plan check that are about the draft: every one but the `config` issues.
  *
- * The check leaves the draft's settings out, so a `config` issue is about the playbook's
- * defaults, which the draft's settings may replace. Start checks the settings.
+ * The check leaves the draft's settings out, so a `config` issue is about the settings the
+ * draft leaves to its blocks and the `with` of its steps, which the draft's settings may
+ * replace. Start checks the settings.
  */
 export function toPlanIssues(issues: PlaybookIssue[]): PlaybookIssue[] {
   return issues.filter((issue) => issue.kind !== "config");

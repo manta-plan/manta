@@ -25,11 +25,14 @@ SPDX-License-Identifier = "CC0-1.0"
 
 [[annotations]]
 path = [
+    "frontend/src/features/analyse/components/dashboard-grid.test.tsx",
     "frontend/package.json",
+    "frontend/src/pages/__tests__/project.test.tsx",
     "backend/src/manta/config/example_runs.json",
     "docs/reference/backend/openapi.json",
     "playbook/src/playbook/playbooks/playbook.schema.json",
     "playbook-library/src/playbook_library/catalogue.json",
+    "backend/tests/integration/block_library/manta_test_blocks/catalogue.json",
 ]
 SPDX-FileCopyrightText = "Manta contributors"
 SPDX-License-Identifier = "Apache-2.0"

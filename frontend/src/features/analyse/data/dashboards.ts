@@ -50,11 +50,15 @@ export interface BuiltInDashboard extends Dashboard {
 /** What a built-in tab lists: the id of a built-in element, or the settings of a filter that narrows the tab. */
 type BuiltInTabItem = string | (FilterSettings & ItemLayout);
 
+const half = { cols: 6 };
+const halfChart = { cols: 6, height: 360 };
+const halfTall = { cols: 6, height: 460 };
+
 function builtInTab(
   dashboardId: string,
   label: string,
   tabItems: BuiltInTabItem[],
-  cols: Record<string, number> = {},
+  layout: Record<string, ItemLayout> = {},
 ): DashboardTab {
   const id = label.toLowerCase().replace(/[^a-z0-9]+/g, "-");
   return {
@@ -67,7 +71,7 @@ function builtInTab(
         id: `${dashboardId}:${id}:${entry}`,
         kind: "preset",
         elementId: entry,
-        ...(cols[entry] ? { cols: cols[entry] } : {}),
+        ...layout[entry],
       };
     }),
   };
@@ -77,7 +81,7 @@ function builtInDashboard(
   id: string,
   name: string,
   description: string,
-  tabs: Array<[label: string, items: BuiltInTabItem[], cols?: Record<string, number>]>,
+  tabs: Array<[label: string, items: BuiltInTabItem[], layout?: Record<string, ItemLayout>]>,
 ): BuiltInDashboard {
   return {
     id,
@@ -85,7 +89,7 @@ function builtInDashboard(
     description,
     result: DEFAULT_RESULT_REF,
     comparison: null,
-    tabs: tabs.map(([label, items, cols]) => builtInTab(id, label, items, cols)),
+    tabs: tabs.map(([label, items, layout]) => builtInTab(id, label, items, layout)),
   };
 }
 
@@ -119,7 +123,17 @@ export const BUILT_IN_DASHBOARDS: BuiltInDashboard[] = [
           "energy-flow",
           "weekly-power-balance",
         ],
-        { "renewable-share-last-period": 6, "storage-reliance-last-period": 6 },
+        {
+          "renewable-share-last-period": half,
+          "storage-reliance-last-period": half,
+          "balance-by-bus-carrier-last-period": halfChart,
+          "electricity-balance-per-period": halfChart,
+          "net-imports-and-flows-last-period": halfTall,
+          "branch-flows-last-period": halfTall,
+          "generator-supply": halfChart,
+          withdrawal: halfChart,
+          "energy-flow": { height: 520 },
+        },
       ],
       [
         "Economic impact",
@@ -150,7 +164,20 @@ export const BUILT_IN_DASHBOARDS: BuiltInDashboard[] = [
           { dimension: "time", control: "range", label: "Time", selection: null },
           "merit-order-last-period",
         ],
-        { "total-cost": 6, "capex-total": 6, "opex-total": 6, "cost-per-mwh": 6 },
+        {
+          "total-cost": half,
+          "capex-total": half,
+          "opex-total": half,
+          "cost-per-mwh": half,
+          "cost-by-component": halfChart,
+          "cost-by-carrier": halfChart,
+          "average-price-per-period": halfTall,
+          "price-map-last-period": halfTall,
+          "capture-price-last-period": halfChart,
+          "revenue-by-carrier-last-period": halfChart,
+          "price-duration-system": halfChart,
+          "price-duration-by-bus": halfChart,
+        },
       ],
       [
         "Dispatch decisions",
@@ -179,10 +206,14 @@ export const BUILT_IN_DASHBOARDS: BuiltInDashboard[] = [
           "load",
         ],
         {
-          "curtailed-energy": 6,
-          "curtailed-share-of-available": 6,
-          "unserved-energy": 6,
-          "unserved-share-of-demand": 6,
+          "curtailed-energy": half,
+          "curtailed-share-of-available": half,
+          "residual-load-duration": halfChart,
+          "residual-load-by-hour-and-day": halfChart,
+          "unserved-energy": half,
+          "unserved-share-of-demand": half,
+          "line-utilisation-map": halfTall,
+          "link-utilisation-map": halfTall,
         },
       ],
       [
@@ -198,7 +229,16 @@ export const BUILT_IN_DASHBOARDS: BuiltInDashboard[] = [
           "storage-power-by-location",
           "storage-energy-by-location",
         ],
-        { "installed-renewables-last-period": 6, "generation-capacity-last-period": 6 },
+        {
+          "installed-renewables-last-period": half,
+          "generation-capacity-last-period": half,
+          "capacity-per-period": { cols: 6, height: 440 },
+          "capacity-per-period-table": { cols: 6, height: 440 },
+          "generator-capacity-by-location": halfChart,
+          "link-capacity-by-location": halfChart,
+          "storage-power-by-location": halfChart,
+          "storage-energy-by-location": halfChart,
+        },
       ],
       [
         "Auxiliary impacts",
@@ -213,6 +253,12 @@ export const BUILT_IN_DASHBOARDS: BuiltInDashboard[] = [
           "land-use-limited-map-last-period",
           "curtailment",
         ],
+        {
+          "emissions-by-period": halfTall,
+          "emissions-map-last-period": halfTall,
+          "land-use-used-last-period": halfTall,
+          "land-use-limited-map-last-period": halfTall,
+        },
       ],
     ],
   ),

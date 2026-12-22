@@ -58,7 +58,6 @@ export function PlaybookConfigForm({
   value,
   onChange,
   idPrefix,
-  defaults = {},
   errors = [],
   exclusive = [],
   written = {},
@@ -67,7 +66,6 @@ export function PlaybookConfigForm({
   const context: FormContext = {
     defs: schema.$defs ?? {},
     idPrefix,
-    defaults,
     errors,
     exclusive,
     written,

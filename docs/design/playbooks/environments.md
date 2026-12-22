@@ -70,7 +70,7 @@ It contains `runner` and `playbook` but no playbook library.
 
 - A playbook library is a Python package of blocks and playbooks, with the dependencies of each environment that its blocks use.
   Today the only playbook library is `playbook-library`, in the Manta repository.
-- The backend imports `playbook_library` to read the library's playbooks and the catalogue of its blocks.
+- The backend reads the playbooks and the catalogue of each library that `MANTA_BLOCK_SOURCES` names, as files, without importing the library.
   The backend depends on `playbook-library` by path.
   The backend image contains a copy of the library.
   So a new or changed playbook reaches a running system with a new backend.

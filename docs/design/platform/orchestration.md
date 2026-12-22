@@ -109,7 +109,7 @@ Manta has two flows, each with one deployment of the same name:
 | Flow           | Deployment                  | Work pool                       | What one flow run does                                                       |
 | -------------- | --------------------------- | ------------------------------- | ---------------------------------------------------------------------------- |
 | `run-playbook` | `run-playbook/run-playbook` | `manta-playbooks`, type `process` | Rebuilds a playbook from its document, checks it, and starts one `run-block` flow run per active step |
-| `run-block`    | `run-block/run-block`       | `manta-blocks`, type `docker`     | Imports one block by name, runs it on its input record, and returns the output record |
+| `run-block`    | `run-block/run-block`       | `manta-blocks`, type `docker`     | Imports the one block class that the catalogue lists for the step, runs it on its input record, and returns the output record |
 
 One `run-playbook` deployment serves every playbook, because the playbook arrives as a parameter.
 One `run-block` deployment serves every block, because the block's name arrives as a parameter.

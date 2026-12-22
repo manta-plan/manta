@@ -44,7 +44,6 @@ export function RunNodeConfigForm({
   step,
   draft,
   runSettings,
-  defaults,
   resolved,
   errors,
   startIssues,
@@ -52,7 +51,6 @@ export function RunNodeConfigForm({
   step: PlaybookStep;
   draft: RunDraft | null;
   runSettings: RunSettings | null;
-  defaults: StepSettings;
   resolved?: StepSettings;
   errors: FieldError[];
   startIssues: PlaybookIssue[];
@@ -109,7 +107,6 @@ export function RunNodeConfigForm({
           // A fieldset disables every input in it: a started run's settings only show.
           <fieldset className="min-w-0 border-0 p-0" disabled={draft === null}>
             <PlaybookConfigForm
-              defaults={defaults}
               errors={fieldErrors}
               exclusive={step.block === null ? undefined : exactlyOneOf[step.block]}
               idPrefix={step.id}
