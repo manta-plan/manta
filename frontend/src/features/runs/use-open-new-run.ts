@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useProjectStore } from "../project/store/project-store";
-import { useRunsStore } from "./store/runs-store";
+import { type NewRunSelection, useRunsStore } from "./store/runs-store";
 
 /**
  * Opens the New Run panel with a fresh form, optionally with a scenario and a playbook
@@ -14,7 +14,7 @@ export function useOpenNewRun() {
   const openNewRunDrawer = useProjectStore((s) => s.openNewRunDrawer);
   const closeRunFilterDrawer = useProjectStore((s) => s.closeRunFilterDrawer);
 
-  return (selection?: { scenario?: string | null; playbook?: string | null }) => {
+  return (selection?: NewRunSelection) => {
     prepareNewRun(selection);
     closeRunFilterDrawer();
     openNewRunDrawer();
