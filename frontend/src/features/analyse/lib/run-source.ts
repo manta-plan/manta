@@ -4,7 +4,7 @@
 
 import { playbookName } from "../../runs/playbook-name";
 import { isRunFinished } from "../../runs/status";
-import { shortRunId } from "../../runs/utils";
+import { shortRunId, storeNameOf } from "../../runs/utils";
 import type { GetRunResponse } from "../../runs/types";
 import type { InspectResult } from "../../project/lib/record-results";
 import {
@@ -16,6 +16,7 @@ import type { RecordInfo } from "../../project/lib/record-server/types";
 
 /** One run of a scenario as the pickers list it. */
 export interface Run {
+  runUuid?: string;
   /** The name of the result the run wrote, or the run's uuid while it has none. */
   id: string;
   scenario: string;
@@ -57,8 +58,6 @@ export interface RunSourceInput {
   /** The library playbooks, to name the playbook each run ran. */
   playbooks: { id: string; name: string }[];
 }
-
-const storeNameOf = (storeUrl: string) => storeUrl.split("/").filter(Boolean).pop();
 
 /**
  * The run that wrote a group of a scenario's results, among the backend's runs on the record's
@@ -128,6 +127,7 @@ export function runsOf({ results, scenarios, store, runs, playbooks }: RunSource
   const labelOf = (name: string) => scenarios.find((item) => item.name === name)?.label ?? name;
   const ours = runs.filter((run) => storeNameOf(run.data_record.store_url) === store);
   const ofRun = (run: GetRunResponse) => ({
+    runUuid: run.uuid,
     playbookName: playbookName(playbooks, run.playbook),
     shortId: shortRunId(run.uuid),
     submittedAt: run.created_at,
