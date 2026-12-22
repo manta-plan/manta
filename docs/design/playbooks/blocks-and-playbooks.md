@@ -214,11 +214,11 @@ Every other check depends on which steps run, which in turn depend on the input 
 
 Where a block can be imported, its own configuration checks its settings.
 Where it cannot, `playbook` checks them against the block's JSON schema from the catalogue instead.
-This check catches wrong types and missing or unknown settings.
-A JSON schema cannot express a rule that a block states in code.
-For example, `time_partition` needs exactly one of `n_hours` and `segments`.
+This check catches wrong types, missing or unknown settings, and each rule that a block states in its JSON schema as well as in code.
+A JSON schema cannot express a rule that compares two settings.
+For example, `rolling_horizon_dispatch` needs `overlap_hours` to be smaller than `horizon_hours`.
 A process without PyPSA cannot check that rule.
-`time_partition` checks the rule when it runs and refuses settings that break it.
+`rolling_horizon_dispatch` checks the rule when it runs and refuses settings that break it.
 [Run lifecycle](../platform/run-lifecycle.md#where-a-playbook-is-checked) lists where each check runs.
 
 ## What this design costs

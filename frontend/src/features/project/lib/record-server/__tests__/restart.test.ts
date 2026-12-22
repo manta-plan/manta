@@ -33,7 +33,7 @@ vi.mock("../../../../../api/manta", async (importOriginal) => {
     yield { type: "result", result };
   };
   const noSession = () =>
-    new actual.ApiError(409, "The project has no running session.", null, "no_session");
+    new actual.ApiError(409, "The project has no running session.", null, "session.not_running");
   return {
     ...actual,
     postNdjson: async (url: string) => {
@@ -273,7 +273,7 @@ describe("a call that needs the running session", () => {
     packs: [],
   };
 
-  it("opens the session and repeats the put once on a no_session 409", async () => {
+  it("opens the session and repeats the put once on a session.not_running 409", async () => {
     const project = `put-${uuid()}`;
 
     await putRegistration(project, "v1", request);
@@ -281,7 +281,7 @@ describe("a call that needs the running session", () => {
     expect(world.events).toEqual(["put v1", "open", "put v1"]);
   });
 
-  it("opens the session and repeats the get once on a no_session 409", async () => {
+  it("opens the session and repeats the get once on a session.not_running 409", async () => {
     const project = `get-${uuid()}`;
 
     await getRegistration(project, "v1");
@@ -289,14 +289,14 @@ describe("a call that needs the running session", () => {
     expect(world.events).toEqual(["open"]);
   });
 
-  it("fails on a second no_session 409", async () => {
+  it("fails on a second session.not_running 409", async () => {
     const project = `twice-${uuid()}`;
     world.refuseSession = true;
 
     const failure = await putRegistration(project, "v1", request).catch((error: unknown) => error);
 
     expect(failure).toBeInstanceOf(ApiError);
-    expect((failure as ApiError).code).toBe("no_session");
+    expect((failure as ApiError).code).toBe("session.not_running");
     expect(world.events, "one open, one repeat, no more").toEqual(["put v1", "open", "put v1"]);
   });
 });

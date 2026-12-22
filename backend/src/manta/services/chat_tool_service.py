@@ -22,7 +22,7 @@ from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import Depends, HTTPException
+from fastapi import Depends
 from playbook.playbooks import BlockStepDoc, PlaybookDoc, PlaybookStepDoc
 from pydantic import AfterValidator, BaseModel, Field, ValidationError
 
@@ -35,6 +35,7 @@ from manta.config.s3_config import s3_bucket_name
 from manta.entities.doc_chunk import MANTA_SOURCE, PYPSA_SOURCE
 from manta.services.datarecord_store_service import DatarecordStoreService
 from manta.services.doc_ingest_service import DocIngestService
+from manta.services.errors import AuthorizationError, NotFoundError
 from manta.services.playbook_service import PlaybookService
 from manta.services.results.authenticated_user_result import AuthenticatedUserResult
 from manta.services.results.chat_result import ChatCitationResult, ChatToolResult
@@ -274,10 +275,8 @@ def _run_not_found() -> Iterator[None]:
     """Turns the 404 of a missing run and the 403 of someone else's into one answer."""
     try:
         yield
-    except HTTPException as error:
-        if error.status_code in (403, 404):
-            raise _ToolFailedError(RUN_NOT_FOUND_MESSAGE) from None
-        raise
+    except NotFoundError, AuthorizationError:
+        raise _ToolFailedError(RUN_NOT_FOUND_MESSAGE) from None
 
 
 class ChatToolService:
@@ -627,10 +626,8 @@ class ChatToolService:
         run that is missing or someone else's raises as `RunService.get_run` does."""
         try:
             return self.run_service.get_run(run_uuid, user=user, stores=self.stores)
-        except HTTPException as error:
-            if error.status_code in (403, 404):
-                raise
-            logger.warning("Chat tools could not place a run: HTTP %s", error.status_code)
+        except NotFoundError, AuthorizationError:
+            raise
         except Exception as error:
             logger.warning("Chat tools could not place a run: %s", type(error).__name__)
         return self.run_service.get_run(run_uuid, user=user)
@@ -681,9 +678,7 @@ class ChatToolService:
         arguments = call.arguments
         try:
             playbook = self.playbook_service.get_playbook(arguments.playbook)
-        except HTTPException as error:
-            if error.status_code != 404:
-                raise
+        except NotFoundError:
             ids = ", ".join(
                 f"{item.id} ({item.name})" for item in self.playbook_service.list_playbooks().items
             )

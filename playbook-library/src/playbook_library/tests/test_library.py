@@ -219,10 +219,10 @@ def test_clustering_leaves_the_network_it_read_alone(record):
 @pytest.mark.parametrize(
     ("config", "match"),
     [
-        ({"name": "period", "n_hours": 3}, "cannot be named 'period'"),
-        ({"name": "timestep", "n_hours": 3}, "cannot be named 'timestep'"),
-        ({"name": "agg", "n_hours": 3, "segments": 2}, "Exactly one"),
-        ({"name": "agg"}, "Exactly one"),
+        ({"name": "period", "n_hours": 3}, "`name` is 'period'"),
+        ({"name": "timestep", "n_hours": 3}, "`name` is 'timestep'"),
+        ({"name": "agg", "n_hours": 3, "segments": 2}, "Set exactly one of"),
+        ({"name": "agg"}, "Set exactly one of"),
         ({"n_hours": 3}, "name"),
         ({"name": "agg", "n_hours": 0}, "n_hours"),
         ({"name": "agg", "n_hours": 8785}, "n_hours"),

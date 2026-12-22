@@ -55,7 +55,7 @@ You need three terminals: one for the Docker stack, one for the backend, and one
    The requests below take that id.
    Its [`name`](../reference/playbook/syntax.md#name) is the text the app shows.
    Its [`description`](../reference/playbook/syntax.md#description) is an empty string when the playbook has none.
-   The detail has the playbook's inputs, its steps as written under `doc`, and the settings schema of each block under `blocks`:
+   The detail has the playbook's inputs, its steps as written under `doc`, the settings schema of each block under `blocks`, and under `expression_inputs` the inputs that each setting written as an expression reads:
 
    ```bash
    curl -s http://localhost:8000/v1/playbooks -H "Authorization: Bearer $TOKEN"
@@ -66,26 +66,37 @@ You need three terminals: one for the Docker stack, one for the backend, and one
    Under a [CPU limit on the block containers](../design/platform/orchestration.md#how-much-memory-and-cpu-a-block-may-use), these are the solver threads.
 
 5. Check the inputs and settings of a run before you start it.
-   The answer lists every issue, each naming its step and, where there is one, the input or the setting at fault.
-   This request sets `expansion_mode` to `monthly`, which is not one of the playbook's expansion modes.
-   The answer has `"valid": false` and one `inputs` issue on `expansion_mode`, which lists the modes it accepts:
+   The answer lists every issue with a `code`, such as `inputs.invalid_value`, and a `message`.
+   Each issue names its step by path, such as `plan/expansion_myopic`, and, where there is one, the input or the setting at fault.
+   This request sets `expansion_mode` to `monthly`, which is not one of the playbook's expansion modes, and sets a solver that the playbook writes out:
 
    ```bash
    curl -s -X POST http://localhost:8000/v1/playbooks/capacity-expansion/validate \
      -H "Authorization: Bearer $TOKEN" \
      -H "Content-Type: application/json" \
-     -d '{"inputs": {"expansion_mode": "monthly"}}'
+     -d '{"inputs": {"expansion_mode": "monthly"}, "settings": {"expansion_overnight": {"optimize_config": {"solver_options": {"solver": "ipx"}}}}}'
    ```
 
+   The answer has `"valid": false` and two issues.
+   The `settings.written_out` issue is on the setting `optimize_config.solver_options.solver` of `expansion_overnight`, because a run cannot change a value that the playbook writes out.
+   The `inputs.invalid_value` issue is on `expansion_mode` and lists the modes it accepts.
+
    Sending `{}` instead checks the playbook with the default of each input, which has no issues.
-   An answer without issues also has the plan of the run.
-   `skipped_steps` lists the steps that the inputs leave out.
-   `resolved_select` lists the dimension members selected for each step by path, including selections inherited from a parent step.
-   Steps without a selection have no entry.
-   `resolved_settings` has the settings that each remaining block step receives.
+   The answer also has the plan of the run:
+
+   - `skipped_steps` lists the path of each step that the inputs leave out.
+   - `skipped_inputs` lists the inputs that the `if` of an input leaves out, such as `period` with `"expansion_mode": "myopic"`.
+     A run drops a value that it gives a skipped input.
+   - `resolved_select` lists the dimension members selected for each step by path, including selections inherited from a parent step.
+     Steps without a selection have no entry.
+   - `resolved_settings` has the settings that each remaining block step receives.
+   - `expression_inputs` has the inputs that each setting written as an expression reads, as the playbook detail does.
+
+   An issue with a setting leaves the plan in the answer.
+   `resolved_settings` leaves out a setting that a run cannot apply, such as one that the playbook writes out, but keeps the other settings of the run.
+   An issue with an input value, a reference, or the structure of the playbook leaves `skipped_steps`, `resolved_select`, and `resolved_settings` as `null`, and a reference or structure issue leaves `skipped_inputs` as `null` too.
    Do not send `resolved_settings` back as the `settings` of a run.
-   It includes the values that the playbook sets from an input.
-   The backend refuses a run that sets one of those.
+   It includes the values that the playbook sets, and the backend refuses a run that sets one of those.
 
 6. Create a run in manta-admin's example project (`33b9abe3-2f25-4824-89e2-5a3d93671b6c`, see [Example data](../contributing/backend.md#example-data)), from the `base` revision of its `HRV-SVN-aggregated` store.
    By default, `capacity-expansion` aggregates the time series into 730 segments in each investment period and merges the buses by `country` and the assets by `technology_group`, so it needs a store with those properties.
@@ -93,7 +104,7 @@ You need three terminals: one for the Docker stack, one for the backend, and one
    Each step writes its output as a new revision into that same store.
    Leaving out `playbook.inputs` and `playbook.settings` runs the playbook with the default of each input, and each step with its `with`.
    `playbook.settings` has the settings of a step under its step path, such as `expansion_overnight`, and they are merged into the step's `with`.
-   Inputs or settings with issues are refused with a `422` listing the same issues the check above returns:
+   Inputs or settings with issues are refused with a `422` whose `detail` has the code `run.has_issues`, a `message`, and under `issues` the same issues the check above returns:
 
    ```bash
    curl -s -X POST http://localhost:8000/v1/runs \
@@ -103,6 +114,14 @@ You need three terminals: one for the Docker stack, one for the backend, and one
    ```
 
    Copy the returned `uuid` as `RUN_UUID`.
+
+   Every refused request has a `code` and a `message` under `detail`, such as this answer to a user who already has as many active runs as the instance allows:
+
+   ```json
+   {"detail": {"code": "run.limit_reached", "message": "Active run limit reached (2). Wait for one of your runs to finish, or stop one, then try again."}}
+   ```
+
+   A request body with a misspelt or missing key is refused with a `422` and the code `request.invalid`, with one issue under `issues` for each key at fault and its `path`, such as `["body", "playbook", "config"]`.
 
 7. Follow the run.
    The first request returns the run's overall `status` and the `inputs`, `settings`, and `data_record` it was started with, and its `scenario` when the request gave one in `data_record`.

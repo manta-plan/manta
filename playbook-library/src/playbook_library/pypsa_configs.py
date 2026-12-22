@@ -10,6 +10,11 @@ from pydantic import ConfigDict, Field, model_validator
 from playbook_library import linopy_configs
 
 
+def is_set(name: str) -> dict[str, object]:
+    """Return a JSON schema that settings fit only if `name` is set to a value other than null."""
+    return {"required": [name], "properties": {name: {"not": {"type": "null"}}}}
+
+
 class _PyPSAOptimizeTransmissionLossesSchema(ConfigSchema):
     model_config = ConfigDict(title="Transmission Losses")
 
@@ -80,8 +85,25 @@ class PyPSAOptimizeRollingHorizonConfig(PyPSAOptimizeSchema):
         return self
 
 
+DROP_NEEDS_ENTITY = "`ungrouped: drop` needs `entity`. Set `entity`, or set `ungrouped` to `keep`."
+
+
 class Aggregation(ConfigSchema):
-    model_config = ConfigDict(title="Model Aggregation")
+    model_config = ConfigDict(
+        title="Model Aggregation",
+        json_schema_extra={
+            "allOf": [
+                {
+                    "description": DROP_NEEDS_ENTITY,
+                    "if": {
+                        "required": ["ungrouped"],
+                        "properties": {"ungrouped": {"const": "drop"}},
+                    },
+                    "then": is_set("entity"),
+                }
+            ]
+        },
+    )
 
     snapshot: Annotated[str, RecordProperty("snapshot")] | None = None
     """Time aggregation to solve by: the `name` of an earlier `time_partition` step.
@@ -102,7 +124,7 @@ class Aggregation(ConfigSchema):
     @model_validator(mode="after")
     def drop_needs_entity(self: Self) -> Self:
         if self.ungrouped == "drop" and self.entity is None:
-            raise ValueError("`ungrouped: drop` needs `entity` to be set.")
+            raise ValueError(DROP_NEEDS_ENTITY)
         return self
 
 

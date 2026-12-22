@@ -78,8 +78,8 @@ ERROR_MESSAGES: dict[str, str] = {
     "internal": "Something went wrong while answering. Try again.",
 }
 
-DAILY_LIMIT_CODE = "daily_limit"
-CONCURRENCY_LIMIT_CODE = "concurrency_limit"
+DAILY_LIMIT_CODE = "chat.daily_limit"
+CONCURRENCY_LIMIT_CODE = "chat.concurrency_limit"
 
 _DAILY_WINDOW_SECONDS = 24 * 60 * 60
 _CONCURRENCY_RETRY_AFTER_SECONDS = 5

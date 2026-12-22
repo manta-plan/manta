@@ -161,7 +161,7 @@ The second check is cheap, because it uses only data and imports nothing.
 
 The block's own configuration is the last check.
 It is also the only one that can test rules a JSON schema cannot state.
-For example, only the configuration of `time_partition` contains the rule that it needs exactly one of `n_hours` and `segments`.
+For example, only the configuration of `rolling_horizon_dispatch` contains the rule that `overlap_hours` is smaller than `horizon_hours`, because the rule compares two settings.
 The backend has already checked everything a JSON schema can state, such as types, required settings, and unknown settings.
 
 ## Dispatching the steps

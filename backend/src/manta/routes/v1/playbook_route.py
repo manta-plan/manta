@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, Security
 from manta.routes.v1.requests.playbook_request import ValidatePlaybookConfigRequest
 from manta.services.auth_service import authenticated_user
 from manta.services.playbook_service import PlaybookService
+from manta.services.results.error_result import NOT_SUPPORTED_RESPONSE
 from manta.services.results.playbook_result import (
     GetPlaybookResult,
     ListPlaybooksResult,
@@ -24,6 +25,7 @@ def list_playbooks(service: PlaybookService = Depends()) -> ListPlaybooksResult:
 @router.get(
     "/{playbook_id}",
     response_model=GetPlaybookResult,
+    responses=NOT_SUPPORTED_RESPONSE,
     dependencies=[Security(authenticated_user)],
 )
 def get_playbook(playbook_id: str, service: PlaybookService = Depends()) -> GetPlaybookResult:
@@ -33,6 +35,7 @@ def get_playbook(playbook_id: str, service: PlaybookService = Depends()) -> GetP
 @router.post(
     "/{playbook_id}/validate",
     response_model=ValidatePlaybookConfigResult,
+    responses=NOT_SUPPORTED_RESPONSE,
     dependencies=[Security(authenticated_user)],
 )
 def validate_playbook_config(

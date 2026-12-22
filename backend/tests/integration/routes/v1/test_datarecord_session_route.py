@@ -64,7 +64,7 @@ def _open(api: TestClient, headers: dict[str, str], session_url: str) -> dict:
 def _assert_no_session(response: httpx2.Response, project_uuid: str) -> None:
     assert response.status_code == 409, response.text
     detail = response.json()["detail"]
-    assert detail["code"] == "no_session"
+    assert detail["code"] == "session.not_running"
     assert f"POST /v1/projects/{project_uuid}/datarecord-session" in detail["message"]
     assert project_uuid in detail["message"]
 
@@ -168,7 +168,9 @@ def test_registration_the_session_refuses_is_not_held(
 
     # Then the session's answer is passed on, and the session holds no registration
     assert put.status_code == 404
-    assert put.json() == {"detail": "Store missing not found"}
+    assert put.json() == {
+        "detail": {"code": "record.not_found", "message": "Store missing not found"}
+    }
     assert datarecord_session_api.get(registration_url, headers=new_user_headers).status_code == 404
     assert (
         _result(datarecord_session_api.post(session_url, headers=new_user_headers))["generation"]
@@ -195,7 +197,31 @@ def test_registration_the_session_rejects_answers_its_status_before_any_line(
     # Then the status and detail of the session pass on, and no stream starts
     assert put.status_code == 422
     assert put.headers["content-type"] == "application/json"
-    assert put.json() == {"detail": f"Store {STORE} refused"}
+    assert put.json() == {"detail": {"code": "record.refused", "message": f"Store {STORE} refused"}}
+
+
+def test_a_refusal_with_a_null_code_and_message_takes_the_code_of_its_status(
+    datarecord_session_api: TestClient,
+    datarecord_session_launcher: FakeDatarecordSessionLauncher,
+    new_user_headers: dict[str, str],
+    session_url: str,
+) -> None:
+    # Given a session that refuses the registration with a null code and message
+    _open(datarecord_session_api, new_user_headers, session_url)
+    detail = {"code": None, "message": None, "store": STORE}
+    datarecord_session_launcher.answers["/registrations/base"] = lambda request: httpx2.Response(
+        422, json={"detail": detail}
+    )
+
+    # When it is put
+    put = datarecord_session_api.put(
+        f"{session_url}/registrations/base", json=REGISTRATION, headers=new_user_headers
+    )
+
+    # Then
+    assert put.status_code == 422
+    assert put.json()["detail"]["code"] == "record.refused", "a null code is no code"
+    assert put.json()["detail"]["message"] == json.dumps(detail), "a null message is no message"
 
 
 @pytest.mark.parametrize("status_code", [404, 422])
@@ -218,7 +244,7 @@ def test_registration_answer_without_a_json_detail_is_a_bad_gateway(
 
     # Then the backend names the session's fault
     assert put.status_code == 502
-    assert f"with {status_code} but no JSON detail: Not JSON" in put.json()["detail"]
+    assert f"with {status_code} but no JSON detail: Not JSON" in put.json()["detail"]["message"]
 
 
 def test_put_of_an_existing_name_replaces_the_registration(
@@ -320,7 +346,7 @@ def test_a_registration_route_does_not_restart_a_session_that_fails_its_health_c
         method, f"{session_url}{path}", json=REGISTRATION, headers=new_user_headers
     )
 
-    # Then the answer is the 409 no_session, and nothing restarted or stopped the instance
+    # Then the answer is the 409 session.not_running, and nothing restarted or stopped the instance
     _assert_no_session(response, project_uuid)
     assert len(datarecord_session_launcher.started) == 1, "only the open starts an instance"
     assert len(datarecord_session_launcher.running) == 1, "the check leaves the instance as it is"
@@ -352,7 +378,7 @@ def test_a_registration_route_without_a_session_answers_no_session_and_starts_no
         method, f"{session_url}{path}", json=REGISTRATION, headers=new_user_headers
     )
 
-    # Then the answer is the 409 no_session, and no instance started for it
+    # Then the answer is the 409 session.not_running, and no instance started for it
     _assert_no_session(response, project_uuid)
     assert len(datarecord_session_launcher.started) == suspended
     assert datarecord_session_launcher.running == {}
@@ -409,7 +435,7 @@ def test_a_registration_route_whose_session_drops_the_connection_answers_no_sess
         method, f"{session_url}{path}", json=REGISTRATION, headers=new_user_headers
     )
 
-    # Then the answer is the 409 no_session
+    # Then the answer is the 409 session.not_running
     _assert_no_session(response, project_uuid)
     assert len(datarecord_session_launcher.started) == 1
 
@@ -435,7 +461,7 @@ def test_a_registration_the_session_takes_too_long_for_is_a_gateway_timeout(
 
     # Then the answer is the 504, not a 409
     assert response.status_code == 504
-    assert "ReadTimeout" in response.json()["detail"]
+    assert "ReadTimeout" in response.json()["detail"]["message"]
 
 
 def test_an_instance_that_does_not_become_healthy_is_removed(
@@ -929,7 +955,7 @@ def test_a_line_the_backend_cannot_read_is_a_bad_gateway_or_an_error_line(
     # Then before the first line the status is 502, and after it the stream ends in an error line
     if lines_before == 0:
         assert put.status_code == 502
-        assert "cannot read" in put.json()["detail"]
+        assert "cannot read" in put.json()["detail"]["message"]
     else:
         lines = _lines(put)
         assert lines[0] == {"type": "step", "step": "views"}

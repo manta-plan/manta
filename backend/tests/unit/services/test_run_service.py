@@ -37,7 +37,7 @@ from manta.config.example_data_config import EXAMPLE_RUNS, example_run_snapshot
 from manta.entities import Project, Run
 from manta.services import run_service as run_service_module
 from manta.services.datarecord_store_file_service import StoreFile, StoreReference
-from manta.services.errors import AuthorizationError
+from manta.services.errors import AuthorizationError, NotFoundError
 from manta.services.playbook_service import PlaybookService
 from manta.services.results.authenticated_user_result import AuthenticatedUserResult
 from manta.services.results.run_result import CachedFromResult, DataRecordResult, GetRunResult
@@ -258,8 +258,8 @@ def test_create_run_dispatches_and_persists_the_given_inputs_and_settings(
 def test_create_run_merges_the_settings_into_with(
     monkeypatch: pytest.MonkeyPatch, mock_db_class, mock_s3_client
 ) -> None:
-    # Given settings that set the dispatch windows and replace the solver options of a
-    # step, next to an input that clusters by segments
+    # Given settings that set the dispatch windows and add a solver option to those
+    # that a step writes out, next to an input that clusters by segments
     project = _existing_project()
     db = mock_db_class(query_results={Project: project})
     dispatch = MagicMock(return_value=SimpleNamespace(id=uuid4()))
@@ -267,7 +267,7 @@ def test_create_run_merges_the_settings_into_with(
     service = _dispatching_service(db, mock_s3_client)
     windows = {"horizon_hours": 48, "overlap_hours": 24}
     settings = {
-        "expansion_overnight": {"optimize_config": {"solver_options": {"solver": "simplex"}}},
+        "expansion_overnight": {"optimize_config": {"solver_options": {"run_crossover": "on"}}},
         "dispatch": {"optimize_config": windows},
     }
 
@@ -297,7 +297,10 @@ def test_create_run_merges_the_settings_into_with(
             "n_hours": None,
         },
         "expansion_overnight": {
-            "optimize_config": {**solver, "solver_options": {"solver": "simplex"}},
+            "optimize_config": {
+                **solver,
+                "solver_options": {"solver": "hipo", "run_crossover": "on"},
+            },
             "aggregation": segments,
         },
         "expansion_myopic": {"optimize_config": {**solver, **ipx}, "aggregation": segments},
@@ -427,12 +430,13 @@ def test_create_run_refuses_inputs_with_issues_before_minting_or_dispatching_a_r
     # Then it is refused with every issue, each pointing at the step it is about...
     assert exc_info.value.status_code == 422
     detail = exc_info.value.detail
-    assert detail["message"] == (
+    assert detail["code"] == "run.has_issues"
+    assert detail["message"].startswith(
         f"Playbook {_LIBRARY_PLAYBOOK!r} cannot run with these inputs and settings"
     )
     [issue] = detail["issues"]
-    assert issue["kind"] == "inputs"
-    assert issue["step_path"] == []
+    assert issue["code"] == "inputs.invalid_value"
+    assert issue["step_path"] is None
     assert issue["input_path"] == ["expansion_mode"]
     assert issue["setting_path"] is None
     assert "'greenfield'" in issue["message"]
@@ -509,7 +513,7 @@ def test_create_run_with_unknown_revision_raises_404(
     service = _dispatching_service(mock_db_class(query_results={Project: project}), mock_s3_client)
 
     # When/Then
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(NotFoundError) as exc_info:
         service.create_run(
             project_uuid=project.uuid,
             playbook=_LIBRARY_PLAYBOOK,
@@ -519,7 +523,7 @@ def test_create_run_with_unknown_revision_raises_404(
             revision_uuid=_REVISION_UUID,
             user=_existing_user(),
         )
-    assert exc_info.value.status_code == 404
+    assert (exc_info.value.status_code, exc_info.value.code) == (404, "record.revision_missing")
     mock_s3_client.head_object.assert_called_once_with(
         Bucket=_BUCKET, Key=f"{project.uuid}/store/layers/{_REVISION_UUID}/manifest.json"
     )
@@ -1495,7 +1499,8 @@ def test_get_run_logs_of_a_step_the_playbook_does_not_have_raises_404(
     with pytest.raises(HTTPException) as exc_info:
         service.get_run_logs(run_uuid=run.uuid, user=_existing_user(), step="no_such_step")
     assert exc_info.value.status_code == 404
-    assert "no_such_step" in exc_info.value.detail
+    assert exc_info.value.detail["code"] == "run.step_not_found"
+    assert "no_such_step" in exc_info.value.detail["message"]
     fake_client.read_logs.assert_not_called()
 
 
@@ -1787,7 +1792,7 @@ def test_ensure_no_active_runs_rejects_an_active_run(monkeypatch, mock_db_class,
     with pytest.raises(HTTPException) as exc_info:
         service.ensure_no_active_runs(project, _existing_user())
     assert exc_info.value.status_code == 409
-    assert exc_info.value.detail == "Only projects without active runs can be deleted"
+    assert exc_info.value.detail["code"] == "project.runs_active"
 
 
 def test_ensure_no_active_runs_accepts_finished_runs(monkeypatch, mock_db_class) -> None:
@@ -2370,9 +2375,10 @@ def test_cancel_run_refuses_a_finished_run(
     with pytest.raises(HTTPException) as exc_info:
         service.cancel_run(run.uuid, _existing_user())
     assert exc_info.value.status_code == 409
-    assert exc_info.value.detail == (
-        f"The run has already finished ({status}), so it cannot be stopped"
-    )
+    assert exc_info.value.detail == {
+        "code": "run.finished",
+        "message": f"The run has already finished ({status}), so it cannot be stopped",
+    }
     client.set_flow_run_state.assert_not_called()
 
 
@@ -2609,7 +2615,7 @@ def test_result_selection_rejects_a_step_absent_from_the_executed_plan(monkeypat
     revision = uuid4()
     ref = {"revision": revision, "label": "Result", "run": run.uuid, "step": "missing"}
     service, _ = _publishing_service(db, _store_json(uuid4(), result=ref))
-    with pytest.raises(HTTPException, match="No run step") as error:
+    with pytest.raises(HTTPException, match="run.step_missing") as error:
         service.service.get_result_selection(
             project.uuid, "store", revision, _existing_user(), service.stores
         )

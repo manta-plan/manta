@@ -5,7 +5,7 @@
 from typing import Literal
 
 from playbook.blocks import Selection
-from playbook.playbooks import InputSpec, PlaybookDoc, PlaybookIssueKind
+from playbook.playbooks import InputSpec, PlaybookDoc, PlaybookIssueCode, PlaybookIssueKind
 from pydantic import BaseModel
 
 
@@ -77,24 +77,36 @@ class GetPlaybookResult(BaseModel):
     """Each block that a step of this playbook or of its nested playbooks runs, by
     block name (see BlockStepDoc.block)."""
 
+    expression_inputs: dict[str, dict[str, list[str]]]
+    """The inputs that are read by each setting written as an expression, by step path
+    and then by setting path joined with `.`, e.g.
+    `{"dispatch": {"optimize_config.solver_name": ["solver_name"]}}`. To change such a
+    setting, set those inputs in the run. The values of the inputs do not affect this
+    mapping."""
+
 
 class PlaybookIssueResult(BaseModel):
     """One reason a playbook cannot run with particular inputs and settings (see
     playbook.playbooks.PlaybookIssue)."""
 
+    code: PlaybookIssueCode
+    """The cause of the problem, written as `<kind>.<name>`, e.g.
+    `settings.written_out`. It stays the same when the message changes."""
+
     kind: PlaybookIssueKind
-    """What sort of problem it is: `structure`, `reference` (an expression reads an
-    input that does not exist), `inputs` (a value under `inputs` does not fit, or an
-    expression cannot be evaluated with the values), `dims` (a dimension a step needs
-    is missing), `config`, or `environment`."""
+    """The kind of problem, which is the part of `code` before the dot: `structure`,
+    `reference` (an expression reads an input that does not exist), `inputs` (a value
+    under `inputs` does not fit, or an expression cannot be evaluated with the values),
+    `dims` (a dimension that a step needs is missing), `settings` (a setting does not
+    fit the configuration of its block, or a run cannot set it), or `environment` (the
+    same environment is defined differently in two blocks)."""
 
     message: str
 
-    step_path: list[str]
-    """The step this is about, as step ids from the outermost playbook inwards:
-    `["dispatch"]` is the step `dispatch` (see PlaybookStepSummaryResult.id). Empty
-    for a problem with the playbook as a whole, such as settings for a step that does
-    not exist."""
+    step_path: str | None
+    """The path of the step with the problem: the step ids from the outermost playbook
+    inwards, joined with `/`, e.g. `plan/expansion_myopic` (see
+    PlaybookRequest.settings). None if the problem is with the playbook as a whole."""
 
     input_path: list[str] | None
     """The input with the problem, e.g. `["expansion_mode"]`. None for a problem that
@@ -114,20 +126,32 @@ class ValidatePlaybookConfigResult(BaseModel):
     issues: list[PlaybookIssueResult]
     """Every reason it would be refused; empty when `valid`."""
 
-    skipped_steps: list[list[str]] | None
-    """The steps that a run with these inputs leaves out, because their `if` is false.
-    Each is a path of step ids from the outermost playbook inwards, like
-    PlaybookIssueResult.step_path. The steps inside a skipped nested playbook are not
-    listed separately. None when not `valid`."""
+    skipped_steps: list[str] | None
+    """The path of each step that does not run with these inputs, because its `if` is
+    false (see PlaybookIssueResult.step_path). If a nested playbook is skipped, the
+    steps inside it are not listed. None if an issue of the kind `structure`,
+    `reference`, or `inputs` prevents the run from being planned."""
+
+    skipped_inputs: list[str] | None
+    """The inputs that a run does not use, because their `if` is false with these
+    inputs, sorted by name. A value given for one of them is dropped. None if an issue
+    of the kind `structure` or `reference` prevents the inputs from being checked."""
+
+    expression_inputs: dict[str, dict[str, list[str]]]
+    """The inputs that are read by each setting written as an expression (see
+    GetPlaybookResult.expression_inputs)."""
 
     resolved_select: dict[str, Selection] | None
+    """The selection that each step runs on, by step path, with every expression
+    evaluated. A step that runs on the whole data record is not listed. None if
+    `skipped_steps` is None."""
 
     resolved_settings: dict[str, dict] | None
-    """The settings each block step of a run receives, by step path (see
-    PlaybookRequest.settings): the default settings, the `with` of the step, and the
-    settings of the run merged, with every expression evaluated. A skipped step has no
-    entry. None when not `valid`.
+    """The settings that each block step receives, by step path, with every expression
+    evaluated. They combine the `with` of the step, the values that the instance fixes,
+    and the settings of the run. A setting that cannot be applied is left out, and a
+    skipped step is not listed. None if `skipped_steps` is None.
 
-    These settings are for display, and are not the settings to send with a run. They
-    include the values that `with` sets through an expression, and a run that sets one
-    of those is refused."""
+    These settings are for display only. Do not send them back as the settings of a run:
+    they include the values that are set in `with`, and the backend refuses a run that
+    sets one of those."""

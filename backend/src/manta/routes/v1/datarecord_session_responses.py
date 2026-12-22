@@ -20,7 +20,7 @@ SESSION_RESPONSES: dict[int | str, dict[str, Any]] = {
 
 NO_SESSION_RESPONSE: dict[str, Any] = {
     "description": "The project has no running session: open it with POST first, "
-    "`detail.code` is `no_session`"
+    "`detail.code` is `session.not_running`"
 }
 
 REGISTRATION_RESPONSES: dict[int | str, dict[str, Any]] = {
@@ -83,7 +83,8 @@ COMMIT_RESPONSES: dict[int | str, dict[str, Any]] = {
         "description": f"The project, store or reference does not exist, {_COMMIT_ERRORS}"
     },
     status.HTTP_409_CONFLICT: {
-        "description": "The project has no running session (`detail.code` is `no_session`), "
+        "description": "The project has no running session "
+        "(`detail.code` is `session.not_running`), "
         f"the reference moved, or it is not an edited scenario, {_COMMIT_ERRORS}"
     },
     status.HTTP_413_CONTENT_TOO_LARGE: {

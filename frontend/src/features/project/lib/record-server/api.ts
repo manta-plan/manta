@@ -203,12 +203,12 @@ async function readCall<T>(lines: AsyncIterable<unknown>, call: ProgressCall): P
 }
 
 const isNoSession = (error: unknown) =>
-  error instanceof ApiError && error.status === 409 && error.code === "no_session";
+  error instanceof ApiError && error.status === 409 && error.code === "session.not_running";
 
 /**
  * Runs a call that needs the project's running session. The backend never starts
- * one for it: when it answers `no_session`, the session is opened and the call
- * repeated once, so a second `no_session` fails like any other error. A stream that ends with no
+ * one for it: when it answers `session.not_running`, the session is opened and the call
+ * repeated once, so a second `session.not_running` fails like any other error. A stream that ends with no
  * final line is a lost session and is treated the same way.
  */
 async function withSession<T>(project: string, call: () => Promise<T>): Promise<T> {

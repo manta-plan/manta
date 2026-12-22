@@ -16,10 +16,13 @@ as "exactly one of these two settings": where the block cannot be imported, that
 only enforced once the block runs.
 """
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 
 from jsonschema import Draft202012Validator
+from jsonschema.exceptions import ValidationError as SchemaError
 from jsonschema.exceptions import best_match
+from jsonschema.protocols import Validator
+from jsonschema.validators import extend
 from pydantic import ValidationError
 
 from playbook.blocks import (
@@ -464,11 +467,33 @@ def _settings_model_problems(
     return []
 
 
+def _described_all_of(
+    validator: Validator, all_of: list[dict], instance: object, schema: dict
+) -> Iterator[SchemaError]:
+    """Yield the errors from `allOf`, but only one for each rule that has a `description`.
+
+    The description is then the message of that error."""
+    for index, rule in enumerate(all_of):
+        errors = validator.descend(instance, rule, schema_path=index)
+        if "description" not in rule:
+            yield from errors
+            continue
+        error = next(errors, None)
+        if error is not None:
+            error.message = rule["description"]
+            error.validator = "allOf"
+            error.context = []
+            yield error
+
+
+_SettingsValidator = extend(Draft202012Validator, {"allOf": _described_all_of})
+
+
 def _settings_schema_problems(schema: dict, values: dict) -> list[SettingProblem]:
     if not schema:
         return []
     problems: list[SettingProblem] = []
-    for error in Draft202012Validator(schema).iter_errors(values):
+    for error in _SettingsValidator(schema).iter_errors(values):
         error = best_match([error])
         where = tuple(error.absolute_path)
         if error.validator == "required":

@@ -49,7 +49,7 @@ These are [open a session](#open-a-session), [commit a revision](#commit-a-revis
 For the commit itself, the session's answers map as under [commit a revision](#commit-a-revision) instead.
 Only the open starts the session when it is stopped and restarts it when it does not answer its health check.
 The backend keeps no registration: a started session holds none, so the frontend puts each one it needs again.
-The other four routes answer 409 `no_session` when no session runs, as under [no running session](#no-running-session).
+The other four routes answer 409 `session.not_running` when no session runs, as under [no running session](#no-running-session).
 The HTTP client of the backend waits 60 seconds for an answer of the session.
 For [put a registration](#put-a-registration), which passes the lines of the session on, this wait applies between two chunks of its answer, not between two lines.
 [Open a session](#open-a-session) makes its own lines, so this wait does not bound it.
@@ -57,7 +57,7 @@ For [put a registration](#put-a-registration), which passes the lines of the ses
 | Condition | Status and `detail` | What the frontend should do |
 |---|---|---|
 | A started session is not healthy within 30 seconds | An `error` line of the step `health`, see [open a session](#open-a-session) | Retry later. |
-| The connection to the session fails, on a registration route | 409 `no_session`, as under [no running session](#no-running-session) | Open the session, then repeat the call. |
+| The connection to the session fails, on a registration route | 409 `session.not_running`, as under [no running session](#no-running-session) | Open the session, then repeat the call. |
 | The session does not answer within 60 seconds | 504 `The datarecord session <session> did not answer <method> <path>: ReadTimeout(...)`, or for a stream that has sent a line, an `error` line | Retry later, because the session is busy. |
 | The session answers 404 or 422 without a JSON `detail` | 502 `The datarecord session <session> answered <method> <path> with <status> but no JSON detail: <body>` | Report a bug. |
 | The session answers a registration that the backend cannot read | 502 `The datarecord session <session> answered a registration the backend cannot read: <error>` for a get, 502 `The datarecord session <session> sent a registration line the backend cannot read: <error>` for a put, or for a put that has sent a line, an `error` line with that text | Report a bug. |
@@ -73,7 +73,7 @@ Every start of a session hands out a new Quack token, so a browser that attaches
 The `detail` is an object, which sets this 409 apart from the other 409 answers of the commit by its `code`:
 
 ```json
-{"detail": {"code": "no_session", "message": "No active datarecord session for project <uuid>, open it with POST /v1/projects/<uuid>/datarecord-session"}}
+{"detail": {"code": "session.not_running", "message": "No active datarecord session for project <uuid>, open it with POST /v1/projects/<uuid>/datarecord-session"}}
 ```
 
 A call that the backend rejects before it reaches the session changes nothing: the commit claims no revision.
@@ -129,7 +129,7 @@ The backend holds the lock on the session's row until the last line, so a second
 | Condition | Status and `detail` | What the frontend should do |
 |---|---|---|
 | No registration of that name in the session | 404 `<name> is not registered` | Put the registration. |
-| No session runs | 409 `no_session` | Open the session, put the registration again, and repeat the call. |
+| No session runs | 409 `session.not_running` | Open the session, put the registration again, and repeat the call. |
 
 ## Put a registration
 
@@ -139,7 +139,7 @@ The answer is a stream, as under [streamed answers](#streamed-answers).
 
 | Condition | Status and `detail` | What the frontend should do |
 |---|---|---|
-| No session runs | 409 `no_session`, before any line | Open the session, then repeat the call. |
+| No session runs | 409 `session.not_running`, before any line | Open the session, then repeat the call. |
 | Name outside `[a-z0-9][a-z0-9_-]{0,62}`, or a body without a valid `kind`, store or revision | 422, a list | Fix the input. |
 | The store has no such revision | 404 `<store> has no revision <revision>` | Tell the user. |
 | The session refuses the body, for example a reserved name, a store name with `/` or `..`, or an unknown view pack | 422, a list from the session | Fix the input. |
@@ -159,7 +159,7 @@ This route never starts a session.
 | Condition | Status and `detail` | What the frontend should do |
 |---|---|---|
 | No registration of that name in the session | 404 `<name> is not registered` | Nothing. |
-| No session runs | 409 `no_session` | Nothing, because a new session holds no registration. |
+| No session runs | 409 `session.not_running` | Nothing, because a new session holds no registration. |
 
 ## Commit a revision
 
@@ -185,7 +185,7 @@ The backend checks for a running session before it claims the new revision.
 
 | Condition | Status and `detail` | What the frontend should do |
 |---|---|---|
-| No session runs | 409 `no_session`, an object, nothing claimed | Open the session, then send the same commit again. |
+| No session runs | 409 `session.not_running`, an object, nothing claimed | Open the session, then send the same commit again. |
 
 The rows below apply to the commit in the session.
 When the session refuses the changeset, `detail` is an object with the keys `code`, `index`, `op`, `exception`, and `message`.
@@ -268,7 +268,7 @@ The auth check never starts a session.
 
 | Condition | Status and body | What the frontend should do |
 |---|---|---|
-| No session is active, because it was never opened or the idle sweep stopped it | 409 `no_session`, as under [no running session](#no-running-session) | Open the session, then `ATTACH` again. |
+| No session is active, because it was never opened or the idle sweep stopped it | 409 `session.not_running`, as under [no running session](#no-running-session) | Open the session, then `ATTACH` again. |
 | The session container is gone, but the backend still has the session as active | 502 from Caddy, empty body | Open the session, which restarts it, then `ATTACH` again. |
 | The backend names an upstream that is not a session container | 502 `no session upstream`, plain text | Report a bug in the deployment. |
 

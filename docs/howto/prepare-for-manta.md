@@ -184,7 +184,8 @@ To prepare, write one configuration for each block as [pydantic](https://docs.py
 - Write a docstring under each setting that says what it does, its unit, and what `None` means where it accepts `None`.
   Manta shows this text as help next to the setting.
 - If a rule joins two settings, write it as a check in the model.
-  `TimePartitionConfig` in the block above refuses a configuration unless exactly one of `segments` and `n_hours` is set.
+  Where a JSON schema can state the rule, also add it to the model's JSON schema through `json_schema_extra`, so Manta reports a broken rule while a user edits the settings.
+  `TimePartitionConfig` in the block above refuses a configuration unless exactly one of `segments` and `n_hours` is set, and its JSON schema states the same rule as a `oneOf`.
 - If a step reads a value from an environment variable, make it a setting.
 
 ## State the dimensions each block requires

@@ -4,12 +4,12 @@
 
 from uuid import UUID
 
-from fastapi import Depends, HTTPException
+from fastapi import Depends
 from sqlalchemy.orm import Session
 
 from manta.config.database_config import get_db_session
 from manta.entities import Project
-from manta.services.errors import AuthorizationError
+from manta.services.errors import AuthorizationError, NotFoundError
 from manta.services.results.authenticated_user_result import AuthenticatedUserResult
 
 NOT_PROJECT_OWNER_MESSAGE = "The user does not own the selected project"
@@ -29,6 +29,6 @@ class UserService:
     def get_owned_project(self, project_uuid: UUID, user: AuthenticatedUserResult) -> Project:
         project = self.db.query(Project).filter(Project.uuid == project_uuid).one_or_none()
         if project is None:
-            raise HTTPException(status_code=404, detail=f"Project {project_uuid} not found")
+            raise NotFoundError("project.not_found", f"Project {project_uuid} not found")
         self.ensure_project_owner(project, user)
         return project

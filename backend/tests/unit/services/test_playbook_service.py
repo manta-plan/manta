@@ -4,10 +4,14 @@
 
 import pytest
 from fastapi import HTTPException
-from playbook.playbooks import parse_doc, resolve_inputs
+from playbook.playbooks import PlaybookHasIssuesError, parse_doc, resolve_inputs
 
 from manta.config.block_library_config import block_catalogue, block_playbooks
-from manta.services.playbook_service import PlaybookService
+from manta.services.playbook_service import (
+    InstanceConflictError,
+    PlaybookService,
+    check_playbooks_fit_instance,
+)
 from manta.services.results.playbook_result import (
     PlaybookIssueResult,
     ValidatePlaybookConfigResult,
@@ -21,6 +25,13 @@ _SEGMENTS = "${{ inputs.time_segments }}"
 _WRITTEN_CLUSTER = {"name": f"seg_{_SEGMENTS}", "segments": _SEGMENTS, "n_hours": None}
 _WRITTEN_AGGREGATION = {"snapshot": f"seg_{_SEGMENTS}", **_COUNTRIES_AND_GROUPS}
 _HIPO = {"solver": "hipo"}
+_BY_SEGMENTS = {"aggregation.snapshot": ["time_segments"]}
+_EXPRESSION_INPUTS = {
+    "cluster": {"name": ["time_segments"], "segments": ["time_segments"]},
+    "expansion_overnight": _BY_SEGMENTS,
+    "expansion_myopic": _BY_SEGMENTS,
+    "expansion_perfect": _BY_SEGMENTS,
+}
 
 
 def _library_service() -> PlaybookService:
@@ -94,7 +105,7 @@ def test_get_playbook_returns_the_inputs_the_document_and_the_blocks() -> None:
     # offer each one without reading the library's source...
     assert result.id == _LIBRARY_PLAYBOOK
     assert result.inputs == library_doc.inputs
-    assert result.inputs["expansion_mode"].model_dump() == {
+    assert result.inputs["expansion_mode"].model_dump(exclude_none=True) == {
         "type": "choice",
         "options": ["overnight", "myopic", "perfect"],
         "default": "overnight",
@@ -197,8 +208,8 @@ def test_get_playbook_leaves_the_solver_threads_out_without_a_cpu_limit(
 @pytest.mark.parametrize(
     ("condition", "skipped_steps"),
     [
-        ("${{ inputs.mode != 'a' }}", [["cluster"]]),
-        ("${{ !inputs.on }}", [["cluster"]]),
+        ("${{ inputs.mode != 'a' }}", ["cluster"]),
+        ("${{ !inputs.on }}", ["cluster"]),
         ("${{ inputs.on && inputs.mode == 'a' }}", []),
     ],
 )
@@ -252,6 +263,8 @@ def test_a_step_called_inputs_takes_settings_like_any_other_step() -> None:
         valid=True,
         issues=[],
         skipped_steps=[],
+        skipped_inputs=[],
+        expression_inputs={},
         resolved_select={},
         resolved_settings={"inputs": {"name": "seg_10", "segments": 10}},
     )
@@ -298,10 +311,13 @@ def test_an_input_the_web_app_cannot_enter_without_a_default_is_refused_with_a_5
     with pytest.raises(HTTPException) as exc_info:
         request_playbook(service)
     assert exc_info.value.status_code == 501
-    assert exc_info.value.detail == (
-        f"Playbook 'structured', input 'value': the web app cannot enter a value for a "
-        f"{spec['type']} input. {fix}."
-    )
+    assert exc_info.value.detail == {
+        "code": "playbook.input_unsupported",
+        "message": (
+            f"Playbook 'structured', input 'value': the web app cannot enter a value for a "
+            f"{spec['type']} input. {fix}."
+        ),
+    }
 
 
 def test_a_coordinate_input_without_a_default_is_left_to_the_web_apps_picker() -> None:
@@ -447,8 +463,9 @@ def test_list_playbooks_lists_a_nested_playbook_step_without_a_block() -> None:
 
 _NESTING = {
     "name": "nesting",
+    "initial_data": {"dims": ["snapshot", "period"]},
     "steps": [
-        {"id": "cluster", "block": "time_partition", "with": {"name": "seg_10"}},
+        {"id": "cluster", "block": "time_partition", "with": {"segments": 10}},
         {
             "id": "plan",
             "playbook": {
@@ -458,7 +475,10 @@ _NESTING = {
                     {
                         "id": "expansion",
                         "block": "overnight_capacity_expansion",
-                        "with": {"optimize_config": {"solver_name": "${{ inputs.solver_name }}"}},
+                        "with": {
+                            "optimize_config": {"solver_name": "${{ inputs.solver_name }}"},
+                            "aggregation": {"snapshot": "seg_10"},
+                        },
                     }
                 ],
             },
@@ -468,11 +488,10 @@ _NESTING = {
 
 
 def test_run_playbook_merges_settings_by_step_path_into_with() -> None:
-    # Given settings for a step of the playbook and for a step of its nested playbook,
-    # one of which replaces a value that `with` writes out
+    # Given settings for a step of the playbook and for a step of its nested playbook
     service = _service_of(_NESTING)
     settings = {
-        "cluster": {"name": "seg_20", "segments": 20},
+        "cluster": {"name": "seg_10"},
         "plan/expansion": {"optimize_config": {"mip_rel_gap": 0.01}},
     }
 
@@ -481,33 +500,58 @@ def test_run_playbook_merges_settings_by_step_path_into_with() -> None:
 
     # Then
     cluster, plan = playbook.steps
-    assert cluster.with_ == {"name": "seg_20", "segments": 20}
+    assert cluster.with_ == {"segments": 10, "name": "seg_10"}
     assert plan.playbook.steps[0].with_ == {
-        "optimize_config": {"solver_name": "${{ inputs.solver_name }}", "mip_rel_gap": 0.01}
+        "optimize_config": {"solver_name": "${{ inputs.solver_name }}", "mip_rel_gap": 0.01},
+        "aggregation": {"snapshot": "seg_10"},
     }
 
 
-def test_run_playbook_keeps_the_solver_threads_of_the_cpu_limit_over_those_of_a_run(
+def test_run_playbook_adds_the_solver_threads_of_the_cpu_limit_to_the_settings_of_a_run(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given a CPU limit on every block container, and a run that asks for more threads
-    # in a step of a nested playbook
+    # Given a CPU limit on every block container, and a run that sets the solver of a
+    # step of a nested playbook
     monkeypatch.setenv("MANTA_BLOCK_CPU_LIMIT", "4")
     service = _service_of(_NESTING)
-    asked = {"optimize_config": {"solver_options": {"solver": "ipx", "threads": 64}}}
+    asked = {"optimize_config": {"solver_options": {"solver": "ipx"}}}
 
     # When
     playbook = service.run_playbook("nesting", {"plan/expansion": asked})
 
     # Then
     cluster, plan = playbook.steps
-    assert cluster.with_ == {"name": "seg_10"}, "a step without a solver gets no threads"
-    assert plan.playbook.steps[0].with_ == {
-        "optimize_config": {
-            "solver_name": "${{ inputs.solver_name }}",
-            "solver_options": {"solver": "ipx", "threads": 4},
-        }
-    }, "the run keeps its other settings, and the threads are the CPUs of the limit"
+    assert cluster.with_ == {"segments": 10}, "a step without a solver gets no threads"
+    assert plan.playbook.steps[0].with_["optimize_config"] == {
+        "solver_name": "${{ inputs.solver_name }}",
+        "solver_options": {"solver": "ipx", "threads": 4},
+    }
+
+
+@pytest.mark.parametrize(
+    ("settings", "code", "setting_path"),
+    [
+        (
+            {"plan/expansion": {"optimize_config": {"solver_options": {"threads": 64}}}},
+            "settings.fixed_by_instance",
+            ("optimize_config", "solver_options", "threads"),
+        ),
+        ({"cluster": {"segments": 20}}, "settings.written_out", ("segments",)),
+    ],
+    ids=["fixed-by-the-instance", "written-out"],
+)
+def test_run_playbook_refuses_a_setting_that_the_instance_or_with_sets(
+    monkeypatch: pytest.MonkeyPatch, settings, code, setting_path
+) -> None:
+    # Given a CPU limit on every block container
+    monkeypatch.setenv("MANTA_BLOCK_CPU_LIMIT", "4")
+    service = _service_of(_NESTING)
+
+    # When/Then
+    with pytest.raises(PlaybookHasIssuesError) as exc_info:
+        service.run_playbook("nesting", settings)
+    [issue] = exc_info.value.issues
+    assert (issue.code, issue.setting_path) == (code, setting_path)
 
 
 def test_run_playbook_leaves_the_solver_threads_to_a_run_without_a_cpu_limit(
@@ -527,26 +571,25 @@ def test_run_playbook_leaves_the_solver_threads_to_a_run_without_a_cpu_limit(
 
 
 @pytest.mark.parametrize(
-    ("key", "step_path", "setting_path", "message"),
+    ("key", "message"),
     [
-        ("nope", [], ["nope"], "there is no block step with the path 'nope'"),
-        ("plan", [], ["plan"], "Use one of ['cluster', 'plan/expansion']"),
-        ("plan/nope", [], ["plan/nope"], "there is no block step with the path 'plan/nope'"),
-        ("expansion", [], ["expansion"], "there is no block step with the path 'expansion'"),
+        ("nope", "there is no block step with the path 'nope'"),
+        ("plan", "Use one of 'cluster', 'plan/expansion'"),
+        ("plan/nope", "there is no block step with the path 'plan/nope'"),
+        ("expansion", "there is no block step with the path 'expansion'"),
     ],
     ids=["unknown", "nested-playbook", "unknown-nested", "nested-without-its-path"],
 )
-def test_settings_for_a_path_that_is_no_block_step_are_an_issue(
-    key, step_path, setting_path, message
-) -> None:
+def test_settings_for_a_path_that_is_no_block_step_are_an_issue(key, message) -> None:
     # Given
     service = _service_of(_NESTING)
 
     # When
-    [issue] = service.find_config_issues("nesting", {}, {key: {}})
+    issues = service.find_config_issues("nesting", {}, {key: {}})
 
     # Then
-    assert (issue.kind, issue.step_path, issue.setting_path) == ("config", step_path, setting_path)
+    [issue] = [each for each in issues if each.code == "settings.unknown_step"]
+    assert (issue.step_path, issue.setting_path) == (key, None)
     assert message in issue.message
 
 
@@ -556,12 +599,12 @@ def test_settings_that_replace_an_expression_in_with_are_an_issue_naming_the_inp
     settings = {"plan/expansion": {"optimize_config": {"solver_name": "glpk"}}}
 
     # When
-    [issue] = service.find_config_issues("nesting", {}, settings)
+    issues = service.find_config_issues("nesting", {}, settings)
 
     # Then
-    assert (issue.kind, issue.step_path, issue.setting_path) == (
-        "config",
-        ["plan", "expansion"],
+    [issue] = [each for each in issues if each.code == "settings.set_by_expression"]
+    assert (issue.step_path, issue.setting_path) == (
+        "plan/expansion",
         ["optimize_config", "solver_name"],
     )
     assert "Set the input 'solver_name' instead" in issue.message
@@ -644,16 +687,18 @@ def test_find_config_issues_points_each_issue_at_the_exact_setting() -> None:
     # the settings of its step, so a form can mark that one field
     assert issues == [
         PlaybookIssueResult(
-            kind="config",
-            message="there is no setting called 'perod'",
-            step_path=["expansion_overnight"],
+            code="settings.unknown_key",
+            kind="settings",
+            message="there is no setting called 'perod'. Check its spelling, or remove it",
+            step_path="expansion_overnight",
             input_path=None,
             setting_path=["perod"],
         ),
         PlaybookIssueResult(
-            kind="config",
+            code="settings.invalid",
+            kind="settings",
             message="'yes' is not of type 'boolean'",
-            step_path=["expansion_overnight"],
+            step_path="expansion_overnight",
             input_path=None,
             setting_path=["optimize_config", "assign_all_duals"],
         ),
@@ -661,24 +706,39 @@ def test_find_config_issues_points_each_issue_at_the_exact_setting() -> None:
 
 
 @pytest.mark.parametrize(
-    ("settings", "found", "message"),
+    ("settings", "code", "setting_path", "message"),
     [
-        ({"cluster": None}, [("config", ["cluster"], None, [])], "not None"),
-        ({"cluster": [1]}, [("config", ["cluster"], None, [])], "not [1]"),
+        ({"dispatch": None}, "settings.not_a_mapping", [], "Write them as a mapping"),
+        ({"dispatch": [1]}, "settings.not_a_mapping", [], "Write them as a mapping"),
         (
-            {"cluster": {"n_hours": "${{ oops"}},
-            [("config", ["cluster"], None, ["n_hours"])],
+            {"dispatch": {"optimize_config": {"horizon_hours": "${{ oops"}}},
+            "settings.expression_given",
+            ["optimize_config", "horizon_hours"],
             "contains an expression",
         ),
         (
             {"dispatch": {"optimize_config": {"solver_name": "x"}}},
-            [("config", ["dispatch"], None, ["optimize_config", "solver_name"])],
-            "${{ inputs.solver_name }}",
+            "settings.set_by_expression",
+            ["optimize_config", "solver_name"],
+            "Set the input 'solver_name' instead",
+        ),
+        (
+            {"dispatch": {"optimize_config": {"solver_options": {"solver": "ipx"}}}},
+            "settings.written_out",
+            ["optimize_config", "solver_options", "solver"],
+            "the playbook sets this setting",
+        ),
+        (
+            {"dispatch": {"optimize_config": {"horizon_hours": "long"}}},
+            "settings.invalid",
+            ["optimize_config", "horizon_hours"],
+            "'long' is not of type 'integer'",
         ),
     ],
+    ids=["null", "list", "expression", "set-by-expression", "written-out", "wrong-type"],
 )
-def test_find_config_issues_answers_settings_that_cannot_apply_with_issues(
-    settings, found, message
+def test_validate_answers_a_wrong_setting_with_an_issue_and_the_plan(
+    settings, code, setting_path, message
 ) -> None:
     # Given
     service = _library_service()
@@ -688,10 +748,19 @@ def test_find_config_issues_answers_settings_that_cannot_apply_with_issues(
         "capacity-expansion-plus-dispatch", inputs={}, settings=settings
     )
 
-    # Then
+    # Then the issue is on the setting...
+    [issue] = result.issues
+    assert (issue.code, issue.step_path, issue.setting_path) == (code, "dispatch", setting_path)
+    assert message in issue.message
+    # ...and the plan of the run is still in the answer
     assert result.valid is False
-    assert [(i.kind, i.step_path, i.input_path, i.setting_path) for i in result.issues] == found
-    assert message in result.issues[0].message
+    assert result.skipped_steps == ["expansion_myopic", "expansion_perfect"]
+    assert result.skipped_inputs == []
+    assert result.resolved_select == {
+        "expansion_overnight": {"period": 2050},
+        "dispatch": {"period": 2050},
+    }
+    assert list(result.resolved_settings) == ["cluster", "expansion_overnight", "dispatch"]
 
 
 @pytest.mark.parametrize(
@@ -709,11 +778,13 @@ def test_find_config_issues_points_an_inputs_issue_at_its_input(
     inputs, input_path, message
 ) -> None:
     # Given a playbook with a required input
+    cluster = {"id": "cluster", "block": "time_partition", "with": {"name": "seg", "segments": 4}}
     service = _service_of(
         {
             "name": "needs",
+            "initial_data": {"dims": ["snapshot"]},
             "inputs": {"hours": {"type": "number", "required": True, "minimum": 1, "maximum": 24}},
-            "steps": [{"id": "cluster", "block": "time_partition"}],
+            "steps": [cluster],
         }
     )
 
@@ -721,7 +792,7 @@ def test_find_config_issues_points_an_inputs_issue_at_its_input(
     [issue] = service.find_config_issues("needs", inputs, {})
 
     # Then
-    assert (issue.kind, issue.step_path, issue.input_path) == ("inputs", [], input_path)
+    assert (issue.kind, issue.step_path, issue.input_path) == ("inputs", None, input_path)
     assert message in issue.message
 
 
@@ -744,18 +815,22 @@ def test_raise_for_config_issues_refuses_with_422_listing_every_issue() -> None:
         service.raise_for_config_issues(_LIBRARY_PLAYBOOK, {}, {"not_a_step": {}})
     assert exc_info.value.status_code == 422
     assert exc_info.value.detail == {
-        "message": f"Playbook {_LIBRARY_PLAYBOOK!r} cannot run with these inputs and settings",
+        "code": "run.has_issues",
+        "message": (
+            f"Playbook {_LIBRARY_PLAYBOOK!r} cannot run with these inputs and settings. "
+            f"Correct each input and setting that `issues` lists"
+        ),
         "issues": [
             {
-                "kind": "config",
+                "code": "settings.unknown_step",
+                "kind": "settings",
                 "message": (
                     "there is no block step with the path 'not_a_step'. Use one of "
-                    "['cluster', 'expansion_overnight', 'expansion_myopic', "
-                    "'expansion_perfect']"
+                    "'cluster', 'expansion_overnight', 'expansion_myopic', 'expansion_perfect'"
                 ),
-                "step_path": [],
+                "step_path": "not_a_step",
                 "input_path": None,
-                "setting_path": ["not_a_step"],
+                "setting_path": None,
             }
         ],
     }
@@ -772,7 +847,9 @@ def test_validate_playbook_config_without_inputs_or_settings_checks_the_defaults
     assert result == ValidatePlaybookConfigResult(
         valid=True,
         issues=[],
-        skipped_steps=[["expansion_myopic"], ["expansion_perfect"]],
+        skipped_steps=["expansion_myopic", "expansion_perfect"],
+        skipped_inputs=[],
+        expression_inputs=_EXPRESSION_INPUTS,
         resolved_select={"expansion_overnight": {"period": 2050}},
         resolved_settings={
             "cluster": _CLUSTER,
@@ -811,7 +888,7 @@ def test_validate_playbook_config_resolves_the_settings_each_block_step_receives
     )
 
     # Then
-    assert result.skipped_steps == [["expansion_myopic"], ["expansion_perfect"]]
+    assert result.skipped_steps == ["expansion_myopic", "expansion_perfect"]
     assert result.resolved_select == {
         "expansion_overnight": {"period": 2050},
         "dispatch": {"period": 2050},
@@ -837,8 +914,8 @@ def test_validate_playbook_config_resolves_the_settings_each_block_step_receives
 @pytest.mark.parametrize(
     ("inputs", "skipped_steps", "resolved_paths"),
     [
-        ({}, [["plan", "expansion_perfect"]], ["cluster", "plan/expansion_overnight"]),
-        ({"plan": False}, [["plan"]], ["cluster"]),
+        ({}, ["plan/expansion_perfect"], ["cluster", "plan/expansion_overnight"]),
+        ({"plan": False}, ["plan"], ["cluster"]),
     ],
     ids=["step-of-a-nested-playbook", "nested-playbook"],
 )
@@ -894,7 +971,7 @@ def test_validate_playbook_config_plans_the_steps_of_a_nested_playbook(
     assert list(result.resolved_settings) == resolved_paths
     expected = (
         {}
-        if skipped_steps == [["plan"]]
+        if skipped_steps == ["plan"]
         else {
             "plan": {"period": 2040},
             "plan/expansion_overnight": {"period": 2040},
@@ -906,8 +983,8 @@ def test_validate_playbook_config_plans_the_steps_of_a_nested_playbook(
 @pytest.mark.parametrize(
     ("inputs", "issues"),
     [
-        ({"expansion_mode": "greenfield"}, [("inputs", [], ["expansion_mode"], None)]),
-        ({"expansion_period": 2050}, [("inputs", [], ["expansion_period"], None)]),
+        ({"expansion_mode": "greenfield"}, [("inputs.invalid_value", ["expansion_mode"])]),
+        ({"expansion_period": 2050}, [("inputs.unknown", ["expansion_period"])]),
     ],
     ids=["not-offered", "unknown"],
 )
@@ -926,11 +1003,8 @@ def test_validate_playbook_config_answers_with_every_issue_instead_of_refusing(
     assert result.skipped_steps is None, "inputs with issues have no plan"
     assert result.resolved_select is None
     assert result.resolved_settings is None, "inputs with issues have no plan"
-    found = [
-        (issue.kind, issue.step_path, issue.input_path, issue.setting_path)
-        for issue in result.issues
-    ]
-    assert found == issues
+    assert result.skipped_inputs == [], "the inputs are checked all the same"
+    assert [(issue.code, issue.input_path) for issue in result.issues] == issues
 
 
 def test_validate_playbook_config_with_unknown_playbook_raises_404() -> None:
@@ -941,3 +1015,122 @@ def test_validate_playbook_config_with_unknown_playbook_raises_404() -> None:
     with pytest.raises(HTTPException) as exc_info:
         service.validate_playbook_config("does-not-exist", inputs={}, settings={})
     assert exc_info.value.status_code == 404
+
+
+def test_validate_answers_an_input_issue_and_a_settings_issue_together() -> None:
+    # Given an input below its minimum, and a setting that the playbook writes out
+    settings = {"expansion_overnight": {"optimize_config": {"solver_options": {"solver": "ipx"}}}}
+
+    # When
+    result = _library_service().validate_playbook_config(
+        _LIBRARY_PLAYBOOK, inputs={"time_segments": 0}, settings=settings
+    )
+
+    # Then
+    found = [(issue.code, issue.step_path, issue.input_path) for issue in result.issues]
+    assert found == [
+        ("settings.written_out", "expansion_overnight", None),
+        ("inputs.invalid_value", None, ["time_segments"]),
+    ]
+
+
+def test_validate_checks_the_other_settings_of_a_run_next_to_one_it_cannot_apply() -> None:
+    # Given a setting that the playbook writes out, next to a wrong and a valid setting
+    optimize_config = {
+        "solver_options": {"solver": "ipx"},
+        "horizon_hours": "long",
+        "assign_all_duals": True,
+    }
+
+    # When
+    result = _library_service().validate_playbook_config(
+        "capacity-expansion-plus-dispatch",
+        inputs={},
+        settings={"dispatch": {"optimize_config": optimize_config}},
+    )
+
+    # Then each setting at fault has its issue...
+    found = [(issue.code, issue.setting_path) for issue in result.issues]
+    assert found == [
+        ("settings.written_out", ["optimize_config", "solver_options", "solver"]),
+        ("settings.invalid", ["optimize_config", "horizon_hours"]),
+    ]
+    # ...and the step receives every setting but the one the run cannot apply
+    received = result.resolved_settings["dispatch"]["optimize_config"]
+    assert received["solver_options"]["solver"] == "simplex"
+    assert (received["horizon_hours"], received["assign_all_duals"]) == ("long", True)
+
+
+@pytest.mark.parametrize(
+    ("inputs", "skipped_inputs"),
+    [
+        ({}, []),
+        ({"expansion_mode": "myopic"}, ["period"]),
+        ({"expansion_mode": "myopic", "period": 2030}, ["period"]),
+    ],
+    ids=["default", "myopic", "myopic-with-a-period"],
+)
+def test_validate_lists_the_inputs_that_an_if_skips(inputs, skipped_inputs) -> None:
+    # When
+    result = _library_service().validate_playbook_config(
+        _LIBRARY_PLAYBOOK, inputs=inputs, settings={}
+    )
+
+    # Then
+    assert result.issues == []
+    assert result.skipped_inputs == skipped_inputs
+
+
+def test_get_playbook_lists_the_inputs_that_each_expression_in_with_reads() -> None:
+    # When
+    result = _library_service().get_playbook("capacity-expansion-plus-dispatch")
+
+    # Then
+    assert result.expression_inputs["expansion_overnight"] == {
+        "optimize_config.solver_name": ["solver_name"],
+        "aggregation.snapshot": ["time_segments"],
+    }
+    assert "dispatch" in result.expression_inputs
+
+
+def test_every_library_playbook_fits_an_instance_with_a_cpu_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Given
+    monkeypatch.setenv("MANTA_BLOCK_CPU_LIMIT", "4")
+
+    # When/Then
+    check_playbooks_fit_instance(block_playbooks(), block_catalogue())
+
+
+def test_a_playbook_that_writes_out_the_solver_threads_stops_the_start_under_a_cpu_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Given a playbook whose step writes out the solver threads, which a CPU limit fixes
+    monkeypatch.setenv("MANTA_BLOCK_CPU_LIMIT", "4")
+    threads = {"optimize_config": {"solver_options": {"threads": 8}}}
+    step = {"id": "expand", "block": "overnight_capacity_expansion", "with": threads}
+    doc = parse_doc({"name": "threaded", "steps": [step]})
+
+    # When/Then
+    with pytest.raises(InstanceConflictError) as exc_info:
+        check_playbooks_fit_instance({"threaded": doc}, block_catalogue())
+    message = str(exc_info.value)
+    assert "playbook 'threaded'" in message
+    assert "[settings.instance_conflict] step 'expand'" in message
+
+
+@pytest.mark.parametrize("settings", [{}, {"expand": {"aggregation": {"snapshot": "seg_10"}}}])
+def test_a_check_of_a_playbook_that_conflicts_with_the_instance_names_the_conflict(
+    monkeypatch: pytest.MonkeyPatch, settings: dict
+) -> None:
+    # Given a served playbook that writes out the solver threads, and a CPU limit that
+    # the instance set after the startup check
+    threads = {"optimize_config": {"solver_options": {"threads": 8}}}
+    step = {"id": "expand", "block": "overnight_capacity_expansion", "with": threads}
+    service = _service_of({"name": "threaded", "steps": [step]})
+    monkeypatch.setenv("MANTA_BLOCK_CPU_LIMIT", "4")
+
+    # When/Then
+    with pytest.raises(InstanceConflictError, match="playbook 'threaded'"):
+        service.find_config_issues("threaded", {}, settings)

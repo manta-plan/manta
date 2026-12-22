@@ -345,7 +345,7 @@ def test_create_datarecord_reference_in_a_store_without_store_file(
 
     # Then
     assert response.status_code == 404
-    assert "list its stores" in response.json()["detail"]
+    assert "list its stores" in response.json()["detail"]["message"]
 
 
 @pytest.mark.parametrize(
@@ -498,7 +498,7 @@ def test_reference_writes_protect_the_root(
 
     # Then
     assert response.status_code == 409
-    assert "root scenario" in response.json()["detail"]
+    assert "root scenario" in response.json()["detail"]["message"]
     assert _references(app_server, headers, project_uuid) == before
 
 
@@ -873,7 +873,7 @@ def test_commit_datarecord_revision_fails_when_the_session_cannot_write(
 
     # Then
     assert response.status_code == 502, response.text
-    assert "failed to commit" in response.json()["detail"]
+    assert "failed to commit" in response.json()["detail"]["message"]
     assert _listing(app_server, headers, project_uuid).references == before.references
 
 
@@ -941,7 +941,7 @@ def test_commit_datarecord_revision_fails_on_a_session_fault(
     after = _listing(app_server, headers, project_uuid)
     [claim] = [revision for revision in after.revisions if revision not in before.revisions]
     assert (claim.status, claim.parent) == ("claimed", base)
-    detail = response.json()["detail"]
+    detail = response.json()["detail"]["message"]
     assert says in detail
     assert str(claim.id) in detail
     assert ("committed, unreferenced" in detail) == unreferenced, (
@@ -971,10 +971,10 @@ def test_commit_datarecord_revision_without_a_session_is_refused_before_any_clai
     # When a revision is committed
     response = _commit(datarecord_api, headers, project_uuid, base)
 
-    # Then the answer is the 409 no_session, and nothing was claimed or moved
+    # Then the answer is the 409 session.not_running, and nothing was claimed or moved
     assert response.status_code == 409, response.text
     detail = response.json()["detail"]
-    assert detail["code"] == "no_session"
+    assert detail["code"] == "session.not_running"
     assert f"POST /v1/projects/{project_uuid}/datarecord-session" in detail["message"]
     assert {claim.id for claim in store.claims()} == claims, "no claim before the session runs"
     assert _listing(app_server, headers, project_uuid) == before
@@ -1022,7 +1022,7 @@ def test_commit_datarecord_revision_fails_when_the_reference_cannot_move(
     # Then
     assert response.status_code == 502, response.text
     new = _child_scenario(workspace, project_uuid, base)
-    assert f"committed, unreferenced: {new}" in response.json()["detail"]
+    assert f"committed, unreferenced: {new}" in response.json()["detail"]["message"]
     assert _store_file(s3_client, project_uuid)["references"]["draft"]["revision"] == str(base)
 
 
@@ -1052,7 +1052,7 @@ def test_commit_datarecord_revision_fails_on_a_reference_to_a_missing_revision(
     assert response.status_code == 502, response.text
     assert (
         f"points to revision {missing}, which the store does not hold"
-        in (response.json()["detail"])
+        in (response.json()["detail"]["message"])
     )
     assert {claim.id for claim in store.claims()} == claims, "the failure comes before any claim"
 
@@ -1079,7 +1079,7 @@ def test_commit_datarecord_revision_conflicts_when_the_reference_moved_meanwhile
     # Then
     assert response.status_code == 409
     new = _child_scenario(workspace, project_uuid, base)
-    detail = response.json()["detail"]
+    detail = response.json()["detail"]["message"]
     assert str(elsewhere) in detail
     assert str(new) in detail, "the conflict names the committed revision no reference reaches"
     assert _store_file(s3_client, project_uuid)["references"]["draft"]["revision"] == str(elsewhere)

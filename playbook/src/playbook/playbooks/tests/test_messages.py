@@ -21,7 +21,9 @@ from playbook.playbooks.playbook import PlaybookStep
 from playbook.playbooks.settings import apply_settings
 from playbook.playbooks.validation import find_playbook_issues
 
-UNREADABLE = re.compile(r"""NoneType|<class |object at 0x|https?://|['"]['"]\w|\w['"]['"]""")
+UNREADABLE = re.compile(
+    r"""NoneType|<class |object at 0x|https?://|['"]['"]\w|\w['"]['"]|valid under"""
+)
 
 
 def steps(*listed: dict, dims: tuple[str, ...] = (), **inputs: dict) -> dict:
@@ -175,7 +177,50 @@ def test_each_code_has_a_message_without_python_or_parser_text(build_playbook, c
         "got NoneType",
         "see https://errors.pydantic.dev/2.11/v/int_type",
         "is <object object at 0x1024>",
+        "{'segments': 730, 'n_hours': 3} is valid under each of {...}",
+        "None should not be valid under {'type': 'null'}",
     ],
 )
 def test_a_message_with_python_text_is_caught(message):
     assert UNREADABLE.search(message)
+
+
+EXACTLY_ONE = "Set exactly one of `n_hours` and `segments`."
+DROP_NEEDS_ENTITY = "`ungrouped: drop` needs `entity`."
+RULED = {
+    "type": "object",
+    "properties": dict.fromkeys(("n_hours", "segments", "ungrouped", "entity"), {}),
+    "allOf": [
+        {
+            "description": EXACTLY_ONE,
+            "oneOf": [
+                {"properties": {name: {"type": "integer"}}, "required": [name]}
+                for name in ("n_hours", "segments")
+            ],
+        },
+        {
+            "description": DROP_NEEDS_ENTITY,
+            "if": {"properties": {"ungrouped": {"const": "drop"}}, "required": ["ungrouped"]},
+            "then": {"required": ["entity"]},
+        },
+    ],
+}
+
+
+@pytest.mark.parametrize(
+    ("settings", "message"),
+    [
+        ({"n_hours": 3, "segments": 730}, EXACTLY_ONE),
+        ({"n_hours": None}, EXACTLY_ONE),
+        ({}, EXACTLY_ONE),
+        ({"n_hours": 3, "ungrouped": "drop"}, DROP_NEEDS_ENTITY),
+    ],
+)
+def test_a_described_rule_of_a_block_gives_its_description_once(build_playbook, settings, message):
+    ruled = describe_block(FakeOtherEnv).description.model_copy(
+        update={"name": "ruled", "config_schema": RULED}
+    )
+    catalogue = Catalogue(blocks={"ruled": ruled})
+    pb = build_playbook(steps(block("a", "ruled", **{"with": settings})), catalogue)
+    issues = find_playbook_issues(pb, {})
+    assert [(issue.code, issue.message) for issue in issues] == [("settings.invalid", message)]

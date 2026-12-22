@@ -53,8 +53,9 @@ def chat_turn(
         429: {
             "description": (
                 "The user's daily message limit is reached (`detail.code` is "
-                "`daily_limit`), or too many answers are being generated "
-                "(`concurrency_limit`). `Retry-After` says when to try again."
+                "`chat.daily_limit`), or too many answers are being generated "
+                "(`chat.concurrency_limit`). `Retry-After` gives the time to wait before "
+                "trying again."
             )
         },
     },

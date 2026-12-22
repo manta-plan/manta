@@ -145,7 +145,7 @@ describe("postStream", () => {
     });
   });
 
-  it.each(["daily_limit", "concurrency_limit"])(
+  it.each(["chat.daily_limit", "chat.concurrency_limit"])(
     "reads the code and message of a 429 detail: %s",
     async (code) => {
       fetchMock.mockResolvedValue(
@@ -274,7 +274,7 @@ describe("postNdjson and putNdjson", () => {
       Response.json(
         {
           detail: {
-            code: "no_session",
+            code: "session.not_running",
             message: "The project has no running session.",
           },
         },
@@ -284,7 +284,7 @@ describe("postNdjson and putNdjson", () => {
 
     await expect(putNdjson("/v1/x", {})).rejects.toMatchObject({
       status: 409,
-      code: "no_session",
+      code: "session.not_running",
       message: "The project has no running session.",
     });
   });

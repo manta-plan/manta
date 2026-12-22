@@ -22,6 +22,26 @@
                 }
               }
             }
+          },
+          "4XX": {
+            "description": "The request is refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The backend, or a service that it calls, failed to answer. A failure of the backend itself has the code `internal.error`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
+                }
+              }
+            }
           }
         }
       }
@@ -54,12 +74,22 @@
               }
             }
           },
-          "422": {
-            "description": "Validation Error",
+          "4XX": {
+            "description": "The request is refused",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResult"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The backend, or a service that it calls, failed to answer. A failure of the backend itself has the code `internal.error`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
                 }
               }
             }
@@ -95,12 +125,22 @@
               }
             }
           },
-          "422": {
-            "description": "Validation Error",
+          "4XX": {
+            "description": "The request is refused",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResult"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The backend, or a service that it calls, failed to answer. A failure of the backend itself has the code `internal.error`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
                 }
               }
             }
@@ -129,12 +169,22 @@
           "204": {
             "description": "Successful Response"
           },
-          "422": {
-            "description": "Validation Error",
+          "4XX": {
+            "description": "The request is refused",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResult"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The backend, or a service that it calls, failed to answer. A failure of the backend itself has the code `internal.error`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
                 }
               }
             }
@@ -156,6 +206,26 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/LoginResult"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request is refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The backend, or a service that it calls, failed to answer. A failure of the backend itself has the code `internal.error`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
                 }
               }
             }
@@ -186,6 +256,26 @@
                 }
               }
             }
+          },
+          "4XX": {
+            "description": "The request is refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The backend, or a service that it calls, failed to answer. A failure of the backend itself has the code `internal.error`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -209,6 +299,26 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/GetChatStatusResult"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request is refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The backend, or a service that it calls, failed to answer. A failure of the backend itself has the code `internal.error`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
                 }
               }
             }
@@ -265,21 +375,31 @@
               }
             }
           },
+          "4XX": {
+            "description": "The request is refused",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The backend, or a service that it calls, failed to answer. A failure of the backend itself has the code `internal.error`",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
+                }
+              }
+            }
+          },
           "404": {
             "description": "Chat is disabled."
           },
           "429": {
-            "description": "The user's daily message limit is reached (`detail.code` is `daily_limit`), or too many answers are being generated (`concurrency_limit`). `Retry-After` says when to try again."
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
+            "description": "The user's daily message limit is reached (`detail.code` is `chat.daily_limit`), or too many answers are being generated (`chat.concurrency_limit`). `Retry-After` gives the time to wait before trying again."
           }
         },
         "security": [
@@ -324,12 +444,22 @@
               }
             }
           },
-          "422": {
-            "description": "Validation Error",
+          "4XX": {
+            "description": "The request is refused",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResult"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The backend, or a service that it calls, failed to answer. A failure of the backend itself has the code `internal.error`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
                 }
               }
             }
@@ -392,6 +522,26 @@
               }
             }
           },
+          "4XX": {
+            "description": "The request is refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The backend, or a service that it calls, failed to answer. A failure of the backend itself has the code `internal.error`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
+                }
+              }
+            }
+          },
           "201": {
             "content": {
               "application/json": {
@@ -401,16 +551,6 @@
               }
             },
             "description": "Created"
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
           }
         }
       },
@@ -458,12 +598,22 @@
               }
             }
           },
-          "422": {
-            "description": "Validation Error",
+          "4XX": {
+            "description": "The request is refused",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResult"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The backend, or a service that it calls, failed to answer. A failure of the backend itself has the code `internal.error`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
                 }
               }
             }
@@ -507,12 +657,22 @@
           "204": {
             "description": "Successful Response"
           },
-          "422": {
-            "description": "Validation Error",
+          "4XX": {
+            "description": "The request is refused",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResult"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The backend, or a service that it calls, failed to answer. A failure of the backend itself has the code `internal.error`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
                 }
               }
             }
@@ -558,18 +718,28 @@
               }
             }
           },
-          "404": {
-            "description": "The project does not exist"
-          },
-          "422": {
-            "description": "Validation Error",
+          "4XX": {
+            "description": "The request is refused",
             "content": {
-              "application/json": {
+              "application/x-ndjson": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResult"
                 }
               }
             }
+          },
+          "5XX": {
+            "description": "The backend, or a service that it calls, failed to answer. A failure of the backend itself has the code `internal.error`",
+            "content": {
+              "application/x-ndjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The project does not exist"
           }
         }
       },
@@ -600,12 +770,22 @@
           "204": {
             "description": "Successful Response"
           },
-          "422": {
-            "description": "Validation Error",
+          "4XX": {
+            "description": "The request is refused",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResult"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The backend, or a service that it calls, failed to answer. A failure of the backend itself has the code `internal.error`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
                 }
               }
             }
@@ -658,8 +838,28 @@
               }
             }
           },
+          "4XX": {
+            "description": "The request is refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The backend, or a service that it calls, failed to answer. A failure of the backend itself has the code `internal.error`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
+                }
+              }
+            }
+          },
           "409": {
-            "description": "The project has no running session: open it with POST first, `detail.code` is `no_session`"
+            "description": "The project has no running session: open it with POST first, `detail.code` is `session.not_running`"
           },
           "404": {
             "description": "The project, registration, store or revision does not exist"
@@ -750,8 +950,28 @@
               }
             }
           },
+          "4XX": {
+            "description": "The request is refused",
+            "content": {
+              "application/x-ndjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The backend, or a service that it calls, failed to answer. A failure of the backend itself has the code `internal.error`",
+            "content": {
+              "application/x-ndjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
+                }
+              }
+            }
+          },
           "409": {
-            "description": "The project has no running session: open it with POST first, `detail.code` is `no_session`"
+            "description": "The project has no running session: open it with POST first, `detail.code` is `session.not_running`"
           },
           "404": {
             "description": "The project, registration, store or revision does not exist"
@@ -807,11 +1027,31 @@
           "204": {
             "description": "Successful Response"
           },
+          "4XX": {
+            "description": "The request is refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The backend, or a service that it calls, failed to answer. A failure of the backend itself has the code `internal.error`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
+                }
+              }
+            }
+          },
           "404": {
             "description": "The project or registration does not exist"
           },
           "409": {
-            "description": "The project has no running session: open it with POST first, `detail.code` is `no_session`"
+            "description": "The project has no running session: open it with POST first, `detail.code` is `session.not_running`"
           },
           "422": {
             "description": "The request is invalid"
@@ -860,18 +1100,28 @@
               }
             }
           },
-          "409": {
-            "description": "The project has no running session: open it with POST first, `detail.code` is `no_session`"
-          },
-          "422": {
-            "description": "Validation Error",
+          "4XX": {
+            "description": "The request is refused",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResult"
                 }
               }
             }
+          },
+          "5XX": {
+            "description": "The backend, or a service that it calls, failed to answer. A failure of the backend itself has the code `internal.error`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The project has no running session: open it with POST first, `detail.code` is `session.not_running`"
           }
         }
       }
@@ -911,12 +1161,22 @@
               }
             }
           },
-          "422": {
-            "description": "Validation Error",
+          "4XX": {
+            "description": "The request is refused",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResult"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The backend, or a service that it calls, failed to answer. A failure of the backend itself has the code `internal.error`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
                 }
               }
             }
@@ -969,12 +1229,22 @@
               }
             }
           },
-          "422": {
-            "description": "Validation Error",
+          "4XX": {
+            "description": "The request is refused",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResult"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The backend, or a service that it calls, failed to answer. A failure of the backend itself has the code `internal.error`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
                 }
               }
             }
@@ -1035,11 +1305,31 @@
               }
             }
           },
+          "4XX": {
+            "description": "The request is refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The backend, or a service that it calls, failed to answer. A failure of the backend itself has the code `internal.error`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
+                }
+              }
+            }
+          },
           "404": {
             "description": "The project, store or reference does not exist, see the reference page Datarecord session errors"
           },
           "409": {
-            "description": "The project has no running session (`detail.code` is `no_session`), the reference moved, or it is not an edited scenario, see the reference page Datarecord session errors"
+            "description": "The project has no running session (`detail.code` is `session.not_running`), the reference moved, or it is not an edited scenario, see the reference page Datarecord session errors"
           },
           "413": {
             "description": "The reverse proxy refuses a body over 10 MB, so split the changeset into commits"
@@ -1114,12 +1404,22 @@
               }
             }
           },
-          "422": {
-            "description": "Validation Error",
+          "4XX": {
+            "description": "The request is refused",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResult"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The backend, or a service that it calls, failed to answer. A failure of the backend itself has the code `internal.error`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
                 }
               }
             }
@@ -1192,12 +1492,22 @@
               }
             }
           },
-          "422": {
-            "description": "Validation Error",
+          "4XX": {
+            "description": "The request is refused",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResult"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The backend, or a service that it calls, failed to answer. A failure of the backend itself has the code `internal.error`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
                 }
               }
             }
@@ -1251,12 +1561,22 @@
           "204": {
             "description": "Successful Response"
           },
-          "422": {
-            "description": "Validation Error",
+          "4XX": {
+            "description": "The request is refused",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResult"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The backend, or a service that it calls, failed to answer. A failure of the backend itself has the code `internal.error`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
                 }
               }
             }
@@ -1292,12 +1612,22 @@
               }
             }
           },
-          "422": {
-            "description": "Validation Error",
+          "4XX": {
+            "description": "The request is refused",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResult"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The backend, or a service that it calls, failed to answer. A failure of the backend itself has the code `internal.error`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
                 }
               }
             }
@@ -1328,6 +1658,26 @@
                 }
               }
             }
+          },
+          "4XX": {
+            "description": "The request is refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The backend, or a service that it calls, failed to answer. A failure of the backend itself has the code `internal.error`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
+                }
+              }
+            }
           }
         }
       }
@@ -1346,6 +1696,26 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ListPlaybooksResult"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request is refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The backend, or a service that it calls, failed to answer. A failure of the backend itself has the code `internal.error`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
                 }
               }
             }
@@ -1392,12 +1762,32 @@
               }
             }
           },
-          "422": {
-            "description": "Validation Error",
+          "4XX": {
+            "description": "The request is refused",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResult"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The backend, or a service that it calls, failed to answer. A failure of the backend itself has the code `internal.error`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "The playbook has an input that the web app cannot enter, with the code `playbook.input_unsupported`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
                 }
               }
             }
@@ -1449,12 +1839,32 @@
               }
             }
           },
-          "422": {
-            "description": "Validation Error",
+          "4XX": {
+            "description": "The request is refused",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResult"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The backend, or a service that it calls, failed to answer. A failure of the backend itself has the code `internal.error`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "The playbook has an input that the web app cannot enter, with the code `playbook.input_unsupported`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
                 }
               }
             }
@@ -1495,12 +1905,22 @@
               }
             }
           },
-          "422": {
-            "description": "Validation Error",
+          "4XX": {
+            "description": "The request is refused",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResult"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The backend, or a service that it calls, failed to answer. A failure of the backend itself has the code `internal.error`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
                 }
               }
             }
@@ -1686,12 +2106,22 @@
               }
             }
           },
-          "422": {
-            "description": "Validation Error",
+          "4XX": {
+            "description": "The request is refused",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResult"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The backend, or a service that it calls, failed to answer. A failure of the backend itself has the code `internal.error`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
                 }
               }
             }
@@ -1734,12 +2164,22 @@
               }
             }
           },
-          "422": {
-            "description": "Validation Error",
+          "4XX": {
+            "description": "The request is refused",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResult"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The backend, or a service that it calls, failed to answer. A failure of the backend itself has the code `internal.error`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
                 }
               }
             }
@@ -1790,12 +2230,22 @@
               }
             }
           },
-          "422": {
-            "description": "Validation Error",
+          "4XX": {
+            "description": "The request is refused",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResult"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The backend, or a service that it calls, failed to answer. A failure of the backend itself has the code `internal.error`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
                 }
               }
             }
@@ -1829,12 +2279,22 @@
           "204": {
             "description": "Successful Response"
           },
-          "422": {
-            "description": "Validation Error",
+          "4XX": {
+            "description": "The request is refused",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResult"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The backend, or a service that it calls, failed to answer. A failure of the backend itself has the code `internal.error`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
                 }
               }
             }
@@ -1875,12 +2335,32 @@
               }
             }
           },
-          "422": {
-            "description": "Validation Error",
+          "4XX": {
+            "description": "The request is refused",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResult"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The backend, or a service that it calls, failed to answer. A failure of the backend itself has the code `internal.error`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "The playbook has an input that the web app cannot enter, with the code `playbook.input_unsupported`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
                 }
               }
             }
@@ -1996,12 +2476,22 @@
               }
             }
           },
-          "422": {
-            "description": "Validation Error",
+          "4XX": {
+            "description": "The request is refused",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResult"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The backend, or a service that it calls, failed to answer. A failure of the backend itself has the code `internal.error`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
                 }
               }
             }
@@ -2044,12 +2534,22 @@
               }
             }
           },
-          "422": {
-            "description": "Validation Error",
+          "4XX": {
+            "description": "The request is refused",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResult"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The backend, or a service that it calls, failed to answer. A failure of the backend itself has the code `internal.error`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
                 }
               }
             }
@@ -2092,12 +2592,22 @@
               }
             }
           },
-          "422": {
-            "description": "Validation Error",
+          "4XX": {
+            "description": "The request is refused",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResult"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The backend, or a service that it calls, failed to answer. A failure of the backend itself has the code `internal.error`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
                 }
               }
             }
@@ -2140,12 +2650,22 @@
               }
             }
           },
-          "422": {
-            "description": "Validation Error",
+          "4XX": {
+            "description": "The request is refused",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResult"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The backend, or a service that it calls, failed to answer. A failure of the backend itself has the code `internal.error`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
                 }
               }
             }
@@ -2188,12 +2708,22 @@
               }
             }
           },
-          "422": {
-            "description": "Validation Error",
+          "4XX": {
+            "description": "The request is refused",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResult"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The backend, or a service that it calls, failed to answer. A failure of the backend itself has the code `internal.error`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
                 }
               }
             }
@@ -2263,12 +2793,22 @@
               }
             }
           },
-          "422": {
-            "description": "Validation Error",
+          "4XX": {
+            "description": "The request is refused",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResult"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The backend, or a service that it calls, failed to answer. A failure of the backend itself has the code `internal.error`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
                 }
               }
             }
@@ -2311,12 +2851,22 @@
               }
             }
           },
-          "422": {
-            "description": "Validation Error",
+          "4XX": {
+            "description": "The request is refused",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResult"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The backend, or a service that it calls, failed to answer. A failure of the backend itself has the code `internal.error`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
                 }
               }
             }
@@ -2379,6 +2929,26 @@
               }
             }
           },
+          "4XX": {
+            "description": "The request is refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The backend, or a service that it calls, failed to answer. A failure of the backend itself has the code `internal.error`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
+                }
+              }
+            }
+          },
           "201": {
             "content": {
               "application/json": {
@@ -2388,16 +2958,6 @@
               }
             },
             "description": "Created"
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
           }
         }
       },
@@ -2438,12 +2998,22 @@
           "204": {
             "description": "Successful Response"
           },
-          "422": {
-            "description": "Validation Error",
+          "4XX": {
+            "description": "The request is refused",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResult"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The backend, or a service that it calls, failed to answer. A failure of the backend itself has the code `internal.error`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
                 }
               }
             }
@@ -2506,12 +3076,22 @@
               }
             }
           },
-          "422": {
-            "description": "Validation Error",
+          "4XX": {
+            "description": "The request is refused",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResult"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The backend, or a service that it calls, failed to answer. A failure of the backend itself has the code `internal.error`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
                 }
               }
             }
@@ -2564,12 +3144,22 @@
               }
             }
           },
-          "422": {
-            "description": "Validation Error",
+          "4XX": {
+            "description": "The request is refused",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResult"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The backend, or a service that it calls, failed to answer. A failure of the backend itself has the code `internal.error`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
                 }
               }
             }
@@ -2696,6 +3286,17 @@
             "title": "Required",
             "default": false
           },
+          "if": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "If"
+          },
           "type": {
             "type": "string",
             "const": "boolean",
@@ -2795,6 +3396,17 @@
             "type": "boolean",
             "title": "Required",
             "default": false
+          },
+          "if": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "If"
           },
           "type": {
             "type": "string",
@@ -2937,6 +3549,17 @@
             "type": "boolean",
             "title": "Required",
             "default": false
+          },
+          "if": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "If"
           },
           "type": {
             "type": "string",
@@ -3662,6 +4285,17 @@
             ],
             "title": "Description"
           },
+          "if": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "If"
+          },
           "properties": {
             "patternProperties": {
               "^[A-Za-z_]\\w*$": {
@@ -3729,6 +4363,58 @@
         ],
         "title": "DictInput",
         "description": "Named entries, each an input of any type but `dict` with its own `required` and `default`."
+      },
+      "ErrorDetailResult": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "issues": {
+            "anyOf": [
+              {
+                "items": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PlaybookIssueResult"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RequestIssueResult"
+                    }
+                  ]
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issues"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "ErrorDetailResult"
+      },
+      "ErrorResult": {
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/ErrorDetailResult"
+          }
+        },
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "title": "ErrorResult",
+        "description": "The response to a request that was refused or that failed."
       },
       "FeedbackCategory": {
         "type": "string",
@@ -3919,6 +4605,19 @@
             },
             "type": "object",
             "title": "Blocks"
+          },
+          "expression_inputs": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "type": "object"
+            },
+            "type": "object",
+            "title": "Expression Inputs"
           }
         },
         "type": "object",
@@ -3928,7 +4627,8 @@
           "description",
           "inputs",
           "doc",
-          "blocks"
+          "blocks",
+          "expression_inputs"
         ],
         "title": "GetPlaybookResult"
       },
@@ -4149,19 +4849,6 @@
         ],
         "title": "GetRunSummaryResult"
       },
-      "HTTPValidationError": {
-        "properties": {
-          "detail": {
-            "items": {
-              "$ref": "#/components/schemas/ValidationError"
-            },
-            "type": "array",
-            "title": "Detail"
-          }
-        },
-        "type": "object",
-        "title": "HTTPValidationError"
-      },
       "InitialDataDoc": {
         "properties": {
           "dims": {
@@ -4194,6 +4881,17 @@
             "type": "boolean",
             "title": "Required",
             "default": false
+          },
+          "if": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "If"
           },
           "type": {
             "type": "string",
@@ -4363,6 +5061,17 @@
             "type": "boolean",
             "title": "Required",
             "default": false
+          },
+          "if": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "If"
           },
           "type": {
             "type": "string",
@@ -4601,6 +5310,17 @@
             "type": "boolean",
             "title": "Required",
             "default": false
+          },
+          "if": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "If"
           },
           "type": {
             "type": "string",
@@ -4874,6 +5594,45 @@
       },
       "PlaybookIssueResult": {
         "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "structure.duplicate_step_id",
+              "structure.circular_nesting",
+              "structure.inherited_input_taken",
+              "structure.inherited_input_if",
+              "structure.skipped_input_read",
+              "reference.whole_inputs",
+              "reference.unknown_input",
+              "reference.unknown_entry",
+              "reference.nested_input_unknown",
+              "inputs.unknown",
+              "inputs.required",
+              "inputs.null",
+              "inputs.not_a_dict",
+              "inputs.invalid_value",
+              "inputs.if_unevaluatable",
+              "inputs.unevaluatable",
+              "dims.coordinate_dim_mismatch",
+              "dims.dim_missing",
+              "dims.dim_selected_away",
+              "dims.dim_excluded",
+              "dims.member_conflict",
+              "dims.not_selectable",
+              "settings.required",
+              "settings.unknown_key",
+              "settings.invalid",
+              "settings.unknown_step",
+              "settings.not_a_mapping",
+              "settings.set_by_expression",
+              "settings.written_out",
+              "settings.expression_given",
+              "settings.fixed_by_instance",
+              "settings.instance_conflict",
+              "environment.conflict"
+            ],
+            "title": "Code"
+          },
           "kind": {
             "type": "string",
             "enum": [
@@ -4881,7 +5640,7 @@
               "reference",
               "inputs",
               "dims",
-              "config",
+              "settings",
               "environment"
             ],
             "title": "Kind"
@@ -4891,10 +5650,14 @@
             "title": "Message"
           },
           "step_path": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Step Path"
           },
           "input_path": {
@@ -4935,6 +5698,7 @@
         },
         "type": "object",
         "required": [
+          "code",
           "kind",
           "message",
           "step_path",
@@ -5336,6 +6100,40 @@
         ],
         "title": "RefreshTokenRequest"
       },
+      "RequestIssueResult": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "path": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Path"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "path"
+        ],
+        "title": "RequestIssueResult",
+        "description": "A problem with one key of a request."
+      },
       "RunStatus": {
         "type": "string",
         "enum": [
@@ -5637,6 +6435,17 @@
             "title": "Required",
             "default": false
           },
+          "if": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "If"
+          },
           "type": {
             "type": "string",
             "const": "string",
@@ -5801,10 +6610,7 @@
             "anyOf": [
               {
                 "items": {
-                  "items": {
-                    "type": "string"
-                  },
-                  "type": "array"
+                  "type": "string"
                 },
                 "type": "array"
               },
@@ -5813,6 +6619,33 @@
               }
             ],
             "title": "Skipped Steps"
+          },
+          "skipped_inputs": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skipped Inputs"
+          },
+          "expression_inputs": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "type": "object"
+            },
+            "type": "object",
+            "title": "Expression Inputs"
           },
           "resolved_select": {
             "anyOf": [
@@ -5859,50 +6692,12 @@
           "valid",
           "issues",
           "skipped_steps",
+          "skipped_inputs",
+          "expression_inputs",
           "resolved_select",
           "resolved_settings"
         ],
         "title": "ValidatePlaybookConfigResult"
-      },
-      "ValidationError": {
-        "properties": {
-          "loc": {
-            "items": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "integer"
-                }
-              ]
-            },
-            "type": "array",
-            "title": "Location"
-          },
-          "msg": {
-            "type": "string",
-            "title": "Message"
-          },
-          "type": {
-            "type": "string",
-            "title": "Error Type"
-          },
-          "input": {
-            "title": "Input"
-          },
-          "ctx": {
-            "type": "object",
-            "title": "Context"
-          }
-        },
-        "type": "object",
-        "required": [
-          "loc",
-          "msg",
-          "type"
-        ],
-        "title": "ValidationError"
       }
     },
     "securitySchemes": {

@@ -14,6 +14,7 @@ from manta.services.auth_service import authenticated_user
 from manta.services.datarecord_store_file_service import DatarecordStoreFileService
 from manta.services.datarecord_store_service import DatarecordStoreService
 from manta.services.results.authenticated_user_result import AuthenticatedUserResult
+from manta.services.results.error_result import NOT_SUPPORTED_RESPONSE
 from manta.services.results.run_result import (
     CreateRunResult,
     GetResultSelectionResult,
@@ -30,7 +31,12 @@ router = APIRouter(prefix="/runs", tags=["runs"])
 project_runs_router = APIRouter(prefix="/projects", tags=["runs"])
 
 
-@router.post("", response_model=CreateRunResult, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "",
+    response_model=CreateRunResult,
+    status_code=status.HTTP_201_CREATED,
+    responses=NOT_SUPPORTED_RESPONSE,
+)
 def create_run(
     request: CreateRunRequest,
     user: AuthenticatedUserResult = Security(authenticated_user),

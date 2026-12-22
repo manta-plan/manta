@@ -169,7 +169,7 @@ This playbook runs a myopic capacity expansion, which needs both `snapshot` and 
 With `dims: [snapshot]` in place of `[snapshot, period]`, `find_playbook_issues(playbook, {})` reports:
 
 ```text
-[dims] step 'expansion': needs the 'period' dimension, which the data does not have at this point (it has: ['snapshot'])
+[dims.dim_missing] step 'expansion': needs the 'period' dimension, which the data does not have at this point. The data has 'snapshot'
 ```
 
 The issue gives the missing dimension and the dimensions the data has before `expansion` runs.
@@ -180,7 +180,7 @@ An input is a value that a user sets for one run.
 `inputs` is a mapping from the name of each input to its declaration.
 A name starts with a letter or an underscore and contains only letters, digits, and underscores.
 
-Each declaration has a `type` and optionally a `description`, `required`, and a `default`.
+Each declaration has a `type` and optionally a `description`, `required`, a `default`, and an [`if`](#if-of-an-input).
 
 | `type` | Value | Other keys |
 | --- | --- | --- |
@@ -266,6 +266,7 @@ This playbook has two inputs: the number of hours that `time_partition` aggregat
       - id: cluster
         block: time_partition
         with:
+          name: hourly
           n_hours: ${{ inputs.n_hours }}
 
       - id: dispatch
@@ -298,7 +299,9 @@ This playbook has two inputs: the number of hours that `time_partition` aggregat
         },
         steps=[
             BlockStepDoc(
-                id="cluster", block="time_partition", with_={"n_hours": "${{ inputs.n_hours }}"}
+                id="cluster",
+                block="time_partition",
+                with_={"name": "hourly", "n_hours": "${{ inputs.n_hours }}"},
             ),
             BlockStepDoc(
                 id="dispatch",
@@ -314,28 +317,65 @@ With the inputs `{"horizon": 336}`, `n_hours` resolves to its default `3`.
 `horizon` resolves to `336`.
 
 Before any step runs, `playbook` resolves the inputs.
-Each of these is an `inputs` issue:
+Each of these is an `inputs` issue, with the code in brackets:
 
-- a name that the playbook does not declare
-- a required input without a value
-- `null` for an input with a default
-- a value of the wrong type
-- a choice outside `options`
+- a name that the playbook does not declare (`inputs.unknown`)
+- a required input without a value (`inputs.required`)
+- `null` for an input with a default (`inputs.null`)
+- a value of the wrong type, or a choice outside `options` (`inputs.invalid_value`)
+- a value other than a mapping for a `dict` input (`inputs.not_a_dict`)
 
 For the same playbook with the inputs `{"n_hours": "3"}`, `find_playbook_issues` reports:
 
 ```text
-[inputs] playbook, input 'n_hours': '3' is not a number
+[inputs.invalid_value] playbook, input 'n_hours': '3' is not a number
 ```
 
 The value `"3"` is text, so it does not fit `type: number`.
 With the inputs `{"n_hours": None}`, `find_playbook_issues` reports:
 
 ```text
-[inputs] playbook, input 'n_hours': cannot be null. Give it a value, or leave it out to use the default 3
+[inputs.null] playbook, input 'n_hours': cannot be null. Give it a value, or leave it out to use the default 3
 ```
 
 `n_hours` has a default, so a run that leaves it out gets `3`.
+
+### `if` of an input
+
+`if` on an input is one whole [expression](#expressions) that reads other inputs of the same playbook.
+When its value is false, `0`, `''`, or `null`, the run skips the input: the input is `null`, takes no default, and `playbook` drops a value that the run gives it.
+`capacity-expansion` asks for `period` only when overnight expansion runs, because only that step selects a period:
+
+```yaml
+inputs:
+  expansion_mode:
+    type: choice
+    options: [overnight, myopic, perfect]
+    default: overnight
+  period:
+    type: coordinate
+    dim: period
+    default: 2050
+    if: ${{ inputs.expansion_mode == 'overnight' }}
+```
+
+With the inputs `{"expansion_mode": "myopic", "period": 2030}`, `plan` skips `period`, drops `2030`, and lists `period` in the `skipped_inputs` of the planned group.
+`playbook` reports no issue, because a run form may still hold the value from before the user changed `expansion_mode`.
+
+`playbook` decides each input after the inputs that its `if` reads.
+An input whose `if` reads an input with an issue is not skipped, and an `if` that cannot be evaluated is an `inputs.if_unevaluatable` issue.
+For an `if` that reads an input the playbook does not declare, or for two inputs whose `if`s read each other, `parse_doc` raises `PlaybookLoadError`.
+An entry of a `dict` input cannot have an `if` of its own, so put the `if` on the `dict` input.
+
+A step that runs and reads a skipped input is a `structure` issue.
+With the `if` of `expansion_overnight` removed from `capacity-expansion` and the inputs `{"expansion_mode": "myopic"}`, `find_playbook_issues` reports:
+
+```text
+[structure.skipped_input_read] step 'expansion_overnight', input 'period': runs and reads input 'period', but the `if` of 'period' skips it with these input values. Give the step an `if` that is false whenever 'period' is skipped, or change the `if` of 'period'
+```
+
+An input that a nested playbook passes up with `inputs: inherit` keeps its `if`, unless that `if` reads an input that the `with` of the step sets.
+The input then loses its `if`, and the step has a `structure.inherited_input_if` issue.
 
 ## `steps`
 
@@ -369,7 +409,7 @@ The location `steps.0` is the first step in the list.
 
 `id` is the required name of the step and follows the same rule as the name of an input.
 Within one playbook, each step must have its own `id`.
-Two steps with the same `id` are a `structure` issue with the message `duplicate step id`.
+Two steps with the same `id` are a `structure.duplicate_step_id` issue.
 
 In an issue, a step is written as its path of ids from the outermost playbook inwards, such as `plan/expansion_myopic`.
 
@@ -500,15 +540,15 @@ The outer playbook has no inputs.
 The `if` of `dispatch` then refers to an input that does not exist:
 
 ```text
-[reference] step 'dispatch': reads inputs.expansion_mode, but there is no input 'expansion_mode' (inputs: [])
+[reference.unknown_input] step 'dispatch': reads inputs.expansion_mode, but there is no input 'expansion_mode'. The playbook declares no inputs, so declare 'expansion_mode' under `inputs`
 ```
 
-The list of inputs in the message is empty, because the outer playbook declares none.
+The message asks for a declaration, because the outer playbook declares no inputs.
 
 An inherited input with the same name as an input of the outer playbook is a `structure` issue:
 
 ```text
-[structure] step 'plan', input 'expansion_mode': inherits input 'expansion_mode', which the playbook already has
+[structure.inherited_input_taken] step 'plan', input 'expansion_mode': inherits input 'expansion_mode', which the playbook already has. Set 'expansion_mode' in the `with` of this step, or rename the input of the playbook
 ```
 
 The issue gives the step that inherits the input and the name that both inputs share.
@@ -532,14 +572,14 @@ On both kinds of step, `parse_doc` refuses a single expression in place of the m
 Each value in `with` is written out in place, is an [expression](#expressions), or is [text with expressions in it](#text-with-expressions), at any depth of the mapping.
 In [the inputs example](#inputs), the expression for `n_hours` is at the top of the mapping.
 The one for `horizon_hours` is inside `optimize_config`.
-A run can give every other setting of the block and can replace a value that is written out in place.
+A run can give every other setting of the block, but cannot change a value that `with` sets.
 A value that `with` sets through an expression follows an input, so a run sets that input instead.
 [`apply_settings`](#settings-of-a-run) merges the settings of a run into `with`.
 
 Where the block can be imported, `find_playbook_issues` checks `with` against the settings model of the block.
 Where the block cannot be imported, `find_playbook_issues` checks `with` against the JSON schema of the block in the catalogue.
 That check finds wrong types, missing settings, and unknown settings.
-A setting that does not fit is a `config` issue, which contains the path to the setting.
+A setting that does not fit is a `settings` issue, which contains the path to the setting.
 
 A JSON schema cannot state a rule that a block states in code.
 `time_partition` needs exactly one of `n_hours` and `segments`, so where `time_partition` cannot be imported, the block enforces this rule only when it runs.
@@ -613,7 +653,7 @@ A later step can also select another member.
 With `period` at `2030` on a `playbook` step that nests `dispatch_one_period`, `find_playbook_issues` reports:
 
 ```text
-[dims] step 'n/dispatch': selects 2050 of 'period', but it runs inside a selection of 2030
+[dims.member_conflict] step 'n/dispatch': selects 2050 of 'period', but it runs inside a selection of 2030. Select 2030, or leave 'period' out
 ```
 
 The issue gives the nested step, its member, and the member that the step around it selects.
@@ -673,7 +713,7 @@ An expression that cannot be evaluated with the input values, such as one that o
 For step `cluster` with `if: ${{ inputs.n_hours > 'a' }}` and `n_hours` at `3`, the issue is:
 
 ```text
-[inputs] step 'cluster': 3 > 'a' cannot be evaluated. `>` compares two numbers or two strings.
+[inputs.unevaluatable] step 'cluster': 3 > 'a' cannot be evaluated. `>` compares two numbers or two strings.
 ```
 
 The issue gives the step whose expression `playbook` could not evaluate and the values it compared.
@@ -692,19 +732,24 @@ The location `steps.0.block.if` is the `if` of the first step.
 An expression that refers to an input the playbook does not have is a `reference` issue:
 
 ```text
-[reference] step 'cluster': reads inputs.n_hour, but there is no input 'n_hour' (inputs: ['horizon', 'n_hours'])
+[reference.unknown_input] step 'cluster': reads inputs.n_hour, but there is no input 'n_hour'. Read one of 'n_hours', 'horizon'
 ```
 
 The message lists the inputs that the playbook has.
 
 ## Settings of a run
 
-`apply_settings(playbook, settings)` returns a copy of `playbook` with the settings of one run merged into the `with` of its steps.
+`apply_settings(playbook, settings, fixed=None)` returns a copy of `playbook` with the settings of one run merged into the `with` of its steps.
 `settings` is a mapping from step id to the settings of that step.
 `apply_settings` merges nested mappings key by key, so a run can add a setting inside a mapping that `with` already has.
-A setting of the run replaces a value that is written out in place in `with`.
+A run cannot change a value that `with` sets, whether it is written out in place or set through an expression.
 For a `playbook` step, the entry contains the settings of the nested playbook, by its own step ids.
 `apply_settings` changes neither `playbook` nor `settings`.
+
+`fixed` holds the values that an instance of Manta fixes for every run, by setting path, such as `{("optimize_config", "solver_options", "threads"): 2}`.
+`apply_settings` merges each into the `with` of every block step whose block has that setting, in nested playbooks too, before the settings of the run.
+Neither a playbook nor a run can set a fixed value.
+The backend fixes the solver threads under a CPU limit on the block containers, and refuses to start if a playbook it serves sets them in `with`.
 
 These settings give the solver of step `dispatch` in [the inputs example](#inputs), saved as `cluster_and_dispatch.yaml`:
 
@@ -734,21 +779,32 @@ print(applied.steps[1].with_)
 `solver_name` is beside the two settings that `with` sets.
 The expression for `horizon_hours` is left for the run to evaluate.
 
-`apply_settings` raises `PlaybookHasIssuesError`, with one `config` issue for each of these:
+`apply_settings` raises `PlaybookHasIssuesError`, with one `settings` issue for each of these:
 
-- a step id that the playbook does not have
-- settings of a step that are not a mapping
-- a setting that `with` sets through an expression
-- a value that contains `${{`
+| Code | Reported when |
+| --- | --- |
+| `settings.unknown_step` | A step id that the playbook does not have. |
+| `settings.not_a_mapping` | Settings of a step that are not a mapping. |
+| `settings.set_by_expression` | A setting that `with` sets through an expression. |
+| `settings.written_out` | A setting that `with` writes out in place. |
+| `settings.expression_given` | A value of the run that contains `${{`. |
+| `settings.fixed_by_instance` | A setting of the run that `fixed` sets. |
+| `settings.instance_conflict` | A value of `fixed` that `with` sets. |
 
 For the settings `{"dispatch": {"optimize_config": {"horizon_hours": 48}}}`, the issue is:
 
 ```text
-[config] step 'dispatch', setting 'optimize_config.horizon_hours': the playbook sets this to '${{ inputs.horizon }}', so a run cannot set it. Set the input 'horizon' instead
+[settings.set_by_expression] step 'dispatch', setting 'optimize_config.horizon_hours': the playbook sets this setting through an expression, so a run cannot set it. Set the input 'horizon' instead
 ```
 
 The issue gives the path to `horizon_hours` within the `with` of `dispatch` and names the input that sets it.
-The settings `{"dispatch": {"optimize_config": {"overlap_hours": 48}}}` raise no issue, because `overlap_hours` is written out in place as `24`.
+For the settings `{"dispatch": {"optimize_config": {"overlap_hours": 48}}}`, the issue is:
+
+```text
+[settings.written_out] step 'dispatch', setting 'optimize_config.overlap_hours': the playbook sets this setting, so a run cannot change it. Leave it out of the settings
+```
+
+`overlap_hours` is written out in place as `24`, so the playbook decides it.
 
 ## Checking a playbook
 
@@ -766,13 +822,13 @@ for issue in find_playbook_issues(playbook, {"expansion_mode": "greenfield"}):
 ```
 
 ```text
-[inputs] playbook, input 'expansion_mode': 'greenfield' is not one of ['overnight', 'myopic', 'perfect']
+[inputs.invalid_value] playbook, input 'expansion_mode': 'greenfield' is not one of ['overnight', 'myopic', 'perfect']
 ```
 
 The loop prints one issue, because `greenfield` is not one of the options of `expansion_mode`.
 
 `find_playbook_issues` finds a misspelt setting in the same way.
-This playbook sets `n_hour` on `time_partition`, which has a setting called `n_hours`:
+This playbook sets `mip_rel_gp` on `overnight_capacity_expansion`, which has a setting called `mip_rel_gap`:
 
 === "YAML"
 
@@ -786,10 +842,16 @@ This playbook sets `n_hour` on `time_partition`, which has a setting called `n_h
       - id: cluster
         block: time_partition
         with:
-          n_hour: 3
+          name: hourly
+          n_hours: 3
 
       - id: expansion
         block: overnight_capacity_expansion
+        with:
+          aggregation:
+            snapshot: hourly
+          optimize_config:
+            mip_rel_gp: 0.01
     ```
 
 === "Python"
@@ -803,8 +865,17 @@ This playbook sets `n_hour` on `time_partition`, which has a setting called `n_h
         name="Cluster and expand",
         initial_data=InitialDataDoc(dims=["snapshot"]),
         steps=[
-            BlockStepDoc(id="cluster", block="time_partition", with_={"n_hour": 3}),
-            BlockStepDoc(id="expansion", block="overnight_capacity_expansion"),
+            BlockStepDoc(
+                id="cluster", block="time_partition", with_={"name": "hourly", "n_hours": 3}
+            ),
+            BlockStepDoc(
+                id="expansion",
+                block="overnight_capacity_expansion",
+                with_={
+                    "aggregation": {"snapshot": "hourly"},
+                    "optimize_config": {"mip_rel_gp": 0.01},
+                },
+            ),
         ],
     )
     playbook = playbook_from_doc(doc, catalogue=library_catalogue())
@@ -813,10 +884,10 @@ This playbook sets `n_hour` on `time_partition`, which has a setting called `n_h
 With the playbook built as `Playbook.from_yaml("cluster_and_expand.yaml", library_catalogue())`, `find_playbook_issues(playbook, {})` reports:
 
 ```text
-[config] step 'cluster', setting 'n_hour': there is no setting called 'n_hour'
+[settings.unknown_key] step 'expansion', setting 'optimize_config.mip_rel_gp': there is no setting called 'mip_rel_gp'. Check its spelling, or remove it
 ```
 
-The issue points at the setting `n_hour` in step `cluster`.
+The issue points at the setting `mip_rel_gp` inside `optimize_config` of step `expansion`.
 
 `find_playbook_issues(playbook, inputs)` returns a `list[PlaybookIssue]`.
 When it finds no problem, the list is empty.
@@ -828,8 +899,9 @@ A `PlaybookIssue` has these fields:
 
 | Field | Value | Example |
 | --- | --- | --- |
-| `kind` | The check that failed. | `"config"` |
-| `message` | What is wrong, in words. | `"there is no setting called 'n_hour'"` |
+| `code` | The cause, as `<kind>.<name>`. It stays the same when the message changes. | `"settings.unknown_key"` |
+| `kind` | The check that failed: the part of `code` before the dot. | `"settings"` |
+| `message` | What is wrong, where, and what to write instead. | `"there is no setting called 'mip_rel_gp'. Check its spelling, or remove it"` |
 | `step_path` | The step, as ids from the outermost playbook inwards. It is empty for the playbook as a whole. | `("plan", "expansion_myopic")` |
 | `input_path` | The input at fault, or `None`. | `("expansion_mode",)` |
 | `setting_path` | Where in the settings of the step the problem is, or `None`. It is empty for the settings of a step as a whole. | `("optimize_config", "horizon_hours")` |
@@ -838,15 +910,17 @@ The `kind` of an issue is one of these checks:
 
 | `kind` | Reported when |
 | --- | --- |
-| `structure` | Two steps share an `id`, an inherited input has the name of another input, or a playbook contains itself. |
+| `structure` | Two steps share an `id`, an inherited input has the name of another input or loses its `if`, a step that runs reads a skipped input, or a playbook contains itself. |
 | `reference` | An expression refers to an input that does not exist, or a nested playbook is given an input it does not declare. |
 | `inputs` | An input value is unknown, missing, `null` where it cannot be, of the wrong type, or not one of its options, an expression cannot be evaluated with the input values, or a `select` expression gives neither text nor a whole number. |
 | `dims` | A step needs or selects a dimension that neither `initial_data` lists nor an earlier step adds, that an earlier step removed, or that a `select` removes from its data. A block receives a dimension it excludes, or runs under a `select` it cannot run under. A step selects another member than the step around it or the starting revision. |
-| `config` | The settings of a step do not fit what its block accepts, or `apply_settings` cannot apply a setting that a run gives. |
+| `settings` | The settings of a step do not fit what its block accepts (`settings.required`, `settings.unknown_key`, or `settings.invalid`), or `apply_settings` cannot apply a setting (see [Settings of a run](#settings-of-a-run)). |
 | `environment` | Two blocks describe the same environment differently. |
 
 Without inputs, `find_playbook_issues(playbook)` runs only the `structure` and `reference` checks, because they do not depend on the inputs.
 With inputs, it first works out which steps run and checks only those, so the settings of a step that does not run stay unchecked.
+An input value with an issue takes the default of its input for the rest of the check, so one wrong value hides no other issue.
+A step that reads an input with an issue and no default is left out of the check.
 When `find_playbook_issues` finds a `structure` or a `reference` issue, it returns before the checks that need inputs.
 For a playbook that contains itself, it returns only the issues about that nesting.
 
@@ -867,13 +941,13 @@ Each setting that neither its `with` nor a run sets takes the default of its blo
 
 | Id | Name | Inputs | What it runs |
 | --- | --- | --- | --- |
-| [`capacity-expansion`](https://github.com/manta-plan/manta/blob/main/playbook-library/src/playbook_library/playbooks/capacity-expansion.yaml) | Long-term planning | `expansion_mode`: `overnight`, `myopic`, or `perfect`, with `overnight` as the default. `period`: a `coordinate` of `period`, with `2050` as the default. `time_segments`: an `integer` from `1` to `1000`, with `730` as the default. | Aggregates the time series, then optimises capacities with one capacity expansion block, chosen by `expansion_mode`. Overnight expansion builds for the investment period `period`. |
+| [`capacity-expansion`](https://github.com/manta-plan/manta/blob/main/playbook-library/src/playbook_library/playbooks/capacity-expansion.yaml) | Long-term planning | `expansion_mode`: `overnight`, `myopic`, or `perfect`, with `overnight` as the default. `period`: a `coordinate` of `period`, with `2050` as the default, asked only when `expansion_mode` is `overnight`. `time_segments`: an `integer` from `1` to `1000`, with `730` as the default. | Aggregates the time series, then optimises capacities with one capacity expansion block, chosen by `expansion_mode`. Overnight expansion builds for the investment period `period`. |
 | [`capacity-expansion-plus-dispatch`](https://github.com/manta-plan/manta/blob/main/playbook-library/src/playbook_library/playbooks/capacity-expansion-plus-dispatch.yaml) | Long term + short term planning | `expansion_mode`: `overnight`, `myopic`, or `perfect`, with `overnight` as the default. `dispatch_period`: a `coordinate` of `period`, with `2050` as the default. `solver_name`: `highs`, the only option and the default. `time_segments`: an `integer` from `1` to `1000`, with `730` as the default. | Aggregates the time series, then optimises capacities with the block that `expansion_mode` picks, and runs a rolling horizon dispatch of the investment period `dispatch_period`. |
 
 Both playbooks set their aggregation in `with`.
 Each capacity expansion block merges the buses by `country` and the assets by `technology_group`.
 The `with` of each capacity expansion step also sets `optimize_config.solver_options`.
-A run can replace each of these values, as they are written out in place.
+A run cannot change these values, because they are written out in place.
 
 In `capacity-expansion`, with `time_segments` at its default of `730`, `time_partition` aggregates the time series into 730 segments in each investment period, kept as `seg_730`.
 Each capacity expansion block solves by `seg_730`.
