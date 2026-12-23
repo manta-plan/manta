@@ -192,6 +192,8 @@ async function loadRunSteps(runId: string): Promise<RunStepsResult> {
 export function toRunListItem(run: GetRunResponse, owner: string): RunListItem {
   return {
     id: run.uuid,
+    storeUrl: run.data_record.store_url,
+    resultRevision: run.result_revision_uuid,
     name: run.playbook,
     playbook: run.playbook,
     status: normalizeRunStatus(run.status),

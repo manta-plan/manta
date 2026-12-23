@@ -18,7 +18,7 @@ It assumes you have a Manta account and have prepared the scenario you want to r
 
     Currently, a run starts from a saved [scenario](../user-guide/concepts.md#scenario) (the model plus a set of changes), or from the base case if you pick none.
     To run a draft scenario, save it to the project first.
-    We plan to let you open a run's results from the **Run** tab and to run a finished run again, as the [table of stages](../roadmap/index.md#what-the-web-app-supports-today) shows.
+    We plan to let you run a finished run again, as the [table of stages](../roadmap/index.md#what-the-web-app-supports-today) shows.
 
 ## Start a run
 
@@ -52,8 +52,11 @@ It assumes you have a Manta account and have prepared the scenario you want to r
 
 ## Follow a run
 
-The **Recent runs** table lists each run by the name of its playbook, with its status, the time you created it, and its duration.
-Below the name, the table shows the short form of the run's unique ID, such as `1a2b3c4d`, and the run's scenario.
+In the **Recent runs** table, the **Run** column shows **Open run** and the short run ID, such as `1a2b3c4d`.
+By default, **Playbook** and **Scenario** have separate columns alongside **Status**, **Started**, **Duration**, **Trigger** and **Owner**.
+Select **Choose columns** to hide or show any of these columns, or **Show all** to restore them.
+Your browser remembers your choice.
+**Run** and **Details** always stay visible.
 Manta names the results of a run on the **Inspect** and **Analyse** tabs by the same scenario, time, playbook, and short ID, so you can match a result to its run.
 To copy the whole ID, select the copy button next to the short form.
 The duration counts from when the run started, not from when you created it or queued it.
@@ -79,6 +82,12 @@ The label links to the run that wrote the output, while that run still exists.
 
 - To see the latest status of every run right away, select **Refresh**.
 - To find a specific run, enter part of its playbook name, its scenario name, its data record name, or its run unique ID in the search box, and press Enter.
+
+## Open a run's results
+
+Once Manta publishes the results of a completed run, select **Inspect results** in the **Recent runs** table or on the run page.
+The **Inspect** tab opens with that run's results selected.
+To return to the run, select its name next to **Results of**.
 
 ## Cancel a run
 
