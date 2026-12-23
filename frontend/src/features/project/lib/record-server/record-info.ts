@@ -163,16 +163,14 @@ export async function withNewRevisions(project: string, info: RecordInfo): Promi
   const found = await listRevisions(project, info.id);
   const current = new Map(info.revisions.map((revision) => [revision.name, revision]));
   const lineage = lineageOf(found);
-  const revisions = revisionsOf(found, lineage, info.defaultScenario);
-  if (revisions.every((revision) => current.get(revision.name)?.id === revision.id)) return info;
-  return {
-    ...info,
-    lineage,
-    revisions: revisions.map((revision) => {
-      const known = current.get(revision.name);
-      return known?.id === revision.id ? known : revision;
-    }),
-  };
+  const revisions = revisionsOf(found, lineage, info.defaultScenario).map((revision) => {
+    const known = current.get(revision.name);
+    if (known?.id !== revision.id || known.kind !== revision.kind) return revision;
+    if (known.label === revision.label && known.parent === revision.parent) return known;
+    return { ...revision, open: known.open, results: known.results };
+  });
+  if (revisions.every((item) => current.get(item.name) === item)) return info;
+  return { ...info, lineage, revisions };
 }
 
 // The newest revision a revision and `other` share: where a scenario left the

@@ -5,7 +5,7 @@
 import { useProjectStore } from "../../project/store/project-store";
 import { useShownDraft } from "../../project/lib/use-shown-draft";
 import { draftNotAppliedWords } from "./change-wording";
-import { isRunResult } from "../../project/lib/record-scenarios";
+import { activeScenarioLabel, isRunResult } from "../../project/lib/record-scenarios";
 import type { RecordInfo, Revision } from "../../project/lib/record-server/types";
 import { useResultName } from "../../analyse/lib/use-runs";
 
@@ -21,7 +21,8 @@ function Name({ name }: { name: string }) {
 /** A run result by its run's name, as Analyse names it; it reads the project's runs to do so. */
 function ResultName({ info, result }: { info: RecordInfo; result: Revision }) {
   const resultName = useResultName();
-  const scenarioLabel = info.revisions.find((item) => item.name === result.parent)?.label ?? "";
+  const scenarioLabel = activeScenarioLabel(info, result.name);
+  if (!scenarioLabel) return <Name name={result.label} />;
   return <Name name={resultName({ id: result.name, label: result.label, scenarioLabel })} />;
 }
 

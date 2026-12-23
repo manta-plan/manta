@@ -439,9 +439,10 @@ export function ResultRunName({ result }: { result: InspectResult }) {
 function SourceNote() {
   const { stage, result } = useLevelPage();
   const record = useProjectStore((s) => s.record);
+  const inputs = useShownScenarioLabel();
   if (!record || (stage === "inspect" && !result)) return null;
   const shown = record.info.revisions.find((revision) => revision.name === record.scenario);
-  const inputs = result ? result.scenarioLabel : (shown?.label ?? record.info.label);
+
   return (
     <span
       className={`text-surface-500 grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-1.5 text-[11px] leading-tight ${shown?.aggregation ? "flex-1" : ""}`}

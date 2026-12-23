@@ -17,7 +17,10 @@ export function isRunResult(revision: Revision | undefined): boolean {
 export function activeScenarioLabel(info: RecordInfo, name: string | null) {
   const shown = info.revisions.find((item) => item.name === name);
   if (shown?.kind === "scenario") return shown.label;
-  return info.revisions.find((item) => item.kind === "scenario" && item.name === shown?.parent)
+  if (!shown) return undefined;
+  const separator = shown.name.lastIndexOf("/");
+  if (separator <= 0 || shown.name.slice(0, separator) !== shown.parent) return undefined;
+  return info.revisions.find((item) => item.kind === "scenario" && item.name === shown.parent)
     ?.label;
 }
 

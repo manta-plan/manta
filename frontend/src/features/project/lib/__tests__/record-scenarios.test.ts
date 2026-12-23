@@ -67,6 +67,15 @@ describe("activeScenarioLabel", () => {
     expect(activeScenarioLabel(INFO, DISPATCH.name)).toBe("Base case");
   });
 
+  it("does not credit the new parent when a nested source scenario is deleted", () => {
+    const wind = revision("base/wind", { parent: "base", label: "Wind" });
+    const result = { ...DISPATCH, name: "base/wind/dispatch-1a2b3c4d", parent: wind.name };
+    const original = { ...INFO, revisions: [...INFO.revisions, wind, result] };
+    expect(activeScenarioLabel(original, result.name)).toBe("Wind");
+    const rebased = { ...INFO, revisions: [...INFO.revisions, { ...result, parent: "base" }] };
+    expect(activeScenarioLabel(rebased, result.name)).toBeUndefined();
+  });
+
   it("does not attribute an orphan result to another scenario", () => {
     expect(activeScenarioLabel(INFO, ORPHAN.name)).toBeUndefined();
     expect(activeScenarioLabel(INFO, null)).toBeUndefined();

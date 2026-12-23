@@ -12,7 +12,8 @@ import { activeScenarioLabel } from "./record-scenarios";
 export function useShownScenarioLabel() {
   const record = useProjectStore((s) => s.record);
   if (!record) return "Record";
-  return activeScenarioLabel(record.info, record.scenario) ?? "No scenario selected";
+  if (!record.scenario) return "No scenario selected";
+  return activeScenarioLabel(record.info, record.scenario) ?? "Source scenario unavailable";
 }
 
 /** The draft the Build tab shows: only there, and while the record shows its parent. */
