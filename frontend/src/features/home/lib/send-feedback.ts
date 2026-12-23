@@ -45,7 +45,7 @@ export function feedbackErrorMessage(err: unknown): string {
   if (err instanceof ApiError && err.status === 422) {
     return /screenshot/i.test(err.message)
       ? "The screenshot couldn't be sent. Remove it or take another."
-      : `Your feedback was rejected. Keep the message under ${MAX_MESSAGE_LENGTH} characters.`;
+      : `Your feedback was not submitted. Messages must be under ${MAX_MESSAGE_LENGTH} characters.`;
   }
-  return "Couldn't send your feedback. Check your connection and try again.";
+  return "Your feedback could not be sent. Check your connection and try again.";
 }

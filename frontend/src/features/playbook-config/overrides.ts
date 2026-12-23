@@ -112,7 +112,7 @@ export function formatValue(value: unknown): string {
 
 /**
  * The note under a field whose value `written` sets: what sets it, and how the user can change
- * it. A run that has `started` keeps its inputs, so its note only says which inputs set it.
+ * it. A run that has `started` has frozen inputs, so its note shows the inputs.
  */
 export function describeOverride(written: unknown, started = false): string {
   const inputs = inputsOf(expressionsIn(written));

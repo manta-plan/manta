@@ -64,6 +64,9 @@ describe("describeScenarioCount", () => {
     expect(describeScenarioCount([], "ready")).toBe("0 available scenarios");
     expect(
       describeScenarioCount([revision("base", null), revision("run", "base", "result")], "ready"),
-    ).toBe("1 available scenarios");
+    ).toBe("1 available scenario");
+    expect(
+      describeScenarioCount([revision("base", null), revision("child", "base")], "ready"),
+    ).toBe("2 available scenarios");
   });
 });

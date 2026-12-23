@@ -95,7 +95,7 @@ export function formatRunStatus(status: string) {
 
 const statusHints: Record<string, string> = {
   [queuedStatus]:
-    "Waiting for a free slot. Runs share the server, so this one may wait for another user's run to finish.",
+    "Waiting for a free slot on the shared server. This run will start automatically once other runs finish.",
   [timedOutStatus]: "The run took longer than allowed, so Manta cancelled it.",
   CANCELLING: "Cancelling. It still counts toward your run limit until it is cancelled.",
   CANCELLED: "Cancelled before it finished.",

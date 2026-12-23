@@ -106,7 +106,7 @@ describe("describeOverride", () => {
     ["seg_730", playbookSets],
   ])("says what set %o in a started run", (value, expected) => {
     const note = describeOverride(value, true);
-    expect(note, "a started run's inputs cannot change").not.toMatch(/Change the/);
+    expect(note, "once a run has started its inputs cannot change").not.toMatch(/Change the/);
     expect(note).toBe(expected);
   });
 

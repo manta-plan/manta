@@ -32,7 +32,8 @@ export function describeScenarioCount(
   status: "idle" | "loading" | "ready" | "error",
 ): string {
   if (revisions !== null) {
-    return `${listRecordScenarios(revisions).length} available scenarios`;
+    const count = listRecordScenarios(revisions).length;
+    return `${count} available ${count === 1 ? "scenario" : "scenarios"}`;
   }
   return status === "error" ? "Could not load the scenarios" : "Loading scenarios...";
 }

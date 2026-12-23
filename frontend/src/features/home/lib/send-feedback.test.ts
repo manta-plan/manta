@@ -18,7 +18,7 @@ describe("feedbackErrorMessage", () => {
 
   it.each<[unknown, RegExp]>([
     [new ApiError(422, "screenshot is not valid base64"), /screenshot couldn't be sent/],
-    [new ApiError(422, "message is too long"), /Keep the message under 2000 characters/],
+    [new ApiError(422, "message is too long"), /Messages must be under 2000 characters/],
     [new ApiError(502, "Could not store the feedback"), /Check your connection/],
     [new TypeError("Failed to fetch"), /Check your connection/],
   ])("explains %o", (err, expected) => {
