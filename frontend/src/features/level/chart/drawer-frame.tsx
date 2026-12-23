@@ -58,6 +58,7 @@ export function DrawerFrame({
   return (
     <div className={`flex h-full min-h-0 min-w-0 flex-col ${open ? "pb-2" : ""}`}>
       <div
+        data-tour={inDialog ? undefined : "chart-controls"}
         className={`border-surface-700 bg-surface-800 flex shrink-0 flex-wrap items-center gap-2 border-b px-3 ${open ? "min-h-11 py-1.5" : "py-1"}`}
       >
         {inDialog ? (

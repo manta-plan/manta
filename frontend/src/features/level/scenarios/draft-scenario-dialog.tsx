@@ -4,6 +4,7 @@
 
 import { useEffect, useState } from "react";
 import { LuCheck, LuCopy } from "react-icons/lu";
+import { draftNameProblem } from "../../project/lib/draft-save";
 import { toChangeSet } from "../../project/lib/draft-scenarios";
 import { useCopyToClipboard } from "../../project/lib/use-copy-to-clipboard";
 import { useProjectStore } from "../../project/store/project-store";
@@ -47,13 +48,13 @@ export function DraftScenarioDialog() {
   const revisions = record?.info.revisions ?? [];
   const parentName = editing?.parent ?? record?.scenario ?? null;
   const parent = draftParent(revisions, parentName);
-  const taken = drafts.some(
-    (draft) =>
-      draft.id !== editing?.id &&
-      draft.recordId === record?.info.id &&
-      draft.name.trim().toLowerCase() === name.trim().toLowerCase(),
-  );
-  const canSave = Boolean(record && parent && name.trim() && !taken);
+  const nameProblem = draftNameProblem(name, {
+    revisions,
+    drafts,
+    recordId: record?.info.id ?? "",
+    draftId: editing?.id,
+  });
+  const canSave = Boolean(record && parent && name.trim() && !nameProblem);
 
   const save = () => {
     if (!canSave || !record || !parent) return;
@@ -107,7 +108,7 @@ export function DraftScenarioDialog() {
         }}
         className="flex flex-col gap-3"
       >
-        <Field label="Name" hint={taken ? "Another draft has this name." : undefined}>
+        <Field label="Name" hint={nameProblem ?? undefined} error={nameProblem !== null}>
           <input
             value={name}
             onChange={(event) => setName(event.target.value)}
