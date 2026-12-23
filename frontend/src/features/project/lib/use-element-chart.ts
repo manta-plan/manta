@@ -74,10 +74,30 @@ export const ZOOM_HANDLE_HEIGHT = 40;
 const ZOOM_SLIDER_HEIGHT = 32;
 const ZOOM_SLIDER_BOTTOM = 6;
 
-export function timeWindow(start: number, end: number, action: "in" | "out" | "reset") {
-  if (action === "reset") return { start: 0, end: 100 };
-  const width = Math.min(100, (end - start) * (action === "in" ? 0.5 : 2));
-  const left = Math.max(0, Math.min(100 - width, (start + end - width) / 2));
+function minimumSpan(count: number) {
+  return Math.min(100, 300 / (count - 1));
+}
+
+export function timeWindow(
+  start: number,
+  end: number,
+  action: "in" | "out" | "reset",
+  times: number[],
+) {
+  if (action === "reset" || times.length <= 4) return { start: 0, end: 100 };
+  const span = end - start;
+  const minSpan = minimumSpan(times.length);
+  const width = action === "in" ? Math.max(minSpan, span / 2) : Math.min(100, span * 2);
+  let center = (start + end) / 2;
+  if (action === "in") {
+    if (span <= minSpan + Number.EPSILON * 100) return { start, end };
+    const duration = times[times.length - 1] - times[0];
+    const middle = times[0] + (center / 100) * duration;
+    const nearest = times.reduce((a, b) => (Math.abs(b - middle) < Math.abs(a - middle) ? b : a));
+    const position = ((nearest - times[0]) / duration) * 100;
+    if (Math.abs(position - center) > width / 3) center = position;
+  }
+  const left = Math.max(0, Math.min(100 - width, center - width / 2));
   return { start: left, end: left + width };
 }
 
@@ -89,13 +109,14 @@ export function timeZoom(
   colors: ChartColors,
   count: number,
 ): { dataZoom?: EChartsOption["dataZoom"]; gridBottom: number } {
-  if (count < 2) return { gridBottom: 8 };
+  if (count <= 4) return { gridBottom: 8 };
+  const minSpan = minimumSpan(count);
   const inside = {
     type: "inside",
     zoomOnMouseWheel: "ctrl",
     moveOnMouseWheel: false,
     moveOnMouseMove: true,
-    minSpan: 100 / count,
+    minSpan,
   } as const;
   if (count <= 48) return { gridBottom: 8, dataZoom: [{ ...inside, filterMode: "none" }] };
   return {
@@ -106,6 +127,7 @@ export function timeZoom(
       inside,
       {
         type: "slider",
+        minSpan,
         height: ZOOM_SLIDER_HEIGHT,
         bottom: ZOOM_SLIDER_BOTTOM,
         borderColor: colors.axisLine,

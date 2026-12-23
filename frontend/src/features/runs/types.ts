@@ -128,6 +128,8 @@ export type PublishRunResultsResponse = { results: RunResult[] };
 
 export type RunListItem = {
   id: string;
+  storeUrl: string;
+  resultRevision: string | null;
   name: string;
   playbook: string;
   status: RunStatus;

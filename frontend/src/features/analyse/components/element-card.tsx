@@ -76,11 +76,13 @@ export function ElementCard({
         <div className="flex min-w-32 flex-1 items-start gap-1.5 in-data-built-in-dashboard:basis-72">
           <div className="min-w-0">
             <div className="text-surface-100 truncate text-[12px] font-medium">{title}</div>
-            <div className="text-surface-400 truncate text-[11px]">{subtitle}</div>
+            <div className="text-surface-400 truncate text-[11px]" title={subtitle}>
+              {subtitle}
+            </div>
           </div>
         </div>
         {!isEditingLayout && (
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex max-w-full min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1">
             <ElementRunPickers />
             <FilterNote filteredBy={filteredBy} />
             <div data-print="hide" className="contents">

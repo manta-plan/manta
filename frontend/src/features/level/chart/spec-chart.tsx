@@ -49,13 +49,16 @@ export function SpecChart({
   const colors = useChartColors();
   const instance = useRef<ECharts | null>(null);
   const canZoom =
-    spec.kind === "time" && spec.times.length > 1 && spec.times[0] !== spec.times.at(-1);
+    spec.kind === "time" && spec.times.length > 4 && spec.times[0] !== spec.times.at(-1);
 
   function zoomTime(action: "in" | "out" | "reset") {
     const chart = instance.current;
-    if (!chart) return;
+    if (!chart || spec.kind !== "time") return;
     const [range] = chart.getOption().dataZoom as { start: number; end: number }[];
-    chart.dispatchAction({ type: "dataZoom", ...timeWindow(range.start, range.end, action) });
+    chart.dispatchAction({
+      type: "dataZoom",
+      ...timeWindow(range.start, range.end, action, spec.times),
+    });
   }
 
   const option = useMemo<EChartsOption>(() => {
