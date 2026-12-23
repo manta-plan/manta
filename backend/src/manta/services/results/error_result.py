@@ -40,13 +40,3 @@ class ErrorResult(BaseModel):
     """The response to a request that was refused or that failed."""
 
     detail: ErrorDetailResult
-
-
-NOT_SUPPORTED_RESPONSE: dict[int | str, dict[str, object]] = {
-    501: {
-        "model": ErrorResult,
-        "description": "The playbook has an input that the web app cannot enter, "
-        "with the code `playbook.input_unsupported`",
-    }
-}
-"""The response of a route if a playbook has an input that cannot be entered in the web app."""

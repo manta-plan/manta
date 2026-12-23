@@ -4,7 +4,6 @@
 
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { LuChevronDown, LuChevronRight } from "react-icons/lu";
-import { InfoTooltip } from "../../../components/info-tooltip";
 import { plainText, withInlineCode } from "../../../components/inline-code";
 import {
   applySettings,
@@ -13,11 +12,13 @@ import {
   isSetByExpression,
   writtenAt,
 } from "../../playbook-config/overrides";
+import { FieldErrors, inputClassName, LabelWithHelp, TextOrNumberInput } from "./field-parts";
 import { IssueCount } from "./issue-count";
 import { getIn, isObject, setIn, withKey } from "../../../utils/jsonObject";
 import {
   blockedSettings,
   collectGroups,
+  describeLimits,
   exclusiveGroups,
   groupLabel,
   humanize,
@@ -27,11 +28,10 @@ import {
   settingCondition,
   type SettingCondition,
 } from "../../../utils/jsonSchema";
-import { toSentence } from "../run-draft";
+import { joinParagraphs } from "../../../utils/text";
 import type {
   ArrayFieldProps,
   FieldProps,
-  FixedFieldProps,
   FormContext,
   GroupSectionProps,
   JsonFieldProps,
@@ -40,13 +40,11 @@ import type {
   ReadOnlyFieldProps,
 } from "../../../utils/playbookFormTypes";
 
-const inputClassName =
-  "border-surface-600 bg-surface-900 text-surface-50 placeholder:text-surface-400 focus:border-accent-500 focus:ring-accent-500/20 disabled:border-surface-700 disabled:bg-surface-800 disabled:text-surface-300 h-8 w-full rounded border px-2 text-[13px] transition outline-none focus:ring-2 disabled:cursor-not-allowed";
 const readOnlyClassName =
   "border-surface-700 bg-surface-800 text-surface-300 flex min-h-8 items-center rounded border px-2 py-1 text-[13px] break-all";
 const labelClassName = "text-surface-100 text-[12px] font-semibold";
 const noteClassName = "text-surface-400 text-[11px] leading-4";
-const fieldGridClassName =
+export const fieldGridClassName =
   "grid items-start gap-x-5 gap-y-4 @2xl:grid-cols-2 @6xl:grid-cols-3 [&>*]:min-w-0";
 
 /**
@@ -85,9 +83,9 @@ export function PlaybookConfigForm({
   return (
     <div className="grid gap-4">
       <ObjectFields
+        comparisons={schema}
         context={context}
         exclusive={exclusiveGroups(schema.allOf)}
-        flat
         onChange={onChange}
         path={[]}
         properties={properties}
@@ -107,6 +105,11 @@ export function PlaybookConfigForm({
   );
 }
 
+/** Whether an expression of the playbook sets the value at `path`, and not the run. */
+function followsExpression({ written, expressions }: FormContext, path: string[]): boolean {
+  return writtenAt(written, path) !== undefined && isSetByExpression(expressions, path);
+}
+
 function ConditionalSetting({
   context,
   condition,
@@ -122,7 +125,7 @@ function ConditionalSetting({
 
   const { path, label, defaultOn } = condition;
   const value = getIn(context.settings, path);
-  const enabled = isSetByExpression(context.expressions, path)
+  const enabled = followsExpression(context, path)
     ? getIn(context.resolved, path) === true
     : value === undefined
       ? defaultOn
@@ -140,34 +143,30 @@ function ConditionalSetting({
   );
 }
 
+/** The settings among `properties` that are not groups: each group has its own dropdown. */
 function ObjectFields({
   context: form,
   path,
   properties,
   required,
   exclusive,
+  comparisons,
   value,
   onChange,
-  flat = false,
 }: ObjectFieldsProps) {
   const entries = Object.entries(properties).filter(
     ([key, property]) =>
-      !flat || isConstant(property) || resolveSchema(key, property, form.defs).kind !== "object",
+      isConstant(property) || resolveSchema(key, property, form.defs).kind !== "object",
   );
 
   if (entries.length === 0) {
-    return flat ? null : (
-      <p className="text-surface-400 text-[12px]">This block has no settings to configure.</p>
-    );
+    return null;
   }
 
   const blocked = blockedSettings(exclusive, (key) => {
     const fieldPath = [...path, key];
 
-    return getIn(
-      isSetByExpression(form.expressions, fieldPath) ? form.resolved : form.settings,
-      fieldPath,
-    );
+    return getIn(followsExpression(form, fieldPath) ? form.resolved : form.settings, fieldPath);
   });
   const context = { ...form, blocked, properties };
 
@@ -177,20 +176,21 @@ function ObjectFields({
         const fieldPath = [...path, key];
         const id = `${context.idPrefix}.${fieldPath.join(".")}`;
         const written = writtenAt(context.written, fieldPath);
+        const resolved = resolveSchema(key, property, context.defs);
+        const limits = describeLimits(key, resolved.schema, comparisons, properties);
+        const description = joinParagraphs(resolved.description, limits);
 
         if (written !== undefined) {
-          const { label, description } = resolveSchema(key, property, context.defs);
-
           return (
-            <FixedField
-              description={description ?? undefined}
+            <ReadOnlyField
+              description={description}
               errors={errorsAt(context, fieldPath)}
               id={id}
               key={key}
-              label={label}
+              label={resolved.label}
               note={describeOverride(context.expressions, fieldPath)}
-              resolved={getIn(context.resolved, fieldPath)}
-              written={written}
+              title={formatValue(written)}
+              value={fixedValue(context, fieldPath, written)}
             />
           );
         }
@@ -198,16 +198,15 @@ function ObjectFields({
         if (isConstant(property)) {
           return (
             <ReadOnlyField
-              description={property.description}
+              description={resolved.description}
               id={id}
               key={key}
-              label={property.title ?? humanize(key)}
+              label={resolved.label}
               value={formatValue(property.const)}
             />
           );
         }
 
-        const resolved = resolveSchema(key, property, context.defs);
         return (
           <ConditionalSetting
             condition={settingCondition(resolved, properties, context.defs, fieldPath)}
@@ -222,7 +221,7 @@ function ObjectFields({
               name={key}
               onChange={(next) => onChange(withKey(value, key, next))}
               path={fieldPath}
-              resolved={resolved}
+              resolved={{ ...resolved, description }}
               value={value[key]}
             />
           </ConditionalSetting>
@@ -239,14 +238,6 @@ function errorsAt(context: FormContext, path: string[]): string[] {
   return context.errors.filter((error) => error.path === at).map((error) => error.message);
 }
 
-function FieldErrors({ messages }: { messages: string[] }) {
-  return messages.map((message) => (
-    <p className="text-[11px] leading-4 text-red-300" key={message} role="alert">
-      {withInlineCode(toSentence(message))}
-    </p>
-  ));
-}
-
 /** A value shown under its label that cannot be edited, with an optional note below it. */
 export function ReadOnlyField({
   id,
@@ -255,16 +246,15 @@ export function ReadOnlyField({
   title,
   note,
   errors = [],
-  description,
+  description = null,
 }: ReadOnlyFieldProps) {
   return (
     <div className="grid gap-1.5">
-      <div className="flex items-center gap-1.5">
+      <LabelWithHelp help={description} name={label}>
         <span className={labelClassName} id={id}>
           {withInlineCode(label)}
         </span>
-        {description === undefined ? null : <InfoTooltip name={label} text={description} />}
-      </div>
+      </LabelWithHelp>
       <span aria-labelledby={id} className={readOnlyClassName} title={title}>
         {value}
       </span>
@@ -274,18 +264,11 @@ export function ReadOnlyField({
   );
 }
 
-function FixedField({ id, label, written, resolved, note, errors, description }: FixedFieldProps) {
-  return (
-    <ReadOnlyField
-      description={description}
-      errors={errors}
-      id={id}
-      label={label}
-      note={note}
-      title={formatValue(written)}
-      value={formatValue(resolved === undefined ? written : resolved)}
-    />
-  );
+/** What an expression that sets a setting evaluates to, or `written` while no check gave it. */
+function fixedValue({ resolved }: FormContext, path: string[], written: unknown): string {
+  const value = getIn(resolved, path);
+
+  return formatValue(value === undefined ? written : value);
 }
 
 function blockedReason(context: FieldProps["context"], name: string, label: string) {
@@ -323,24 +306,21 @@ function Field({
     ? `Reset restores the block default (${defaultText}).`
     : "Reset removes the setting.";
   const help = nullable
-    ? [description, `None sets the value to null. ${resetHelp}`].filter(Boolean).join("\n\n")
+    ? joinParagraphs(description, `None sets the value to null. ${resetHelp}`)
     : description;
   const reason = blockedReason(context, name, label);
-  // Clearing an input means "use the default", never null; null is the toggle's job.
-  const cleared = undefined;
   const isNull = value === null;
 
   const heading = (
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <div className="flex min-w-0 items-center gap-1.5">
+      <LabelWithHelp help={help} name={label}>
         <label className={`${labelClassName} cursor-pointer`} htmlFor={isNull ? `${id}.null` : id}>
           {withInlineCode(label)}
           <span className="text-surface-400 ml-1.5 text-[11px] font-normal">
             {nullable ? " optional" : isRequired && !resolved.hasDefault ? "required" : ""}
           </span>
         </label>
-        {help === null ? null : <InfoTooltip name={label} text={help} />}
-      </div>
+      </LabelWithHelp>
       <div className="flex items-center gap-3">
         {nullable ? (
           <label
@@ -353,7 +333,7 @@ function Field({
               className="accent-primary size-3.5 cursor-pointer"
               disabled={isBlocked}
               id={`${id}.null`}
-              onChange={(event) => onChange(event.target.checked ? null : cleared)}
+              onChange={(event) => onChange(event.target.checked ? null : undefined)}
               type="checkbox"
             />
             None
@@ -403,118 +383,76 @@ function Field({
     );
   }
 
+  let control: ReactNode;
+
   if (kind === "enum") {
-    return (
-      <div className="grid gap-1.5">
-        {heading}
-        {isNull ? null : (
-          <div className="relative">
-            <select
-              className={`${inputClassName} cursor-pointer appearance-none pr-7`}
-              disabled={isBlocked}
-              id={id}
-              onChange={(event) =>
-                onChange(
-                  event.target.value === ""
-                    ? cleared
-                    : (schema.enum ?? []).find((option) => String(option) === event.target.value),
-                )
-              }
-              value={
-                typeof value === "string" || typeof value === "number" || typeof value === "boolean"
-                  ? String(value)
-                  : ""
-              }
-            >
-              <option value="">{resolved.hasDefault ? `Default (${defaultText})` : "—"}</option>
-              {(schema.enum ?? []).map((option) => (
-                <option key={String(option)} value={String(option)}>
-                  {formatValue(option)}
-                </option>
-              ))}
-            </select>
-            <LuChevronDown
-              aria-hidden="true"
-              className="text-surface-400 pointer-events-none absolute top-1/2 right-2 -translate-y-1/2"
-              size={13}
-            />
-          </div>
-        )}
-        {footer}
-      </div>
-    );
-  }
+    const options = schema.enum ?? [];
 
-  if (kind === "integer" || kind === "number") {
-    return (
-      <div className="grid gap-1.5">
-        {heading}
-        {isNull ? null : (
-          <input
-            className={inputClassName}
-            disabled={isBlocked}
-            id={id}
-            max={schema.maximum}
-            min={schema.minimum}
-            onChange={(event) =>
-              onChange(event.target.value === "" ? cleared : Number(event.target.value))
-            }
-            placeholder={placeholder}
-            step={kind === "integer" ? 1 : "any"}
-            type="number"
-            value={typeof value === "number" ? value : ""}
-          />
-        )}
-        {footer}
+    control = (
+      <div className="relative">
+        <select
+          className={`${inputClassName} cursor-pointer appearance-none pr-7`}
+          disabled={isBlocked}
+          id={id}
+          onChange={(event) =>
+            onChange(
+              event.target.value === ""
+                ? undefined
+                : options.find((option) => String(option) === event.target.value),
+            )
+          }
+          value={
+            typeof value === "string" || typeof value === "number" || typeof value === "boolean"
+              ? String(value)
+              : ""
+          }
+        >
+          <option value="">{resolved.hasDefault ? `Default (${defaultText})` : "—"}</option>
+          {options.map((option) => (
+            <option key={String(option)} value={String(option)}>
+              {formatValue(option)}
+            </option>
+          ))}
+        </select>
+        <LuChevronDown
+          aria-hidden="true"
+          className="text-surface-400 pointer-events-none absolute top-1/2 right-2 -translate-y-1/2"
+          size={13}
+        />
       </div>
     );
-  }
-
-  if (kind === "string") {
-    return (
-      <div className="grid gap-1.5">
-        {heading}
-        {isNull ? null : (
-          <input
-            className={inputClassName}
-            disabled={isBlocked}
-            id={id}
-            onChange={(event) => onChange(event.target.value === "" ? cleared : event.target.value)}
-            placeholder={placeholder}
-            type="text"
-            value={typeof value === "string" ? value : ""}
-          />
-        )}
-        {footer}
-      </div>
+  } else if (kind === "integer" || kind === "number" || kind === "string") {
+    control = (
+      <TextOrNumberInput
+        disabled={isBlocked}
+        id={id}
+        kind={kind}
+        max={schema.maximum}
+        min={schema.minimum}
+        onChange={onChange}
+        placeholder={placeholder}
+        value={value}
+      />
     );
-  }
-
-  if (kind === "array") {
-    return (
-      <div className="grid gap-1.5">
-        {heading}
-        {isNull ? null : (
-          <ArrayField
-            id={id}
-            item={resolveSchema(name, schema.items ?? {}, context.defs)}
-            onChange={onChange}
-            value={
-              Array.isArray(value)
-                ? value
-                : ((resolved.defaultValue as unknown[] | undefined) ?? [])
-            }
-          />
-        )}
-        {footer}
-      </div>
+  } else if (kind === "array") {
+    control = (
+      <ArrayField
+        id={id}
+        item={resolveSchema(name, schema.items ?? {}, context.defs)}
+        onChange={onChange}
+        value={
+          Array.isArray(value) ? value : ((resolved.defaultValue as unknown[] | undefined) ?? [])
+        }
+      />
     );
+  } else {
+    control = <JsonField id={id} onChange={onChange} value={value} />;
   }
 
   return (
     <div className="grid gap-1.5">
       {heading}
-      {isNull ? null : <JsonField cleared={cleared} id={id} onChange={onChange} value={value} />}
+      {isNull ? null : control}
       {footer}
     </div>
   );
@@ -603,23 +541,20 @@ function GroupSection({ context, group, root, onChange }: GroupSectionProps) {
           className="text-surface-400 shrink-0 transition-transform [details[open]>summary>&]:rotate-90"
           size={14}
         />
-        <span className="inline-flex min-w-0 items-center gap-1.5">
+        <LabelWithHelp help={resolved.description} name={label}>
           {withInlineCode(label)}
-          {resolved.description === null ? null : (
-            <InfoTooltip name={label} text={resolved.description} />
-          )}
-        </span>
+        </LabelWithHelp>
         <IssueCount className="ml-auto" count={errors.length} />
       </summary>
       <div className="border-surface-700 grid gap-4 border-t p-3">
         {written !== undefined && !isObject(written) ? (
-          <FixedField
+          <ReadOnlyField
             errors={errors}
             id={id}
             label={label}
             note={describeOverride(context.expressions, path)}
-            resolved={getIn(context.resolved, path)}
-            written={written}
+            title={formatValue(written)}
+            value={fixedValue(context, path, written)}
           />
         ) : (
           <>
@@ -644,9 +579,9 @@ function GroupSection({ context, group, root, onChange }: GroupSectionProps) {
             {isEnabled || !nullable ? (
               <>
                 <ObjectFields
+                  comparisons={resolved.schema}
                   context={context}
                   exclusive={exclusiveGroups(resolved.schema.allOf)}
-                  flat
                   onChange={setValue}
                   path={path}
                   properties={properties}
@@ -679,7 +614,7 @@ function GroupSection({ context, group, root, onChange }: GroupSectionProps) {
 
 // Free-form settings are typed as JSON; only a parsable value is passed on, so a
 // half-typed one never reaches the config.
-function JsonField({ id, value, cleared, onChange }: JsonFieldProps) {
+function JsonField({ id, value, onChange }: JsonFieldProps) {
   const external = value === undefined || value === null ? "" : JSON.stringify(value);
   const [text, setText] = useState(external);
   const [isInvalid, setIsInvalid] = useState(false);
@@ -708,7 +643,7 @@ function JsonField({ id, value, cleared, onChange }: JsonFieldProps) {
           if (nextText.trim() === "") {
             setIsInvalid(false);
             lastSent.current = "";
-            onChange(cleared);
+            onChange(undefined);
             return;
           }
 

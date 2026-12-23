@@ -44,6 +44,7 @@ from manta.services.datarecord_session_launcher import (
 )
 from manta.services.errors import (
     BackendError,
+    ConflictError,
     InvalidRequestError,
     MantaError,
     NotFoundError,
@@ -532,16 +533,13 @@ def _api(session: DatarecordSession, project_uuid: UUID) -> DatarecordSessionApi
     )
 
 
-def no_session(project_uuid: UUID) -> HTTPException:
+def no_session(project_uuid: UUID) -> ConflictError:
     """The 409 of a project with no running session, which `detail.code` sets apart from
     the 409 of a commit whose reference moved."""
-    return HTTPException(
-        status_code=409,
-        detail={
-            "code": NO_SESSION_CODE,
-            "message": f"No active datarecord session for project {project_uuid}, "
-            f"open it with POST /v1/projects/{project_uuid}/datarecord-session",
-        },
+    return ConflictError(
+        NO_SESSION_CODE,
+        f"No active datarecord session for project {project_uuid}, "
+        f"open it with POST /v1/projects/{project_uuid}/datarecord-session",
     )
 
 
@@ -579,18 +577,14 @@ def _raise_for_status(
 def _passed_on(status_code: int, detail: JsonValue) -> MantaError:
     """Return the session's 404 or 422 as a `MantaError` that keeps the keys of its `detail`.
 
-    If `detail` has no `code`, or an empty one, the code is `record.not_found` for a 404
-    and `record.refused` for a 422. If `detail` has no `message`, or an empty one, the
-    message is the whole `detail` as JSON. The message is also JSON if `detail` is
-    neither text nor a mapping, such as the list for a request that the session cannot
-    read.
+    A mapping has its own `code` and `message`. For any other `detail`, the code is
+    `record.not_found` for a 404 and `record.refused` for a 422. The message is then the
+    text, or as JSON the list for a request that the session cannot read.
     """
     error, code = _PASSED_ON[status_code]
-    if not isinstance(detail, dict):
-        return error(code, detail if isinstance(detail, str) else json.dumps(detail))
-    extra = {key: value for key, value in detail.items() if key not in {"code", "message"}}
-    message = detail.get("message") or json.dumps(detail)
-    return error(str(detail.get("code") or code), str(message), extra=extra)
+    if isinstance(detail, dict):
+        return error(str(detail["code"]), str(detail["message"]), extra=detail)
+    return error(code, detail if isinstance(detail, str) else json.dumps(detail))
 
 
 def _registration_line(

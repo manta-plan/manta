@@ -26,17 +26,14 @@ class MantaError(HTTPException):
         message: str,
         issues: Sequence[BaseModel] = (),
         extra: Mapping[str, object] | None = None,
+        headers: Mapping[str, str] | None = None,
     ) -> None:
         self.code = code
         self.message = message
-        self.issues = list(issues)
         detail: dict[str, object] = {**(extra or {}), "code": code, "message": message}
-        if self.issues:
-            detail["issues"] = [issue.model_dump(mode="json") for issue in self.issues]
-        super().__init__(self.status, detail)
-
-    def __str__(self) -> str:
-        return f"{self.status_code} {self.code}: {self.message}"
+        if issues:
+            detail["issues"] = [issue.model_dump(mode="json") for issue in issues]
+        super().__init__(self.status, detail, headers)
 
 
 class NotFoundError(MantaError):

@@ -147,10 +147,10 @@ A playbook is not a workflow: GitHub Actions cannot run one.
 The author of a playbook sets a setting in a step's `with`.
 A run can give every other setting of the block.
 A setting in `with` is a value written in place, an expression that refers to an input, or text that contains such expressions.
-A run gives its settings by step id.
+A run gives its settings by step path.
 [`apply_settings`](../../reference/playbook/syntax.md#settings-of-a-run) merges them into the `with` of each step before `playbook` checks the playbook.
-A setting of the run replaces a value written in place.
-`apply_settings` refuses a setting that `with` sets through an expression, because the input already sets that value for the whole run.
+A run cannot change a setting that `with` sets.
+Where `with` sets it through an expression, a user changes the input instead, which sets that value for the whole run.
 
 An input is a value that a user sets once for a whole run, with a type and an optional default.
 A step's `with` and `if` refer to an input through a `${{ inputs.<name> }}` expression.
@@ -212,9 +212,8 @@ For each kind of check, see the [playbook syntax](../../reference/playbook/synta
 When `find_playbook_issues` gets no input values, it runs only the checks that hold for any values, such as step ids that clash or an expression that refers to an input that does not exist.
 Every other check depends on which steps run, which in turn depend on the input values.
 
-Where a block can be imported, its own configuration checks its settings.
-Where it cannot, `playbook` checks them against the block's JSON schema from the catalogue instead.
-Both checks catch wrong types, missing or unknown settings, and broken rules between settings.
+`playbook` checks the settings of a block against the JSON schema of its configuration, whether or not the block can be imported.
+This check catches wrong types, missing or unknown settings, and broken rules between settings.
 For example, `rolling_horizon_dispatch` needs `overlap_hours` to be smaller than `horizon_hours`.
 A block states such a rule once, in its JSON schema, so a process without PyPSA can check it too.
 Standard JSON Schema cannot compare two settings, so `playbook` adds its own keywords for that, `x-less-than` and `x-at-most`.

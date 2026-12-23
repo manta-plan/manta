@@ -4,8 +4,7 @@
 
 import { LuListFilter, LuX } from "react-icons/lu";
 import { useProjectStore } from "../../project/store/project-store";
-import { statusOptions } from "../status";
-import { draftStatus } from "../status-groups";
+import { draftStatus, statusOptions } from "../status";
 import { useRunsStore } from "../store/runs-store";
 
 const filterOptions = [...statusOptions, { label: "Draft", value: draftStatus }];

@@ -6,9 +6,8 @@ import type { DraftIssues } from "../playbook-config/issues";
 import { getPlaybookSteps, type PlaybookStep } from "../playbook-config/steps";
 import { humanize } from "../../utils/jsonSchema";
 import type { PlaybookDetail } from "../../utils/playbookTypes";
+import { listText } from "../../utils/text";
 import type { RunDraft, RunStep } from "./types";
-
-const subjectList = new Intl.ListFormat("en", { type: "conjunction" });
 
 /**
  * The top-level steps that run, in step order: every step but the skipped ones. Which steps a
@@ -16,11 +15,6 @@ const subjectList = new Intl.ListFormat("en", { type: "conjunction" });
  */
 export function getActiveSteps(detail: PlaybookDetail, skippedStepIds: string[]): PlaybookStep[] {
   return getPlaybookSteps(detail).filter((step) => !skippedStepIds.includes(step.id));
-}
-
-/** The top-level steps among the step paths a check says are skipped. */
-export function toSkippedStepIds(skippedSteps: string[]): string[] {
-  return skippedSteps.filter((path) => !path.includes("/"));
 }
 
 /** The steps a started run skipped; none while its steps have not loaded. */
@@ -71,17 +65,7 @@ export function describeDraftIssues(
 
   return subjects.length === 0
     ? null
-    : `Resolve the issues of ${subjectList.format(subjects)} before ${next} the run.`;
-}
-
-/** `message` with a capital: the backend writes an issue to follow the name of its subject. */
-export function toSentence(message: string): string {
-  return message.charAt(0).toUpperCase() + message.slice(1);
-}
-
-/** The message the backend or the network gave, with a capital; or the fallback when it has none. */
-export function toMessage(error: unknown, fallback: string): string {
-  return error instanceof Error && error.message !== "" ? toSentence(error.message) : fallback;
+    : `Resolve the issues of ${listText(subjects)} before ${next} the run.`;
 }
 
 /**
@@ -91,7 +75,7 @@ export function toMessage(error: unknown, fallback: string): string {
 export function draftMatchesSearch(draft: RunDraft, search: string): boolean {
   const needle = search.trim().toLowerCase();
 
-  return [draft.playbook, draft.dataRecord.name, draft.scenarioLabel ?? ""].some((text) =>
+  return [draft.playbook, draft.dataRecord.name, draft.scenarioLabel].some((text) =>
     text.toLowerCase().includes(needle),
   );
 }

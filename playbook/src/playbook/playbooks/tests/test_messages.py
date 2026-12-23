@@ -9,16 +9,14 @@ from typing import get_args
 
 import pytest
 
-from playbook.blocks import Catalogue, describe_block
-from playbook.blocks.tests.fakes import FakeOtherEnv
 from playbook.playbooks.issues import (
     PLAYBOOK_ISSUE_CODES,
-    PlaybookHasIssuesError,
     PlaybookIssue,
     PlaybookIssueKind,
 )
 from playbook.playbooks.playbook import PlaybookStep
 from playbook.playbooks.settings import apply_settings
+from playbook.playbooks.tests.specs import RELOCATED, STRING, block, steps, with_period
 from playbook.playbooks.validation import find_playbook_issues
 
 UNREADABLE = re.compile(
@@ -26,24 +24,10 @@ UNREADABLE = re.compile(
 )
 
 
-def steps(*listed: dict, dims: tuple[str, ...] = (), **inputs: dict) -> dict:
-    return {
-        "name": "p",
-        "initial_data": {"dims": list(dims)},
-        "inputs": inputs,
-        "steps": list(listed),
-    }
-
-
-def block(step_id: str, name: str = "fake_passthrough", **extra: object) -> dict:
-    return {"id": step_id, "block": name, **extra}
-
-
 def labelled(expression: str) -> dict:
     return block("a", **{"with": {"label": expression}})
 
 
-STRING = {"type": "string", "default": "a"}
 CONDITIONAL = {
     "mode": {"type": "choice", "options": ["overnight", "myopic"], "default": "myopic"},
     "period": {"type": "number", "default": 2050, "if": "${{ inputs.mode == 'overnight' }}"},
@@ -99,18 +83,18 @@ FOUND = {
     ),
     "dims.dim_missing": (steps(block("a", "fake_requires_period")), {}, None),
     "dims.dim_selected_away": (
-        steps(block("a", "fake_requires_period", select={"period": 2050}), dims=("period",)),
+        with_period(steps(block("a", "fake_requires_period", select={"period": 2050}))),
         {},
         None,
     ),
-    "dims.dim_excluded": (steps(block("a", "fake_excludes_period"), dims=("period",)), {}, None),
+    "dims.dim_excluded": (with_period(steps(block("a", "fake_excludes_period"))), {}, None),
     "dims.member_conflict": (
-        steps(block("a", select={"period": 2030}), dims=("period",)),
+        with_period(steps(block("a", select={"period": 2030}))),
         {},
         {"period": 2050},
     ),
     "dims.not_selectable": (
-        steps(block("a", "fake_unselectable", select={"period": 2050}), dims=("period",)),
+        with_period(steps(block("a", "fake_unselectable", select={"period": 2050}))),
         {},
         None,
     ),
@@ -126,7 +110,6 @@ NESTED = steps(
 THREADS = {("group", "size"): 4}
 APPLIED = {
     "settings.unknown_step": ({"nope": {}}, None),
-    "settings.not_a_mapping": ({"grouped": 1}, None),
     "settings.set_by_expression": ({"expressed": {"label": "b"}}, None),
     "settings.written_out": ({"grouped": {"group": {"size": 2}}}, None),
     "settings.expression_given": ({"grouped": {"other": "${{ inputs.size }}"}}, None),
@@ -138,19 +121,13 @@ APPLIED = {
 def issues_with(code: str, build_playbook) -> list[PlaybookIssue]:
     if code in APPLIED:
         settings, fixed = APPLIED[code]
-        with pytest.raises(PlaybookHasIssuesError) as raised:
-            apply_settings(build_playbook(NESTED), settings, fixed)
-        return raised.value.issues
+        return apply_settings(build_playbook(NESTED), settings, fixed)[1]
     if code == "structure.circular_nesting":
         pb = build_playbook(steps(block("a")))
         pb.steps.append(PlaybookStep(id="loop", playbook=pb))
         return find_playbook_issues(pb, {})
     if code == "environment.conflict":
-        relocated = describe_block(FakeOtherEnv).description.model_copy(
-            update={"name": "relocated", "manifest": "other/pixi.toml"}
-        )
-        catalogue = Catalogue(blocks={"relocated": relocated})
-        pb = build_playbook(steps(block("a", "fake_other_env"), block("b", "relocated")), catalogue)
+        pb = build_playbook(steps(block("a", "fake_other_env"), block("b", "relocated")), RELOCATED)
         return find_playbook_issues(pb, {})
     doc, inputs, selection = FOUND[code]
     return find_playbook_issues(build_playbook(doc), inputs, selection=selection)
@@ -183,44 +160,3 @@ def test_each_code_has_a_message_without_python_or_parser_text(build_playbook, c
 )
 def test_a_message_with_python_text_is_caught(message):
     assert UNREADABLE.search(message)
-
-
-EXACTLY_ONE = "Set exactly one of `n_hours` and `segments`."
-DROP_NEEDS_ENTITY = "`ungrouped: drop` needs `entity`."
-RULED = {
-    "type": "object",
-    "properties": dict.fromkeys(("n_hours", "segments", "ungrouped", "entity"), {}),
-    "allOf": [
-        {
-            "description": EXACTLY_ONE,
-            "oneOf": [
-                {"properties": {name: {"type": "integer"}}, "required": [name]}
-                for name in ("n_hours", "segments")
-            ],
-        },
-        {
-            "description": DROP_NEEDS_ENTITY,
-            "if": {"properties": {"ungrouped": {"const": "drop"}}, "required": ["ungrouped"]},
-            "then": {"required": ["entity"]},
-        },
-    ],
-}
-
-
-@pytest.mark.parametrize(
-    ("settings", "message"),
-    [
-        ({"n_hours": 3, "segments": 730}, EXACTLY_ONE),
-        ({"n_hours": None}, EXACTLY_ONE),
-        ({}, EXACTLY_ONE),
-        ({"n_hours": 3, "ungrouped": "drop"}, DROP_NEEDS_ENTITY),
-    ],
-)
-def test_a_described_rule_of_a_block_gives_its_description_once(build_playbook, settings, message):
-    ruled = describe_block(FakeOtherEnv).description.model_copy(
-        update={"name": "ruled", "config_schema": RULED}
-    )
-    catalogue = Catalogue(blocks={"ruled": ruled})
-    pb = build_playbook(steps(block("a", "ruled", **{"with": settings})), catalogue)
-    issues = find_playbook_issues(pb, {})
-    assert [(issue.code, issue.message) for issue in issues] == [("settings.invalid", message)]

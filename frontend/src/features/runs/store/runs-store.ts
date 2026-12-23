@@ -13,6 +13,7 @@ import type {
   RunInputs,
   RunSettings,
   StepSettings,
+  ValidatePlaybookConfigRequest,
 } from "../../../utils/playbookTypes";
 import {
   cancelRun,
@@ -25,15 +26,14 @@ import {
   listRuns,
 } from "../api";
 import { loadDrafts, saveDrafts } from "../draft-storage";
-import { listRevisions } from "../../project/lib/record-server/api";
-import { runRevision } from "../run-revision";
-import { appendLogLines, getStepLogLines, toMessage } from "../run-draft";
+import { currentDataRecord } from "../run-revision";
+import { toMessage } from "../../../utils/text";
+import { appendLogLines, getStepLogLines } from "../run-draft";
 import { publishCompletedRuns } from "../publish-run-results";
 import { normalizeRunStatus } from "../status";
 import { splitStatusFilter } from "../status-groups";
 import { runDurationSeconds } from "../utils";
 import type {
-  DataRecordChoice,
   DraftCheck,
   ExpandedRunState,
   GetRunResponse,
@@ -47,23 +47,21 @@ import type {
 export const runsPageSize = 10;
 /** The longest search the backend accepts (ListRunsRequest.search); a longer one is a 422. */
 export const runSearchMaxLength = 200;
-// A draft's id starts with this, which tells it from a run's UUID in the URL.
-export const draftIdPrefix = "draft-";
+const draftIdPrefix = "draft-";
 // A text field changes with every key: an edited draft is checked once the typing pauses.
-export const checkDelayMs = 300;
+const checkDelayMs = 300;
+/** The key in `draftChecks` of the inputs in the New Run panel, which are not a draft yet. */
+export const newRunCheckKey = "new-run";
 export const emptyRunSummary: GetRunSummaryResponse = { total: 0, statuses: {} };
 
-export type NewDraftInput = {
-  projectId: string;
-  playbook: string;
-  dataRecord: DataRecordChoice;
-  scenarioId: string | null;
-  scenarioLabel: string | null;
-  inputs: RunInputs;
-  settings: RunSettings;
-};
+export type NewDraftInput = Omit<RunDraft, "id" | "createdAt">;
 
 type LoadStatus = "idle" | "loading" | "ready" | "error";
+
+/** Whether `id` is of a draft: its prefix tells it from the UUID of a run in the URL. */
+export function isDraftId(id: string): boolean {
+  return id.startsWith(draftIdPrefix);
+}
 
 export function getDraftStartError(state: RunsState, draftId: string) {
   return state.startError?.draftId === draftId ? state.startError : null;
@@ -105,7 +103,10 @@ export type RunsState = {
 
   drafts: RunDraft[];
   draftsSaved: boolean;
-  /** The backend's check of each draft, by draft id. No entry until the draft is opened. */
+  /**
+   * The backend's check of each draft, by draft id, with no entry until the draft is opened; and
+   * of the New Run panel, under `newRunCheckKey`.
+   */
   draftChecks: Record<string, DraftCheck>;
   /**
    * The settings each block step of a loaded run received, by run id and step path, with every
@@ -125,7 +126,6 @@ export type RunsState = {
   stopError: { runId: string; message: string } | null;
 
   startingDraftId: string | null;
-  startPhase: "validating" | "submitting" | null;
   /** Why the backend refused to create the run of a draft; null once the draft changes. */
   startError: { draftId: string; message: string } | null;
 
@@ -149,11 +149,12 @@ export type RunsState = {
   createDraft: (input: NewDraftInput) => RunDraft;
   setDraftInputs: (id: string, inputs: RunInputs) => void;
   setDraftStepSettings: (id: string, stepId: string, value: StepSettings) => void;
-  /**
-   * Asks the backend to check a draft now, in place of any check of it under way. Returns the
-   * check, or null when the draft changed or another check replaced this one meanwhile.
-   */
-  checkDraft: (id: string) => Promise<DraftCheck | null>;
+  /** Asks the backend to check a draft now, in place of any check of it under way. */
+  checkDraft: (id: string) => Promise<void>;
+  /** Checks the inputs of the New Run panel once they have not changed for `checkDelayMs`. */
+  checkNewRun: (playbook: string, inputs: RunInputs) => void;
+  /** Drops the answer about the New Run panel, which is of one playbook. */
+  dropNewRunCheck: () => void;
   /** Asks the backend what each block step of a loaded run received; see `resolvedSettings`. */
   resolveRunSettings: (runId: string) => Promise<void>;
   deleteDraft: (id: string) => void;
@@ -163,6 +164,7 @@ export type RunsState = {
   clearStopError: () => void;
 };
 
+type CheckRequest = { playbook: string; config: ValidatePlaybookConfigRequest };
 type RunStepsResult = { steps: RunStep[]; error: null } | { steps: null; error: string };
 
 /**
@@ -226,10 +228,10 @@ function withRunStatus(state: RunsState, runId: string, status: RunStatus): Part
 let latestListRequest = 0;
 // Details being fetched, so a playbook is asked for once however many components want it.
 const detailRequests = new Set<string>();
-// The check of each draft that is waiting or under way, which a newer one aborts.
+// Each check that is waiting or under way, which a newer one aborts.
 const checkRequests = new Map<string, AbortController>();
 
-/** Aborts the check of the draft `id`, if there is one, and returns the controller of the next. */
+/** Aborts the check under `id`, if there is one, and returns the controller of the next. */
 function replaceCheck(id: string): AbortController {
   const controller = new AbortController();
 
@@ -290,68 +292,84 @@ export const useRunsStore = create<RunsState>((set, get) => {
     }
   }
 
-  function setCheck(id: string, change: Partial<DraftCheck>): DraftCheck {
+  function setCheck(id: string, change: Partial<DraftCheck>) {
     const previous = get().draftChecks[id] ?? {
       state: "outdated",
       error: null,
       answer: null,
-      plan: null,
     };
-    const check = { ...previous, ...change };
 
-    set((state) => ({ draftChecks: { ...state.draftChecks, [id]: check } }));
-
-    return check;
+    set((state) => ({
+      draftChecks: { ...state.draftChecks, [id]: { ...previous, ...change } },
+    }));
   }
 
-  async function runCheck(id: string, signal: AbortSignal): Promise<DraftCheck | null> {
+  function draftRequest(id: string): CheckRequest | null {
     const draft = get().drafts.find((item) => item.id === id);
     const detail = draft === undefined ? undefined : get().playbookDetails[draft.playbook];
 
-    if (draft === undefined || detail === undefined) {
-      return null;
-    }
+    return draft === undefined || detail === undefined
+      ? null
+      : {
+          playbook: draft.playbook,
+          config: { inputs: draft.inputs, settings: buildSettings(detail, draft.settings) },
+        };
+  }
 
-    const isCurrent = () => !signal.aborted && get().drafts.includes(draft);
+  async function runCheck(id: string, request: CheckRequest | null, signal: AbortSignal) {
+    if (request === null) {
+      return;
+    }
 
     setCheck(id, { state: "checking", error: null });
 
     try {
-      const answer = await validatePlaybookConfig(
-        draft.playbook,
-        { inputs: draft.inputs, settings: buildSettings(detail, draft.settings) },
-        signal,
-      );
+      const answer = await validatePlaybookConfig(request.playbook, request.config, signal);
 
-      const plan = answer.skipped_steps === null ? {} : { plan: answer };
-
-      return isCurrent() ? setCheck(id, { state: "checked", answer, ...plan }) : null;
+      if (!signal.aborted) {
+        setCheck(id, { state: "checked", answer });
+      }
     } catch (error) {
-      return isCurrent()
-        ? setCheck(id, { state: "failed", error: toMessage(error, "The check failed.") })
-        : null;
+      if (!signal.aborted) {
+        setCheck(id, { state: "failed", error: toMessage(error, "The check failed.") });
+      }
     }
   }
 
-  /** Checks an edited draft once no other edit has followed for `checkDelayMs`. */
-  function scheduleCheck(id: string) {
+  /** Runs a check once no other edit has followed for `checkDelayMs`. */
+  function scheduleCheck(id: string, request: CheckRequest | null) {
     const { signal } = replaceCheck(id);
-    const timer = setTimeout(() => void runCheck(id, signal), checkDelayMs);
+    const timer = setTimeout(() => void runCheck(id, request, signal), checkDelayMs);
 
     signal.addEventListener("abort", () => clearTimeout(timer));
     setCheck(id, { state: "outdated", error: null });
   }
 
-  /** Drops a draft that was deleted or started, with its check. */
-  function removeDraft(id: string) {
+  /** Changes a draft, and checks it again once the edits pause. */
+  function editDraft(id: string, change: (draft: RunDraft) => Partial<RunDraft>) {
+    set((state) => ({
+      drafts: state.drafts.map((draft) =>
+        draft.id === id ? { ...draft, ...change(draft) } : draft,
+      ),
+      startError: null,
+    }));
+    scheduleCheck(id, draftRequest(id));
+  }
+
+  function dropCheck(id: string) {
     checkRequests.get(id)?.abort();
     checkRequests.delete(id);
-
     set((state) => {
       const { [id]: _removed, ...draftChecks } = state.draftChecks;
 
-      return { drafts: state.drafts.filter((draft) => draft.id !== id), draftChecks };
+      return { draftChecks };
     });
+  }
+
+  /** Drops a draft that was deleted or started, with its check. */
+  function removeDraft(id: string) {
+    dropCheck(id);
+    set((state) => ({ drafts: state.drafts.filter((draft) => draft.id !== id) }));
   }
 
   return {
@@ -389,7 +407,6 @@ export const useRunsStore = create<RunsState>((set, get) => {
     stopError: null,
 
     startingDraftId: null,
-    startPhase: null,
     startError: null,
 
     init: async (projectId, owner) => {
@@ -709,25 +726,15 @@ export const useRunsStore = create<RunsState>((set, get) => {
       return draft;
     },
 
-    setDraftInputs: (id, inputs) => {
-      set((state) => ({
-        drafts: state.drafts.map((draft) => (draft.id === id ? { ...draft, inputs } : draft)),
-        startError: null,
-      }));
-      scheduleCheck(id);
-    },
+    setDraftInputs: (id, inputs) => editDraft(id, () => ({ inputs })),
 
-    setDraftStepSettings: (id, stepId, value) => {
-      set((state) => ({
-        drafts: state.drafts.map((draft) =>
-          draft.id === id ? { ...draft, settings: { ...draft.settings, [stepId]: value } } : draft,
-        ),
-        startError: null,
-      }));
-      scheduleCheck(id);
-    },
+    setDraftStepSettings: (id, stepId, value) =>
+      editDraft(id, ({ settings }) => ({ settings: { ...settings, [stepId]: value } })),
 
-    checkDraft: (id) => runCheck(id, replaceCheck(id).signal),
+    checkDraft: (id) => runCheck(id, draftRequest(id), replaceCheck(id).signal),
+    checkNewRun: (playbook, inputs) =>
+      scheduleCheck(newRunCheckKey, { playbook, config: { inputs, settings: {} } }),
+    dropNewRunCheck: () => dropCheck(newRunCheckKey),
 
     resolveRunSettings: async (runId) => {
       const detail = get().expandedRuns[runId]?.detail;
@@ -754,8 +761,10 @@ export const useRunsStore = create<RunsState>((set, get) => {
 
     startDraft: async (id) => {
       const draft = get().drafts.find((item) => item.id === id);
+      const detail = draft && get().playbookDetails[draft.playbook];
+      const answer = get().draftChecks[id]?.answer;
 
-      if (draft === undefined || get().startingDraftId !== null) {
+      if (!draft || !detail || !answer || get().startingDraftId !== null) {
         return null;
       }
 
@@ -763,37 +772,18 @@ export const useRunsStore = create<RunsState>((set, get) => {
         set({ startError: { draftId: id, message } });
         return null;
       };
-      const detail = get().playbookDetails[draft.playbook];
 
-      if (detail === undefined) {
-        return fail("The playbook is still loading. Try again in a moment.");
-      }
-
-      set({ startingDraftId: id, startPhase: "validating", startError: null });
+      set({ startingDraftId: id, startError: null });
 
       try {
-        // Its own request: a check that the page asks for meanwhile does not cancel the start.
-        const check = await runCheck(id, new AbortController().signal);
-
-        if (check?.state !== "checked" || check.answer?.valid !== true) {
-          return null;
-        }
-
-        set({ startPhase: "submitting" });
-
         let created: Awaited<ReturnType<typeof createRun>>;
 
         try {
-          const dataRecord =
-            draft.scenarioId === null
-              ? draft.dataRecord
-              : {
-                  name: draft.dataRecord.name,
-                  revision_uuid: runRevision(
-                    await listRevisions(draft.projectId, draft.dataRecord.name),
-                    draft.scenarioId,
-                  ),
-                };
+          const dataRecord = await currentDataRecord(
+            draft.projectId,
+            draft.dataRecord.name,
+            draft.scenarioId,
+          );
 
           created = await createRun(draft.projectId, {
             playbook: draft.playbook,
@@ -807,7 +797,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
             const issues = error.issues as PlaybookIssue[];
 
             if (get().drafts.includes(draft)) {
-              setCheck(id, { answer: { ...check.answer, valid: false, issues } });
+              setCheck(id, { answer: { ...answer, valid: false, issues } });
             }
 
             return null;
@@ -822,7 +812,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
 
         return created.uuid;
       } finally {
-        set({ startingDraftId: null, startPhase: null });
+        set({ startingDraftId: null });
       }
     },
 

@@ -23,10 +23,6 @@ const found = {
 } as unknown as StoreRevisions;
 
 describe("runRevision", () => {
-  it("starts from the root scenario when no scenario is picked", () => {
-    expect(runRevision(found, null)).toBe("r-base");
-  });
-
   it("starts from the revision the picked scenario points to", () => {
     expect(runRevision(found, "high")).toBe("r-high");
   });

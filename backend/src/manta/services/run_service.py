@@ -676,7 +676,7 @@ class RunService:
         # Before a run is minted or anything is dispatched, so inputs and settings that
         # cannot work are refused here with every reason, rather than failing minutes
         # later inside a block's container.
-        self.playbook_service.raise_for_config_issues(playbook, inputs, settings)
+        run_playbook = self.playbook_service.run_playbook(playbook, inputs, settings)
         self._raise_for_record_issues(project, store_url, revision_uuid)
         if scenario is not None:
             self._raise_for_scenario_issues(
@@ -686,7 +686,6 @@ class RunService:
         self._raise_if_at_run_limit(user)
 
         run_uuid = uuid4()
-        run_playbook = self.playbook_service.run_playbook(playbook, settings)
         run_document = run_playbook.to_doc().model_dump(
             mode="json", by_alias=True, exclude_unset=True, exclude_computed_fields=True
         )

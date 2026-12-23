@@ -4,8 +4,7 @@
 
 import pytest
 
-from playbook.playbooks.inputs import check_inputs, resolve_inputs
-from playbook.playbooks.issues import PlaybookHasIssuesError
+from playbook.playbooks.inputs import check_inputs
 from playbook.playbooks.syntax import PlaybookDoc
 from playbook.playbooks.tests.specs import spec_doc
 
@@ -28,7 +27,7 @@ DEFAULTS = {
     ],
 )
 def test_given_values_are_merged_over_the_defaults(given, changed):
-    assert resolve_inputs(CAPACITY_EXPANSION_INPUTS, given) == {**DEFAULTS, **changed}
+    assert check_inputs(CAPACITY_EXPANSION_INPUTS, given).values == {**DEFAULTS, **changed}
 
 
 @pytest.mark.parametrize(
@@ -41,16 +40,13 @@ def test_given_values_are_merged_over_the_defaults(given, changed):
     ],
 )
 def test_a_value_that_does_not_fit_is_reported_with_its_path(given, input_path):
-    with pytest.raises(PlaybookHasIssuesError) as raised:
-        resolve_inputs(CAPACITY_EXPANSION_INPUTS, given)
-    [issue] = raised.value.issues
+    [issue] = check_inputs(CAPACITY_EXPANSION_INPUTS, given).issues
     assert (issue.kind, issue.input_path) == ("inputs", input_path)
 
 
 def test_every_value_that_does_not_fit_is_reported_at_once():
-    with pytest.raises(PlaybookHasIssuesError) as raised:
-        resolve_inputs(CAPACITY_EXPANSION_INPUTS, {"solver": "cplex", "region": "x"})
-    assert {issue.input_path for issue in raised.value.issues} == {("solver",), ("region",)}
+    issues = check_inputs(CAPACITY_EXPANSION_INPUTS, {"solver": "cplex", "region": "x"}).issues
+    assert {issue.input_path for issue in issues} == {("solver",), ("region",)}
 
 
 SPECS = PlaybookDoc.model_validate(
@@ -77,7 +73,7 @@ GIVEN = {"count": 2.5}
     ],
 )
 def test_an_optional_input_left_out_takes_its_default_or_null(given, changed):
-    resolved = resolve_inputs(SPECS, {**GIVEN, **given})
+    resolved = check_inputs(SPECS, {**GIVEN, **given}).values
     assert resolved == {"count": 2.5, "flag": False, "note": None, "level": 1, **changed}
 
 
@@ -93,14 +89,13 @@ def test_an_optional_input_left_out_takes_its_default_or_null(given, changed):
     ],
 )
 def test_a_missing_null_or_mistyped_value_is_reported(given, input_path):
-    with pytest.raises(PlaybookHasIssuesError) as raised:
-        resolve_inputs(SPECS, {**GIVEN, **given})
-    assert [issue.input_path for issue in raised.value.issues] == [input_path]
+    issues = check_inputs(SPECS, {**GIVEN, **given}).issues
+    assert [issue.input_path for issue in issues] == [input_path]
 
 
 @pytest.mark.parametrize("count", [0, 10])
 def test_a_number_on_its_bound_fits(count):
-    assert resolve_inputs(SPECS, {"count": count})["count"] == count
+    assert check_inputs(SPECS, {"count": count}).values["count"] == count
 
 
 @pytest.mark.parametrize(
@@ -132,14 +127,14 @@ def test_a_value_that_does_not_fit_is_reported_with_why(spec, given, path, messa
     inputs = PlaybookDoc.model_validate(
         {"name": "x", "inputs": {"value": spec}, "steps": [{"id": "a", "block": "b"}]}
     ).inputs
-    with pytest.raises(PlaybookHasIssuesError) as raised:
-        resolve_inputs(inputs, {"value": given})
-    assert [(i.input_path, i.message) for i in raised.value.issues] == [(path, message)]
+    issues = check_inputs(inputs, {"value": given}).issues
+    assert [(i.input_path, i.message) for i in issues] == [(path, message)]
 
 
 def test_a_required_input_left_out_is_reported():
-    with pytest.raises(PlaybookHasIssuesError, match="'count': is required"):
-        resolve_inputs(SPECS, {})
+    [issue] = check_inputs(SPECS, {}).issues
+    assert (issue.code, issue.input_path) == ("inputs.required", ("count",))
+    assert "is required and has no value" in issue.message
 
 
 STRUCTURED = PlaybookDoc.model_validate(
@@ -186,7 +181,7 @@ def test_a_coordinate_keeps_its_type_and_a_dict_keeps_the_defaults_of_the_entrie
         "periods": None,
         "aggregate": {"bus": "busmap", "entity": None},
     }
-    assert resolve_inputs(STRUCTURED, given) == {**defaults, **changed}
+    assert check_inputs(STRUCTURED, given).values == {**defaults, **changed}
 
 
 @pytest.mark.parametrize(
@@ -223,9 +218,7 @@ def test_a_coordinate_keeps_its_type_and_a_dict_keeps_the_defaults_of_the_entrie
     ],
 )
 def test_a_structured_value_that_does_not_fit_is_reported_with_its_path(given, input_path, message):
-    with pytest.raises(PlaybookHasIssuesError) as raised:
-        resolve_inputs(STRUCTURED, given)
-    [issue] = raised.value.issues
+    [issue] = check_inputs(STRUCTURED, given).issues
     assert (issue.input_path, issue.message) == (input_path, message)
 
 

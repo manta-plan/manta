@@ -259,10 +259,13 @@ def input_names(nodes: Iterable[Node]) -> frozenset[str]:
 
 
 def _lookup(ref: Ref, scope: Mapping[str, Any]) -> object:
+    """Return the value of `ref`. An entry of a null input, such as a skipped `dict`, is null."""
     if ref.root not in scope:
         raise ExpressionError(f"{ref} cannot be read here: nothing provides {ref.root!r}")
     value = scope[ref.root]
     for name in ref.path:
+        if value is None:
+            return None
         if not isinstance(value, Mapping) or name not in value:
             raise ExpressionError(f"{ref} does not exist")
         value = value[name]

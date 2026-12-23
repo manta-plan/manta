@@ -1781,16 +1781,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "The playbook has an input that the web app cannot enter, with the code `playbook.input_unsupported`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResult"
-                }
-              }
-            }
           }
         }
       }
@@ -1851,16 +1841,6 @@
           },
           "5XX": {
             "description": "The backend, or a service that it calls, failed to answer. A failure of the backend itself has the code `internal.error`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResult"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "The playbook has an input that the web app cannot enter, with the code `playbook.input_unsupported`",
             "content": {
               "application/json": {
                 "schema": {
@@ -2347,16 +2327,6 @@
           },
           "5XX": {
             "description": "The backend, or a service that it calls, failed to answer. A failure of the backend itself has the code `internal.error`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResult"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "The playbook has an input that the web app cannot enter, with the code `playbook.input_unsupported`",
             "content": {
               "application/json": {
                 "schema": {
@@ -5623,7 +5593,6 @@
               "settings.unknown_key",
               "settings.invalid",
               "settings.unknown_step",
-              "settings.not_a_mapping",
               "settings.set_by_expression",
               "settings.written_out",
               "settings.expression_given",
@@ -6634,19 +6603,6 @@
             ],
             "title": "Skipped Inputs"
           },
-          "expression_inputs": {
-            "additionalProperties": {
-              "additionalProperties": {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              "type": "object"
-            },
-            "type": "object",
-            "title": "Expression Inputs"
-          },
           "resolved_select": {
             "anyOf": [
               {
@@ -6693,7 +6649,6 @@
           "issues",
           "skipped_steps",
           "skipped_inputs",
-          "expression_inputs",
           "resolved_select",
           "resolved_settings"
         ],

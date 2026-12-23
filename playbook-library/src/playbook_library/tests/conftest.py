@@ -186,13 +186,15 @@ def model_energy(public_revision) -> "Revision":
 def tuned_playbook() -> Callable[..., Playbook]:
     """Build a library playbook with the settings of a run.
 
-    The fixture takes the name of the playbook, then the settings by step id and setting
+    The fixture takes the name of the playbook, then the settings by step path and setting
     name. Every other setting is the default of its block. A block that cannot be
     imported is known from the committed catalogue.
     """
 
     def tune(name: str, settings: dict[str, dict] | None = None) -> Playbook:
         playbook = playbook_from_doc(library_playbooks()[name], catalogue=library_catalogue())
-        return apply_settings(playbook, settings or {})
+        applied, issues = apply_settings(playbook, settings or {})
+        assert issues == []
+        return applied
 
     return tune

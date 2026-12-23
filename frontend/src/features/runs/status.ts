@@ -13,6 +13,7 @@ import {
   FiSlash,
   FiXCircle,
 } from "react-icons/fi";
+import { LuCircleDashed } from "react-icons/lu";
 import type { CachedFrom, RunStatus } from "./types";
 
 // Manta starts every run at once, never at a set time. A run Prefect holds as SCHEDULED is
@@ -26,6 +27,9 @@ const timedOutStatus = "TIMED_OUT";
 // Not Prefect states either: the backend reports them for a step that has no block run.
 const skippedStatus = "SKIPPED";
 const notStartedStatus = "NOT_STARTED";
+
+/** The pseudo status of a draft. The backend knows nothing of it. */
+export const draftStatus = "DRAFT";
 
 // The Prefect states, and the one status the backend adds to them.
 export const runStatusOptions = [
@@ -87,6 +91,10 @@ export function formatRunStatus(status: string) {
     return "Queued";
   }
 
+  if (normalized === draftStatus) {
+    return "Draft - Not Started";
+  }
+
   return normalized
     .toLowerCase()
     .replaceAll("_", " ")
@@ -143,6 +151,8 @@ function getStatusBadgeMeta(status: RunStatus): {
       return { badgeClassName: "bg-surface-700 text-surface-400", icon: FiSlash };
     case skippedStatus:
       return { badgeClassName: "bg-surface-700 text-surface-400", icon: FiSkipForward };
+    case draftStatus:
+      return { badgeClassName: "bg-surface-700 text-surface-300", icon: LuCircleDashed };
     case "SCHEDULED":
     case "PENDING":
     case notStartedStatus:

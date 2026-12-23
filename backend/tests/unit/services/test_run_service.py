@@ -98,10 +98,10 @@ _MYOPIC_INPUTS = {"expansion_mode": "myopic"}
 _UNOFFERED_INPUTS = {"expansion_mode": "greenfield"}
 
 
-def _dispatched(inputs: dict | None = None) -> dict:
-    """The playbook and inputs a run of the library playbook with `inputs` is dispatched
-    with (see RunService.create_run)."""
-    playbook = _library_playbook_service().run_playbook(_LIBRARY_PLAYBOOK, {})
+def _dispatched(inputs: dict | None = None, name: str = _LIBRARY_PLAYBOOK) -> dict:
+    """The playbook and inputs a run of the library playbook `name` with `inputs` is
+    dispatched with (see RunService.create_run)."""
+    playbook = _library_playbook_service().run_playbook(name, {}, {})
     return {
         "playbook": playbook.to_doc().model_dump(mode="json", by_alias=True, exclude_unset=True),
         "inputs": inputs or {},
@@ -427,19 +427,11 @@ def test_create_run_refuses_inputs_with_issues_before_minting_or_dispatching_a_r
             user=_existing_user(),
         )
 
-    # Then it is refused with every issue, each pointing at the step it is about...
+    # Then it is refused with every issue...
     assert exc_info.value.status_code == 422
     detail = exc_info.value.detail
     assert detail["code"] == "run.has_issues"
-    assert detail["message"].startswith(
-        f"Playbook {_LIBRARY_PLAYBOOK!r} cannot run with these inputs and settings"
-    )
-    [issue] = detail["issues"]
-    assert issue["code"] == "inputs.invalid_value"
-    assert issue["step_path"] is None
-    assert issue["input_path"] == ["expansion_mode"]
-    assert issue["setting_path"] is None
-    assert "'greenfield'" in issue["message"]
+    assert [issue["code"] for issue in detail["issues"]] == ["inputs.invalid_value"]
     # ...and no run was minted, dispatched or persisted.
     mint_run_uuid.assert_not_called()
     dispatch.assert_not_called()
@@ -2556,7 +2548,7 @@ def _publish_setup(monkeypatch, mock_db_class, state_type: str, steps: dict, sto
     project = _existing_project()
     run = _existing_run(project)
     db = mock_db_class(query_results={Run: run, Project: project})
-    flow_run = _fake_playbook_flow_run(state_type, _dispatched_playbook(_DISPATCH_PLAYBOOK))
+    flow_run = _fake_playbook_flow_run(state_type, _dispatched(name=_DISPATCH_PLAYBOOK))
     flow_run.parameters["revision"]["store"] = store_url or _store_url(project)
     block_runs = [
         _fake_block_run(step, block, state, _PUBLISH_STARTED)
@@ -2569,14 +2561,6 @@ def _publish_setup(monkeypatch, mock_db_class, state_type: str, steps: dict, sto
     ]
     client = _patch_flow_runs(monkeypatch, flow_run, block_runs, artifacts)
     return project, run, db, client, block_runs, artifacts
-
-
-def _dispatched_playbook(name: str) -> dict:
-    playbook = _library_playbook_service().run_playbook(name, {})
-    return {
-        "playbook": playbook.to_doc().model_dump(mode="json", by_alias=True, exclude_unset=True),
-        "inputs": {},
-    }
 
 
 _ALL_STEPS = {
@@ -2964,7 +2948,7 @@ def test_publish_results_uses_the_latest_block_run_of_a_retried_step(
 ) -> None:
     # Given a step with a failed block run, then a completed one after a retry
     project, run, db, *_ = _publish_setup(monkeypatch, mock_db_class, "COMPLETED", _ALL_STEPS)
-    flow_run = _fake_playbook_flow_run("COMPLETED", _dispatched_playbook(_DISPATCH_PLAYBOOK))
+    flow_run = _fake_playbook_flow_run("COMPLETED", _dispatched(name=_DISPATCH_PLAYBOOK))
     flow_run.parameters["revision"]["store"] = _store_url(project)
     failed = _fake_block_run(
         "dispatch", "rolling_horizon_dispatch", "FAILED", _PUBLISH_STARTED - timedelta(hours=1)

@@ -8,6 +8,7 @@ from starlette.testclient import TestClient
 
 from manta.error_handlers import INTERNAL_ERROR_MESSAGE, add_error_handlers
 from manta.routes.v1.playbook_route import router
+from manta.routes.v1.requests.project_request import UpdateProjectRequest
 from manta.services.auth_service import authenticated_user
 from manta.services.errors import (
     ConflictError,
@@ -133,26 +134,22 @@ def test_a_request_that_does_not_fit_lists_each_key_at_fault(body: dict, issue: 
     assert detail["issues"] == [issue]
 
 
-def test_an_unknown_playbook_answers_404_with_its_code() -> None:
-    # When
-    response = _client(FastAPI()).get("/playbooks/does-not-exist")
+def test_a_rule_between_keys_that_is_broken_answers_the_message_of_the_rule() -> None:
+    # Given
+    app = FastAPI()
 
-    # Then
-    assert response.status_code == 404
-    assert response.json()["detail"]["code"] == "playbook.not_found"
-
-
-def test_validation_answers_an_input_and_a_settings_issue_with_their_codes() -> None:
-    # Given an input below its minimum, and a setting that the playbook writes out
-    body = {
-        "inputs": {"time_segments": 0},
-        "settings": {"cluster": {"n_hours": 3}},
-    }
+    @app.patch("/project")
+    def update(request: UpdateProjectRequest) -> None: ...
 
     # When
-    response = _client(FastAPI()).post("/playbooks/capacity-expansion/validate", json=body)
+    response = _client(app).patch("/project", json={})
 
     # Then
-    assert response.status_code == 200
-    codes = [issue["code"] for issue in response.json()["issues"]]
-    assert codes == ["settings.written_out", "inputs.invalid_value"]
+    assert response.status_code == 422
+    assert response.json()["detail"]["issues"] == [
+        {
+            "code": "request.invalid",
+            "message": "at least one of name or description is required",
+            "path": ["body"],
+        }
+    ]

@@ -45,12 +45,15 @@ export type SettingsRule = {
   oneOf?: { required?: string[] }[];
 };
 
-export type JsonSchemaProperty = {
-  "x-enabled-by"?: string;
-  /** Rules between settings: each setting has to be below, or at most, the one it maps to. */
+/** Pairs of settings, each with the setting that is its upper limit. */
+export type SettingsComparisons = {
   "x-less-than"?: Record<string, string>;
   "x-at-most"?: Record<string, string>;
-  /** Other rules between settings, each with the message of a broken rule as `description`. */
+};
+
+export type JsonSchemaProperty = SettingsComparisons & {
+  "x-enabled-by"?: string;
+  /** Rules between settings, each with the message of a broken rule as `description`. */
   allOf?: SettingsRule[];
   type?: JsonSchemaType | JsonSchemaType[];
   /** e.g. `int | None` is [{ type: "integer" }, { type: "null" }]. */
@@ -68,6 +71,8 @@ export type JsonSchemaProperty = {
   description?: string;
   minimum?: number;
   maximum?: number;
+  exclusiveMinimum?: number;
+  exclusiveMaximum?: number;
   items?: JsonSchemaProperty;
   properties?: Record<string, JsonSchemaProperty>;
   required?: string[];
@@ -76,7 +81,7 @@ export type JsonSchemaProperty = {
 /** A block schema's `$defs`: def name -> its schema. */
 export type Defs = Record<string, JsonSchemaProperty>;
 
-export type BlockConfigSchema = {
+export type BlockConfigSchema = SettingsComparisons & {
   title?: string;
   type?: "object";
   properties?: Record<string, JsonSchemaProperty>;
@@ -93,7 +98,6 @@ type InputBase = {
 
 /** One input of a playbook: what a run may set, and what it gets when the run leaves it out. */
 export type InputSpec =
-  | (InputBase & { type: "coordinate"; dim: string; default: string | number | null })
   | (InputBase & { type: "string"; default: string | null })
   | (InputBase & {
       /** An integer input takes only whole numbers, its bounds included. */

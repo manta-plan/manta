@@ -62,7 +62,6 @@ const expressions = {
   "optimize_config.solver_name": ["solver_name"],
   "optimize_config.solver_options.threads": ["threads"],
   "optimize_config.label": ["solver_name", "carrier"],
-  aggregation: ["zones"],
   constant: [],
 };
 
@@ -72,7 +71,6 @@ describe("isSetByExpression", () => {
     ["a nested setting", ["optimize_config", "solver_name"], true],
     ["a group that holds expressions", ["optimize_config"], true],
     ["a list with one expression", ["carriers"], true],
-    ["a setting below an expression", ["aggregation", "bus"], true],
     ["an expression that reads no input", ["constant"], true],
     ["a written-out value beside an expression", ["optimize_config", "horizon"], false],
     ["a setting whose name starts like another", ["name_of_run"], false],

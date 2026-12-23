@@ -109,10 +109,10 @@ It builds the form of a draft run from the first two endpoints.
 The **New Run** panel checks the input values in the same way before the draft run exists.
 The web app calls `validate` with the input values and the settings when the user opens a draft run, and again 300 ms after the last of a series of edits.
 It has no copy of the rules of a block, so the last answer decides everything the page shows: the issues, the steps, and the inputs.
-While an issue with an input value leaves no plan, the page keeps the steps of the last answer that had one.
+While an issue with an input value leaves no plan, the page shows no steps and no settings.
 Each issue appears on its field, at the top of the settings of its step when no single field is at fault, or in a list below the inputs.
 The user can start the draft run only while the last answer is about the current values and has no issues.
-The web app then calls `validate` once more before it sends `POST /v1/runs`.
+The web app then sends `POST /v1/runs`, which makes the same checks again (see [When a run starts](#when-a-run-starts)).
 [Start and follow a run](../../howto/start-and-follow-a-run.md) describes these steps in the web app.
 
 ## When a run starts
@@ -122,8 +122,7 @@ The web app then calls `validate` once more before it sends `POST /v1/runs`.
 1. It finds the project and refuses a user who does not own it.
 2. It finds the playbook in `playbook-library` by its id, the stem of its filename.
    The request contains the input values under `playbook.inputs` and the settings of each step under `playbook.settings`, keyed by step path such as `plan/expansion_myopic`.
-3. It merges the request's settings into each step's `with` using `apply_settings`.
-   Last, it merges the solver threads that [the block CPU limit](orchestration.md#how-much-memory-and-cpu-a-block-may-use) sets.
+3. It merges the solver threads that [the block CPU limit](orchestration.md#how-much-memory-and-cpu-a-block-may-use) sets into each step's `with`, then the request's settings, using `apply_settings`.
    It then checks the playbook against the input values.
    If it finds any issues, it refuses the run with HTTP 422 and returns every one of them.
 4. It checks the starting record.

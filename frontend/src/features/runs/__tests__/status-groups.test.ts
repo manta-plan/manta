@@ -3,7 +3,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { draftStatus, splitStatusFilter, summarizeRunStatuses } from "../status-groups";
+import { draftStatus } from "../status";
+import { splitStatusFilter, summarizeRunStatuses } from "../status-groups";
 
 describe("summarizeRunStatuses", () => {
   it("groups the Prefect states", () => {

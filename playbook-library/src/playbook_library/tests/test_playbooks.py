@@ -14,7 +14,6 @@ import pytest
 from playbook.blocks import BlockSpec
 from playbook.playbooks import (
     Playbook,
-    PlaybookHasIssuesError,
     find_playbook_issues,
     plan,
     playbook_from_doc,
@@ -143,13 +142,10 @@ def test_a_shipped_playbook_refuses_an_input_out_of_its_bounds(
 
 @pytest.mark.pypsa
 @pytest.mark.parametrize("name", SHIPPED_PLAYBOOKS)
-def test_a_shipped_playbook_has_no_issues_with_its_default_inputs_where_its_blocks_import(
-    tuned_playbook, name
-):
+def test_the_blocks_of_a_shipped_playbook_accept_its_default_settings(tuned_playbook, name):
     pytest.importorskip("pypsa", reason="checking with the blocks' own models means importing them")
-    playbook = tuned_playbook(name)
-    assert all(step.block.config_model() is not None for step in playbook.steps)
-    assert playbook.find_issues({}) == []
+    for step in planned_blocks(tuned_playbook(name), {}):
+        step.block.block_class().CONFIG.model_validate(step.settings)
 
 
 def planned_blocks(playbook: Playbook, inputs: dict[str, object]) -> list[PlannedBlock]:
@@ -236,25 +232,29 @@ def test_capacity_expansion_skips_the_period_unless_the_expansion_is_overnight(
 
 
 @pytest.mark.parametrize(
-    ("cluster", "setting_path"),
+    ("step", "settings", "setting_path"),
     [
-        pytest.param({"n_hours": 3}, (), id="both-ways-to-cluster"),
-        pytest.param({"name": "period"}, ("name",), id="reserved-name"),
+        pytest.param("cluster", {"n_hours": 3}, (), id="both-ways-to-cluster"),
+        pytest.param("cluster", {"name": "period"}, ("name",), id="reserved-name"),
+        pytest.param(
+            "expansion_overnight",
+            {"aggregation": {"ungrouped": "drop", "entity": None}},
+            ("aggregation", "entity"),
+            id="drop-without-entity",
+        ),
+        pytest.param(
+            "dispatch",
+            {"optimize_config": {"horizon_hours": 24, "overlap_hours": 24}},
+            ("optimize_config", "overlap_hours"),
+            id="overlap-as-long-as-the-window",
+        ),
     ],
 )
-def test_a_rule_between_settings_is_reported_from_the_catalogue(cluster, setting_path):
-    issues = described_only(rewritten("capacity-expansion", {"cluster": cluster})).find_issues({})
+def test_a_rule_between_settings_is_reported_from_the_catalogue(step, settings, setting_path):
+    playbook = described_only(rewritten("capacity-expansion-plus-dispatch", {step: settings}))
+    issues = playbook.find_issues({})
     assert [(i.kind, i.step_path, i.setting_path) for i in issues] == [
-        ("settings", ("cluster",), setting_path)
-    ]
-
-
-def test_a_run_cannot_change_what_a_playbook_sets_from_an_input(tuned_playbook):
-    settings = {"expansion_myopic": {"optimize_config": {"solver_name": "x"}}}
-    with pytest.raises(PlaybookHasIssuesError) as raised:
-        tuned_playbook("capacity-expansion-plus-dispatch", settings)
-    assert [(i.kind, i.step_path, i.setting_path) for i in raised.value.issues] == [
-        ("settings", ("expansion_myopic",), ("optimize_config", "solver_name"))
+        ("settings", (step,), setting_path)
     ]
 
 
@@ -301,21 +301,3 @@ def test_an_input_value_the_playbook_does_not_offer_is_reported(
 ):
     issues = as_the_backend_sees_it("capacity-expansion-plus-dispatch").find_issues(inputs)
     assert [(i.kind, i.input_path) for i in issues] == [("inputs", input_path)]
-
-
-@pytest.mark.pypsa
-@pytest.mark.parametrize(
-    "optimize_config", [{"horizon_hours": 24, "overlap_hours": 24}, {"horizon_hours": 100}]
-)
-def test_the_overlap_of_a_window_is_checked_alike_with_and_without_the_block(
-    tuned_playbook, optimize_config
-):
-    pytest.importorskip("pypsa", reason="checking with the blocks' own models means importing them")
-    settings = {"dispatch": {"optimize_config": optimize_config}}
-    tuned = tuned_playbook("capacity-expansion-plus-dispatch", settings)
-
-    issues = tuned.find_issues({})
-    assert [(i.kind, i.step_path, i.setting_path) for i in issues] == [
-        ("settings", ("dispatch",), ("optimize_config", "overlap_hours"))
-    ]
-    assert described_only(tuned).find_issues({}) == issues

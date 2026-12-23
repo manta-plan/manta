@@ -33,7 +33,7 @@ from typing import TYPE_CHECKING, get_args
 from pydantic import BaseModel, ConfigDict, Field, field_serializer
 from pydantic.fields import FieldInfo
 
-from playbook.blocks.core import Block, BlockDefinitionError, BlockDims, ConfigSchema
+from playbook.blocks.core import Block, BlockDefinitionError, BlockDims
 from playbook.blocks.environments import EnvironmentSpec, current_env
 
 if TYPE_CHECKING:
@@ -213,10 +213,6 @@ class BlockSpec:
 
     def environment(self) -> EnvironmentSpec:
         return EnvironmentSpec(name=self.env, manifest=self.manifest)
-
-    def config_model(self) -> type[ConfigSchema] | None:
-        """The block's settings class, if the block can be imported here."""
-        return self._block_cls.CONFIG if self._block_cls is not None else None
 
     def block_class(self) -> type[Block]:
         """The real block class, for running it."""

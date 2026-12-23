@@ -3,8 +3,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
 from collections.abc import Mapping
-from copy import deepcopy
-from itertools import takewhile
 
 from fastapi import Depends
 from playbook.blocks import Catalogue, Selection
@@ -15,21 +13,18 @@ from playbook.playbooks import (
     PlannedGroup,
     Playbook,
     PlaybookDoc,
-    PlaybookHasIssuesError,
     PlaybookIssue,
     PlaybookIssueKind,
     PlaybookStep,
     PlaybookStepDoc,
     StepDoc,
     apply_settings,
+    check_playbook,
     effective_inputs,
     expression_inputs,
-    find_playbook_issues,
-    plan_with_issues,
     playbook_from_doc,
     walk_planned,
 )
-from playbook.playbooks.issues import SettingPath
 from playbook.playbooks.syntax import CoordinateInput, DictInput, InputSpec, ListInput
 
 from manta.config.block_library_config import block_catalogue, block_playbooks
@@ -48,10 +43,7 @@ from manta.services.results.playbook_result import (
 SOLVER_THREADS = ("optimize_config", "solver_options", "threads")
 """The path of the setting that tells the solver of a block how many threads to start."""
 
-_UNCHECKED_INPUTS: frozenset[PlaybookIssueKind] = frozenset({"structure", "reference"})
-"""The input values are not checked if a playbook has an issue of one of these kinds."""
-
-_UNPLANNED: frozenset[PlaybookIssueKind] = _UNCHECKED_INPUTS | {"inputs"}
+_UNPLANNED: frozenset[PlaybookIssueKind] = frozenset({"structure", "reference", "inputs"})
 """There is no plan of the run to show if there is an issue of one of these kinds."""
 
 
@@ -124,86 +116,6 @@ def _check_input(playbook_id: str, name: str, spec: InputSpec) -> None:
     )
 
 
-def _block_step_paths(playbook: Playbook, outer: tuple[str, ...] = ()) -> list[str]:
-    """Return the path of each block step of `playbook` and of its nested playbooks.
-
-    A path has the id of the step after the ids of the nested playbook steps that
-    contain it, joined with `/`. The runner gives the block run of a step the same name.
-    """
-    paths = []
-    for step in playbook.steps:
-        match step:
-            case BlockStep():
-                paths.append("/".join((*outer, step.id)))
-            case PlaybookStep():
-                paths.extend(_block_step_paths(step.playbook, (*outer, step.id)))
-    return paths
-
-
-def _settings_by_step_id(
-    playbook: Playbook, settings: Mapping[str, object]
-) -> tuple[dict, list[PlaybookIssue]]:
-    """Return `settings`, which are by step path, as the nested mapping for `apply_settings`.
-
-    Also return one `settings.unknown_step` issue for each key that is not the path of a
-    block step. The settings under such a key are left out.
-    """
-    paths = _block_step_paths(playbook)
-    listed = ", ".join(map(repr, paths))
-    issues = [
-        PlaybookIssue(
-            code="settings.unknown_step",
-            message=f"there is no block step with the path {key!r}. Use one of {listed}",
-            step_path=tuple(key.split("/")),
-        )
-        for key in settings
-        if key not in paths
-    ]
-    by_step_id: dict = {}
-    for key, entry in settings.items():
-        if key not in paths:
-            continue
-        *outer, step_id = key.split("/")
-        steps = by_step_id
-        for nested in outer:
-            steps = steps.setdefault(nested, {})
-        steps[step_id] = entry
-    return by_step_id, issues
-
-
-def _is_key(part: str | int) -> bool:
-    return isinstance(part, str)
-
-
-def _drop(level: dict, path: SettingPath) -> None:
-    """Remove the value at `path` from `level`, then each mapping that is left empty."""
-    head, *rest = path
-    if rest:
-        _drop(level[head], tuple(rest))
-    if not rest or not level[head]:
-        del level[head]
-
-
-def _without_issues(
-    settings: Mapping[str, object], issues: list[PlaybookIssue]
-) -> dict[str, object]:
-    """Return `settings` without each setting that one of `issues` is about.
-
-    If an issue is about an item in a list, the setting that contains the list is left
-    out.
-    """
-    dropped = {
-        ("/".join(issue.step_path), *takewhile(_is_key, issue.setting_path or ()))
-        for issue in issues
-        if "/".join(issue.step_path) in settings
-    }
-    kept = deepcopy(dict(settings))
-    for path in dropped:
-        if not any(path[:end] in dropped for end in range(1, len(path))):
-            _drop(kept, path)
-    return kept
-
-
 def _fixed_by_instance() -> dict[tuple[str, ...], object]:
     """Return the values that this instance fixes for every run, by setting path.
 
@@ -231,10 +143,8 @@ def check_playbooks_fit_instance(
     fixed = _fixed_by_instance()
     conflicts = []
     for playbook_id, doc in playbooks.items():
-        try:
-            apply_settings(playbook_from_doc(doc, catalogue=catalogue), {}, fixed=fixed)
-        except PlaybookHasIssuesError as exc:
-            conflicts.extend(f"  playbook {playbook_id!r}: {issue}" for issue in exc.issues)
+        _, issues = apply_settings(playbook_from_doc(doc, catalogue=catalogue), {}, fixed)
+        conflicts.extend(f"  playbook {playbook_id!r}: {issue}" for issue in issues)
     if conflicts:
         raise InstanceConflictError(conflicts)
 
@@ -267,10 +177,7 @@ def _resolved_select(planned: PlannedGroup) -> dict[str, Selection]:
 
 
 def _resolved_settings(planned: PlannedGroup) -> dict[str, dict]:
-    """Return the settings of each block step in `planned`, by the path of the step.
-
-    A path is as `_block_step_paths` writes it.
-    """
+    """Return the settings of each block step in `planned`, by step path (see `apply_settings`)."""
     return {
         "/".join(step.path): step.settings
         for step in walk_planned(planned)
@@ -300,7 +207,7 @@ class PlaybookService:
         return ListPlaybooksResult(items=items, total=len(items))
 
     def get_playbook(self, playbook_id: str) -> GetPlaybookResult:
-        playbook = self.run_playbook(playbook_id, {})
+        playbook, _ = self._apply(playbook_id, {})
         return GetPlaybookResult(
             id=playbook_id,
             name=playbook.name,
@@ -311,85 +218,51 @@ class PlaybookService:
             expression_inputs=expression_inputs(playbook),
         )
 
-    def run_playbook(self, playbook_id: str, settings: Mapping[str, object]) -> Playbook:
+    def run_playbook(
+        self, playbook_id: str, inputs: dict, settings: Mapping[str, dict]
+    ) -> Playbook:
         """Return the playbook `playbook_id` with `settings` applied, as a run uses it.
-
-        `settings` is by step path (see `_block_step_paths`). `apply_settings` merges
-        the settings of each step into its `with`, after the values that this instance
-        fixes (see `_fixed_by_instance`). A run cannot replace a value that is set in
-        `with` or fixed by the instance.
-
-        Raises:
-            PlaybookHasIssuesError: With one `settings` issue for each setting that
-                cannot be applied.
-        """
-        playbook = self._get_library_playbook(playbook_id)
-        by_step_id, issues = _settings_by_step_id(playbook, settings)
-        try:
-            applied = apply_settings(playbook, by_step_id, fixed=_fixed_by_instance())
-        except PlaybookHasIssuesError as exc:
-            issues.extend(exc.issues)
-        if issues:
-            raise PlaybookHasIssuesError(issues)
-        return applied
-
-    def _check(
-        self, playbook_id: str, inputs: dict, settings: Mapping[str, object]
-    ) -> tuple[Playbook, list[PlaybookIssue]]:
-        """Return the playbook that a run uses, and every reason that it cannot run.
-
-        A setting that cannot be applied becomes an issue and is left out. The other
-        checks then run on the playbook with the remaining settings, so that every issue
-        is reported at once.
-
-        Raises:
-            InstanceConflictError: If a value that this instance fixes is also set in
-                the playbook, which `check_playbooks_fit_instance` finds at startup.
-        """
-        try:
-            playbook, issues = self.run_playbook(playbook_id, settings), []
-        except PlaybookHasIssuesError as exc:
-            issues = list(exc.issues)
-            conflicts = [
-                f"  playbook {playbook_id!r}: {issue}"
-                for issue in issues
-                if issue.code == "settings.instance_conflict"
-            ]
-            if conflicts:
-                raise InstanceConflictError(conflicts) from exc
-            playbook = self.run_playbook(playbook_id, _without_issues(settings, issues))
-        return playbook, [*issues, *find_playbook_issues(playbook, inputs)]
-
-    def find_config_issues(
-        self, playbook_id: str, inputs: dict, settings: Mapping[str, object]
-    ) -> list[PlaybookIssueResult]:
-        """Every reason `playbook_id` cannot run with exactly `inputs` and `settings`.
 
         The blocks are known here only from the catalogue, so their settings are
         checked against its JSON schemas: wrong types, missing and unknown settings, and
         broken rules between settings are caught. What a block checks in the data still
         fails when that block runs.
+
+        Raises:
+            InvalidRequestError: A 422 `run.has_issues` that lists every reason the
+                playbook cannot run with `inputs` and `settings`.
         """
-        return list(map(_build_issue_result, self._check(playbook_id, inputs, settings)[1]))
-
-    def raise_for_config_issues(
-        self, playbook_id: str, inputs: dict, settings: Mapping[str, object]
-    ) -> None:
-        """Raise a 422 `run.has_issues` if `playbook_id` cannot run with `inputs` and
-        `settings`.
-
-        The error lists every issue."""
-        issues = self.find_config_issues(playbook_id, inputs, settings)
+        playbook, _, issues = self._check(playbook_id, inputs, settings)
         if issues:
             raise InvalidRequestError(
                 "run.has_issues",
                 f"Playbook {playbook_id!r} cannot run with these inputs and settings. "
                 f"Correct each input and setting that `issues` lists",
-                issues,
+                list(map(_build_issue_result, issues)),
             )
+        return playbook
+
+    def _check(
+        self, playbook_id: str, inputs: dict, settings: Mapping[str, dict]
+    ) -> tuple[Playbook, PlannedGroup | None, list[PlaybookIssue]]:
+        """Return the playbook that a run uses, its plan, and every reason that it cannot run.
+
+        A setting that cannot be applied becomes an issue and is left out. The other
+        checks then run on the playbook with the remaining settings, so that every issue
+        is reported at once.
+        """
+        playbook, issues = self._apply(playbook_id, settings)
+        planned, found = check_playbook(playbook, inputs)
+        return playbook, planned, [*issues, *found]
+
+    def _apply(
+        self, playbook_id: str, settings: Mapping[str, dict]
+    ) -> tuple[Playbook, list[PlaybookIssue]]:
+        playbook = self._get_library_playbook(playbook_id)
+        return apply_settings(playbook, settings, _fixed_by_instance())
 
     def validate_playbook_config(
-        self, playbook_id: str, inputs: dict, settings: Mapping[str, object]
+        self, playbook_id: str, inputs: dict, settings: Mapping[str, dict]
     ) -> ValidatePlaybookConfigResult:
         """Check whether `playbook_id` can run with `inputs` and `settings`, and plan the run.
 
@@ -399,20 +272,18 @@ class PlaybookService:
 
         The plan has the inputs and the steps that are left out, and the selection and
         the settings of each remaining step, so an editor does not have to evaluate an
-        `if` or a `with` itself. If there is an issue with the structure or a reference,
-        there is no plan. If there is an issue with an input value, the plan has only
-        the inputs that are left out. Any other issue leaves the plan complete.
+        `if` or a `with` itself. If an issue with the structure or a
+        reference prevents the inputs from being checked, there is no plan. If there is
+        an issue with an input value, the plan has only the inputs that are left out. An
+        issue with a dimension or a setting leaves the plan complete.
         """
-        playbook, issues = self._check(playbook_id, inputs, settings)
-        kinds = {issue.kind for issue in issues}
-        planned = None if kinds & _UNCHECKED_INPUTS else plan_with_issues(playbook, inputs)[0]
-        shown = None if kinds & _UNPLANNED else planned
+        playbook, planned, issues = self._check(playbook_id, inputs, settings)
+        shown = None if {issue.kind for issue in issues} & _UNPLANNED else planned
         return ValidatePlaybookConfigResult(
             valid=not issues,
             issues=list(map(_build_issue_result, issues)),
             skipped_steps=None if shown is None else _skipped_step_paths(playbook, shown),
             skipped_inputs=None if planned is None else list(planned.skipped_inputs),
-            expression_inputs=expression_inputs(playbook),
             resolved_select=None if shown is None else _resolved_select(shown),
             resolved_settings=None if shown is None else _resolved_settings(shown),
         )

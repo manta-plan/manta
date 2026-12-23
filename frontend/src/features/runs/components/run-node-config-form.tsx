@@ -7,12 +7,12 @@ import type { PlaybookIssue, RunSettings, StepSettings } from "../../../utils/pl
 import { isObject } from "../../../utils/jsonObject";
 import { humanize } from "../../../utils/jsonSchema";
 import { splitStepIssues } from "../../playbook-config/issues";
-import { expressionsIn, formatValue, withoutFixed } from "../../playbook-config/overrides";
+import { formatValue, withoutFixed } from "../../playbook-config/overrides";
 import type { PlaybookStep } from "../../playbook-config/steps";
 import type { RunDraft } from "../types";
 import { useRunsStore } from "../store/runs-store";
 import { IssueList } from "./issue-list";
-import { PlaybookConfigForm, ReadOnlyField } from "./playbook-config-form";
+import { fieldGridClassName, PlaybookConfigForm, ReadOnlyField } from "./playbook-config-form";
 
 const noteClassName = "text-surface-400 text-[12px] leading-5";
 
@@ -26,7 +26,7 @@ function NestedPlaybookInputs({ step }: { step: PlaybookStep }) {
   }
 
   return (
-    <div className="grid items-start gap-x-5 gap-y-4 @2xl:grid-cols-2 @6xl:grid-cols-3 [&>*]:min-w-0">
+    <div className={fieldGridClassName}>
       {names.map((name) => (
         <ReadOnlyField
           id={`${step.id}.${name}`}
@@ -59,7 +59,7 @@ export function RunNodeConfigForm({
   const stepValue = settings?.[step.id];
   const { fields, other } = splitStepIssues(issues, step.configSchema);
   // A run cannot replace a value that `with` writes out, but older runs could. Such a run shows
-  // that value as its own, so `with` and its expressions are passed on without it.
+  // that value as its own, so `with` is passed on without it.
   const written =
     draft === null && isObject(stepValue) ? withoutFixed(stepValue, step.with) : step.with;
 
@@ -86,11 +86,7 @@ export function RunNodeConfigForm({
         ) : null}
       </div>
       <div className="flex w-full flex-col gap-4 p-4">
-        {other.length === 0 ? null : (
-          <div className="text-[12px] text-red-300" role="alert">
-            <IssueList isInStep issues={other} />
-          </div>
-        )}
+        <IssueList isInStep issues={other} />
         {step.configSchema === null ? (
           <>
             <p className={noteClassName}>
@@ -105,7 +101,7 @@ export function RunNodeConfigForm({
           <fieldset className="min-w-0 border-0 p-0" disabled={draft === null}>
             <PlaybookConfigForm
               errors={fields}
-              expressions={expressionsIn(written, step.expressionInputs)}
+              expressions={step.expressionInputs}
               idPrefix={step.id}
               // A fresh form per step, so inputs with local state don't carry over.
               key={step.id}

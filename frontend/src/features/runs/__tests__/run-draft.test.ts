@@ -3,8 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import fixture from "../../playbook-config/__fixtures__/playbook-detail.json";
-import type { PlaybookDetail, PlaybookIssue } from "../../../utils/playbookTypes";
+import { issue, playbook, runDraft } from "../../playbook-config/__fixtures__/playbook";
 import {
   describeDraftIssues,
   getActiveSteps,
@@ -12,12 +11,9 @@ import {
   draftMatchesSearch,
   getRunsPanelEmptyMessage,
   getSkippedRunStepIds,
-  toMessage,
-  toSkippedStepIds,
 } from "../run-draft";
-import type { RunDraft, RunStep } from "../types";
+import type { RunStep } from "../types";
 
-const playbook = fixture as unknown as PlaybookDetail;
 function runStep(name: string, status: string): RunStep {
   return {
     name,
@@ -51,13 +47,7 @@ describe("getActiveSteps", () => {
   });
 });
 
-describe("skipped steps", () => {
-  it("takes the top-level steps of a check's skipped paths", () => {
-    expect(toSkippedStepIds(["expansion_myopic", "plan/expansion_perfect"])).toEqual([
-      "expansion_myopic",
-    ]);
-  });
-
+describe("getSkippedRunStepIds", () => {
   it("takes the steps a started run skipped", () => {
     const steps = [runStep("cluster", "COMPLETED"), runStep("expansion_myopic", "SKIPPED")];
 
@@ -81,15 +71,6 @@ describe("getRunLogStepNames", () => {
 });
 
 describe("describeDraftIssues", () => {
-  const issue: PlaybookIssue = {
-    code: "settings.invalid",
-    kind: "settings",
-    message: "is not a number",
-    step_path: null,
-    input_path: null,
-    setting_path: null,
-  };
-
   it("is null without issues", () => {
     expect(
       describeDraftIssues({ byInput: new Map(), byStep: new Map(), other: [] }, "starting"),
@@ -100,12 +81,12 @@ describe("describeDraftIssues", () => {
     [
       {
         byInput: new Map([["time_segments", "x"]]),
-        byStep: new Map([["cluster", [issue]]]),
+        byStep: new Map([["cluster", [issue()]]]),
         other: [],
       },
       "Time Segments and Cluster",
     ],
-    [{ byInput: new Map(), byStep: new Map(), other: [issue] }, "the playbook"],
+    [{ byInput: new Map(), byStep: new Map(), other: [issue()] }, "the playbook"],
   ])("names what to resolve: %#", (issues, subjects) => {
     expect(describeDraftIssues(issues, "starting")).toBe(
       `Resolve the issues of ${subjects} before starting the run.`,
@@ -113,24 +94,12 @@ describe("describeDraftIssues", () => {
   });
 });
 
-describe("toMessage", () => {
-  it("capitalises an error message", () => {
-    expect(toMessage(new Error("failed to fetch"), "fallback")).toBe("Failed to fetch");
-  });
-
-  it("falls back for an empty message or a non-error", () => {
-    expect(toMessage(new Error(""), "fallback")).toBe("fallback");
-    expect(toMessage("boom", "fallback")).toBe("fallback");
-    expect(toMessage(null, "fallback")).toBe("fallback");
-  });
-});
-
 describe("draftMatchesSearch", () => {
-  const draft = {
+  const draft = runDraft({
     playbook: "capacity-expansion",
     dataRecord: { name: "ac-dc-meshed", revision_uuid: "rev-1" },
     scenarioLabel: "High demand",
-  } as RunDraft;
+  });
 
   it.each([
     ["CAPAC", "its playbook"],
@@ -141,9 +110,8 @@ describe("draftMatchesSearch", () => {
     expect(draftMatchesSearch(draft, search)).toBe(true);
   });
 
-  it("does not match text the draft does not have, with or without a scenario", () => {
+  it("does not match text the draft does not have", () => {
     expect(draftMatchesSearch(draft, "dispatch")).toBe(false);
-    expect(draftMatchesSearch({ ...draft, scenarioLabel: null }, "high")).toBe(false);
   });
 });
 

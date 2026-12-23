@@ -35,6 +35,8 @@ function FitOnResize() {
 }
 
 type RunFlowSnapshotProps = {
+  /** What the playbook does; empty when it does not say. */
+  description: string;
   /** The steps shown, in step order. */
   steps: PlaybookStep[];
   selections: StepSelections | null | undefined;
@@ -52,6 +54,7 @@ type RunFlowSnapshotProps = {
 // A read-only picture of a run: its blocks in order. "Planned" before the run starts,
 // "Executed" after. Clicking a block opens its settings.
 export function RunFlowSnapshot({
+  description,
   steps,
   selections,
   status,
@@ -88,6 +91,9 @@ export function RunFlowSnapshot({
         <h2 className="text-surface-400 text-[11px] font-semibold tracking-wide uppercase">
           {isPlanned ? "Planned Flow" : "Executed Flow"}
         </h2>
+        {description === "" ? null : (
+          <p className="text-surface-300 mb-1 text-[12px]">{description}</p>
+        )}
         <p className="text-surface-500 text-[11px]">
           {isPlanned
             ? "Click a block to configure its settings for this run."

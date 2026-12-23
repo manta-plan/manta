@@ -24,15 +24,13 @@ from playbook.playbooks.expressions import (
     evaluate,
     expressions_in,
     input_names,
-    is_expression,
     parse,
     substitute,
 )
 from playbook.playbooks.inputs import CheckedInputs, check_inputs, collect_inputs, inherited_inputs
 from playbook.playbooks.issues import PlaybookHasIssuesError, PlaybookIssue
 from playbook.playbooks.playbook import BlockStep, Playbook, PlaybookStep, Step
-from playbook.playbooks.settings import leaves
-from playbook.playbooks.syntax import InputSpec
+from playbook.playbooks.settings import expression_leaves
 
 Scope = Mapping[str, Any]
 
@@ -98,17 +96,16 @@ def plan_with_issues(
     default, or that has an issue of its own, is left out of the steps.
     """
     issues: list[PlaybookIssue] = []
-    steps, skipped = _plan_playbook(playbook, inputs, (), issues)
-    group = PlannedGroup((), steps, playbook.initial_dims, skipped_inputs=skipped)
-    return group, issues
+    return _plan_playbook(playbook, inputs, (), {}, issues), issues
 
 
 def _plan_playbook(
     playbook: Playbook,
     given: Mapping[str, object],
     path: tuple[str, ...],
+    select: Selection,
     issues: list[PlaybookIssue],
-) -> tuple[tuple[Planned, ...], tuple[str, ...]]:
+) -> PlannedGroup:
     specs, found = collect_inputs(playbook)
     checked = check_inputs(specs, given)
     issues.extend(
@@ -119,7 +116,7 @@ def _plan_playbook(
     planned = []
     for step in playbook.steps:
         step_path = (*path, step.id)
-        if _needs(step, specs) & checked.unresolved:
+        if _needs(step) & checked.unresolved:
             continue
         try:
             if not _runs(step, scope):
@@ -134,7 +131,8 @@ def _plan_playbook(
                 code="inputs.unevaluatable", message=str(exc), step_path=step_path
             )
             issues.append(issue)
-    return tuple(planned), tuple(sorted(checked.skipped))
+    skipped = tuple(sorted(checked.skipped))
+    return PlannedGroup(path, tuple(planned), playbook.initial_dims, select, skipped)
 
 
 def _skipped_read_issue(step_path: tuple[str, ...], name: str) -> PlaybookIssue:
@@ -163,10 +161,10 @@ def _reads(step: Step) -> frozenset[str]:
     return input_names(step_expressions(step))
 
 
-def _needs(step: Step, specs: Mapping[str, InputSpec]) -> set[str]:
+def _needs(step: Step) -> frozenset[str]:
     """Return the inputs that `step` reads, and those it passes on to a nested playbook."""
-    inherited = set(inherited_inputs(step)) if isinstance(step, PlaybookStep) else set()
-    return (_reads(step) | inherited) & specs.keys()
+    inherited = inherited_inputs(step) if isinstance(step, PlaybookStep) else {}
+    return _reads(step) | inherited.keys()
 
 
 def _runs(step: Step, scope: Scope) -> bool:
@@ -183,10 +181,8 @@ def _plan_step(
             return PlannedBlock(path, step.block, substitute(step.with_, scope), select)
         case PlaybookStep():
             given = substitute(step.with_, scope)
-            passed = inherited_inputs(step).keys() - checked.skipped
-            inherited = {name: checked.values[name] for name in passed}
-            steps, skipped = _plan_playbook(step.playbook, {**inherited, **given}, path, issues)
-            return PlannedGroup(path, steps, step.playbook.initial_dims, select, skipped)
+            inherited = {name: checked.values[name] for name in inherited_inputs(step)}
+            return _plan_playbook(step.playbook, {**inherited, **given}, path, select, issues)
 
 
 def _selection(select: Mapping[str, object]) -> Selection:
@@ -235,8 +231,7 @@ def _collect_expression_inputs(
             case BlockStep():
                 settings = {
                     ".".join(map(str, where)): sorted(_outer_reads(leaf, outer))
-                    for where, leaf in leaves(step.with_, ())
-                    if is_expression(leaf)
+                    for where, leaf in expression_leaves(step.with_, ())
                 }
                 if settings:
                     found["/".join(step_path)] = settings

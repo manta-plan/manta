@@ -18,12 +18,11 @@ itself, once it runs, cannot be reported here.
 from collections.abc import Mapping
 
 from jsonschema.exceptions import best_match
-from pydantic import ValidationError
+from pydantic_core import to_jsonable_python
 
 from playbook.blocks import (
     BlockDims,
     BlockSpec,
-    ConfigSchema,
     EnvironmentSpec,
     RecordContents,
     Selection,
@@ -37,7 +36,7 @@ from playbook.playbooks.issues import (
     PlaybookHasIssuesError,
     PlaybookIssue,
     PlaybookIssueCode,
-    SettingPath,
+    SettingProblem,
 )
 from playbook.playbooks.planner import (
     PlannedBlock,
@@ -70,18 +69,31 @@ def find_playbook_issues(
     record, or an earlier step, provides. `selection` is the selection of the revision
     the playbook will run on, which no step can select another member of.
     """
+    return check_playbook(playbook, inputs, record, selection)[1]
+
+
+def check_playbook(
+    playbook: Playbook,
+    inputs: dict | None = None,
+    record: RecordContents | None = None,
+    selection: Selection | None = None,
+) -> tuple[PlannedGroup | None, list[PlaybookIssue]]:
+    """Return the steps that `playbook` runs, and every issue (see `find_playbook_issues`).
+
+    The steps are None without `inputs`, or if a check that needs no input values fails.
+    """
     circular = _circular_nesting_issues(playbook, frozenset())
     if circular:
-        return circular
+        return None, circular
     issues = _static_issues(playbook, ())
     if inputs is None or any(issue.kind in _BLOCKING for issue in issues):
-        return issues
+        return None, issues
     planned, found = plan_with_issues(playbook, inputs)
     issues.extend(found)
     blocks = [step for step in walk_planned(planned) if isinstance(step, PlannedBlock)]
     records = {} if record is None else _records_by_path(planned, record)
     selection = selection or {}
-    return [
+    return planned, [
         *issues,
         *_select_issues(planned, selection),
         *_dims_issues(planned, selection)[1],
@@ -416,7 +428,6 @@ def _config_issues(
     ]
 
 
-SettingProblem = tuple[SettingPath, PlaybookIssueCode, str]
 _REQUIRED = "this setting is required. Give it a value"
 
 
@@ -429,37 +440,17 @@ def _block_settings_problems(
 ) -> list[SettingProblem]:
     """Return each place where `values` do not fit what `block` accepts, and the reason.
 
-    Where the block can be imported, its own settings model does the checking. Where it
-    cannot - because it belongs to another environment - the JSON schema of its settings
-    is used instead, which states the same rules (see `playbook.blocks.settings_rules`).
-    Either way, a setting naming part of `record` has to name something in it.
+    The JSON schema of the settings also has the rules between them (see
+    `playbook.blocks.settings_rules`), so a block that cannot be imported here gets the
+    same check. The values are checked as the JSON they are written as, so a tuple, a date,
+    or a settings object fits where its JSON does. A value that JSON cannot hold is checked
+    as its text. A setting naming part of `record` has to name something in it.
     """
-    model = block.config_model()
-    if model is not None:
-        return _settings_model_problems(model, values, record)
     schema = block.config_schema
     return _settings_schema_problems(
-        schema if record is None else record_schema(schema, record), values
+        schema if record is None else record_schema(schema, record),
+        to_jsonable_python(values, serialize_unknown=True),
     )
-
-
-def _settings_model_problems(
-    model: type[ConfigSchema], values: dict, record: RecordContents | None
-) -> list[SettingProblem]:
-    try:
-        model.model_validate(values, context=None if record is None else {"record": record})
-    except ValidationError as exc:
-        problems = []
-        for error in exc.errors():
-            where = tuple(error["loc"])
-            if error["type"] == "missing":
-                problems.append((where, "settings.required", _REQUIRED))
-            elif error["type"] == "extra_forbidden":
-                problems.append((where, "settings.unknown_key", _unknown_setting(where[-1])))
-            else:
-                problems.append((where, "settings.invalid", error["msg"]))
-        return problems
-    return []
 
 
 def _settings_schema_problems(schema: dict, values: dict) -> list[SettingProblem]:

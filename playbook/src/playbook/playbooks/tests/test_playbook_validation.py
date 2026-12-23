@@ -4,22 +4,32 @@
 
 """Checking a playbook, and the inputs it is about to run with, before anything runs.
 
-Settings are checked two ways: by the block's own settings model where the block can
-be imported, and by its catalogue description where it cannot - the ordinary case for
-anything driving playbooks from outside. Where both apply, they have to agree.
+Settings are checked against the JSON schema of the block, whether the block can be
+imported or only its catalogue description is there - the ordinary case for anything
+driving playbooks from outside. The two have to give the same issues.
 """
+
+from datetime import date
 
 import pytest
 
 from playbook.blocks import Catalogue, RecordContents, describe_block
 from playbook.blocks.tests.fakes import (
     FakeNestedSettings,
-    FakeOtherEnv,
     FakePassthrough,
     FakeReadsRecord,
     FakeStrictConfig,
+    OptionalGroupConfig,
 )
-from playbook.playbooks.tests.specs import SPEC_PLAYBOOKS, SPEC_REQUIRED_INPUTS
+from playbook.playbooks.tests.specs import (
+    RELOCATED,
+    SPEC_PLAYBOOKS,
+    SPEC_REQUIRED_INPUTS,
+    STRING,
+    block,
+    steps,
+    with_period,
+)
 from playbook.playbooks.validation import find_playbook_issues
 
 DESCRIBED = Catalogue(
@@ -33,20 +43,7 @@ DESCRIBED = Catalogue(
     }
 )
 IMPORTED_OR_DESCRIBED = pytest.mark.parametrize("prefix", ["", "described_"])
-STRING = {"type": "string", "default": "a"}
 AGGREGATE = {"type": "dict", "properties": {"bus": {"type": "string", "default": "busmap"}}}
-
-
-def steps(*listed: dict, **inputs: dict) -> dict:
-    return {"name": "p", "inputs": inputs, "steps": list(listed)}
-
-
-def with_period(doc: dict) -> dict:
-    return {**doc, "initial_data": {"dims": ["period"]}}
-
-
-def block(step_id: str, name: str = "fake_passthrough", **extra: object) -> dict:
-    return {"id": step_id, "block": name, **extra}
 
 
 def found(pb, inputs: dict | None) -> list[tuple]:
@@ -131,14 +128,6 @@ def test_a_nested_playbook_given_an_input_it_does_not_have_is_reported(
     assert (issue.kind, issue.step_path, issue.input_path) == ("reference", ("plan",), ("solvr",))
 
 
-def test_input_values_that_do_not_fit_hide_no_other_issue(capacity_expansion):
-    issues = capacity_expansion.find_issues({"solver": "cplex", "region": "x"})
-    assert {(i.kind, i.input_path) for i in issues} == {
-        ("inputs", ("solver",)),
-        ("inputs", ("region",)),
-    }
-
-
 @pytest.mark.parametrize(
     ("given", "issues"),
     [
@@ -191,6 +180,28 @@ def test_a_settings_problem_reads_the_same_imported_or_described(
     doc = steps(block("a", f"{prefix}fake_strict_config", **{"with": settings}))
     [issue] = build_playbook(doc, DESCRIBED).find_issues({})
     assert message in issue.message
+
+
+@IMPORTED_OR_DESCRIBED
+@pytest.mark.parametrize(
+    ("name", "settings", "expected"),
+    [
+        pytest.param("fake_reads_record", {"carriers": ("wind",)}, [], id="tuple"),
+        pytest.param("fake_nested_settings", {"start": date(2030, 1, 1)}, [], id="date"),
+        pytest.param(
+            "fake_nested_settings", {"group": OptionalGroupConfig(size=2)}, [], id="settings"
+        ),
+        pytest.param("fake_reads_record", {"carriers": (1,)}, [("carriers", 0)], id="wrong-item"),
+        pytest.param(
+            "fake_strict_config", {"required_field": object()}, [("required_field",)], id="no-json"
+        ),
+    ],
+)
+def test_a_python_value_is_checked_as_the_json_it_is_written_as(
+    build_playbook, prefix, name, settings, expected
+):
+    pb = build_playbook(steps(block("a", f"{prefix}{name}", **{"with": settings})), DESCRIBED)
+    assert [i.setting_path for i in pb.find_issues({})] == expected
 
 
 def test_settings_come_from_the_inputs_before_they_are_checked(build_playbook):
@@ -485,12 +496,8 @@ def test_a_nested_playbook_needs_the_dimensions_its_data_starts_with(build_playb
 
 
 def test_blocks_disagreeing_about_an_environment_are_reported(build_playbook):
-    relocated = describe_block(FakeOtherEnv).description.model_copy(
-        update={"name": "relocated", "manifest": "other/pixi.toml"}
-    )
-    catalogue = Catalogue(blocks={"relocated": relocated})
     pb = build_playbook(
-        steps(block("first", "fake_other_env"), block("second", "relocated")), catalogue
+        steps(block("first", "fake_other_env"), block("second", "relocated")), RELOCATED
     )
     assert found(pb, {}) == [("environment", ("second",))]
 

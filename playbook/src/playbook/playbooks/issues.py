@@ -51,7 +51,6 @@ PlaybookIssueCode = Literal[
     "settings.unknown_key",
     "settings.invalid",
     "settings.unknown_step",
-    "settings.not_a_mapping",
     "settings.set_by_expression",
     "settings.written_out",
     "settings.expression_given",
@@ -68,6 +67,9 @@ PLAYBOOK_ISSUE_CODES: tuple[PlaybookIssueCode, ...] = get_args(PlaybookIssueCode
 
 SettingPath = tuple[str | int, ...]
 """The position of a value in the settings of a block: keys, and indexes into lists."""
+
+SettingProblem = tuple[SettingPath, PlaybookIssueCode, str]
+"""The position of a setting that a step cannot use, and the code and message of its issue."""
 
 
 class PlaybookIssue(BaseModel):

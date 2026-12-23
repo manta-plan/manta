@@ -8,7 +8,6 @@ import { LuHistory, LuPlus, LuX } from "react-icons/lu";
 import { useLocation, useParams } from "wouter";
 import type { NewRunDrawerProps, RunInputs } from "../../../utils/playbookTypes";
 import { FormSelect } from "../../../components/form-select";
-import { listRevisions } from "../../project/lib/record-server/api";
 import { splitDraftIssues } from "../../playbook-config/issues";
 import { getInitialInputs } from "../../playbook-config/inputs";
 import { getInitialSettings } from "../../playbook-config/steps";
@@ -16,9 +15,9 @@ import { projectRunHref } from "../../project/lib/project-route";
 import { useProjectStore } from "../../project/store/project-store";
 import { listRecordScenarios } from "../list-record-scenarios";
 import { describeDraftIssues } from "../run-draft";
-import { runRevision } from "../run-revision";
-import { useRunsStore } from "../store/runs-store";
-import { useInputsCheck } from "../use-inputs-check";
+import { currentDataRecord } from "../run-revision";
+import { newRunCheckKey, useRunsStore } from "../store/runs-store";
+import type { DataRecordChoice } from "../types";
 import { PlaybookInputsForm } from "./playbook-inputs-form";
 
 const labelClassName = "text-surface-400 text-[11px] font-medium";
@@ -108,13 +107,23 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
     editedInputs !== null && editedInputs.playbook === playbook
       ? editedInputs.inputs
       : initialInputs;
-  const { answer, error: checkError } = useInputsCheck(detail, inputs);
-  const skippedInputs = answer?.skipped_inputs ?? [];
-  const { byInput } = splitDraftIssues(
-    answer?.issues ?? [],
-    Object.keys(detail?.inputs ?? {}).filter((name) => !skippedInputs.includes(name)),
-    [],
-  );
+  const check = useRunsStore((s) => s.draftChecks[newRunCheckKey]);
+  const checkNewRun = useRunsStore((s) => s.checkNewRun);
+  const dropNewRunCheck = useRunsStore((s) => s.dropNewRunCheck);
+  const checkedPlaybook = detail?.id;
+
+  useEffect(() => dropNewRunCheck, [checkedPlaybook, dropNewRunCheck]);
+  useEffect(() => {
+    if (checkedPlaybook !== undefined) {
+      checkNewRun(checkedPlaybook, inputs);
+    }
+  }, [checkedPlaybook, inputs, checkNewRun]);
+
+  const answer = check?.answer ?? null;
+  const checkError = check?.error ?? null;
+  const isCurrent = check?.state === "checked" || check?.state === "failed";
+  const isChecking = detail !== undefined && !isCurrent;
+  const { byInput } = splitDraftIssues(answer?.issues ?? [], Object.keys(detail?.inputs ?? {}), []);
   const scenarios = record === null ? [] : listRecordScenarios(record.info.revisions);
   const scenarioName = pickedScenario ?? record?.info.defaultScenario ?? null;
   const scenarioRevision = record?.info.revisions.find((item) => item.name === scenarioName);
@@ -132,23 +141,24 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
           ? "The playbook could not be loaded."
           : dataRecordName === null
             ? (recordError ?? "Loading the project's data record...")
-            : describeDraftIssues({ byInput, byStep: new Map(), other: [] }, "creating");
+            : checkError === null
+              ? describeDraftIssues({ byInput, byStep: new Map(), other: [] }, "creating")
+              : null;
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    if (playbook === null || detail === undefined || dataRecordName === null) {
+    if (detail === undefined || dataRecordName === null || scenarioName === null) {
       return;
     }
 
     setSubmitError(null);
     setIsResolvingRecord(true);
     const scenario = scenarios.find((item) => item.name === scenarioName);
-    let revisionUuid: string;
+    let dataRecord: DataRecordChoice;
 
     try {
-      const found = await listRevisions(projectId, dataRecordName);
-      revisionUuid = runRevision(found, scenarioName);
+      dataRecord = await currentDataRecord(projectId, dataRecordName, scenarioName);
     } catch (error) {
       setSubmitError(error instanceof Error ? error.message : "Failed to read the data record.");
       return;
@@ -156,14 +166,12 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
       setIsResolvingRecord(false);
     }
 
-    const dataRecord = { name: dataRecordName, revision_uuid: revisionUuid };
-
     const draft = createDraft({
       projectId,
-      playbook,
+      playbook: detail.id,
       dataRecord,
-      scenarioId: scenario?.name ?? null,
-      scenarioLabel: scenario?.label ?? null,
+      scenarioId: scenarioName,
+      scenarioLabel: scenario?.label ?? scenarioName,
       inputs,
       settings: getInitialSettings(detail),
     });
@@ -238,7 +246,7 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
             issues={byInput}
             onChange={(next) => setEditedInputs({ playbook, inputs: next })}
             record={scenarioRecord}
-            skipped={skippedInputs}
+            skipped={answer?.skipped_inputs ?? []}
             specs={detail.inputs}
             value={inputs}
           />
@@ -280,10 +288,10 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
           <button
             aria-describedby={blockedReason === null ? undefined : "new-run-blocked"}
             className="bg-accent-600 hover:bg-accent-500 flex items-center gap-1.5 rounded px-3 py-1.5 text-[12px] font-medium text-white outline-none disabled:pointer-events-none disabled:opacity-50"
-            disabled={blockedReason !== null || isResolvingRecord}
+            disabled={blockedReason !== null || isChecking || isResolvingRecord}
             type="submit"
           >
-            {isLoadingDetail || isResolvingRecord ? (
+            {isLoadingDetail || isChecking || isResolvingRecord ? (
               <FiLoader className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
             ) : (
               <LuPlus size={13} aria-hidden="true" />

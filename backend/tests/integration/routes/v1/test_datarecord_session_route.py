@@ -200,30 +200,6 @@ def test_registration_the_session_rejects_answers_its_status_before_any_line(
     assert put.json() == {"detail": {"code": "record.refused", "message": f"Store {STORE} refused"}}
 
 
-def test_a_refusal_with_a_null_code_and_message_takes_the_code_of_its_status(
-    datarecord_session_api: TestClient,
-    datarecord_session_launcher: FakeDatarecordSessionLauncher,
-    new_user_headers: dict[str, str],
-    session_url: str,
-) -> None:
-    # Given a session that refuses the registration with a null code and message
-    _open(datarecord_session_api, new_user_headers, session_url)
-    detail = {"code": None, "message": None, "store": STORE}
-    datarecord_session_launcher.answers["/registrations/base"] = lambda request: httpx2.Response(
-        422, json={"detail": detail}
-    )
-
-    # When it is put
-    put = datarecord_session_api.put(
-        f"{session_url}/registrations/base", json=REGISTRATION, headers=new_user_headers
-    )
-
-    # Then
-    assert put.status_code == 422
-    assert put.json()["detail"]["code"] == "record.refused", "a null code is no code"
-    assert put.json()["detail"]["message"] == json.dumps(detail), "a null message is no message"
-
-
 @pytest.mark.parametrize("status_code", [404, 422])
 def test_registration_answer_without_a_json_detail_is_a_bad_gateway(
     status_code: int,

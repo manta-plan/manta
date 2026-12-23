@@ -171,8 +171,8 @@ export type RunDraft = {
   projectId: string;
   playbook: string;
   dataRecord: DataRecordChoice;
-  scenarioId: string | null;
-  scenarioLabel: string | null;
+  scenarioId: string;
+  scenarioLabel: string;
   inputs: RunInputs;
   settings: RunSettings;
   createdAt: string;
@@ -189,9 +189,4 @@ export type DraftCheck = {
   error: string | null;
   /** The last answer, which stays until the next one; null before the first. */
   answer: ValidatePlaybookConfigResponse | null;
-  /**
-   * The last answer with a plan, which the flow shows: an issue with an input leaves none. null
-   * before the first.
-   */
-  plan: ValidatePlaybookConfigResponse | null;
 };

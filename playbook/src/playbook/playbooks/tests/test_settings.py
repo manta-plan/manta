@@ -8,7 +8,6 @@ from copy import deepcopy
 
 import pytest
 
-from playbook.playbooks.issues import PlaybookHasIssuesError
 from playbook.playbooks.settings import apply_settings
 
 DOC = {
@@ -30,12 +29,13 @@ DOC = {
 SETTINGS = {
     "grouped": {"group": {"extra": 2}, "other": [1]},
     "label": {"label": "x"},
-    "inner": {"leaf": {"label": "y"}},
+    "inner/leaf": {"label": "y"},
 }
 
 
 def test_settings_are_merged_into_with_and_written_out(build_playbook):
-    applied = apply_settings(build_playbook(DOC), SETTINGS)
+    applied, issues = apply_settings(build_playbook(DOC), SETTINGS)
+    assert issues == []
     written = applied.to_doc().model_dump(mode="json", by_alias=True, exclude_unset=True)
     grouped, label, inner = written["steps"]
     assert grouped["with"] == {"group": {"size": "${{ inputs.size }}", "extra": 2}, "other": [1]}
@@ -46,7 +46,7 @@ def test_settings_are_merged_into_with_and_written_out(build_playbook):
 def test_applying_settings_leaves_the_playbook_and_the_settings_as_they_were(build_playbook):
     pb = build_playbook(DOC)
     settings = {"grouped": deepcopy(SETTINGS["grouped"])}
-    grouped, label, _ = apply_settings(pb, settings).steps
+    grouped, label, _ = apply_settings(pb, settings)[0].steps
     grouped.with_["other"].append(2)
     grouped.with_["group"]["size"] = 0
     label.with_["label"] = "z"
@@ -58,10 +58,9 @@ def test_applying_settings_leaves_the_playbook_and_the_settings_as_they_were(bui
     ("settings", "step_path", "setting_path", "code"),
     [
         ({"nope": {}}, ("nope",), None, "settings.unknown_step"),
-        ({"inner": {"nope": {}}}, ("inner", "nope"), None, "settings.unknown_step"),
-        ({"label": None}, ("label",), (), "settings.not_a_mapping"),
-        ({"label": [1]}, ("label",), (), "settings.not_a_mapping"),
-        ({"inner": None}, ("inner",), (), "settings.not_a_mapping"),
+        ({"inner": {}}, ("inner",), None, "settings.unknown_step"),
+        ({"inner/nope": {}}, ("inner", "nope"), None, "settings.unknown_step"),
+        ({"leaf": {}}, ("leaf",), None, "settings.unknown_step"),
         (
             {"grouped": {"group": {"size": 3}}},
             ("grouped",),
@@ -79,35 +78,52 @@ def test_applying_settings_leaves_the_playbook_and_the_settings_as_they_were(bui
         ),
         ({"label": {"label": "${{ oops"}}, ("label",), ("label",), "settings.expression_given"),
         (
-            {"inner": {"leaf": {"label": ["${{ inputs.size }}"]}}},
+            {"inner/leaf": {"label": ["${{ inputs.size }}"]}},
             ("inner", "leaf"),
             ("label", 0),
             "settings.expression_given",
         ),
     ],
 )
-def test_a_setting_that_cannot_be_applied_is_reported(
+def test_a_setting_that_cannot_be_applied_is_reported_and_left_out(
     build_playbook, settings, step_path, setting_path, code
 ):
     doc = deepcopy(DOC)
     doc["steps"][0]["with"] = {"group": {"size": "${{ inputs.size }}", "extra": 1}, "other": [1]}
-    with pytest.raises(PlaybookHasIssuesError) as raised:
-        apply_settings(build_playbook(doc), settings)
-    [issue] = raised.value.issues
+    pb = build_playbook(doc)
+    applied, [issue] = apply_settings(pb, settings)
+    assert applied == pb
     assert (issue.code, issue.step_path, issue.setting_path) == (code, step_path, setting_path)
 
 
-def test_a_setting_set_through_an_expression_names_the_input_to_set(build_playbook):
-    with pytest.raises(PlaybookHasIssuesError) as raised:
-        apply_settings(build_playbook(DOC), {"grouped": {"group": {"size": 3}}})
-    [issue] = raised.value.issues
-    assert issue.message.endswith("Set the input 'size' instead")
+@pytest.mark.parametrize(
+    ("settings", "message"),
+    [
+        ({"grouped": {"group": {"size": 3}}}, "Set the input 'size' instead"),
+        ({"label": {"label": "${{ oops"}}, "contains an expression"),
+        ({"inner": {}}, "path 'inner'. Use one of 'grouped', 'label', 'inner/leaf'"),
+    ],
+)
+def test_a_setting_that_cannot_be_applied_says_what_to_do(build_playbook, settings, message):
+    _, [issue] = apply_settings(build_playbook(DOC), settings)
+    assert message in issue.message
 
 
-def test_every_setting_that_cannot_be_applied_is_reported_at_once(build_playbook):
-    with pytest.raises(PlaybookHasIssuesError) as raised:
-        apply_settings(build_playbook(DOC), {"nope": {}, "label": None})
-    assert [issue.step_path for issue in raised.value.issues] == [("nope",), ("label",)]
+def test_the_other_settings_of_a_run_are_applied_beside_the_ones_left_out(build_playbook):
+    settings = {
+        "nope": {},
+        "grouped": {"group": {"size": 3, "extra": 2}, "other": {"a": "${{ x }}", "b": 1}},
+    }
+    applied, issues = apply_settings(build_playbook(DOC), settings)
+    assert [(issue.step_path, issue.setting_path) for issue in issues] == [
+        (("nope",), None),
+        (("grouped",), ("group", "size")),
+        (("grouped",), ("other", "a")),
+    ]
+    assert applied.steps[0].with_ == {
+        "group": {"size": "${{ inputs.size }}", "extra": 2},
+        "other": {"b": 1},
+    }
 
 
 THREADS = ("group", "size")
@@ -128,7 +144,9 @@ FIXED_DOC = {
 
 
 def test_a_value_the_instance_fixes_is_set_on_each_block_that_has_the_setting(build_playbook):
-    applied = apply_settings(build_playbook(FIXED_DOC), {"grouped": {"other": 1}}, {THREADS: 4})
+    settings = {"grouped": {"other": 1}}
+    applied, issues = apply_settings(build_playbook(FIXED_DOC), settings, {THREADS: 4})
+    assert issues == []
     grouped, label, inner = applied.steps
     assert grouped.with_ == {"group": {"size": 4}, "other": 1}
     assert label.with_ == {}
@@ -140,13 +158,11 @@ def test_a_value_the_instance_fixes_is_set_on_each_block_that_has_the_setting(bu
     [
         ({"grouped": {"group": {"size": 8}}}, ("group", "size")),
         ({"grouped": {"group": None}}, ("group",)),
-        ({"inner": {"leaf": {"group": {"size": 8}}}}, ("group", "size")),
+        ({"inner/leaf": {"group": {"size": 8}}}, ("group", "size")),
     ],
 )
 def test_a_run_cannot_set_a_value_the_instance_fixes(build_playbook, settings, setting_path):
-    with pytest.raises(PlaybookHasIssuesError) as raised:
-        apply_settings(build_playbook(FIXED_DOC), settings, {THREADS: 4})
-    [issue] = raised.value.issues
+    _, [issue] = apply_settings(build_playbook(FIXED_DOC), settings, {THREADS: 4})
     assert (issue.code, issue.setting_path) == ("settings.fixed_by_instance", setting_path)
 
 
@@ -161,9 +177,7 @@ def test_a_run_cannot_set_a_value_the_instance_fixes(build_playbook, settings, s
 def test_a_playbook_cannot_set_a_value_the_instance_fixes(build_playbook, written):
     doc = deepcopy(DOC)
     doc["steps"][0]["with"] = written
-    with pytest.raises(PlaybookHasIssuesError) as raised:
-        apply_settings(build_playbook(doc), {}, {THREADS: 4})
-    [issue] = raised.value.issues
+    _, [issue] = apply_settings(build_playbook(doc), {}, {THREADS: 4})
     assert (issue.code, issue.step_path, issue.setting_path) == (
         "settings.instance_conflict",
         ("grouped",),

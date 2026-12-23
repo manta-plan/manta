@@ -6,7 +6,7 @@ from http import HTTPStatus
 
 from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse
 from pydantic_core import ErrorDetails
 from starlette.exceptions import HTTPException
 
@@ -18,36 +18,15 @@ INTERNAL_ERROR_MESSAGE = (
 )
 
 
-def _status_code(status_code: int) -> str:
-    phrase = HTTPStatus(status_code).phrase.lower()
-    return "http." + phrase.replace(" ", "_").replace("-", "_")
+async def _refused(_: Request, error: HTTPException) -> JSONResponse:
+    """Return the response to `error`, whose `detail` is text, or has a `code` and a `message`.
 
-
-def _detail(error: HTTPException) -> dict[str, object]:
-    """Return the `detail` of `error` as a mapping that has a `code` and a `message`.
-
-    The `detail` of a `MantaError` already has both. If `detail` is text, that text is
-    the message, and the code comes from the HTTP status. If `detail` is a mapping, its
-    keys are kept, and a missing `code` or `message` is filled in from the HTTP status.
-    """
+    Text becomes the message, and its code comes from the HTTP status."""
     detail = error.detail
-    status_detail = {
-        "code": _status_code(error.status_code),
-        "message": HTTPStatus(error.status_code).phrase,
-    }
-    if isinstance(detail, dict):
-        return {**status_detail, **detail}
     if isinstance(detail, str):
-        return {**status_detail, "message": detail}
-    return status_detail
-
-
-async def _refused(_: Request, error: HTTPException) -> Response:
-    if error.status_code in {status.HTTP_204_NO_CONTENT, status.HTTP_304_NOT_MODIFIED}:
-        return Response(status_code=error.status_code, headers=error.headers)
-    return JSONResponse(
-        {"detail": _detail(error)}, status_code=error.status_code, headers=error.headers
-    )
+        phrase = HTTPStatus(error.status_code).phrase
+        detail = {"code": f"http.{phrase.lower().replace(' ', '_')}", "message": detail}
+    return JSONResponse({"detail": detail}, status_code=error.status_code, headers=error.headers)
 
 
 def _request_issue(error: ErrorDetails) -> RequestIssueResult:
@@ -58,6 +37,8 @@ def _request_issue(error: ErrorDetails) -> RequestIssueResult:
         case "extra_forbidden":
             code = "request.unknown_key"
             message = f"there is no key called {path[-1]!r}. Check its spelling, or remove it"
+        case "value_error":
+            code, message = "request.invalid", str(error["ctx"]["error"])
         case _:
             code = "request.invalid"
             message = (
@@ -67,7 +48,7 @@ def _request_issue(error: ErrorDetails) -> RequestIssueResult:
     return RequestIssueResult(code=code, message=message, path=path)
 
 
-async def _invalid(request: Request, error: RequestValidationError) -> Response:
+async def _invalid(request: Request, error: RequestValidationError) -> JSONResponse:
     refused = InvalidRequestError(
         "request.invalid",
         "Some keys of the request do not fit what this endpoint takes. "
@@ -77,7 +58,7 @@ async def _invalid(request: Request, error: RequestValidationError) -> Response:
     return await _refused(request, refused)
 
 
-async def _failed(_: Request, __: Exception) -> Response:
+async def _failed(_: Request, __: Exception) -> JSONResponse:
     return JSONResponse(
         {"detail": {"code": "internal.error", "message": INTERNAL_ERROR_MESSAGE}},
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,

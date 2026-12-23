@@ -4,20 +4,8 @@
 
 import { describe, expect, it } from "vitest";
 import type { BlockConfigSchema, PlaybookIssue } from "../../../utils/playbookTypes";
-import fixture from "../__fixtures__/playbook-detail.json";
+import { issue, playbook } from "../__fixtures__/playbook";
 import { splitDraftIssues, splitStepIssues } from "../issues";
-
-function issue(overrides: Partial<PlaybookIssue>): PlaybookIssue {
-  return {
-    code: "settings.invalid",
-    kind: "settings",
-    message: "is not a number",
-    step_path: null,
-    input_path: null,
-    setting_path: null,
-    ...overrides,
-  };
-}
 
 describe("splitDraftIssues", () => {
   const split = (issues: PlaybookIssue[]) =>
@@ -65,8 +53,7 @@ describe("splitDraftIssues", () => {
 });
 
 describe("splitStepIssues", () => {
-  const schemaOf = (block: keyof typeof fixture.blocks) =>
-    fixture.blocks[block].config_schema as unknown as BlockConfigSchema;
+  const schemaOf = (block: string) => playbook.blocks[block].config_schema;
   const dispatch = schemaOf("rolling_horizon_dispatch");
 
   it.each<[string, (string | number)[], string]>([

@@ -576,9 +576,9 @@ A run can give every other setting of the block, but cannot change a value that 
 A value that `with` sets through an expression follows an input, so a run sets that input instead.
 [`apply_settings`](#settings-of-a-run) merges the settings of a run into `with`.
 
-Where the block can be imported, `find_playbook_issues` checks `with` against the settings model of the block.
-Where the block cannot be imported, `find_playbook_issues` checks `with` against the JSON schema of the block in the catalogue.
-Both checks find wrong types, missing settings, unknown settings, and broken rules between settings.
+`find_playbook_issues` checks `with` against the JSON schema of the block's configuration, so it does not need to import the block.
+It checks a Python value as the JSON it is written as, so in Python you can give a tuple for a list, a `datetime.date` for a date, or a `ConfigSchema` object for a group of settings.
+The check finds wrong types, missing settings, unknown settings, and broken rules between settings.
 For example, `time_partition` needs exactly one of `n_hours` and `segments`, and `rolling_horizon_dispatch` needs `overlap_hours` to be smaller than `horizon_hours`.
 A rule counts a setting that is left out as its default.
 A setting that does not fit is a `settings` issue, which contains the path to the setting.
@@ -739,10 +739,11 @@ The message lists the inputs that the playbook has.
 ## Settings of a run
 
 `apply_settings(playbook, settings, fixed=None)` returns a copy of `playbook` with the settings of one run merged into the `with` of its steps.
-`settings` is a mapping from step id to the settings of that step.
+It also returns a list with one `settings` issue for each value that it could not apply and left out of the copy.
+`settings` is a mapping from the path of a block step to the settings of that step.
 `apply_settings` merges nested mappings key by key, so a run can add a setting inside a mapping that `with` already has.
 A run cannot change a value that `with` sets, whether it is written out in place or set through an expression.
-For a `playbook` step, the entry contains the settings of the nested playbook, by its own step ids.
+The path of a step inside a nested playbook starts with the id of the `playbook` step, such as `plan/expansion`.
 `apply_settings` changes neither `playbook` nor `settings`.
 
 `fixed` holds the values that an instance of Manta fixes for every run, by setting path, such as `{("optimize_config", "solver_options", "threads"): 2}`.
@@ -767,7 +768,7 @@ playbook = Playbook.from_yaml("cluster_and_dispatch.yaml", library_catalogue())
 
 with open("settings.yaml") as file:
     settings = yaml.safe_load(file)
-applied = apply_settings(playbook, settings)
+applied, issues = apply_settings(playbook, settings)
 print(applied.steps[1].with_)
 ```
 
@@ -778,12 +779,11 @@ print(applied.steps[1].with_)
 `solver_name` is beside the two settings that `with` sets.
 The expression for `horizon_hours` is left for the run to evaluate.
 
-`apply_settings` raises `PlaybookHasIssuesError`, with one `settings` issue for each of these:
+`apply_settings` returns an issue for each of these:
 
 | Code | Reported when |
 | --- | --- |
-| `settings.unknown_step` | A step id that the playbook does not have. |
-| `settings.not_a_mapping` | Settings of a step that are not a mapping. |
+| `settings.unknown_step` | A path that is not the path of a block step. |
 | `settings.set_by_expression` | A setting that `with` sets through an expression. |
 | `settings.written_out` | A setting that `with` writes out in place. |
 | `settings.expression_given` | A value of the run that contains `${{`. |

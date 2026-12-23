@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import type { PlaybookDetail, RunSettings } from "../../../utils/playbookTypes";
+import type { PlaybookDetail } from "../../../utils/playbookTypes";
 import {
   blockedSettings,
   collectGroups,
@@ -14,19 +14,9 @@ import {
   type SchemaGroup,
 } from "../../../utils/jsonSchema";
 import { buildSettings } from "../buildSettings";
-import fixture from "../__fixtures__/playbook-detail.json";
+import { playbook, validSettings } from "../__fixtures__/playbook";
 import { getInitialSettings, getPlaybookSteps } from "../steps";
 
-const playbook = fixture as unknown as PlaybookDetail;
-const validSettings: RunSettings = {
-  cluster: { name: "seg_730", segments: 730 },
-  expansion_overnight: { aggregation: { snapshot: "seg_730" } },
-  expansion_myopic: { aggregation: { snapshot: "seg_730" } },
-  dispatch: {
-    optimize_config: { horizon_hours: 168, overlap_hours: 24 },
-    preparation: { load_shedding: {} },
-  },
-};
 const steps = getPlaybookSteps(playbook);
 const step = (id: string) => steps.find((item) => item.id === id)!;
 

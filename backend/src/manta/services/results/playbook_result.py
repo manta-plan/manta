@@ -137,10 +137,6 @@ class ValidatePlaybookConfigResult(BaseModel):
     inputs, sorted by name. A value given for one of them is dropped. None if an issue
     of the kind `structure` or `reference` prevents the inputs from being checked."""
 
-    expression_inputs: dict[str, dict[str, list[str]]]
-    """The inputs that are read by each setting written as an expression (see
-    GetPlaybookResult.expression_inputs)."""
-
     resolved_select: dict[str, Selection] | None
     """The selection that each step runs on, by step path, with every expression
     evaluated. A step that runs on the whole data record is not listed. None if

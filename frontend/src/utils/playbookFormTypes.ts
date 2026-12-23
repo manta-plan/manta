@@ -9,6 +9,7 @@ import type {
   Defs,
   ExpressionInputs,
   JsonSchemaProperty,
+  SettingsComparisons,
 } from "./playbookTypes";
 
 export type JsonObject = Record<string, unknown>;
@@ -50,10 +51,10 @@ export type ObjectFieldsProps = {
   required: string[];
   /** Groups of these settings of which exactly one may be set. */
   exclusive: string[][];
+  /** The rules that make one of these settings the limit of another. */
+  comparisons: SettingsComparisons;
   value: JsonObject;
   onChange: (value: JsonObject) => void;
-  /** Leave out nested groups: each is rendered as its own dropdown. */
-  flat?: boolean;
 };
 
 export type ReadOnlyFieldProps = {
@@ -64,21 +65,7 @@ export type ReadOnlyFieldProps = {
   note?: string;
   errors?: string[];
   /** Help text for the setting, shown in a tooltip beside the label. */
-  description?: string;
-};
-
-export type FixedFieldProps = {
-  id: string;
-  label: string;
-  /** The value that `with` sets, as written. */
-  written: unknown;
-  /** What the expression evaluates to; undefined while no check gave it. */
-  resolved: unknown;
-  /** What sets the value, and how to change it. */
-  note: string;
-  errors: string[];
-  /** Help text for the setting, shown in a tooltip beside the label. */
-  description?: string;
+  description?: string | null;
 };
 
 export type FieldProps = {
@@ -116,6 +103,5 @@ export type GroupSectionProps = {
 export type JsonFieldProps = {
   id: string;
   value: unknown;
-  cleared: undefined;
   onChange: (value: unknown) => void;
 };

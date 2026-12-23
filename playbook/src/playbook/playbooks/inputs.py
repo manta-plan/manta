@@ -40,7 +40,11 @@ def _resolve(
         return None
     if isinstance(spec, DictInput):
         if isinstance(value, Mapping):
-            return _resolve_each(spec.properties, path, value, issues)
+            issues.extend(_unknown(spec.properties, path, value))
+            return {
+                name: _resolve(entry, (*path, name), value.get(name, entry.default), issues)
+                for name, entry in spec.properties.items()
+            }
         entries = ", ".join(map(repr, spec.properties))
         message = f"{value!r} is not a dict. Give a dict with one or more of the entries {entries}"
         issues.append(_issue(path, "inputs.not_a_dict", message))
@@ -59,19 +63,6 @@ def _unknown(
     instead = f"Give only {listed}" if specs else "The playbook declares no inputs, so leave it out"
     message = f"is not an input. {instead}"
     return [_issue((*path, name), "inputs.unknown", message) for name in given if name not in specs]
-
-
-def _resolve_each(
-    specs: Mapping[str, InputSpec],
-    path: tuple[str, ...],
-    given: Mapping[str, object],
-    issues: list[PlaybookIssue],
-) -> dict:
-    issues.extend(_unknown(specs, path, given))
-    return {
-        name: _resolve(spec, (*path, name), given.get(name, spec.default), issues)
-        for name, spec in specs.items()
-    }
 
 
 @dataclass(frozen=True)
@@ -101,6 +92,7 @@ def check_inputs(specs: Mapping[str, InputSpec], given: Mapping[str, object]) ->
     found: dict[str, list[PlaybookIssue]] = {name: [] for name in specs}
     values: dict[str, object] = {}
     skipped: set[str] = set()
+    unresolved: set[str] = set()
     for name in order.static_order():
         spec = specs[name]
         reads_faulty = any(found[read] for read in if_reads(spec))
@@ -109,15 +101,13 @@ def check_inputs(specs: Mapping[str, InputSpec], given: Mapping[str, object]) ->
             values[name] = None
             continue
         values[name] = _resolve(spec, (name,), given.get(name, spec.default), found[name])
-    faulty = {name for name in specs if found[name] and name not in skipped}
-    unresolved = {name for name in faulty if specs[name].required or specs[name].default is None}
-    for name in faulty - unresolved:
-        values[name] = specs[name].default
+        if found[name] and (spec.required or spec.default is None):
+            unresolved.add(name)
+        elif found[name]:
+            values[name] = spec.default
     issues = _unknown(specs, (), given)
     issues.extend(issue for name in specs for issue in found[name])
-    return CheckedInputs(
-        {name: values[name] for name in specs}, frozenset(skipped), frozenset(unresolved), issues
-    )
+    return CheckedInputs(values, frozenset(skipped), frozenset(unresolved), issues)
 
 
 def _skips(
@@ -133,23 +123,6 @@ def _skips(
     except ExpressionError as exc:
         issues.append(_issue(path, "inputs.if_unevaluatable", str(exc)))
         return False
-
-
-def resolve_inputs(specs: Mapping[str, InputSpec], given: Mapping[str, object]) -> dict:
-    """Return the value of each declared input: the given value, or the default.
-
-    A required input needs a value that is not null. An optional input with a default
-    takes the default when the run leaves it out, and cannot be null. An optional input
-    without a default is null when the run leaves it out. Each entry of a `dict` input
-    follows the same rules. An input whose `if` is false is null (see `check_inputs`).
-
-    Raises:
-        PlaybookHasIssuesError: With one `inputs` issue for each value that does not fit.
-    """
-    checked = check_inputs(specs, given)
-    if checked.issues:
-        raise PlaybookHasIssuesError(checked.issues)
-    return checked.values
 
 
 def collect_inputs(playbook: Playbook) -> tuple[dict[str, InputSpec], list[PlaybookIssue]]:

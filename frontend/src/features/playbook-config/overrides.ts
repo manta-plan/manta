@@ -4,8 +4,7 @@
 
 import { isObject } from "../../utils/jsonObject";
 import type { ExpressionInputs, StepSettings } from "../../utils/playbookTypes";
-
-const inputList = new Intl.ListFormat("en", { type: "conjunction" });
+import { listText } from "../../utils/text";
 
 /**
  * The value that `written`, the `with` of a step, sets at `path`, or the value on the way to it
@@ -20,32 +19,18 @@ export function writtenAt(written: unknown, path: string[]): unknown {
   return head === undefined || !isObject(written) ? written : writtenAt(written[head], rest);
 }
 
-/** The entries of `expressions` for the setting at `path`, the settings below it and those above. */
+/** The entries of `expressions` for the setting at `path` and the settings below it. */
 function expressionsAt(expressions: ExpressionInputs, path: string[]): string[][] {
   const at = path.join(".");
 
   return Object.entries(expressions)
-    .filter(
-      ([setting]) => setting === at || setting.startsWith(`${at}.`) || at.startsWith(`${setting}.`),
-    )
+    .filter(([setting]) => setting === at || setting.startsWith(`${at}.`))
     .map(([, inputs]) => inputs);
 }
 
 /** Whether the playbook sets the setting at `path`, or a setting below it, through an expression. */
 export function isSetByExpression(expressions: ExpressionInputs, path: string[]): boolean {
   return expressionsAt(expressions, path).length > 0;
-}
-
-/** `expressions` without those of the settings that `written` does not set. */
-export function expressionsIn(
-  written: StepSettings,
-  expressions: ExpressionInputs,
-): ExpressionInputs {
-  return Object.fromEntries(
-    Object.entries(expressions).filter(
-      ([setting]) => writtenAt(written, setting.split(".")) !== undefined,
-    ),
-  );
 }
 
 /** `settings` without the values that `written` sets, which a run cannot change. */
@@ -108,5 +93,5 @@ export function describeOverride(expressions: ExpressionInputs, path: string[]):
 
   const [noun, verb] = inputs.length > 1 ? ["inputs", "set"] : ["input", "sets"];
 
-  return `The ${noun} ${inputList.format(inputs)} ${verb} this value. Change the ${noun} to change it.`;
+  return `The ${noun} ${listText(inputs)} ${verb} this value. Change the ${noun} to change it.`;
 }
