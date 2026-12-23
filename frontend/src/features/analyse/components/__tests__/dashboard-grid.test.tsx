@@ -1,9 +1,9 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { DashboardGrid } from "./dashboard-grid";
-import { builtInDashboardById } from "../data/dashboards";
+import { DashboardGrid } from "../dashboard-grid";
+import { builtInDashboardById } from "../../data/dashboards";
 
-vi.mock("../lib/library-drag", () => ({ useLibraryDragging: () => false }));
+vi.mock("../../lib/library-drag", () => ({ useLibraryDragging: () => false }));
 
 describe("DashboardGrid", () => {
   it.each([true, false])(
