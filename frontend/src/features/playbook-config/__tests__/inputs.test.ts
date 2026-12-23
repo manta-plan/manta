@@ -21,9 +21,8 @@ describe("getInitialInputs", () => {
       ...playbook,
       inputs: {
         aggregate: {
+          ...inputBase,
           type: "dict",
-          description: null,
-          required: false,
           properties: { bus: { ...text, default: "country" }, entity: text },
           default: { bus: "country", entity: null },
         },

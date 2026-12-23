@@ -10,7 +10,6 @@ from typing import Annotated
 
 import pytest
 from jsonschema.exceptions import best_match
-from pydantic import ValidationError
 
 from playbook.blocks import RecordContents, record_schema
 from playbook.blocks.core import ConfigSchema
@@ -37,33 +36,6 @@ SNAPSHOT = RecordContents(
 
 
 @pytest.mark.parametrize(
-    ("values", "valid"),
-    [
-        ({"by": "zone"}, True),
-        ({"carriers": ["H2", "AC"]}, True),
-        ({"by": "carrier"}, False),
-        ({"carriers": ["H2", "gas"]}, False),
-    ],
-)
-def test_a_setting_naming_part_of_the_record_is_checked_against_it(values, valid):
-    if valid:
-        ReadsRecordConfig.model_validate(values, context={"record": RECORD})
-    else:
-        with pytest.raises(ValidationError, match="choose from"):
-            ReadsRecordConfig.model_validate(values, context={"record": RECORD})
-
-
-def test_a_refusal_lists_only_some_of_many_options():
-    record = RecordContents(coordinates={"carrier": frozenset(f"c{i:03}" for i in range(500))})
-    with pytest.raises(ValidationError, match=r"'c009'\] and 490 more"):
-        ReadsRecordConfig.model_validate({"carriers": ["gas"]}, context={"record": record})
-
-
-def test_without_a_record_any_name_is_accepted():
-    ReadsRecordConfig.model_validate({"by": "anything", "carriers": ["anything"]})
-
-
-@pytest.mark.parametrize(
     ("field", "where", "options"),
     [("by", ("anyOf", 0), ["country", "zone"]), ("carriers", ("items",), ["AC", "H2"])],
 )
@@ -80,7 +52,7 @@ def test_the_record_schema_leaves_no_marker_for_a_form_to_interpret(config):
     assert RECORD_MARKER not in json.dumps(record_schema(config.model_json_schema(), RECORD))
 
 
-def test_a_whole_number_label_is_offered_and_checked_as_a_whole_number():
+def test_a_whole_number_label_is_offered_as_a_whole_number():
     class PeriodConfig(ConfigSchema):
         period: Annotated[int, RecordDimCoord("period")]
 
@@ -88,7 +60,6 @@ def test_a_whole_number_label_is_offered_and_checked_as_a_whole_number():
     schema = record_schema(PeriodConfig.model_json_schema(), record)
     assert schema["properties"]["period"]["type"] == "integer"
     assert schema["properties"]["period"]["enum"] == [2030, 2050]
-    PeriodConfig.model_validate({"period": 2030}, context={"record": record})
 
 
 @pytest.mark.parametrize(

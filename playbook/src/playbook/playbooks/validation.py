@@ -16,7 +16,6 @@ itself, once it runs, cannot be reported here.
 """
 
 from collections.abc import Iterator, Mapping, Set
-from datetime import datetime
 
 from jsonschema.exceptions import best_match
 from pydantic_core import to_jsonable_python
@@ -31,8 +30,9 @@ from playbook.blocks import (
 )
 from playbook.blocks.core import Label
 from playbook.blocks.record_refs import (
-    RecordLabel,
+    LABEL_TYPES,
     created_properties,
+    record_label,
     referenced_dims,
     some_of,
 )
@@ -387,16 +387,6 @@ def _label_issues(
     return issues
 
 
-_LABEL_KINDS = {
-    "bigint": "whole numbers, such as 2030 without quotes",
-    "double": "numbers, such as 0.5 without quotes",
-    "timestamp": "dates written as text, such as '2030-01-31T18:00:00'",
-    "varchar": "text",
-    "enum": "text",
-}
-"""What the labels of a dimension of each type are, for a message."""
-
-
 def _label_problem(
     dim: str, label: Label, record: RecordContents
 ) -> tuple[PlaybookIssueCode, str] | None:
@@ -406,35 +396,22 @@ def _label_problem(
     multi = record.multi_dimension_problem(dim)
     if multi is not None:
         return "dims.multi_dimension", multi
-    dtype = record.dims[dim]
-    comparable = _comparable(label, dtype)
-    if comparable is None:
+    label_type = LABEL_TYPES[record.dims[dim]]
+    try:
+        named = record_label(label_type.read(label))
+    except (TypeError, ValueError):
         return (
             "dims.member_type",
-            f"names {label!r} of {dim!r}, but the labels of {dim!r} are {_LABEL_KINDS[dtype]}",
+            f"names {label!r} of {dim!r}, but the labels of {dim!r} are {label_type.description}",
         )
     labels = record.coordinates[dim]
-    if comparable in labels:
+    if named in labels:
         return None
     return (
         "dims.member_missing",
         f"names {label!r}, which {dim!r} does not have in the data. "
         f"Choose from {some_of(sorted(labels))}",
     )
-
-
-def _comparable(label: Label, dtype: str) -> RecordLabel | None:
-    """Return `label` as `RecordContents` has the labels of `dtype`, or None if it is not one."""
-    if dtype in ("bigint", "double"):
-        return label if isinstance(label, int) else None
-    if not isinstance(label, str):
-        return None
-    if dtype != "timestamp":
-        return label
-    try:
-        return datetime.fromisoformat(label).isoformat()
-    except ValueError:
-        return None
 
 
 def _dims_issues(

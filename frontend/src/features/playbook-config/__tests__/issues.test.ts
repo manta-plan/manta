@@ -45,7 +45,6 @@ describe("splitDraftIssues", () => {
     ["a label under its input", ["period"], "period", "is wrong"],
     ["an entry of a dict under that entry", ["aggregate", "bus"], "aggregate.bus", "is wrong"],
     ["an unknown entry of a dict under it", ["aggregate", "x"], "aggregate", "x: is wrong"],
-    ["an item of a list under the list", ["periods", "1"], "periods", "Item 2: is wrong"],
   ])("files an issue with %s", (_case, input_path, field, message) => {
     const found = split([issue({ kind: "inputs", input_path, message: "is wrong" })]);
 

@@ -132,9 +132,8 @@ describe("PlaybookInputsForm", () => {
     const html = render({
       specs: {
         aggregate: {
+          ...inputBase,
           type: "dict",
-          description: null,
-          required: false,
           properties: { bus: { ...text, default: "country" }, period },
           default: { bus: "country", period: null },
         },

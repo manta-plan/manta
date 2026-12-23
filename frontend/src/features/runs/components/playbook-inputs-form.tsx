@@ -239,7 +239,8 @@ function InputField({
         label={label}
         onChange={onChange}
         record={record}
-        value={Array.isArray(value) ? value : (spec.default ?? [])}
+        defaultValue={spec.default}
+        value={value}
       />
     );
   } else {

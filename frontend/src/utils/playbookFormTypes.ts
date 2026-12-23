@@ -20,6 +20,7 @@ export type JsonObject = Record<string, unknown>;
 /** What every field needs to know about the step it belongs to. */
 export type FormContext = {
   defs: Defs;
+  /** Keeps element ids unique between steps. */
   idPrefix: string;
   errors: FieldError[];
   /** The `with` of the step, as written: a value may be an expression. */
@@ -45,16 +46,8 @@ export type PlaybookConfigFormProps = {
   schema: BlockConfigSchema;
   value: JsonObject;
   onChange: (value: JsonObject) => void;
-  /** Keeps element ids unique between steps. */
-  idPrefix: string;
-  errors?: FieldError[];
-  written?: JsonObject;
-  expressions?: ExpressionInputs;
-  resolved?: JsonObject;
-  available?: AvailableProperties;
-  record?: RecordHandle | null;
-  selection?: StepSelection;
-};
+} & Pick<FormContext, "idPrefix"> &
+  Partial<Omit<FormContext, "defs" | "idPrefix" | "settings">>;
 
 export type ObjectFieldsProps = {
   context: FormContext;
@@ -69,14 +62,10 @@ export type ObjectFieldsProps = {
   onChange: (value: JsonObject) => void;
 };
 
-export type ListLook = "pills" | "rows";
-
 export type ReadOnlyFieldProps = {
   id: string;
   label: string;
   value: unknown;
-  /** How the field of a list shows its items: picked ones as pills, typed ones in a row each. */
-  list?: ListLook;
   title?: string;
   /** Why the value cannot be edited, shown in a tooltip on a lock beside the label. */
   lockedBy?: string;
@@ -96,8 +85,6 @@ export type FieldProps = {
   isRequired: boolean;
   resolved: ResolvedSchema;
   value: unknown;
-  /** Another setting it excludes is set: reset that one first. */
-  isBlocked?: boolean;
   /** undefined removes the setting, so the block's default applies. */
   onChange: (value: unknown) => void;
 };

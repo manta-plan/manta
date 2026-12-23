@@ -2,10 +2,11 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import type { ReactNode } from "react";
+import { type ReactNode, useContext } from "react";
 import { InfoTooltip } from "../../../components/info-tooltip";
 import { withInlineCode } from "../../../components/inline-code";
 import { toSentence } from "../../../utils/text";
+import { DisabledContext } from "../../playbook-config/disabled-context";
 
 export const inputClassName =
   "border-surface-600 bg-surface-900 text-surface-50 placeholder:text-surface-400 focus:border-accent-500 focus:ring-accent-500/20 disabled:border-surface-700 disabled:bg-surface-800 disabled:text-surface-300 h-8 w-full rounded border px-2 text-[13px] transition outline-none focus:ring-2 disabled:cursor-not-allowed";
@@ -26,6 +27,25 @@ export function LabelWithHelp({
       {children}
       {help === null ? null : <InfoTooltip name={name} text={help} />}
     </span>
+  );
+}
+
+/** A fieldset that, when `disabled`, disables every field in it, the pickers included. */
+export function Fieldset({
+  disabled,
+  className,
+  children,
+}: {
+  disabled: boolean;
+  className: string;
+  children: ReactNode;
+}) {
+  const isInDisabled = useContext(DisabledContext);
+
+  return (
+    <fieldset className={className} disabled={disabled}>
+      <DisabledContext value={isInDisabled || disabled}>{children}</DisabledContext>
+    </fieldset>
   );
 }
 

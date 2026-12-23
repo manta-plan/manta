@@ -17,23 +17,29 @@ type ListProps = {
   disabled?: boolean;
 };
 
-type ListInputProps = ListProps & {
+type ListInputProps = Omit<ListProps, "value"> & {
   items: ItemSpec;
+  value: unknown;
+  /** The items that show while `value` is no list. */
+  defaultValue: unknown[] | null | undefined;
   /** The revision whose labels a list of coordinates offers; null while it is not known. */
   record: RecordHandle | null;
 };
 
 /** The field of a list: labels and options are picked from their list, other items typed. */
-export function ListInput({ items, record, ...field }: ListInputProps) {
+export function ListInput({ items, record, value, defaultValue, ...props }: ListInputProps) {
+  const isDefault = !Array.isArray(value);
+  const field = { ...props, value: isDefault ? (defaultValue ?? []) : value };
   const picker = {
     ...field,
     className: inputClassName,
     label: plainText(field.label),
-    placeholder: "Select values",
   };
 
   if (items.type === "coordinate") {
-    return <CoordinateMultiPicker {...picker} dim={items.dim} record={record} />;
+    return (
+      <CoordinateMultiPicker {...picker} dim={items.dim} isDefault={isDefault} record={record} />
+    );
   }
 
   if (items.type === "choice") {

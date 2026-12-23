@@ -3,13 +3,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { LuLock, LuWorkflow } from "react-icons/lu";
-import type {
-  AvailableProperties,
-  PlaybookIssue,
-  RunSettings,
-  StepSettings,
-  StepSelection,
-} from "../../../utils/playbookTypes";
+import type { PlaybookConfigFormProps } from "../../../utils/playbookFormTypes";
+import type { PlaybookIssue, RunSettings } from "../../../utils/playbookTypes";
 import { isObject } from "../../../utils/jsonObject";
 import { humanize } from "../../../utils/jsonSchema";
 import { splitStepIssues } from "../../playbook-config/issues";
@@ -18,6 +13,7 @@ import type { PlaybookStep } from "../../playbook-config/steps";
 import { draftRecord } from "../run-draft";
 import type { RunDraft } from "../types";
 import { useRunsStore } from "../store/runs-store";
+import { Fieldset } from "./field-parts";
 import { IssueList } from "./issue-list";
 import { fieldGridClassName, PlaybookConfigForm, ReadOnlyField } from "./playbook-config-form";
 
@@ -39,7 +35,6 @@ function NestedPlaybookInputs({ step }: { step: PlaybookStep }) {
           id={`${step.id}.${name}`}
           key={name}
           label={humanize(name)}
-          list="pills"
           lockedBy="The playbook sets this value."
           value={step.with[name]}
         />
@@ -52,19 +47,12 @@ export function RunNodeConfigForm({
   step,
   draft,
   runSettings,
-  resolved,
-  available,
-  selection,
   issues = [],
-}: {
+  ...plan
+}: Pick<PlaybookConfigFormProps, "resolved" | "available" | "selection"> & {
   step: PlaybookStep;
   draft: RunDraft | null;
   runSettings: RunSettings | null;
-  resolved?: StepSettings;
-  /** The property names that the settings of this step can take. */
-  available?: AvailableProperties;
-  /** The labels that this step runs on alone. */
-  selection?: StepSelection;
   /** The issues of this step in the last check of the draft. */
   issues?: PlaybookIssue[];
 }) {
@@ -112,9 +100,9 @@ export function RunNodeConfigForm({
           <p className={noteClassName}>Loading the settings of this run...</p>
         ) : (
           // A fieldset disables every input in it: a started run's settings only show.
-          <fieldset className="min-w-0 border-0 p-0" disabled={draft === null}>
+          <Fieldset className="min-w-0 border-0 p-0" disabled={draft === null}>
             <PlaybookConfigForm
-              available={available}
+              {...plan}
               errors={fields}
               expressions={step.expressionInputs}
               idPrefix={step.id}
@@ -122,13 +110,11 @@ export function RunNodeConfigForm({
               key={step.id}
               onChange={(next) => draft !== null && setDraftStepSettings(draft.id, step.id, next)}
               record={draft === null ? null : draftRecord(draft)}
-              resolved={resolved}
               schema={step.configSchema}
-              selection={selection}
               value={isObject(stepValue) ? stepValue : {}}
               written={written}
             />
-          </fieldset>
+          </Fieldset>
         )}
       </div>
     </div>

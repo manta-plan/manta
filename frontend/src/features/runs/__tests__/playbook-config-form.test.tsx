@@ -289,21 +289,36 @@ describe("PlaybookConfigForm", () => {
     expect(html.slice(html.indexOf('aria-labelledby="step.horizon"'))).toContain(shown);
   });
 
-  it.each<[string, JsonSchemaProperty, unknown[], number, number]>([
-    ["picked items as pills", { type: "string", enum: ["a", "b"] }, ["a", "b"], 1, 2],
-    ["typed items in a row each", { type: "integer" }, [2030, 2040], 2, 0],
-    ["no items as an empty field", { type: "integer" }, [], 1, 0],
-  ])("shows a list that the playbook sets with %s", (_, items, value, fields, pills) => {
+  it.each<[string, JsonSchemaProperty, unknown[], string[]]>([
+    ["picked items", { type: "string", enum: ["a", "b"] }, ["a", "b"], ["a", "b"]],
+    ["typed items", { type: "integer" }, [2030, 2040], ["2030", "2040"]],
+    ["objects", { type: "object" }, [{ bus: "a" }], ["{&quot;bus&quot;:&quot;a&quot;}"]],
+    ["no items", { type: "integer" }, [], []],
+  ])("shows a list of %s that the playbook sets as pills", (_case, items, value, pills) => {
     const form = renderForm({
       schema: { properties: { modes: { type: "array", items } } },
       written: { modes: value },
     });
-    const count = (part: string) => form.split(part).length - 1;
+    const field = form.match(/<span aria-labelledby="step.modes"[^>]*>(.*?)<\/div>/s)?.[1] ?? "";
 
-    expect(count("min-h-8"), "fields").toBe(fields);
-    expect(count("bg-surface-700 "), "pills").toBe(pills);
-    expect(form).not.toMatch(/>\[/);
-    value.forEach((item) => expect(form).toContain(`>${item}<`));
+    expect([...field.matchAll(/<span[^>]*>([^<]+)<\/span>/g)].map((pill) => pill[1])).toEqual(
+      pills,
+    );
+  });
+
+  it("disables a list of options while the switch it needs is off", () => {
+    const modes: JsonSchemaProperty = {
+      type: "array",
+      items: { type: "string", enum: ["a", "b"] },
+      "x-enabled-by": "active",
+    };
+    const isDisabled = (active: boolean) =>
+      renderForm({
+        schema: { properties: { active: { type: "boolean" }, modes } },
+        value: { active, modes: ["a"] },
+      }).includes('data-disabled=""');
+
+    expect([isDisabled(false), isDisabled(true)]).toEqual([true, false]);
   });
 
   it("shows a switch that the playbook sets as a checkbox that cannot be changed", () => {
@@ -467,6 +482,21 @@ describe("RunNodeConfigForm", () => {
     expect(form).toMatch(/<fieldset[^>]*disabled/);
     expect(form).toMatch(/id="dispatch.horizon"[^>]*value="336"/);
     expect(form).toContain("read-only");
+  });
+
+  it("disables a list of options of a started run", () => {
+    const configSchema: BlockConfigSchema = {
+      properties: { modes: { type: "array", items: { type: "string", enum: ["a", "b"] } } },
+    };
+    const form = renderToString(
+      <RunNodeConfigForm
+        step={{ ...step, configSchema }}
+        draft={null}
+        runSettings={{ dispatch: { modes: ["a"] } }}
+      />,
+    );
+
+    expect(form).toContain('data-disabled=""');
   });
 
   it("names the block and the run's read-only state above the settings", () => {

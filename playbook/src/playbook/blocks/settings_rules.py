@@ -38,6 +38,17 @@ def _with_defaults(schema: Mapping, settings: dict) -> dict:
     return defaults | settings
 
 
+def _properties(
+    validator: Validator, properties: Mapping[str, dict], instance: object, schema: Mapping
+) -> Iterator[SchemaError]:
+    """Yield the errors from `properties`, where a setting that is left out is its default.
+
+    A default can break a rule that depends on the data record, such as a name that is taken."""
+    if validator.is_type(instance, "object"):
+        check = Draft202012Validator.VALIDATORS["properties"]
+        yield from check(validator, properties, _with_defaults(schema, instance), schema)
+
+
 def _comparison(holds: Callable[[float, float], bool], wording: str) -> Callable:
     """Return the check of a keyword that compares pairs of settings with `holds`."""
 
@@ -85,6 +96,7 @@ def _described_all_of(
 SettingsValidator = extend(
     Draft202012Validator,
     {
+        "properties": _properties,
         "allOf": _described_all_of,
         LESS_THAN: _comparison(operator.lt, "smaller than"),
         AT_MOST: _comparison(operator.le, "at most"),
