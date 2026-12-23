@@ -11,6 +11,14 @@ import type { OpenAttributeChange } from "../scenarios/use-attribute-change";
 import { useLevelStore } from "../level-store";
 import { ColumnMenu } from "./column-menu";
 import { ColumnPicker, ResultBadge } from "./column-picker";
+import { ColumnResizer } from "./column-resizer";
+import {
+  minimumWidth,
+  useColumnWidths,
+  widthVariable,
+  widthVariables,
+  type ColumnWidths,
+} from "./use-column-widths";
 import { useHiddenColumns } from "./use-hidden-columns";
 import { columnSeries, filterAndSort, type TableColumn } from "./columns";
 import { TableBar } from "./table-bar";
@@ -34,6 +42,19 @@ function columnWidth<R>(column: TableColumn<R>, rows: readonly R[]) {
     longest = Math.max(longest, text.length + (column.kind === "series" ? 10 : 2));
   }
   return Math.max(MIN_CHARS, Math.min(column.maxChars ?? MAX_CHARS, longest));
+}
+
+/**
+ * A cell's tooltip: the column's own, else, in a column of a set width, the text that may be cut
+ * off there. A series chip has a tooltip of its own.
+ */
+function cellTitle<R>(column: TableColumn<R>, row: R, content: ReactNode, isHeld: boolean) {
+  const own = column.cellTitle?.(row);
+  if (own || !isHeld) return own;
+  if (typeof content === "string") return content;
+  const value = column.value(row);
+  if (value === null || column.kind === "series") return undefined;
+  return typeof value === "number" ? formatNumber(value) : (column.label?.(value) ?? value);
 }
 
 export function DataTable<R>({
@@ -83,6 +104,16 @@ export function DataTable<R>({
     () => new Map(columns.map((column) => [column.key, columnWidth(column, rows)])),
     [columns, rows],
   );
+  const table = useRef<HTMLTableElement>(null);
+  const {
+    held,
+    start: startResize,
+    preview,
+    commit,
+    reset,
+  } = useColumnWidths(table, visible, rows);
+  const hasFiller = held.size > 0;
+  const columnCount = visible.length + (hasFiller ? 1 : 0);
   const scroller = useRef<HTMLDivElement>(null);
   const { start, end } = useRowWindow(scroller, shownRows.length);
   const filterCount = columns.filter((column) => filters[column.key]).length;
@@ -104,7 +135,11 @@ export function DataTable<R>({
         ref={scroller}
         className={`relative min-h-0 flex-1 overflow-auto text-[12px] ${isRefreshing ? "opacity-70" : ""}`}
       >
-        <table className="min-w-full border-separate border-spacing-0">
+        <table
+          ref={table}
+          style={widthVariables(visible, held)}
+          className="min-w-full border-separate border-spacing-0"
+        >
           <thead className="bg-surface-900 text-surface-400 sticky top-0 z-10">
             <tr>
               {visible.map((column) => (
@@ -115,15 +150,27 @@ export function DataTable<R>({
                   width={widths.get(column.key) ?? MIN_CHARS}
                   rows={rows}
                   filteredRows={shownRows}
+                  resizer={
+                    <ColumnResizer
+                      name={column.header}
+                      width={held.get(column.header)}
+                      minimum={minimumWidth(column)}
+                      onStart={startResize}
+                      onResize={(width) => preview(column, width)}
+                      onCommit={(width) => commit(column, width)}
+                      onReset={() => reset(column)}
+                    />
+                  }
                 />
               ))}
+              {hasFiller && <Filler className="border-surface-700" />}
             </tr>
           </thead>
           {status === undefined && (
             <tbody>
               {start > 0 && (
                 <tr aria-hidden style={{ height: start * ROW_HEIGHT }}>
-                  <td colSpan={visible.length} />
+                  <td colSpan={columnCount} />
                 </tr>
               )}
               {shownRows.slice(start, end).map((row) => (
@@ -131,6 +178,7 @@ export function DataTable<R>({
                   key={rowKey(row)}
                   row={row}
                   columns={visible}
+                  held={held}
                   onOpen={onOpenRow}
                   onChange={onChange}
                   label={openLabel?.(row)}
@@ -139,7 +187,7 @@ export function DataTable<R>({
               ))}
               {end < shownRows.length && (
                 <tr aria-hidden style={{ height: (shownRows.length - end) * ROW_HEIGHT }}>
-                  <td colSpan={visible.length} />
+                  <td colSpan={columnCount} />
                 </tr>
               )}
             </tbody>
@@ -159,9 +207,18 @@ export function DataTable<R>({
   );
 }
 
+/**
+ * An empty last column that takes the space the columns leave, which the browser would otherwise
+ * add to the set widths.
+ */
+function Filler({ className }: { className: string }) {
+  return <td aria-hidden className={`border-b p-0 ${className}`} />;
+}
+
 function Row<R>({
   row,
   columns,
+  held,
   onOpen,
   onChange,
   label,
@@ -169,6 +226,7 @@ function Row<R>({
 }: {
   row: R;
   columns: TableColumn<R>[];
+  held: ColumnWidths;
   onOpen?: (row: R) => void;
   onChange?: OpenAttributeChange;
   label?: string;
@@ -193,18 +251,26 @@ function Row<R>({
     >
       {columns.map((column) => {
         const edit = onChange ? column.edit?.(row) : null;
+        const isHeld = held.has(column.header);
+        const content = column.render(row);
         return (
           <td
             key={column.key}
-            title={column.cellTitle?.(row)}
+            title={cellTitle(column, row, content, isHeld)}
             className={`border-surface-800 overflow-hidden border-b px-3 py-0 whitespace-nowrap ${column.kind === "number" ? "text-right tabular-nums" : ""} ${column.cellClass?.(row) ?? ""}`}
-            style={{ maxWidth: `${(column.maxChars ?? MAX_CHARS) + 4}ch` }}
+            style={{
+              maxWidth: `var(${widthVariable(column.key)}, ${(column.maxChars ?? MAX_CHARS) + 4}ch)`,
+            }}
           >
             <div
-              className="flex min-w-0 items-center truncate"
+              className={`flex min-w-0 items-center truncate ${isHeld ? "[&>.tabular-nums]:truncate" : ""}`}
               style={{ justifyContent: column.kind === "number" ? "flex-end" : undefined }}
             >
-              {column.render(row)}
+              {isHeld && typeof content === "string" ? (
+                <span className="truncate">{content}</span>
+              ) : (
+                content
+              )}
               {edit && (
                 <button
                   type="button"
@@ -227,6 +293,7 @@ function Row<R>({
           </td>
         );
       })}
+      {held.size > 0 && <Filler className="border-surface-800" />}
     </tr>
   );
 }
@@ -237,12 +304,15 @@ function HeaderCell<R>({
   width,
   rows,
   filteredRows,
+  resizer,
 }: {
   column: TableColumn<R>;
   onChange?: OpenAttributeChange;
+  /** The automatic width in characters, which holds until the column has a set one. */
   width: number;
   rows: readonly R[];
   filteredRows: readonly R[];
+  resizer: ReactNode;
 }) {
   const sort = useLevelStore((s) => s.columnSort);
   const setSort = useLevelStore((s) => s.setColumnSort);
@@ -257,6 +327,7 @@ function HeaderCell<R>({
     );
   const SortIcon =
     direction === "asc" ? LuArrowUp : direction === "desc" ? LuArrowDown : LuArrowUpDown;
+  const setWidth = widthVariable(column.key);
   return (
     <th
       scope="col"
@@ -266,8 +337,12 @@ function HeaderCell<R>({
           ? `${column.description ?? column.header}. Click the pencil here to change it for every row shown, or hover a cell and click its pencil to change that one value.`
           : column.description
       }
-      style={{ minWidth: `${width}ch` }}
-      className="border-surface-700 border-b px-3 py-1.5 text-left font-medium whitespace-nowrap"
+      style={{
+        width: `var(${setWidth}, auto)`,
+        minWidth: `var(${setWidth}, ${width}ch)`,
+        maxWidth: `var(${setWidth}, none)`,
+      }}
+      className="border-surface-700 relative border-b px-3 py-1.5 text-left font-medium whitespace-nowrap"
     >
       <span className={`flex items-center gap-1 ${column.kind === "number" ? "justify-end" : ""}`}>
         <span className="truncate">{column.header}</span>
@@ -294,6 +369,7 @@ function HeaderCell<R>({
         </button>
         <ColumnMenu column={column} rows={rows} filteredRows={filteredRows} />
       </span>
+      {resizer}
     </th>
   );
 }
