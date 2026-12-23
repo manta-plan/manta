@@ -1154,13 +1154,15 @@ describe("playbooks", () => {
 
 describe("prepareNewRun", () => {
   it("preselects and starts a new form each time", () => {
-    useRunsStore.getState().prepareNewRun({ scenario: "s", playbook: "p" });
+    useRunsStore.getState().prepareNewRun({ scenario: "s", playbook: "p", focus: "scenario" });
     const first = useRunsStore.getState();
     expect([first.selectedScenario, first.selectedPlaybook]).toEqual(["s", "p"]);
 
     useRunsStore.getState().prepareNewRun();
     const second = useRunsStore.getState();
     expect([second.selectedScenario, second.selectedPlaybook]).toEqual([null, null]);
+    expect(first.newRunFocus).toBe("scenario");
+    expect(second.newRunFocus).toBeUndefined();
     expect(second.newRunSession).toBe(first.newRunSession + 1);
   });
 });

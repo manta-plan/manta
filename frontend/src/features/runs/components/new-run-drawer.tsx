@@ -59,6 +59,7 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
   const [, navigate] = useLocation();
   const record = useProjectStore((s) => s.record);
   const recordError = useProjectStore((s) => s.recordError);
+  const focus = useRunsStore((s) => s.newRunFocus);
   const playbooks = useRunsStore((s) => s.playbooks);
   const playbooksStatus = useRunsStore((s) => s.playbooksStatus);
   const playbooksError = useRunsStore((s) => s.playbooksError);
@@ -167,6 +168,7 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
           <span className={labelClassName}>Scenario</span>
           <FormSelect
             ariaLabel="Scenario"
+            autoFocus={focus === "scenario"}
             onValueChange={setScenarioName}
             options={scenarios.map((scenario) => ({
               label: scenario.label,
@@ -204,6 +206,7 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
           ) : (
             <FormSelect
               ariaLabel="Playbook"
+              autoFocus={focus === "playbook"}
               onValueChange={setPlaybook}
               options={playbooks.map((item) => ({ label: item.name, value: item.id }))}
               placeholder="Select a playbook"
