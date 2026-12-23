@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { follow } from "./built-in-element-specs";
 import { LATEST_PERIOD, type CustomQuery } from "./custom-query";
-import { periodContext } from "./period-context";
+import { periodContext, subtitleWithPeriods } from "./period-context";
 
 const ENERGY = { columns: ["period", "carrier"], kind: "energy" as const };
 
@@ -49,5 +49,39 @@ describe("the periods in an element's subtitle", () => {
 
   it("name the page's period, for an element that follows it", () => {
     expect(periodContext(query(follow("period")), ENERGY, "2040", ["2040", "2050"])).toBe("2040");
+  });
+});
+
+describe("the subtitle of a comparison", () => {
+  const subtitle = (run: string | null, comparison: string | null) =>
+    subtitleWithPeriods(
+      "Sum",
+      { label: "Run A", context: run },
+      { label: "Run B", context: comparison },
+    );
+
+  it.each<[string, string | null, string | null, string]>([
+    ["the same periods", "2050", "2050", "Sum · 2050 · Run A vs Run B"],
+    ["no periods to name", null, null, "Sum · Run A vs Run B"],
+    [
+      "other periods",
+      "average year of 2030–2050",
+      "2050",
+      "Sum · Run A (average year of 2030–2050) vs Run B (2050)",
+    ],
+    [
+      "none of the picked periods in one",
+      "2030",
+      null,
+      "Sum · Run A (2030) vs Run B (no solved period)",
+    ],
+  ])("names the periods of each result, with %s", (_name, run, comparison, expected) => {
+    expect(subtitle(run, comparison)).toBe(expected);
+  });
+
+  it("names those of the one result without a comparison", () => {
+    expect(subtitleWithPeriods("Sum", { label: "Run A", context: "2050" }, null)).toBe(
+      "Sum · 2050",
+    );
   });
 });

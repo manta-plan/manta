@@ -54,7 +54,7 @@ import {
   useSolvedPeriods,
   type QueryState,
 } from "../lib/use-result-data";
-import { periodContext } from "../lib/period-context";
+import { periodContext, subtitleWithPeriods } from "../lib/period-context";
 import { useRegionFeatures } from "../lib/record-geo";
 import { NO_REGIONS, useHasMapRegions } from "../lib/map-availability";
 import { BAR_COLOR, useChartColors } from "../../project/lib/use-element-chart";
@@ -1282,6 +1282,7 @@ export function CustomElement({
 }) {
   const { tables } = useResultCatalogue();
   const solvedPeriods = useSolvedPeriods(selectedRun.id);
+  const comparedPeriods = useSolvedPeriods(comparisonRun?.id ?? null);
   const { filters } = useInspectFilters();
   const [isEditing, setEditing] = useState(startsEditing);
   const table = tables.find((entry) => entry.name === item.query.table) ?? null;
@@ -1407,13 +1408,18 @@ export function CustomElement({
   const baseSubtitle =
     item.subtitle.trim() ||
     `${AGGREGATE_LABELS[table ? effectiveAggregate(table.kind, item.query.aggregate) : item.query.aggregate]} of ${table?.valueLabel.toLowerCase() ?? "value"}${table ? ` [${table.unit}]` : ""} · ${isSql ? "SQL" : "custom"} element`;
-  const shownPeriod =
-    table && solvedPeriods ? periodContext(item.query, table, filters.period, solvedPeriods) : null;
-  const withPeriod = shownPeriod ? `${baseSubtitle} · ${shownPeriod}` : baseSubtitle;
-  const subtitle =
+  const contextOf = (periods: string[] | null) =>
+    table && periods ? periodContext(item.query, table, filters.period, periods) : null;
+  const subtitle = subtitleWithPeriods(
+    baseSubtitle,
+    { label: selectedRun.label, context: contextOf(solvedPeriods) },
     comparisonRun && table
-      ? `${withPeriod} · ${selectedRun.label} vs ${comparisonRun.label}`
-      : withPeriod;
+      ? {
+          label: comparisonRun.label,
+          context: contextOf(solvedPeriods && (comparedPeriods ?? solvedPeriods)),
+        }
+      : null,
+  );
   const setMapViewState = (mapViewState: ViewState) => onChange({ mapViewState });
 
   return (

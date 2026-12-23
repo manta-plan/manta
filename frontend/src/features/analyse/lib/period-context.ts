@@ -49,3 +49,27 @@ export function periodContext(
     ? `average year of ${span}`
     : span;
 }
+
+/** A result as a subtitle names it: its label, and the periodContext of an element's values in it. */
+interface NamedResult {
+  label: string;
+  context: string | null;
+}
+
+/**
+ * `subtitle` with the periods the values cover and, in a comparison, the two results: the periods
+ * once when both cover the same, else beside the result they belong to.
+ */
+export function subtitleWithPeriods(
+  subtitle: string,
+  run: NamedResult,
+  comparison: NamedResult | null,
+): string {
+  if (comparison !== null && comparison.context !== run.context) {
+    const named = ({ label, context }: NamedResult) =>
+      `${label} (${context ?? "no solved period"})`;
+    return `${subtitle} · ${named(run)} vs ${named(comparison)}`;
+  }
+  const withPeriod = run.context === null ? subtitle : `${subtitle} · ${run.context}`;
+  return comparison === null ? withPeriod : `${withPeriod} · ${run.label} vs ${comparison.label}`;
+}
