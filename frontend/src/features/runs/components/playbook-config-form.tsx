@@ -12,8 +12,11 @@ import {
   isSetByExpression,
   writtenAt,
 } from "../../playbook-config/overrides";
+import { CoordinateMultiPicker, CoordinatePicker } from "../../playbook-config/coordinate-picker";
+import { MultiPicker } from "../../playbook-config/multi-picker";
 import { FieldErrors, inputClassName, LabelWithHelp, TextOrNumberInput } from "./field-parts";
 import { IssueCount } from "./issue-count";
+import { ListField } from "./list-field";
 import { getIn, isObject, setIn, withKey } from "../../../utils/jsonObject";
 import {
   blockedSettings,
@@ -39,6 +42,7 @@ import type {
   PlaybookConfigFormProps,
   ReadOnlyFieldProps,
 } from "../../../utils/playbookFormTypes";
+import type { RecordMarker } from "../../../utils/playbookTypes";
 
 const readOnlyClassName =
   "border-surface-700 bg-surface-800 text-surface-300 flex min-h-8 items-center rounded border px-2 py-1 text-[13px] break-all";
@@ -63,6 +67,8 @@ export function PlaybookConfigForm({
   written = {},
   expressions = {},
   resolved,
+  available,
+  record = null,
 }: PlaybookConfigFormProps) {
   const context: FormContext = {
     defs: schema.$defs ?? {},
@@ -72,6 +78,8 @@ export function PlaybookConfigForm({
     expressions,
     resolved,
     settings: applySettings(written, value),
+    available,
+    record,
   };
   const groups = collectGroups(schema.properties ?? {}, context.defs);
   const properties = schema.properties ?? {};
@@ -283,6 +291,56 @@ function blockedReason(context: FieldProps["context"], name: string, label: stri
     : `Unavailable while ${other} is set.`;
 }
 
+/**
+ * The properties that a setting marked with `marker` can name, and its `value` if that is none of
+ * them; undefined if it names no property, or while no check gave them.
+ */
+function propertyOptions(
+  { available }: FormContext,
+  marker: RecordMarker | undefined,
+  value: unknown,
+): string[] | undefined {
+  const names = marker?.kind === "property" ? available?.[marker.dim] : undefined;
+
+  return names === undefined || typeof value !== "string" || names.includes(value)
+    ? names
+    : [value, ...names];
+}
+
+/** The field of a list of plain values: names in the data record are picked, others typed. */
+function ArrayField({ context, id, item, value, isBlocked, onChange }: ArrayFieldProps) {
+  const marker = item.schema["x-record"];
+  const label = plainText(item.label);
+  const picker = {
+    className: inputClassName,
+    disabled: isBlocked,
+    id,
+    label,
+    onChange,
+    placeholder: "Select values",
+    value,
+  };
+  const names = propertyOptions(context, marker, undefined);
+
+  if (marker?.kind === "coordinate") {
+    return <CoordinateMultiPicker {...picker} dim={marker.dim} record={context.record} />;
+  }
+
+  if (names !== undefined) {
+    return <MultiPicker {...picker} options={names} />;
+  }
+
+  return (
+    <ListField
+      id={id}
+      kind={item.kind as "string" | "number" | "integer" | "boolean"}
+      label={item.label}
+      onChange={onChange}
+      value={value}
+    />
+  );
+}
+
 function Field({
   context,
   id,
@@ -385,9 +443,23 @@ function Field({
 
   let control: ReactNode;
 
-  if (kind === "enum") {
-    const options = schema.enum ?? [];
+  const marker = schema["x-record"];
+  const options = kind === "enum" ? (schema.enum ?? []) : propertyOptions(context, marker, value);
 
+  if (marker?.kind === "coordinate") {
+    control = (
+      <CoordinatePicker
+        className={inputClassName}
+        dim={marker.dim}
+        disabled={isBlocked}
+        id={id}
+        onChange={onChange}
+        placeholder={placeholder}
+        record={context.record}
+        value={value}
+      />
+    );
+  } else if (options !== undefined) {
     control = (
       <div className="relative">
         <select
@@ -437,7 +509,9 @@ function Field({
   } else if (kind === "array") {
     control = (
       <ArrayField
+        context={context}
         id={id}
+        isBlocked={isBlocked}
         item={resolveSchema(name, schema.items ?? {}, context.defs)}
         onChange={onChange}
         value={
@@ -454,61 +528,6 @@ function Field({
       {heading}
       {isNull ? null : control}
       {footer}
-    </div>
-  );
-}
-
-// A list of plain values: one input per item, with add and remove.
-function ArrayField({ id, item, value, onChange }: ArrayFieldProps) {
-  const isNumber = item.kind === "integer" || item.kind === "number";
-  const empty = item.kind === "boolean" ? false : isNumber ? 0 : "";
-
-  return (
-    <div className="grid gap-2">
-      {value.map((entry, index) => (
-        <div className="flex items-center gap-2" key={index}>
-          {item.kind === "boolean" ? (
-            <input
-              aria-label={`${plainText(item.label)} ${index + 1}`}
-              checked={entry === true}
-              id={index === 0 ? id : undefined}
-              onChange={(event) =>
-                onChange(value.map((current, i) => (i === index ? event.target.checked : current)))
-              }
-              type="checkbox"
-            />
-          ) : (
-            <input
-              aria-label={`${plainText(item.label)} ${index + 1}`}
-              className={inputClassName}
-              id={index === 0 ? id : undefined}
-              onChange={(event) => {
-                const raw = event.target.value;
-                const next = isNumber ? Number(raw) : raw;
-                onChange(value.map((current, i) => (i === index ? next : current)));
-              }}
-              step={item.kind === "integer" ? 1 : "any"}
-              type={isNumber ? "number" : "text"}
-              value={String(entry ?? "")}
-            />
-          )}
-          <button
-            aria-label={`Remove ${plainText(item.label)} ${index + 1}`}
-            className="text-surface-400 hover:text-surface-50 shrink-0 text-[12px]"
-            onClick={() => onChange(value.filter((_, i) => i !== index))}
-            type="button"
-          >
-            Remove
-          </button>
-        </div>
-      ))}
-      <button
-        className="text-accent-400 hover:text-accent-300 w-fit text-[12px] font-semibold"
-        onClick={() => onChange([...value, empty])}
-        type="button"
-      >
-        Add {withInlineCode(item.label)}
-      </button>
     </div>
   );
 }

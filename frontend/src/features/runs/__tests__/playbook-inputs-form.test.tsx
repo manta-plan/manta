@@ -25,6 +25,8 @@ const period: InputSpec = {
   default: null,
 };
 
+const list = { type: "list", description: null, required: false, default: null } as const;
+
 function render(props: Partial<ComponentProps<typeof PlaybookInputsForm>> = {}): string {
   return renderToString(
     <PlaybookInputsForm
@@ -102,5 +104,47 @@ describe("PlaybookInputsForm", () => {
 
     expect(html).toContain('id="run.segments"');
     expect(html).not.toContain('id="run.period"');
+  });
+
+  it.each<[string, InputSpec, unknown]>([
+    ["labels", { ...list, items: { type: "coordinate", dim: "period" } }, [2030, 2050]],
+    ["options", { ...list, items: { type: "choice", options: ["a", "b"] } }, ["a", "gone"]],
+    ["its default", { ...list, items: { type: "string" }, default: ["x", "y"] }, undefined],
+  ])("shows every item of a list of %s, each with a way to remove it", (_case, given, value) => {
+    const html = render({ specs: { given }, value: { given: value } });
+    const items = (value ?? given.default) as unknown[];
+
+    expect(html.match(/aria-label="Remove /g)).toHaveLength(items.length);
+    expect(items.every((item) => html.includes(String(item)))).toBe(true);
+  });
+
+  it("gives each item of a list of numbers a field within the bounds", () => {
+    const items = { type: "integer", minimum: 2020, maximum: 2060 } as const;
+    const html = render({ specs: { years: { ...list, items } }, value: { years: [2030, 2050] } });
+
+    expect(html.match(/<input[^>]*max="2060"[^>]*min="2020"/g)).toHaveLength(2);
+    expect(html).toMatch(/Add (<!-- -->)?Years/);
+  });
+
+  it("gives each entry of a dict a field of its own, with its value and its issue", () => {
+    const text = { type: "string", description: null, required: false, default: null } as const;
+    const html = render({
+      specs: {
+        aggregate: {
+          type: "dict",
+          description: null,
+          required: false,
+          properties: { bus: { ...text, default: "country" }, period },
+          default: { bus: "country", period: null },
+        },
+      },
+      value: { aggregate: { period: 2045 } },
+      issues: new Map([["aggregate.period", "is not a period"]]),
+    });
+
+    expect(html).toMatch(/<legend.*Aggregate.*<\/legend>/);
+    expect(html).toMatch(/<input[^>]*id="run\.aggregate\.bus"[^>]*placeholder="country"/);
+    expect(html).toMatch(/id="run\.aggregate\.period"[^>]*value="2045"/);
+    expect(alerts(html)).toEqual(["Is not a period"]);
   });
 });

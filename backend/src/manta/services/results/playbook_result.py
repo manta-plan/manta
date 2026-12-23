@@ -151,3 +151,8 @@ class ValidatePlaybookConfigResult(BaseModel):
     These settings are for display only. Do not send them back as the settings of a run:
     they include the values that are set in `with`, and the backend refuses a run that
     sets one of those."""
+
+    available_properties: dict[str, dict[str, list[str]]] | None
+    """The names that a setting of each block step can take where it names a property of the
+    data record (`x-record` in its schema), by step path and dimension, sorted. They
+    include the properties that earlier steps create. None if `skipped_steps` is None."""

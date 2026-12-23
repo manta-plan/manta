@@ -156,6 +156,7 @@ def test_validate_playbook_config_without_inputs_or_settings_checks_the_defaults
         "skipped_inputs": [],
         "resolved_select": {"main": {"period": 2050}},
         "resolved_settings": {"prepare": {"label": "prepared-main"}, "main": {"label": "main"}},
+        "available_properties": {"prepare": {}, "main": {}},
     }
 
 

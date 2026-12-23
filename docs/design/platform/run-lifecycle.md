@@ -104,11 +104,13 @@ A revision never changes, so the backend keeps what it read for the next check.
 It answers with HTTP 200 even when it finds issues, because an editor calls it while the user types, when issues are the expected answer.
 Each issue states its step path and, where one is at fault, its settings path, so an editor can mark the right step and the right field.
 It also returns the plan of the run: the steps and the inputs that the input values leave out, and the settings and the selection of each remaining step.
+For each remaining step, the plan also lists the properties that its settings can refer to, which include those that earlier steps create.
 An issue with a setting or with a label of the data record leaves the plan complete, but an issue with an input value leaves only the list of unused inputs.
 An editor cannot work these out for itself, because only the backend evaluates the `if` and the `${{ }}` expressions of a step.
 
 The web app keeps a run that a user has set up but not started (a draft run) in the browser's local storage, because the backend stores no drafts.
 It builds the form of a draft run from the first two endpoints.
+A field that takes a label, such as a period, offers the labels of the data record, and a setting that names a property offers the names from the last check.
 The **New Run** panel checks the input values in the same way before the draft run exists, against the scenario that the user picked.
 The web app calls `validate` with the input values and the settings when the user opens a draft run, and again 300 ms after the last of a series of edits.
 It has no copy of the rules of a block, so the last answer decides everything the page shows: the issues, the steps, and the inputs.

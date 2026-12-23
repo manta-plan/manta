@@ -3,13 +3,21 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import type { BlockConfigSchema, PlaybookIssue } from "../../../utils/playbookTypes";
+import type { BlockConfigSchema, InputSpec, PlaybookIssue } from "../../../utils/playbookTypes";
 import { issue, playbook } from "../__fixtures__/playbook";
 import { splitDraftIssues, splitStepIssues } from "../issues";
 
+const base = { description: null, required: false, default: null };
+const text: InputSpec = { ...base, type: "string" };
+const inputs: Record<string, InputSpec> = {
+  period: { ...base, type: "coordinate", dim: "period" },
+  mode: text,
+  periods: { ...base, type: "list", items: { type: "coordinate", dim: "period" } },
+  aggregate: { ...base, type: "dict", properties: { bus: text }, default: { bus: null } },
+};
+
 describe("splitDraftIssues", () => {
-  const split = (issues: PlaybookIssue[]) =>
-    splitDraftIssues(issues, ["period", "mode"], ["cluster", "plan"]);
+  const split = (issues: PlaybookIssue[]) => splitDraftIssues(issues, inputs, ["cluster", "plan"]);
 
   it("files an issue under the input or the step it is about", () => {
     const ofInput = issue({ kind: "inputs", input_path: ["period"], message: "is required" });
@@ -40,20 +48,20 @@ describe("splitDraftIssues", () => {
     expect(split([missing]).byInput).toEqual(new Map([["period", "has no 2045"]]));
   });
 
-  it("names the entry of an input that an issue is about", () => {
-    const ofEntry = issue({
-      kind: "inputs",
-      input_path: ["period", "from"],
-      message: "is required",
-    });
+  it.each([
+    ["an entry of a dict under that entry", ["aggregate", "bus"], "aggregate.bus", "is wrong"],
+    ["an unknown entry of a dict under it", ["aggregate", "x"], "aggregate", "x: is wrong"],
+    ["an item of a list under the list", ["periods", "1"], "periods", "Item 2: is wrong"],
+  ])("files an issue with %s", (_case, input_path, field, message) => {
+    const found = split([issue({ kind: "inputs", input_path, message: "is wrong" })]);
 
-    expect(split([ofEntry]).byInput).toEqual(new Map([["period", "from: is required"]]));
+    expect(found.byInput).toEqual(new Map([[field, message]]));
   });
 
   it("files issues under names that every object has", () => {
     const ofInput = issue({ kind: "inputs", input_path: ["constructor"] });
     const ofStep = issue({ step_path: "constructor" });
-    const found = splitDraftIssues([ofInput, ofStep], ["constructor"], ["constructor"]);
+    const found = splitDraftIssues([ofInput, ofStep], { constructor: text }, ["constructor"]);
 
     expect(found.byInput.get("constructor")).toBe(ofInput.message);
     expect(found.byStep.get("constructor")).toEqual([ofStep]);

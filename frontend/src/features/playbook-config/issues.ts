@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { isConstant, resolveSchema } from "../../utils/jsonSchema";
-import type { BlockConfigSchema, PlaybookIssue } from "../../utils/playbookTypes";
+import type { BlockConfigSchema, InputSpec, PlaybookIssue } from "../../utils/playbookTypes";
 
 export type FieldError = {
   /** Slash path inside the step's settings, e.g. "optimize_config/solver_options/solver". */
@@ -12,7 +12,7 @@ export type FieldError = {
 };
 
 export type DraftIssues = {
-  /** The message of the issue with each input that has a field, or with an entry of it, by name. */
+  /** The message of the issue with each input that has a field, by the field's path (see `inputField`). */
   byInput: Map<string, string>;
   /** The issues of each step that has a settings panel, by the step's id. */
   byStep: Map<string, PlaybookIssue[]>;
@@ -20,27 +20,52 @@ export type DraftIssues = {
   other: PlaybookIssue[];
 };
 
+/**
+ * The field that shows an issue with the value at `path`, and what the issue is about below it;
+ * null when no field does. Its path is the name of the input, and of a dict input that of the
+ * entry after it: `aggregate.bus`.
+ */
+function inputField(
+  [name, ...rest]: string[],
+  specs: Record<string, InputSpec>,
+): { field: string; below: string[] } | null {
+  if (name === undefined || !Object.hasOwn(specs, name)) {
+    return null;
+  }
+
+  const spec = specs[name];
+  const [entry, ...below] = rest;
+
+  return spec.type === "dict" && entry !== undefined && Object.hasOwn(spec.properties, entry)
+    ? { field: `${name}.${entry}`, below }
+    : { field: name, below: rest };
+}
+
+/** `message`, after the item of a list or the unknown entry of a dict that it is about, if any. */
+function withSubject([below]: string[], message: string): string {
+  if (below === undefined) {
+    return message;
+  }
+
+  return /^\d+$/.test(below) ? `Item ${Number(below) + 1}: ${message}` : `${below}: ${message}`;
+}
+
 /** `issues`, split by where the run page shows them: `inputs` have a field, `stepIds` a panel. */
 export function splitDraftIssues(
   issues: PlaybookIssue[],
-  inputs: string[],
+  inputs: Record<string, InputSpec>,
   stepIds: string[],
 ): DraftIssues {
   const result: DraftIssues = { byInput: new Map(), byStep: new Map(), other: [] };
 
   for (const issue of issues) {
     const { message, step_path: step, input_path } = issue;
-    const [input, ...entry] = input_path ?? [];
+    const shown = step === null ? inputField(input_path ?? [], inputs) : null;
 
     if (step !== null && stepIds.includes(step)) {
       result.byStep.set(step, [...(result.byStep.get(step) ?? []), issue]);
-    } else if (
-      step === null &&
-      input !== undefined &&
-      inputs.includes(input) &&
-      !result.byInput.has(input)
-    ) {
-      result.byInput.set(input, entry.length === 0 ? message : `${entry.join(".")}: ${message}`);
+    } else if (shown !== null && !result.byInput.has(shown.field)) {
+      result.byInput.set(shown.field, withSubject(shown.below, message));
     } else {
       result.other.push(issue);
     }

@@ -289,6 +289,55 @@ describe("PlaybookConfigForm", () => {
 
     expect(form).toMatch(/1 issue.*The input config sets this value.*Unknown bus/);
   });
+
+  describe("a setting that names part of the data record", () => {
+    const names = (kind: "property" | "coordinate", dim: string): JsonSchemaProperty => ({
+      type: "string",
+      "x-record": { kind, dim },
+    });
+    const bus = { anyOf: [names("property", "bus"), { type: "null" as const }], default: null };
+    const render = (property: JsonSchemaProperty, value: unknown, available = {}) =>
+      renderForm({
+        schema: { properties: { given: property } },
+        value: { given: value },
+        available: { bus: ["country", "zone"], ...available },
+      });
+    const optionsOf = (form: string) =>
+      [...form.matchAll(/<option value="([^"]+)"/g)].map((match) => match[1]);
+
+    it.each([
+      ["its properties", "zone", ["country", "zone"]],
+      ["a value that is none of them as well", "gone", ["gone", "country", "zone"]],
+    ])("offers %s in a dropdown", (_case, value, options) => {
+      const form = render(bus, value);
+
+      expect(optionsOf(form)).toEqual(options);
+      expect(form).toContain(`<option value="${value}" selected="">`);
+    });
+
+    it("stays a text field while no check gave the properties", () => {
+      const form = render(bus, "zone", { bus: undefined });
+
+      expect(optionsOf(form)).toEqual([]);
+      expect(form).toMatch(/<input[^>]*id="step\.given"[^>]*value="zone"/);
+    });
+
+    it("offers labels in a combobox", () => {
+      const form = render(names("coordinate", "carrier"), "H2");
+
+      const input = form.match(/<input[^>]*id="step\.given"[^>]*>/)?.[0];
+
+      expect(input).toContain('role="combobox"');
+      expect(input).toContain('value="H2"');
+    });
+
+    it.each(["property", "coordinate"] as const)("picks the items of a list by %s", (kind) => {
+      const form = render({ type: "array", items: names(kind, "bus") }, ["zone"]);
+
+      expect(form).toContain('aria-label="Remove zone from Given"');
+      expect(form).toContain('role="combobox"');
+    });
+  });
 });
 
 describe("RunNodeConfigForm", () => {

@@ -49,7 +49,6 @@ from playbook.playbooks.issues import (
 from playbook.playbooks.planner import (
     PlannedBlock,
     PlannedGroup,
-    plan,
     plan_with_issues,
     step_expressions,
     walk_planned,
@@ -102,7 +101,7 @@ def check_playbook(
     planned, found = plan_with_issues(playbook, inputs)
     issues.extend(found)
     blocks = [step for step in walk_planned(planned) if isinstance(step, PlannedBlock)]
-    records = {} if record is None else _records_by_path(planned, record)
+    records = {} if record is None else records_by_step(planned, record)
     selection = selection or {}
     return planned, [
         *issues,
@@ -127,36 +126,25 @@ def raise_for_playbook_issues(
 
 
 def records_by_step(
-    playbook: Playbook, inputs: dict, record: RecordContents
+    planned: PlannedGroup, record: RecordContents
 ) -> dict[tuple[str, ...], RecordContents]:
-    """Get the record contents each step that runs will see with the given input values.
+    """Get the record contents that each step of a plan sees.
 
     A step sees the input record plus the properties added by earlier steps that run
     (e.g., a time aggregation created by a time partition step), less the coordinates and
     properties of each dimension that an earlier step removes.
 
     Args:
-        playbook (Playbook): playbook whose steps to walk, nested playbooks included.
-        inputs (dict): input values, which set the steps that run and the properties they add.
+        planned (PlannedGroup): steps to walk, those of nested playbooks included.
         record (RecordContents): names in the input record.
 
     Returns:
-        dict[tuple[str, ...], RecordContents]:
-            record contents per step path, for every step that runs with `inputs`.
-
-    Raises:
-        PlaybookHasIssuesError: If the playbook cannot be planned with `inputs`.
+        dict[tuple[str, ...], RecordContents]: record contents per step path.
     """
-    return _records_by_path(plan(playbook, inputs), record)
-
-
-def _records_by_path(
-    group: PlannedGroup, record: RecordContents
-) -> dict[tuple[str, ...], RecordContents]:
     records = {}
     selected: dict[tuple[str, ...], frozenset[str]] = {}
-    for step in walk_planned(group):
-        if step is group:
+    for step in walk_planned(planned):
+        if step is planned:
             continue
         selected[step.path] = selected.get(step.path[:-1], frozenset()) | step.select.keys()
         received = record

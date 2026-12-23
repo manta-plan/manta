@@ -30,6 +30,8 @@ It assumes you have a Manta account and have prepared the scenario you want to r
 1. In **Playbook**, pick a [playbook](../user-guide/playbooks.md).
    If the playbook has settings, such as **Expansion Mode**, these will appear in the panel for you to set.
    They will also be available to update after you press **Create Run**.
+   Some settings take several values, such as a list of periods.
+   Pick each value from the list that opens, or type to filter it, and select the cross next to a value to remove it.
 1. Once you select **Create Run**, the run page appears, showing the steps of the playbook to be run as a flow diagram from left to right.
    Each step runs one analysis block, which is a unit of work such as solving the model.
 1. To change the settings of a step, select the step on the canvas, then edit its settings below the canvas.

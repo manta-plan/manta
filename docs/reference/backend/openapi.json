@@ -6675,6 +6675,26 @@
               }
             ],
             "title": "Resolved Settings"
+          },
+          "available_properties": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "additionalProperties": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "type": "object"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Available Properties"
           }
         },
         "type": "object",
@@ -6684,7 +6704,8 @@
           "skipped_steps",
           "skipped_inputs",
           "resolved_select",
-          "resolved_settings"
+          "resolved_settings",
+          "available_properties"
         ],
         "title": "ValidatePlaybookConfigResult"
       }

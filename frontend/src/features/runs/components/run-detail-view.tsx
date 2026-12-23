@@ -288,7 +288,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
     draft !== null && playbook !== undefined
       ? splitDraftIssues(
           answer?.issues ?? [],
-          Object.keys(playbook.inputs),
+          playbook.inputs,
           steps.map((step) => step.id),
         )
       : null;
@@ -572,6 +572,8 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
             draft={draft}
             runSettings={selected.kind === "run" ? (selected.detail?.settings ?? null) : null}
             resolved={resolvedSettings?.[selectedStep.id]}
+            record={draft === null ? null : draftRecord(draft)}
+            available={plan?.available_properties?.[selectedStep.id]}
             issues={issues?.byStep.get(selectedStep.id)}
           />
         </section>

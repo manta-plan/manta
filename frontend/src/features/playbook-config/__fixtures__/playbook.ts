@@ -30,6 +30,7 @@ export const validAnswer: ValidatePlaybookConfigResponse = {
   skipped_inputs: [],
   resolved_settings: {},
   resolved_select: {},
+  available_properties: {},
 };
 
 export const checked: DraftCheck = { state: "checked", error: null, answer: validAnswer };

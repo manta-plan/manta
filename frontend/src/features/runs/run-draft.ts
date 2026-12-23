@@ -60,7 +60,8 @@ export function describeDraftIssues(
   { byInput, byStep, other }: DraftIssues,
   next: "creating" | "starting",
 ): string | null {
-  const names = [...byInput.keys(), ...byStep.keys()].map(humanize);
+  const inputs = [...byInput.keys()].map((field) => field.split(".")[0]);
+  const names = [...new Set(inputs), ...byStep.keys()].map(humanize);
   const subjects = other.length === 0 ? names : [...names, "the playbook"];
 
   return subjects.length === 0

@@ -3,12 +3,18 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { LuLock, LuWorkflow } from "react-icons/lu";
-import type { PlaybookIssue, RunSettings, StepSettings } from "../../../utils/playbookTypes";
+import type {
+  AvailableProperties,
+  PlaybookIssue,
+  RunSettings,
+  StepSettings,
+} from "../../../utils/playbookTypes";
 import { isObject } from "../../../utils/jsonObject";
 import { humanize } from "../../../utils/jsonSchema";
 import { splitStepIssues } from "../../playbook-config/issues";
 import { formatValue, withoutFixed } from "../../playbook-config/overrides";
 import type { PlaybookStep } from "../../playbook-config/steps";
+import type { RecordHandle } from "../../project/lib/record-server/handle";
 import type { RunDraft } from "../types";
 import { useRunsStore } from "../store/runs-store";
 import { IssueList } from "./issue-list";
@@ -45,12 +51,18 @@ export function RunNodeConfigForm({
   draft,
   runSettings,
   resolved,
+  available,
+  record = null,
   issues = [],
 }: {
   step: PlaybookStep;
   draft: RunDraft | null;
   runSettings: RunSettings | null;
   resolved?: StepSettings;
+  /** The property names that the settings of this step can take. */
+  available?: AvailableProperties;
+  /** The revision that a draft runs on. */
+  record?: RecordHandle | null;
   /** The issues of this step in the last check of the draft. */
   issues?: PlaybookIssue[];
 }) {
@@ -100,12 +112,14 @@ export function RunNodeConfigForm({
           // A fieldset disables every input in it: a started run's settings only show.
           <fieldset className="min-w-0 border-0 p-0" disabled={draft === null}>
             <PlaybookConfigForm
+              available={available}
               errors={fields}
               expressions={step.expressionInputs}
               idPrefix={step.id}
               // A fresh form per step, so inputs with local state don't carry over.
               key={step.id}
               onChange={(next) => draft !== null && setDraftStepSettings(draft.id, step.id, next)}
+              record={record}
               resolved={resolved}
               schema={step.configSchema}
               value={isObject(stepValue) ? stepValue : {}}

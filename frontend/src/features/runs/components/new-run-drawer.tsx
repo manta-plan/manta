@@ -131,7 +131,7 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
   const checkError = check?.error ?? null;
   const isCurrent = check?.state === "checked" || check?.state === "failed";
   const isChecking = detail !== undefined && !isCurrent;
-  const { byInput } = splitDraftIssues(answer?.issues ?? [], Object.keys(detail?.inputs ?? {}), []);
+  const { byInput } = splitDraftIssues(answer?.issues ?? [], detail?.inputs ?? {}, []);
   const scenarios = record === null ? [] : listRecordScenarios(record.info.revisions);
   const scenarioRecord =
     record === null || scenarioRevision === undefined

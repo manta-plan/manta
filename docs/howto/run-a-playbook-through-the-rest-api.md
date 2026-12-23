@@ -93,10 +93,12 @@ You need three terminals: one for the Docker stack, one for the backend, and one
    - `resolved_select` lists the dimension members selected for each step by path, including selections inherited from a parent step.
      Steps without a selection have no entry.
    - `resolved_settings` has the settings that each remaining block step receives.
+   - `available_properties` lists, for each remaining block step, the names that its settings can use for a property of the data record, by dimension.
+     They include the properties that earlier steps create.
 
    An issue with a setting or with a label of the data record leaves the plan in the answer.
    `resolved_settings` leaves out a setting that a run cannot apply, such as one that the playbook writes out, but keeps the other settings of the run.
-   An issue with an input value, a reference, or the structure of the playbook leaves `skipped_steps`, `resolved_select`, and `resolved_settings` as `null`, and an issue that prevents the check of the inputs, such as a reference to an unknown input, leaves `skipped_inputs` as `null` too.
+   An issue with an input value, a reference, or the structure of the playbook leaves `skipped_steps`, `resolved_select`, `resolved_settings`, and `available_properties` as `null`, and an issue that prevents the check of the inputs, such as a reference to an unknown input, leaves `skipped_inputs` as `null` too.
    Do not send `resolved_settings` back as the `settings` of a run.
    It includes the values that the playbook sets, and the backend refuses a run that sets one of those.
 

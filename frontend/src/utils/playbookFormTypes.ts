@@ -3,8 +3,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { FieldError } from "../features/playbook-config/issues";
+import type { RecordHandle } from "../features/project/lib/record-server/handle";
 import type { ResolvedSchema, SchemaGroup } from "./jsonSchema";
 import type {
+  AvailableProperties,
   BlockConfigSchema,
   Defs,
   ExpressionInputs,
@@ -30,6 +32,10 @@ export type FormContext = {
   resolved: JsonObject | undefined;
   /** The settings the step receives: the form's value merged into `written`. */
   settings: JsonObject;
+  /** The names a setting that names a property can take; undefined while no check gave them. */
+  available: AvailableProperties | undefined;
+  /** The revision whose labels a setting that names a label offers; null while it is not known. */
+  record: RecordHandle | null;
 };
 
 export type PlaybookConfigFormProps = {
@@ -42,6 +48,8 @@ export type PlaybookConfigFormProps = {
   written?: JsonObject;
   expressions?: ExpressionInputs;
   resolved?: JsonObject;
+  available?: AvailableProperties;
+  record?: RecordHandle | null;
 };
 
 export type ObjectFieldsProps = {
@@ -86,9 +94,11 @@ export type FieldProps = {
 };
 
 export type ArrayFieldProps = {
+  context: FormContext;
   id: string;
   item: ResolvedSchema;
   value: unknown[];
+  isBlocked: boolean;
   onChange: (value: unknown) => void;
 };
 

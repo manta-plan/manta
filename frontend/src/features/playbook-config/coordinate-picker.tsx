@@ -12,9 +12,8 @@ import {
   type CoordinateLabels,
   type Label,
 } from "./coordinate-labels";
-
-const itemClassName =
-  "text-surface-200 data-[highlighted]:bg-surface-700 data-[selected]:text-surface-50 flex h-8 cursor-default items-center rounded px-2 text-[12px] outline-none";
+import { MultiPicker } from "./multi-picker";
+import { itemClassName, popupClassName } from "./picker-classes";
 
 type CoordinatePickerProps = {
   id: string;
@@ -27,6 +26,7 @@ type CoordinatePickerProps = {
   onChange: (value: unknown) => void;
   placeholder: string;
   className: string;
+  disabled?: boolean;
 };
 
 function useLabels(record: RecordHandle | null, dim: string) {
@@ -45,6 +45,31 @@ function noLabelsMessage(loaded: CoordinateLabels | undefined, dim: string) {
     : `Labels of type ${loaded.unpickableType} cannot be picked yet.`;
 }
 
+/** Why a field has no labels to offer, if it has none. */
+function LabelNotes({
+  dim,
+  loaded,
+  error,
+}: {
+  dim: string;
+  loaded: CoordinateLabels | undefined;
+  error: unknown;
+}) {
+  const message = noLabelsMessage(loaded, dim);
+
+  return (
+    <>
+      {message === null ? null : <p className="text-surface-500 text-[11px]">{message}</p>}
+      {error === undefined ? null : (
+        <p className="text-[11px] text-red-300" role="alert">
+          The labels of {dim} could not be read:{" "}
+          {error instanceof Error ? error.message : String(error)}
+        </p>
+      )}
+    </>
+  );
+}
+
 /**
  * A field that offers the labels of `dim` in the data record, filtered by what is typed, and
  * gives the picked label as the record holds it: 2030, not "2030". A value stored as the text of
@@ -58,6 +83,7 @@ export function CoordinatePicker({
   onChange,
   placeholder,
   className,
+  disabled = false,
 }: CoordinatePickerProps) {
   const { data: loaded, error } = useLabels(record, dim);
   const labels = loaded?.labels;
@@ -67,12 +93,10 @@ export function CoordinatePicker({
     if (matched !== value) onChange(matched);
   }, [matched, value, onChange]);
 
-  const message = noLabelsMessage(loaded, dim);
-
   return (
     <>
       <Combobox.Root<Label>
-        disabled={labels === undefined}
+        disabled={disabled || labels === undefined}
         itemToStringLabel={String}
         items={labels ?? []}
         onValueChange={(next) => onChange(next ?? undefined)}
@@ -85,7 +109,7 @@ export function CoordinatePicker({
         />
         <Combobox.Portal>
           <Combobox.Positioner align="start" className="z-50" side="bottom" sideOffset={4}>
-            <Combobox.Popup className="border-surface-600 bg-surface-800 max-h-64 w-[var(--anchor-width)] overflow-y-auto rounded border p-1 shadow-xl outline-none">
+            <Combobox.Popup className={popupClassName}>
               <Combobox.Empty className="text-surface-500 px-2 py-1.5 text-[12px] empty:hidden">
                 No label matches.
               </Combobox.Empty>
@@ -100,13 +124,37 @@ export function CoordinatePicker({
           </Combobox.Positioner>
         </Combobox.Portal>
       </Combobox.Root>
-      {message === null ? null : <p className="text-surface-500 text-[11px]">{message}</p>}
-      {error === undefined ? null : (
-        <p className="text-[11px] text-red-300" role="alert">
-          The labels of {dim} could not be read:{" "}
-          {error instanceof Error ? error.message : String(error)}
-        </p>
-      )}
+      <LabelNotes dim={dim} error={error} loaded={loaded} />
+    </>
+  );
+}
+
+type CoordinateMultiPickerProps = Omit<CoordinatePickerProps, "value" | "onChange"> & {
+  label: string;
+  value: unknown[];
+  onChange: (value: Label[]) => void;
+};
+
+/** A field that offers the labels of `dim` in the data record, of which any number can be picked. */
+export function CoordinateMultiPicker({
+  dim,
+  record,
+  value,
+  disabled = false,
+  ...field
+}: CoordinateMultiPickerProps) {
+  const { data: loaded, error } = useLabels(record, dim);
+  const labels = loaded?.labels;
+
+  return (
+    <>
+      <MultiPicker
+        {...field}
+        disabled={disabled || labels === undefined}
+        options={labels ?? []}
+        value={value.map((item) => matchLabel(item, labels ?? []))}
+      />
+      <LabelNotes dim={dim} error={error} loaded={loaded} />
     </>
   );
 }

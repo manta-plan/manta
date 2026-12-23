@@ -268,57 +268,34 @@ def test_a_step_called_inputs_takes_settings_like_any_other_step() -> None:
         skipped_inputs=[],
         resolved_select={},
         resolved_settings={"inputs": {"name": "seg_10", "segments": 10}},
+        available_properties={"inputs": {}},
     )
 
 
-@pytest.mark.parametrize(
-    ("spec", "fix"),
-    [
-        ({"type": "list", "items": {"type": "number"}}, "Give the input a `default`"),
-        (
-            {"type": "dict", "properties": {"bus": {"type": "string", "required": True}}},
-            "Give each entry under `properties` a `default`",
-        ),
-        (
-            {"type": "dict", "properties": {"period": {"type": "coordinate", "dim": "period"}}},
-            "Give each entry under `properties` a `default`",
-        ),
-    ],
-)
-@pytest.mark.parametrize(
-    "request_playbook",
-    [
-        lambda service: service.get_playbook("structured"),
-        lambda service: service.validate_playbook_config("structured", {}, {}, LIBRARY_RECORD),
-        lambda service: service.run_playbook("structured", {}, {}, LIBRARY_RECORD),
-    ],
-    ids=["detail", "validate", "check-before-run"],
-)
-@pytest.mark.parametrize("inherited", [False, True], ids=["own", "inherited"])
-def test_an_input_the_web_app_cannot_enter_without_a_default_is_refused_with_a_501(
-    spec, fix, request_playbook, inherited
-) -> None:
-    # Given a playbook with a list or dict input that has no default
-    declaring = {
-        "name": "declaring",
-        "inputs": {"value": spec},
-        "steps": [{"id": "cluster", "block": "time_partition"}],
+def test_a_list_and_a_dict_input_without_a_default_reach_the_web_app() -> None:
+    # Given
+    required = {"type": "string", "required": True}
+    inputs = {
+        "years": {"type": "list", "items": {"type": "number"}},
+        "aggregate": {"type": "dict", "properties": {"bus": required}},
     }
-    nested = {"id": "nested", "playbook": declaring, "inputs": "inherit"}
-    raw = {"name": "structured", "steps": [nested]} if inherited else declaring
-    service = _service_of({**raw, "name": "structured"})
+    service = _service_of(
+        {
+            "name": "structured",
+            "inputs": inputs,
+            "steps": [{"id": "cluster", "block": "time_partition"}],
+        }
+    )
 
-    # When/Then
-    with pytest.raises(HTTPException) as exc_info:
-        request_playbook(service)
-    assert exc_info.value.status_code == 501
-    assert exc_info.value.detail == {
-        "code": "playbook.input_unsupported",
-        "message": (
-            f"Playbook 'structured', input 'value': the web app cannot enter a value for a "
-            f"{spec['type']} input. {fix}."
-        ),
-    }
+    # When
+    detail = service.get_playbook("structured")
+    issues = service.validate_playbook_config("structured", {}, {}, LIBRARY_RECORD).issues
+
+    # Then
+    assert [spec.default for spec in detail.inputs.values()] == [None, {"bus": None}]
+    assert [(issue.code, issue.input_path) for issue in issues if issue.kind == "inputs"] == [
+        ("inputs.required", ["aggregate", "bus"])
+    ]
 
 
 def test_a_coordinate_input_without_a_default_is_left_to_the_web_apps_picker() -> None:
@@ -719,6 +696,14 @@ def test_validate_playbook_config_without_inputs_or_settings_checks_the_defaults
             "expansion_overnight": {
                 "aggregation": _SEG_730_AGGREGATION,
                 "optimize_config": {"solver_options": _HIPO},
+            },
+        },
+        available_properties={
+            "cluster": {},
+            "expansion_overnight": {
+                "bus": ["country"],
+                "entity": ["technology_group"],
+                "snapshot": ["seg", "seg_730"],
             },
         },
     )
