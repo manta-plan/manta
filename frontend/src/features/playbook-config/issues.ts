@@ -12,8 +12,8 @@ export type FieldError = {
 };
 
 export type DraftIssues = {
-  /** The message of the issue with each input that has a field, by the field's path (see `inputField`). */
-  byInput: Map<string, string>;
+  /** The messages of the issues with each input that has a field, by the field's path (see `inputField`). */
+  byInput: Map<string, string[]>;
   /** The issues of each step that has a settings panel, by the step's id. */
   byStep: Map<string, PlaybookIssue[]>;
   /** The issues that neither a field of the inputs form nor a settings panel can show. */
@@ -64,8 +64,9 @@ export function splitDraftIssues(
 
     if (step !== null && stepIds.includes(step)) {
       result.byStep.set(step, [...(result.byStep.get(step) ?? []), issue]);
-    } else if (shown !== null && !result.byInput.has(shown.field)) {
-      result.byInput.set(shown.field, withSubject(shown.below, message));
+    } else if (shown !== null) {
+      const messages = result.byInput.get(shown.field) ?? [];
+      result.byInput.set(shown.field, [...messages, withSubject(shown.below, message)]);
     } else {
       result.other.push(issue);
     }

@@ -4,16 +4,15 @@
 
 import { describe, expect, it } from "vitest";
 import type { BlockConfigSchema, InputSpec, PlaybookIssue } from "../../../utils/playbookTypes";
-import { issue, playbook } from "../__fixtures__/playbook";
+import { inputBase, issue, playbook } from "../__fixtures__/playbook";
 import { splitDraftIssues, splitStepIssues } from "../issues";
 
-const base = { description: null, required: false, default: null };
-const text: InputSpec = { ...base, type: "string" };
+const text: InputSpec = { ...inputBase, type: "string" };
 const inputs: Record<string, InputSpec> = {
-  period: { ...base, type: "coordinate", dim: "period" },
+  period: { ...inputBase, type: "coordinate", dim: "period" },
   mode: text,
-  periods: { ...base, type: "list", items: { type: "coordinate", dim: "period" } },
-  aggregate: { ...base, type: "dict", properties: { bus: text }, default: { bus: null } },
+  periods: { ...inputBase, type: "list", items: { type: "coordinate", dim: "period" } },
+  aggregate: { ...inputBase, type: "dict", properties: { bus: text }, default: { bus: null } },
 };
 
 describe("splitDraftIssues", () => {
@@ -25,7 +24,7 @@ describe("splitDraftIssues", () => {
     const ofStep = issue({ kind: "dims", step_path: "cluster" });
 
     expect(split([ofInput, ofSetting, ofStep])).toEqual({
-      byInput: new Map([["period", "is required"]]),
+      byInput: new Map([["period", ["is required"]]]),
       byStep: new Map([["cluster", [ofSetting, ofStep]]]),
       other: [],
     });
@@ -42,20 +41,15 @@ describe("splitDraftIssues", () => {
     expect(split([found])).toEqual({ byInput: new Map(), byStep: new Map(), other: [found] });
   });
 
-  it("files a label the data record does not have under its input", () => {
-    const missing = issue({ kind: "dims", input_path: ["period"], message: "has no 2045" });
-
-    expect(split([missing]).byInput).toEqual(new Map([["period", "has no 2045"]]));
-  });
-
   it.each([
+    ["a label under its input", ["period"], "period", "is wrong"],
     ["an entry of a dict under that entry", ["aggregate", "bus"], "aggregate.bus", "is wrong"],
     ["an unknown entry of a dict under it", ["aggregate", "x"], "aggregate", "x: is wrong"],
     ["an item of a list under the list", ["periods", "1"], "periods", "Item 2: is wrong"],
   ])("files an issue with %s", (_case, input_path, field, message) => {
     const found = split([issue({ kind: "inputs", input_path, message: "is wrong" })]);
 
-    expect(found.byInput).toEqual(new Map([[field, message]]));
+    expect(found.byInput).toEqual(new Map([[field, [message]]]));
   });
 
   it("files issues under names that every object has", () => {
@@ -63,15 +57,17 @@ describe("splitDraftIssues", () => {
     const ofStep = issue({ step_path: "constructor" });
     const found = splitDraftIssues([ofInput, ofStep], { constructor: text }, ["constructor"]);
 
-    expect(found.byInput.get("constructor")).toBe(ofInput.message);
+    expect(found.byInput.get("constructor")).toEqual([ofInput.message]);
     expect(found.byStep.get("constructor")).toEqual([ofStep]);
   });
 
-  it("keeps a second issue with the same input", () => {
-    const ofInput = issue({ kind: "inputs", input_path: ["period"] });
-    const second = { ...ofInput, message: "is too large" };
+  it("files every issue with an item of a list under the list, by its number", () => {
+    const ofItem = (index: string) =>
+      issue({ kind: "dims", input_path: ["periods", index], message: "is wrong" });
+    const found = split([ofItem("0"), ofItem("1")]);
 
-    expect(split([ofInput, second]).other).toEqual([second]);
+    expect(found.byInput.get("periods")).toEqual(["Item 1: is wrong", "Item 2: is wrong"]);
+    expect(found.other).toEqual([]);
   });
 });
 

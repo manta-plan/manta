@@ -3,10 +3,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { Combobox } from "@base-ui/react/combobox";
-import { LuCheck, LuX } from "react-icons/lu";
+import { LuX } from "react-icons/lu";
 import { inOptionOrder, type Label } from "./coordinate-labels";
 import { formatValue } from "./overrides";
-import { itemClassName, popupClassName } from "./picker-classes";
+import { PickerPopup } from "./picker-popup";
+
+/** The look of one picked value. */
+export const chipClassName =
+  "bg-surface-700 text-surface-100 flex items-center gap-1 rounded px-1.5 text-[12px]";
 
 type MultiPickerProps = {
   id: string;
@@ -23,6 +27,7 @@ type MultiPickerProps = {
 
 /**
  * A field that offers `options`, filtered by what is typed, of which any number can be picked.
+ * The list stays open and filtered after a pick, so the user can pick several matches.
  * A value that is not an option shows as well, so the user can remove it. Escape closes the list
  * and keeps the picked values, which the combobox would otherwise clear once the list is closed.
  */
@@ -44,6 +49,9 @@ export function MultiPicker({
       itemToStringLabel={formatValue}
       items={options}
       multiple
+      onOpenChange={(open, details) => {
+        if (!open && details.reason === "item-press") details.cancel();
+      }}
       onValueChange={(next, { reason }) => {
         if (reason !== "escape-key") onChange(inOptionOrder(next, options));
       }}
@@ -56,7 +64,7 @@ export function MultiPicker({
           {picked.map((item) => (
             <Combobox.Chip
               aria-label={formatValue(item)}
-              className="bg-surface-700 text-surface-100 flex items-center gap-1 rounded px-1.5 text-[12px]"
+              className={chipClassName}
               key={`${typeof item}:${item}`}
             >
               {formatValue(item)}
@@ -75,29 +83,7 @@ export function MultiPicker({
           />
         </Combobox.Chips>
       </Combobox.InputGroup>
-      <Combobox.Portal>
-        <Combobox.Positioner align="start" className="z-50" side="bottom" sideOffset={4}>
-          <Combobox.Popup className={popupClassName}>
-            <Combobox.Empty className="text-surface-500 px-2 py-1.5 text-[12px] empty:hidden">
-              Nothing matches.
-            </Combobox.Empty>
-            <Combobox.List>
-              {(option: Label) => (
-                <Combobox.Item
-                  className={`${itemClassName} justify-between`}
-                  key={String(option)}
-                  value={option}
-                >
-                  {formatValue(option)}
-                  <Combobox.ItemIndicator className="text-accent-400">
-                    <LuCheck aria-hidden="true" size={13} />
-                  </Combobox.ItemIndicator>
-                </Combobox.Item>
-              )}
-            </Combobox.List>
-          </Combobox.Popup>
-        </Combobox.Positioner>
-      </Combobox.Portal>
+      <PickerPopup />
     </Combobox.Root>
   );
 }

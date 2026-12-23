@@ -61,14 +61,13 @@ const recordRequest = {
 
 function run(uuid: string, status = "COMPLETED"): GetRunResponse {
   return {
+    ...recordRequest,
     uuid,
-    project_uuid: project,
     playbook: playbook.id,
     status,
     created_at: "2026-11-01T10:00:00Z",
     start_time: "2026-11-01T10:00:05Z",
     end_time: "2026-11-01T10:02:10Z",
-    data_record: { store_url: "s3://manta/project-1/ac-dc-meshed", revision_uuid: "rev-1" },
     scenario: "base",
     number: 1,
     result_revision_uuid: null,

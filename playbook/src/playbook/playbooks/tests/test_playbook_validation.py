@@ -621,6 +621,7 @@ TIMES = RecordContents(
         "timestep": frozenset({"2030-01-01T00:00:00"}),
         "scenario": frozenset({"low"}),
     },
+    struct_fields={"snapshot": {"period": "period", "timestep": "timestep"}},
 )
 
 
@@ -744,3 +745,13 @@ def test_an_inherited_input_keeps_its_if_only_with_the_inputs_it_reads(
     }
     found = build_playbook(steps(nested)).find_issues()
     assert [(i.code, i.step_path, i.input_path) for i in found] == issues
+
+
+def test_without_a_record_a_nested_playbook_keeps_the_dimensions_it_states(build_playbook):
+    nested = {**steps(block("inner", "fake_requires_period")), "initial_data": {"dims": ["period"]}}
+    listed = [block("lacks", "fake_requires_period"), {"id": "n", "playbook": nested}]
+    issues = build_playbook(steps(*listed)).find_issues({})
+    assert [(i.code, i.step_path) for i in issues] == [
+        ("dims.dim_missing", ("lacks",)),
+        ("dims.dim_missing", ("n",)),
+    ]

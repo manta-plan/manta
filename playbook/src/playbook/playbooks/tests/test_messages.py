@@ -123,7 +123,9 @@ APPLIED = {
 
 
 RECORD = RecordContents(
-    dims={"period": "bigint", "snapshot": "struct"}, coordinates={"period": frozenset({2030, 2050})}
+    dims={"period": "bigint", "snapshot": "struct"},
+    coordinates={"period": frozenset({2030, 2050})},
+    struct_fields={"snapshot": {"period": "period", "timestep": "timestep"}},
 )
 NEED_A_RECORD = {"dims.member_missing", "dims.member_type", "dims.multi_dimension"}
 

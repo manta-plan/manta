@@ -9,6 +9,7 @@ import re
 from typing import Annotated
 
 import pytest
+from jsonschema.exceptions import best_match
 from pydantic import ValidationError
 
 from playbook.blocks import RecordContents, record_schema
@@ -29,8 +30,9 @@ RECORD = RecordContents(
     properties={"bus": frozenset({"zone", "country"})},
 )
 SNAPSHOT = RecordContents(
-    dims={"snapshot": "struct", "timestep": "timestamp"},
+    dims={"snapshot": "struct", "timestep": "timestamp", "carrier": "varchar"},
     properties={"snapshot": frozenset({"agg_3h"})},
+    struct_fields={"snapshot": {"timestep": "timestep"}},
 )
 
 
@@ -93,12 +95,13 @@ def test_a_whole_number_label_is_offered_and_checked_as_a_whole_number():
     ("name", "message"),
     [
         ("seg_730", None),
-        ("snapshot", r"dimensions with the names \['snapshot', 'timestep'\]"),
-        ("timestep", r"dimensions with the names \['snapshot', 'timestep'\]"),
+        ("carrier", None),
+        ("snapshot", r"already uses the names \['snapshot', 'timestep'\] itself"),
+        ("timestep", r"already uses the names \['snapshot', 'timestep'\] itself"),
         ("agg_3h", r"already has properties with the names \['agg_3h'\]"),
     ],
 )
-def test_a_new_property_cannot_take_the_name_of_a_dimension_or_property(name, message):
+def test_a_new_property_cannot_take_the_name_of_its_dimension_or_property(name, message):
     class PartitionConfig(ConfigSchema):
         name: Annotated[str, CreatesProperty("snapshot")]
 
@@ -109,28 +112,40 @@ def test_a_new_property_cannot_take_the_name_of_a_dimension_or_property(name, me
 
 
 @pytest.mark.parametrize(
-    ("reference", "valid"),
+    ("reference", "message"),
     [
-        (RecordDimCoord("snapshot"), False),
-        (RecordProperty("snapshot"), True),
+        (RecordDimCoord("snapshot"), r"Name a label of one of \['timestep'\]"),
+        (RecordProperty("snapshot"), None),
     ],
 )
-def test_a_setting_can_name_a_property_of_a_multi_dimension_but_no_label(reference, valid):
+def test_a_setting_can_name_a_property_of_a_multi_dimension_but_no_label(reference, message):
     class SnapshotConfig(ConfigSchema):
         name: Annotated[str, reference]
 
     schema = record_schema(SnapshotConfig.model_json_schema(), SNAPSHOT)
     errors = [error.message for error in SettingsValidator(schema).iter_errors({"name": "agg_3h"})]
-    assert (errors == []) == valid
+    assert len(errors) == (message is not None)
+    assert all(re.search(message, error) for error in errors)
 
 
-def test_a_refused_label_of_a_multi_dimension_names_the_dimensions_to_use():
-    assert SNAPSHOT.multi_dimension_problem("timestep") is None
-    assert "Name a label of one of ['timestep']" in SNAPSHOT.multi_dimension_problem("snapshot")
+@pytest.mark.parametrize("reference", [RecordDimCoord("period"), RecordProperty("period")])
+def test_a_setting_cannot_name_part_of_a_dimension_the_step_does_not_receive(reference):
+    class PeriodsConfig(ConfigSchema):
+        periods: list[Annotated[str, reference]] = []
+        period: Annotated[str, reference] | None = None
+
+    schema = record_schema(PeriodsConfig.model_json_schema(), SNAPSHOT)
+    errors = SettingsValidator(schema).iter_errors({"periods": ["2030"], "period": "2030"})
+    messages = [best_match([error]).message for error in errors]
+    assert len(messages) == 2
+    assert all("receives no 'period' dimension" in message for message in messages)
+    assert SettingsValidator(schema).is_valid({})
 
 
 def test_a_removed_dimension_leaves_no_names_behind():
-    assert SNAPSHOT.without_dim("snapshot") == RecordContents(dims={"timestep": "timestamp"})
+    assert SNAPSHOT.without_dims({"snapshot"}) == RecordContents(
+        dims={"timestep": "timestamp", "carrier": "varchar"}
+    )
 
 
 CREATES_BUS = {RECORD_MARKER: {"kind": "creates", "dim": "bus"}}

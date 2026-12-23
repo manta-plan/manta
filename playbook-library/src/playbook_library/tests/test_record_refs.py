@@ -15,6 +15,10 @@ from playbook_library.tests.networks import new_zoned_network
 from playbook_library.tests.test_playbooks import described_only, rewritten
 
 
+def _issues_on(playbook, rev):
+    return playbook.find_issues({}, record_contents(rev, coordinate_dims(playbook)))
+
+
 @pytest.mark.parametrize("described", [True, False], ids=["described", "imported"])
 @pytest.mark.parametrize(
     ("bus", "problems"), [("zone", []), ("country", ["expansion_overnight", "dispatch"])]
@@ -29,8 +33,7 @@ def test_aggregation_names_are_checked_against_the_record_and_the_time_partition
     )
     playbook = described_only(written) if described else written
     rev = store_revision(new_zoned_network(), "zoned")
-    record = record_contents(rev, coordinate_dims(playbook))
-    issues = playbook.find_issues({}, record)
+    issues = _issues_on(playbook, rev)
     assert [(i.step_path, i.setting_path) for i in issues if i.kind == "settings"] == [
         ((step,), ("aggregation", "bus")) for step in problems
     ]
@@ -39,7 +42,7 @@ def test_aggregation_names_are_checked_against_the_record_and_the_time_partition
 def test_selecting_a_period_of_a_record_without_periods_is_an_issue_of_each_step(store_revision):
     playbook = rewritten("capacity-expansion-plus-dispatch", {})
     rev = store_revision(new_zoned_network(), "zoned")
-    issues = playbook.find_issues({}, record_contents(rev, coordinate_dims(playbook)))
+    issues = _issues_on(playbook, rev)
     assert [(i.code, i.step_path) for i in issues if i.kind == "dims"] == [
         ("dims.dim_missing", (step,)) for step in ("expansion_overnight", "dispatch")
     ]
@@ -51,7 +54,7 @@ def test_a_time_partition_cannot_take_a_name_a_snapshot_uses(
 ):
     playbook = described_only(rewritten("capacity-expansion", {"cluster": {"name": name}}))
     rev = store_revision(new_multi_period_network(), "record")
-    issues = playbook.find_issues({}, record_contents(rev, coordinate_dims(playbook)))
+    issues = _issues_on(playbook, rev)
     assert ("cluster",) in [i.step_path for i in issues if i.setting_path == ("name",)]
 
 
@@ -80,5 +83,5 @@ def test_a_dimension_without_single_labels_has_no_coordinates(
     rev = store_revision(new_multi_period_network(), "record")
     contents = record_contents(rev, ["snapshot", "not_a_dimension"])
     assert contents.coordinates == {}
-    assert contents.dims["snapshot"] == "struct"
+    assert contents.struct_fields["snapshot"] == {"period": "period", "timestep": "timestep"}
     assert contents.dims["period"] == "bigint"

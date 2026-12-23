@@ -10,7 +10,7 @@ These are checked against a record when it is passed as validation context:
 `context={"record": RecordContents(...)}`.
 """
 
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Iterable, Iterator, Sequence, Set
 from dataclasses import dataclass
 from datetime import date
 from typing import TYPE_CHECKING, ClassVar, Literal
@@ -37,9 +37,6 @@ RECORD_MARKER = "x-record"
 
 SHOWN_OPTIONS = 10
 """Most allowed names an error message lists, since a dimension can have thousands."""
-
-MULTI_DIMENSION = "struct"
-"""The type of the coordinates of a dimension that combines others, as `snapshot` does."""
 
 RecordRefKind = Literal["property", "coordinate", "creates"]
 """What a record reference names: an existing property, a coordinate, or a new property."""
@@ -73,6 +70,11 @@ class RecordContents(BaseModel):
     A dimension missing here has no properties, so any setting naming one is refused.
     """
 
+    struct_fields: dict[str, dict[str, str]] = {}
+    """Fields of each dimension that combines others, each with the dimension it draws on,
+    e.g. `{"snapshot": {"period": "period", "timestep": "timestep"}}`.
+    """
+
     def options(self, kind: RecordRefKind, dim: str) -> frozenset[RecordLabel]:
         """Get the names a setting of `kind` may take for dimension `dim`.
 
@@ -100,9 +102,9 @@ class RecordContents(BaseModel):
         Returns:
             str | None: the problem and the dimensions to use instead. None if there is none.
         """
-        if self.dims.get(dim) != MULTI_DIMENSION:
+        if dim not in self.struct_fields:
             return None
-        single = sorted(d for d, dtype in self.dims.items() if dtype != MULTI_DIMENSION)
+        single = sorted(self.dims.keys() & self.struct_fields[dim].values())
         return (
             f"The labels of {dim!r} cannot be named, because {dim!r} combines other dimensions. "
             f"Name a label of one of {some_of(single)}"
@@ -124,21 +126,22 @@ class RecordContents(BaseModel):
         properties = {**self.properties, dim: self.options("property", dim) | {name}}
         return self.model_copy(update={"properties": properties})
 
-    def without_dim(self, dim: str) -> "RecordContents":
-        """Remove a dimension, and everything that belongs to it, from a copy of these contents.
+    def without_dims(self, dims: Set[str]) -> "RecordContents":
+        """Remove dimensions, and everything that belongs to them, from a copy of these contents.
 
-        Used when a playbook step removes the dimension from the data.
+        Used when a playbook step selects on the dimensions or removes them from the data.
 
         Args:
-            dim (str): dimension to remove (e.g., `bus`).
+            dims (Set[str]): dimensions to remove (e.g., `{"bus"}`).
 
         Returns:
-            RecordContents: copy without `dim`.
+            RecordContents: copy without `dims`.
         """
         return RecordContents(
-            dims={d: dtype for d, dtype in self.dims.items() if d != dim},
-            coordinates={d: c for d, c in self.coordinates.items() if d != dim},
-            properties={d: p for d, p in self.properties.items() if d != dim},
+            dims={d: dtype for d, dtype in self.dims.items() if d not in dims},
+            coordinates={d: c for d, c in self.coordinates.items() if d not in dims},
+            properties={d: p for d, p in self.properties.items() if d not in dims},
+            struct_fields={d: f for d, f in self.struct_fields.items() if d not in dims},
         )
 
 
@@ -205,7 +208,9 @@ class CreatesProperty(_RecordRef):
 
     E.g., a time partition block's `name: seg_730` adds the snapshot property `seg_730`,
     which later playbook steps can then refer to with `RecordProperty("snapshot")`.
-    `record_schema` refuses the name of a dimension, or of a property that `dim` already has.
+    `record_schema` refuses the name of `dim` itself, of a dimension that `dim` combines
+    (e.g., `timestep` for `snapshot`), and of a property that `dim` already has. The name of
+    any other dimension is accepted, since `bus` can have a property `carrier`.
     """
 
     KIND = "creates"
@@ -220,8 +225,9 @@ def record_schema(schema: dict, contents: RecordContents) -> dict:
 
     Each `RecordProperty` / `RecordDimCoord` setting gains an `enum` of the allowed values (on
     `items` for a list), so a form can offer them without knowing about record markers.
-    A `CreatesProperty` setting stays free text, but refuses the name of any dimension, and of
-    any property its dimension already has.
+    A setting that refers to a dimension that `contents` does not have refuses any value.
+    A `CreatesProperty` setting stays free text, but refuses the names that its dimension
+    already uses.
 
     Args:
         schema (dict): block settings JSON schema, as described in a catalogue. Not modified.
@@ -245,10 +251,21 @@ def _with_options(node: object, contents: RecordContents) -> object:
     plain = {key: value for key, value in node.items() if key != RECORD_MARKER}
     if marker["kind"] == "creates":
         return {**plain, "allOf": [*plain.get("allOf", []), *_taken_names(marker["dim"], contents)]}
-    problem = contents.multi_dimension_problem(marker["dim"])
-    if marker["kind"] == "coordinate" and problem is not None:
+    options = contents.options(marker["kind"], marker["dim"])
+    problem = _nothing_to_name(marker["kind"], marker["dim"], contents)
+    if not options and problem is not None:
         return {**plain, "allOf": [{"description": problem, "not": {}}]}
-    return {**plain, "enum": sorted(contents.options(marker["kind"], marker["dim"]))}
+    return {**plain, "enum": sorted(options)}
+
+
+def _nothing_to_name(kind: RecordRefKind, dim: str, contents: RecordContents) -> str | None:
+    """Return why `contents` can have nothing of `kind` for `dim`, if there is a reason."""
+    if dim not in contents.dims:
+        return (
+            f"This step receives no {dim!r} dimension, for example because it runs on a "
+            f"selection of {dim!r}. Remove the value of this setting"
+        )
+    return contents.multi_dimension_problem(dim) if kind == "coordinate" else None
 
 
 def _taken_names(dim: str, contents: RecordContents) -> list[dict]:
@@ -257,10 +274,10 @@ def _taken_names(dim: str, contents: RecordContents) -> list[dict]:
     The `description` of a rule is the message for a name that breaks it (see
     `playbook.blocks.settings_rules`).
     """
-    dims = sorted({dim, *contents.dims})
+    own = sorted({dim, *contents.struct_fields.get(dim, {})})
     properties = sorted(contents.options("property", dim))
     taken = [
-        (f"The data has dimensions with the names {some_of(dims)}", dims),
+        (f"{dim!r} already uses the names {some_of(own)} itself", own),
         (f"{dim!r} already has properties with the names {some_of(properties)}", properties),
     ]
     return [
@@ -367,6 +384,7 @@ def record_contents(rev: "Revision", coordinate_dims: Iterable[str]) -> RecordCo
         },
         coordinates={dim: _coordinates(rev, dim) for dim in readable},
         properties={dim: frozenset(names) for dim, names in schema.properties.items()},
+        struct_fields={dim: schema.over(dim) for dim in schema.multi_dimensions},
     )
 
 

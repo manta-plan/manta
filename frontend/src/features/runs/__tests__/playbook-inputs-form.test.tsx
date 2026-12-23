@@ -6,6 +6,7 @@ import type { ComponentProps } from "react";
 import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { InputSpec } from "../../../utils/playbookTypes";
+import { inputBase } from "../../playbook-config/__fixtures__/playbook";
 import { PlaybookInputsForm } from "../components/playbook-inputs-form";
 
 const segments: InputSpec = {
@@ -25,7 +26,7 @@ const period: InputSpec = {
   default: null,
 };
 
-const list = { type: "list", description: null, required: false, default: null } as const;
+const list = { ...inputBase, type: "list" } as const;
 
 function render(props: Partial<ComponentProps<typeof PlaybookInputsForm>> = {}): string {
   return renderToString(
@@ -61,7 +62,7 @@ describe("PlaybookInputsForm", () => {
 
   it("shows the issue of an input under its field", () => {
     const value = { segments: 1001 };
-    const issues = new Map([["segments", "is above the maximum"]]);
+    const issues = new Map([["segments", ["is above the maximum"]]]);
 
     expect(alerts(render({ value, issues }))).toEqual(["Is above the maximum"]);
     expect(alerts(render({ value })), "only the backend checks a value").toEqual([]);
@@ -127,7 +128,7 @@ describe("PlaybookInputsForm", () => {
   });
 
   it("gives each entry of a dict a field of its own, with its value and its issue", () => {
-    const text = { type: "string", description: null, required: false, default: null } as const;
+    const text = { ...inputBase, type: "string" } as const;
     const html = render({
       specs: {
         aggregate: {
@@ -139,7 +140,7 @@ describe("PlaybookInputsForm", () => {
         },
       },
       value: { aggregate: { period: 2045 } },
-      issues: new Map([["aggregate.period", "is not a period"]]),
+      issues: new Map([["aggregate.period", ["is not a period"]]]),
     });
 
     expect(html).toMatch(/<legend.*Aggregate.*<\/legend>/);

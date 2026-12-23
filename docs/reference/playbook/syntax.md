@@ -128,13 +128,14 @@ The web app shows a `description` that is not empty beside the playbook's `name`
 
 `initial_data` has one key, `dims`, which lists the dimensions of the starting data, such as `snapshot` or `period`.
 When a document has no `initial_data`, `dims` is empty.
-`find_playbook_issues` checks each step against these dimensions (see the [`dims` check](#checking-a-playbook)).
+`find_playbook_issues` checks each step against these dimensions, unless you pass it the contents of the data record (see the [`dims` check](#checking-a-playbook)).
 
 !!! note
 
     `initial_data` is what the playbook author states about the starting data record.
-    The `dims` check needs to know whether a dimension is populated in the record, but the manifest of the record only shows that the dimension is recorded.
-    We aim to drop `initial_data` once the backend can read the data record itself.
+    The backend reads the dimensions from the data record instead, both when it checks a draft run and when it starts a run.
+    `Playbook.run` and the `run-playbook` flow run currently check a playbook without reading the record, so they still need `initial_data`.
+    We aim to drop it once they no longer do.
 
 This playbook runs a myopic capacity expansion, which needs both `snapshot` and `period`:
 
@@ -915,7 +916,7 @@ The `kind` of an issue is one of these checks:
 | `reference` | An expression refers to an input that does not exist, or a nested playbook is given an input it does not declare. |
 | `inputs` | An input value is unknown, missing, `null` where it cannot be, of the wrong type, or not one of its options, an expression cannot be evaluated with the input values, or a `select` expression gives neither text nor a whole number. |
 | `dims` | A step needs or selects a dimension that neither `initial_data` lists nor an earlier step adds, that an earlier step removed, or that a `select` removes from its data. A block receives a dimension it excludes, or runs under a `select` it cannot run under. A step selects another member than the step around it or the starting revision. A `select` or a `coordinate` input names a label that the data record does not have. |
-| `settings` | The settings of a step do not fit what its block accepts (`settings.required`, `settings.unknown_key`, or `settings.invalid`), or `apply_settings` cannot apply a setting (see [Settings of a run](#settings-of-a-run)). |
+| `settings` | The settings of a step do not fit what its block accepts (`settings.required`, `settings.unknown_key`, or `settings.invalid`), or `apply_settings` cannot apply a setting (see [Settings of a run](#settings-of-a-run)). With a data record, a setting names a property or a label that the step does not receive, or gives a new property a name that is taken. |
 | `environment` | Two blocks describe the same environment differently. |
 
 Without inputs, `find_playbook_issues(playbook)` runs only the `structure` and `reference` checks, because they do not depend on the inputs.
@@ -930,8 +931,8 @@ Each step requires some dimensions and can add or remove others for the steps af
 A block can also exclude dimensions, which it must not receive.
 A step's `select` removes each selected dimension from what the step receives, until the step ends.
 A nested playbook is one step to the playbook around it.
-It requires the dimensions that its own `initial_data` lists.
-Its own steps are checked against those.
+Without `record`, it requires the dimensions that its own `initial_data` lists, and its own steps are checked against those.
+With `record`, its own steps are checked against the dimensions that the step receives.
 Without `record`, if `initial_data` lists a dimension that the starting data does not populate, the problem is found only when the block runs.
 
 With `record`, `find_playbook_issues` also checks the names and labels in the playbook against your data record.
@@ -946,7 +947,8 @@ issues = find_playbook_issues(playbook, inputs, record)
 ```
 
 `coordinate_dims` returns the dimensions whose labels the playbook names, so no other labels are read.
-A new property that a step creates, such as the `name` of a `time_partition` step, cannot have the name of a dimension or of a property that the dimension already has.
+A new property that a step creates, such as the `name` of a `time_partition` step, cannot have the name of its own dimension, of a dimension that its own combines, or of a property that its dimension already has.
+For example, a new property of `snapshot` cannot be named `timestep`, but it can be named `bus`.
 
 ## Shipped playbooks
 

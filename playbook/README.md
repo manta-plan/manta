@@ -32,6 +32,8 @@ It also lets this package move to its own repository later.
 src/playbook/
   blocks/          A block, and everything needed to describe one without running it
     core.py        RevisionRef, BlockDims, ConfigSchema, Block
+    record_refs.py Settings that name a property or a label of the data record
+    settings_rules.py  Rules between the settings of a block
     registry.py    Which blocks exist, and the catalogue that describes them
     environments.py  The environments blocks run in
     run.py         Running a block on its revisions (needs the `run` extra)
@@ -122,6 +124,38 @@ Set `title` in its `Field` where the generated title reads badly, and put an att
 The title is for display only: a playbook still writes the setting by its field name.
 The docstring under a setting is its description, so a settings form can show it as help.
 Write one for every setting.
+
+### Settings that name part of the data record
+
+A setting can name something that has to exist in the data record.
+Mark it with the kind of name and its dimension, so that a check can compare it with the record and the web app can offer the names to choose from:
+
+```python
+from typing import Annotated
+
+from playbook.blocks import ConfigSchema, CreatesProperty, RecordDimCoord, RecordProperty
+
+
+class MergeConfig(ConfigSchema):
+    group_by: Annotated[str, RecordProperty("bus")]
+    """Property of `bus` to merge the buses by."""
+
+    carriers: list[Annotated[str, RecordDimCoord("carrier")]] = []
+    """Carriers to keep."""
+
+    name: Annotated[str, CreatesProperty("bus")] = "merged"
+    """Name of the bus property that the block adds."""
+```
+
+| Marker | The setting names |
+| --- | --- |
+| `RecordProperty(dim)` | a property that `dim` has in the record, or that an earlier step creates |
+| `RecordDimCoord(dim)` | a label of `dim`, such as `H2` of `carrier` |
+| `CreatesProperty(dim)` | a new property that the block adds to `dim`, which later steps can name |
+
+`RecordDimCoord` cannot refer to a dimension that combines others, such as `snapshot`, so name a label of `period` or `timestep` instead.
+A step that selects on a dimension does not receive it, so a setting that names part of that dimension has to stay empty on that step.
+Without the contents of a data record, a check accepts any name.
 
 ### Making a block findable
 
@@ -346,7 +380,9 @@ Without inputs, `find_playbook_issues(playbook)` runs only the `structure` and `
 With inputs, it plans the run and checks only the steps that will run, so it does not check the settings of a skipped step.
 
 The `dims` check starts from the dimensions that `initial_data` lists.
-A `playbook` step needs the dimensions that the `initial_data` of its nested playbook lists.
+If you also pass the contents of the data record, as `find_playbook_issues(playbook, inputs, record)`, the check starts from the dimensions of the record instead.
+It then also checks each selected label, and each setting that [names part of the record](#settings-that-name-part-of-the-data-record).
+Without the record, a `playbook` step needs the dimensions that the `initial_data` of its nested playbook lists.
 
 The JSON schema of a block, which a [catalogue](#describing-every-block-at-once) also has, checks its settings.
 It catches wrong types, missing settings, unknown settings, and broken rules between settings.
@@ -466,6 +502,6 @@ If you are adding a real block rather than a framework feature, it belongs in [`
 - Resource requirements (cpu, memory, walltime) are not modelled yet.
 - `if` can only refer to inputs, not to the contents of the data.
 - The settings of a step cannot refer to the revision of another step.
-- `find_playbook_issues` does not check that a selected member is a label of its dimension in the data; a block finds that only when it runs.
+- Without the contents of the data record, `find_playbook_issues` does not check that a selected member is a label of its dimension in the data; a block finds that only when it runs.
 - `initial_data.dims` has to be declared on a playbook, because a `RevisionRef` does not describe the data it points at.
-  If `initial_data.dims` lists a dimension that the starting data does not populate, a block finds the problem only when it runs.
+  If `initial_data.dims` lists a dimension that the starting data does not populate, a check without the contents of the data record does not find the problem, so a block finds it when it runs.

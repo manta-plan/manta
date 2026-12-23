@@ -4,6 +4,7 @@
 
 import type { DraftIssues } from "../playbook-config/issues";
 import { getPlaybookSteps, type PlaybookStep } from "../playbook-config/steps";
+import { RecordHandle } from "../project/lib/record-server/handle";
 import { humanize } from "../../utils/jsonSchema";
 import type { PlaybookDetail } from "../../utils/playbookTypes";
 import { listText } from "../../utils/text";
@@ -53,6 +54,16 @@ export function appendLogLines(lines: string[], offset: number, newLines: string
   const seen = lines.length - offset;
 
   return seen < 0 || seen >= newLines.length ? lines : [...lines, ...newLines.slice(seen)];
+}
+
+/** The revision of the data record a draft runs on. */
+export function draftRecord(draft: RunDraft): RecordHandle {
+  return new RecordHandle(
+    draft.projectId,
+    draft.dataRecord.name,
+    draft.dataRecord.revision_uuid,
+    new Map(),
+  );
 }
 
 /** What to resolve before the user can go on with `next`; null when there are no issues. */

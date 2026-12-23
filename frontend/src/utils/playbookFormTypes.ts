@@ -12,6 +12,7 @@ import type {
   ExpressionInputs,
   JsonSchemaProperty,
   SettingsComparisons,
+  StepSelection,
 } from "./playbookTypes";
 
 export type JsonObject = Record<string, unknown>;
@@ -36,6 +37,8 @@ export type FormContext = {
   available: AvailableProperties | undefined;
   /** The revision whose labels a setting that names a label offers; null while it is not known. */
   record: RecordHandle | null;
+  /** The label of each dimension that the step runs on alone, so its data has no such dimension. */
+  selection: StepSelection;
 };
 
 export type PlaybookConfigFormProps = {
@@ -50,6 +53,7 @@ export type PlaybookConfigFormProps = {
   resolved?: JsonObject;
   available?: AvailableProperties;
   record?: RecordHandle | null;
+  selection?: StepSelection;
 };
 
 export type ObjectFieldsProps = {
@@ -65,12 +69,17 @@ export type ObjectFieldsProps = {
   onChange: (value: JsonObject) => void;
 };
 
+export type ListLook = "pills" | "rows";
+
 export type ReadOnlyFieldProps = {
   id: string;
   label: string;
-  value: string;
+  value: unknown;
+  /** How the field of a list shows its items: picked ones as pills, typed ones in a row each. */
+  list?: ListLook;
   title?: string;
-  note?: string;
+  /** Why the value cannot be edited, shown in a tooltip on a lock beside the label. */
+  lockedBy?: string;
   errors?: string[];
   /** Help text for the setting, shown in a tooltip beside the label. */
   description?: string | null;
@@ -90,15 +99,6 @@ export type FieldProps = {
   /** Another setting it excludes is set: reset that one first. */
   isBlocked?: boolean;
   /** undefined removes the setting, so the block's default applies. */
-  onChange: (value: unknown) => void;
-};
-
-export type ArrayFieldProps = {
-  context: FormContext;
-  id: string;
-  item: ResolvedSchema;
-  value: unknown[];
-  isBlocked: boolean;
   onChange: (value: unknown) => void;
 };
 

@@ -346,34 +346,20 @@ def test_record_contents_reads_a_revision_once(
 
 
 @pytest.mark.parametrize(
-    "path",
-    [
-        "../{other}/store",
-        "../example-data/store",
-        "./../{other}/store",
-        "%2e%2e/{other}/store",
-        "store/../../{other}/store",
-        "nested/store",
-        "store?versionId=1",
-        "",
-    ],
-)
-def test_record_contents_refuses_a_store_outside_the_projects_storage(
-    path, workspace, project, tmp_path, mock_db_class
-) -> None:
-    # Given
-    service = _service(workspace, tmp_path, project, mock_db_class)
-    url = f"{tmp_path}/{project.uuid}/{path.format(other=uuid4())}"
-
-    # When / Then
-    with pytest.raises(AuthorizationError):
-        service.record_contents(project.uuid, url, uuid4(), frozenset(), _user())
-
-
-@pytest.mark.parametrize(
     "url",
-    ["{root}/{other}/store", "s3://other-bucket/{project}/store", "file:///{project}/store"],
-    ids=["other_project", "other_bucket", "other_scheme"],
+    [
+        "{root}/{project}/../{other}/store",
+        "{root}/{project}/../example-data/store",
+        "{root}/{project}/./../{other}/store",
+        "{root}/{project}/%2e%2e/{other}/store",
+        "{root}/{project}/store/../../{other}/store",
+        "{root}/{project}/nested/store",
+        "{root}/{project}/store?versionId=1",
+        "{root}/{project}/",
+        "{root}/{other}/store",
+        "s3://other-bucket/{project}/store",
+        "file:///{project}/store",
+    ],
 )
 def test_record_contents_refuses_a_store_that_is_not_the_projects(
     url, workspace, project, tmp_path, mock_db_class

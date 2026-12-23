@@ -77,6 +77,7 @@ def _described_all_of(
         if error is not None:
             error.message = rule["description"]
             error.validator = "allOf"
+            error.schema = schema
             error.context = []
             yield error
 

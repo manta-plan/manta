@@ -31,7 +31,6 @@ from playbook.blocks import (
 )
 from playbook.blocks.core import Label
 from playbook.blocks.record_refs import (
-    SHOWN_OPTIONS,
     RecordLabel,
     created_properties,
     referenced_dims,
@@ -147,13 +146,9 @@ def records_by_step(
         if step is planned:
             continue
         selected[step.path] = selected.get(step.path[:-1], frozenset()) | step.select.keys()
-        received = record
-        for dim in selected[step.path]:
-            received = received.without_dim(dim)
-        records[step.path] = received
+        records[step.path] = record.without_dims(selected[step.path])
         if isinstance(step, PlannedBlock):
-            for dim in step.block.dims.removes:
-                record = record.without_dim(dim)
+            record = record.without_dims(step.block.dims.removes)
             for dim, name in created_properties(step.block.config_schema, step.settings):
                 record = record.with_property(dim, name)
     return records
@@ -374,7 +369,7 @@ def _label_issues(
     checked = check_inputs(specs, inputs)
     issues = []
     reported = set()
-    for name in specs.keys() - checked.unresolved:
+    for name in [name for name in specs if name not in checked.unresolved]:
         for path, dim, label in _input_labels(specs[name], (name,), checked.values[name]):
             problem = _label_problem(dim, label, record)
             if problem is not None:
@@ -388,8 +383,7 @@ def _label_issues(
                 code, message = problem
                 issues.append(PlaybookIssue(code=code, message=message, step_path=step.path))
         if isinstance(step, PlannedBlock):
-            for dim in step.block.dims.removes:
-                record = record.without_dim(dim)
+            record = record.without_dims(step.block.dims.removes)
     return issues
 
 
@@ -483,9 +477,10 @@ def _dims_issues(
         problems: list[tuple[PlaybookIssueCode, str]] = []
         for dim in sorted(((step.select.keys() - outer.keys()) | effect.requires) - dims):
             listed = ", ".join(map(repr, sorted(dims)))
-            held = f"The data has {listed}" if dims else "The data has no dimension"
+            present = f"The data has {listed}" if dims else "The data has no dimension"
             message = (
-                f"needs the {dim!r} dimension, which the data does not have at this point. {held}"
+                f"needs the {dim!r} dimension, which the data does not have at this point. "
+                f"{present}"
             )
             if dim in removed_by:
                 message += f", because step {'/'.join(removed_by[dim])!r} removed {dim!r}"
@@ -607,7 +602,7 @@ def _settings_schema_problems(schema: dict, values: dict) -> list[SettingProblem
                 for name in error.instance
                 if name not in accepted
             )
-        elif error.validator == "enum" and len(error.validator_value) > SHOWN_OPTIONS:
+        elif error.validator == "enum":
             message = f"{error.instance!r} is not one of {some_of(error.validator_value)}"
             problems.append((where, "settings.invalid", message))
         else:

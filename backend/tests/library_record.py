@@ -19,5 +19,6 @@ LIBRARY_RECORD = RecordContents(
         "entity": frozenset({"technology_group"}),
         "snapshot": frozenset({"seg"}),
     },
+    struct_fields={"snapshot": {"period": "period", "timestep": "timestep"}},
 )
 """What a data record has that every playbook of the library runs on with its defaults."""

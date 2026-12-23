@@ -38,6 +38,7 @@ flowchart LR
     routes --> runs["RunService"]
     runs --> playbooks
     runs --> storage["S3FileStorageService"]
+    runs --> stores["DatarecordStoreService"]
     auth -- "Log in,<br/>verify tokens" --> keycloak["Keycloak"]
     auth --> db[("Postgres")]
     projects --> db
@@ -49,7 +50,7 @@ flowchart LR
     playbooks -- "Build and check<br/>a playbook" --> framework["playbook"]
     playbooks -- "Shipped playbooks<br/>and catalogue" --> library["playbook-library"]
     storage -- "S3 API" --> s3[("Object store")]
-    routes --> stores["DatarecordStoreService"]
+    routes --> stores
     routes --> references["DatarecordReferenceService"]
     routes --> commits["DatarecordCommitService"]
     routes --> sessions["DatarecordSessionService"]
@@ -78,7 +79,8 @@ To delete a project, it also deletes the project's flow runs through `RunService
 
 `PlaybookService` serves the playbooks that `playbook-library` ships.
 It lists them, returns one with each step's block summary and settings schema from the catalogue, and checks a set of input values and settings against one.
-Before it starts a run, `RunService` checks the input values and settings through `PlaybookService` and checks that the starting revision exists in the project's storage.
+That check also needs the names and labels in the starting revision, which `DatarecordStoreService` reads and keeps for the next check.
+Before it starts a run, `RunService` checks that the starting revision exists in the project's storage, then checks the input values and settings through `PlaybookService`.
 It then starts the `run-playbook` flow run in Prefect and records it in the `runs` table.
 Later, it reads the run's state, its steps, its log, and the output data record of each step back from Prefect.
 

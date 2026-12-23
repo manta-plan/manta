@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { PlaybookDetail } from "../../../utils/playbookTypes";
-import { playbook } from "../__fixtures__/playbook";
+import { inputBase, playbook } from "../__fixtures__/playbook";
 import { getInitialInputs } from "../inputs";
 
 describe("getInitialInputs", () => {
@@ -16,7 +16,7 @@ describe("getInitialInputs", () => {
   });
 
   it("starts a dict input with the default of each entry that has one", () => {
-    const text = { type: "string" as const, description: null, required: false };
+    const text = { ...inputBase, type: "string" as const };
     const detail: PlaybookDetail = {
       ...playbook,
       inputs: {
@@ -24,7 +24,7 @@ describe("getInitialInputs", () => {
           type: "dict",
           description: null,
           required: false,
-          properties: { bus: { ...text, default: "country" }, entity: { ...text, default: null } },
+          properties: { bus: { ...text, default: "country" }, entity: text },
           default: { bus: "country", entity: null },
         },
       },

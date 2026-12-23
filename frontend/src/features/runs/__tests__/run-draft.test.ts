@@ -80,7 +80,7 @@ describe("describeDraftIssues", () => {
   it.each([
     [
       {
-        byInput: new Map([["time_segments", "x"]]),
+        byInput: new Map([["time_segments", ["x"]]]),
         byStep: new Map([["cluster", [issue()]]]),
         other: [],
       },
@@ -89,8 +89,8 @@ describe("describeDraftIssues", () => {
     [
       {
         byInput: new Map([
-          ["aggregate.bus", "x"],
-          ["aggregate.entity", "x"],
+          ["aggregate.bus", ["x"]],
+          ["aggregate.entity", ["x"]],
         ]),
         byStep: new Map(),
         other: [],

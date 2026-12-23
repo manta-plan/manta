@@ -8,13 +8,14 @@ import type {
   PlaybookIssue,
   RunSettings,
   StepSettings,
+  StepSelection,
 } from "../../../utils/playbookTypes";
 import { isObject } from "../../../utils/jsonObject";
 import { humanize } from "../../../utils/jsonSchema";
 import { splitStepIssues } from "../../playbook-config/issues";
-import { formatValue, withoutFixed } from "../../playbook-config/overrides";
+import { withoutFixed } from "../../playbook-config/overrides";
 import type { PlaybookStep } from "../../playbook-config/steps";
-import type { RecordHandle } from "../../project/lib/record-server/handle";
+import { draftRecord } from "../run-draft";
 import type { RunDraft } from "../types";
 import { useRunsStore } from "../store/runs-store";
 import { IssueList } from "./issue-list";
@@ -38,8 +39,9 @@ function NestedPlaybookInputs({ step }: { step: PlaybookStep }) {
           id={`${step.id}.${name}`}
           key={name}
           label={humanize(name)}
-          note="The playbook sets this value."
-          value={formatValue(step.with[name])}
+          list="pills"
+          lockedBy="The playbook sets this value."
+          value={step.with[name]}
         />
       ))}
     </div>
@@ -52,7 +54,7 @@ export function RunNodeConfigForm({
   runSettings,
   resolved,
   available,
-  record = null,
+  selection,
   issues = [],
 }: {
   step: PlaybookStep;
@@ -61,8 +63,8 @@ export function RunNodeConfigForm({
   resolved?: StepSettings;
   /** The property names that the settings of this step can take. */
   available?: AvailableProperties;
-  /** The revision that a draft runs on. */
-  record?: RecordHandle | null;
+  /** The labels that this step runs on alone. */
+  selection?: StepSelection;
   /** The issues of this step in the last check of the draft. */
   issues?: PlaybookIssue[];
 }) {
@@ -119,9 +121,10 @@ export function RunNodeConfigForm({
               // A fresh form per step, so inputs with local state don't carry over.
               key={step.id}
               onChange={(next) => draft !== null && setDraftStepSettings(draft.id, step.id, next)}
-              record={record}
+              record={draft === null ? null : draftRecord(draft)}
               resolved={resolved}
               schema={step.configSchema}
+              selection={selection}
               value={isObject(stepValue) ? stepValue : {}}
               written={written}
             />

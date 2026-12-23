@@ -4,6 +4,7 @@
 
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { LuChevronDown, LuChevronRight } from "react-icons/lu";
+import { InfoTooltip } from "../../../components/info-tooltip";
 import { plainText, withInlineCode } from "../../../components/inline-code";
 import {
   applySettings,
@@ -12,11 +13,12 @@ import {
   isSetByExpression,
   writtenAt,
 } from "../../playbook-config/overrides";
-import { CoordinateMultiPicker, CoordinatePicker } from "../../playbook-config/coordinate-picker";
-import { MultiPicker } from "../../playbook-config/multi-picker";
+import type { Label } from "../../playbook-config/coordinate-labels";
+import { CoordinatePicker } from "../../playbook-config/coordinate-picker";
+import { chipClassName } from "../../playbook-config/multi-picker";
 import { FieldErrors, inputClassName, LabelWithHelp, TextOrNumberInput } from "./field-parts";
 import { IssueCount } from "./issue-count";
-import { ListField } from "./list-field";
+import { ListInput } from "./list-field";
 import { getIn, isObject, setIn, withKey } from "../../../utils/jsonObject";
 import {
   blockedSettings,
@@ -29,23 +31,24 @@ import {
   resolveSchema,
   seedDefaults,
   settingCondition,
+  type ResolvedSchema,
   type SettingCondition,
 } from "../../../utils/jsonSchema";
 import { joinParagraphs } from "../../../utils/text";
 import type {
-  ArrayFieldProps,
   FieldProps,
   FormContext,
   GroupSectionProps,
   JsonFieldProps,
+  ListLook,
   ObjectFieldsProps,
   PlaybookConfigFormProps,
   ReadOnlyFieldProps,
 } from "../../../utils/playbookFormTypes";
-import type { RecordMarker } from "../../../utils/playbookTypes";
+import type { ItemSpec, RecordMarker } from "../../../utils/playbookTypes";
 
 const readOnlyClassName =
-  "border-surface-700 bg-surface-800 text-surface-300 flex min-h-8 items-center rounded border px-2 py-1 text-[13px] break-all";
+  "border-surface-700 bg-surface-800 text-surface-300 flex min-h-8 flex-wrap items-center gap-1 rounded border px-2 py-1 text-[13px] break-all";
 const labelClassName = "text-surface-100 text-[12px] font-semibold";
 const noteClassName = "text-surface-400 text-[11px] leading-4";
 export const fieldGridClassName =
@@ -69,6 +72,7 @@ export function PlaybookConfigForm({
   resolved,
   available,
   record = null,
+  selection = {},
 }: PlaybookConfigFormProps) {
   const context: FormContext = {
     defs: schema.$defs ?? {},
@@ -80,6 +84,7 @@ export function PlaybookConfigForm({
     settings: applySettings(written, value),
     available,
     record,
+    selection,
   };
   const groups = collectGroups(schema.properties ?? {}, context.defs);
   const properties = schema.properties ?? {};
@@ -196,7 +201,8 @@ function ObjectFields({
               id={id}
               key={key}
               label={resolved.label}
-              note={describeOverride(context.expressions, fieldPath)}
+              list={listLook(context, key, resolved)}
+              lockedBy={describeOverride(context.expressions, fieldPath)}
               title={formatValue(written)}
               value={fixedValue(context, fieldPath, written)}
             />
@@ -210,7 +216,7 @@ function ObjectFields({
               id={id}
               key={key}
               label={resolved.label}
-              value={formatValue(property.const)}
+              value={property.const}
             />
           );
         }
@@ -243,40 +249,97 @@ function ObjectFields({
 function errorsAt(context: FormContext, path: string[]): string[] {
   const at = path.join("/");
 
-  return context.errors.filter((error) => error.path === at).map((error) => error.message);
+  const messages = context.errors
+    .filter((error) => error.path === at)
+    .map((error) => error.message);
+
+  return [...new Set(messages)];
 }
 
-/** A value shown under its label that cannot be edited, with an optional note below it. */
+/** A value that cannot be edited, laid out as the field that would edit it. */
+function ReadOnlyValue({
+  labelId,
+  value,
+  list,
+  title,
+}: Pick<ReadOnlyFieldProps, "value" | "list" | "title"> & { labelId: string }) {
+  const items = list !== undefined && Array.isArray(value) ? value : null;
+
+  if (items !== null && list === "rows" && items.length > 0) {
+    return (
+      <div aria-labelledby={labelId} className="grid gap-2" role="group" title={title}>
+        {items.map((item, index) => (
+          <span className={readOnlyClassName} key={index}>
+            {formatValue(item)}
+          </span>
+        ))}
+      </div>
+    );
+  }
+
+  return (
+    <span aria-labelledby={labelId} className={readOnlyClassName} title={title}>
+      {items === null
+        ? value === null
+          ? "None"
+          : formatValue(value)
+        : items.map((item, index) => (
+            <span className={chipClassName} key={index}>
+              {formatValue(item)}
+            </span>
+          ))}
+    </span>
+  );
+}
+
+/**
+ * A value shown with its label that cannot be edited, with a lock that gives the reason. A list
+ * without items is an empty field.
+ */
 export function ReadOnlyField({
   id,
   label,
   value,
+  list,
   title,
-  note,
+  lockedBy,
   errors = [],
   description = null,
 }: ReadOnlyFieldProps) {
+  const isBoolean = typeof value === "boolean";
+
   return (
     <div className="grid gap-1.5">
-      <LabelWithHelp help={description} name={label}>
-        <span className={labelClassName} id={id}>
-          {withInlineCode(label)}
-        </span>
-      </LabelWithHelp>
-      <span aria-labelledby={id} className={readOnlyClassName} title={title}>
-        {value}
-      </span>
-      {note === undefined ? null : <p className={noteClassName}>{note}</p>}
+      <div className="flex items-center gap-x-1.5">
+        {isBoolean ? (
+          <input
+            aria-labelledby={id}
+            checked={value}
+            className="accent-primary mr-1.5 size-3.5 shrink-0 cursor-not-allowed"
+            disabled
+            readOnly
+            title={title}
+            type="checkbox"
+          />
+        ) : null}
+        <LabelWithHelp help={description} name={label}>
+          <span className={labelClassName} id={id}>
+            {withInlineCode(label)}
+          </span>
+          {lockedBy === undefined ? null : <InfoTooltip icon="lock" name={label} text={lockedBy} />}
+        </LabelWithHelp>
+      </div>
+      {isBoolean ? null : <ReadOnlyValue labelId={id} list={list} title={title} value={value} />}
       <FieldErrors messages={errors} />
     </div>
   );
 }
 
 /** What an expression that sets a setting evaluates to, or `written` while no check gave it. */
-function fixedValue({ resolved }: FormContext, path: string[], written: unknown): string {
+function fixedValue({ resolved }: FormContext, path: string[], written: unknown): unknown {
   const value = getIn(resolved, path);
 
-  return formatValue(value === undefined ? written : value);
+  return value === undefined ? written : value;
 }
 
 function blockedReason(context: FieldProps["context"], name: string, label: string) {
@@ -292,53 +355,65 @@ function blockedReason(context: FieldProps["context"], name: string, label: stri
 }
 
 /**
- * The properties that a setting marked with `marker` can name, and its `value` if that is none of
- * them; undefined if it names no property, or while no check gave them.
+ * The properties that a setting marked with `marker` can name; undefined if it names no property,
+ * or while no check gave them.
  */
-function propertyOptions(
+function propertyNames(
   { available }: FormContext,
   marker: RecordMarker | undefined,
-  value: unknown,
 ): string[] | undefined {
-  const names = marker?.kind === "property" ? available?.[marker.dim] : undefined;
-
-  return names === undefined || typeof value !== "string" || names.includes(value)
-    ? names
-    : [value, ...names];
+  return marker?.kind === "property" ? available?.[marker.dim] : undefined;
 }
 
-/** The field of a list of plain values: names in the data record are picked, others typed. */
-function ArrayField({ context, id, item, value, isBlocked, onChange }: ArrayFieldProps) {
-  const marker = item.schema["x-record"];
-  const label = plainText(item.label);
-  const picker = {
-    className: inputClassName,
-    disabled: isBlocked,
-    id,
-    label,
-    onChange,
-    placeholder: "Select values",
-    value,
-  };
-  const names = propertyOptions(context, marker, undefined);
+/** What each item of a list setting is: names in the data record are picked, others typed. */
+function itemSpec(context: FormContext, { kind, schema }: ResolvedSchema): ItemSpec {
+  const marker = schema["x-record"];
+  const names = propertyNames(context, marker);
 
   if (marker?.kind === "coordinate") {
-    return <CoordinateMultiPicker {...picker} dim={marker.dim} record={context.record} />;
+    return { type: "coordinate", dim: marker.dim };
   }
 
   if (names !== undefined) {
-    return <MultiPicker {...picker} options={names} />;
+    return { type: "choice", options: names };
   }
 
-  return (
-    <ListField
-      id={id}
-      kind={item.kind as "string" | "number" | "integer" | "boolean"}
-      label={item.label}
-      onChange={onChange}
-      value={value}
-    />
-  );
+  switch (kind) {
+    case "enum":
+      return { type: "choice", options: schema.enum as Label[] };
+    case "integer":
+    case "number":
+      return { type: kind, minimum: schema.minimum ?? null, maximum: schema.maximum ?? null };
+    case "string":
+    case "boolean":
+      return { type: kind };
+    default:
+      throw new Error(`A list of ${kind} items has no field.`);
+  }
+}
+
+/** How the field of a setting shows the items of a list; undefined for a setting of another kind. */
+function listLook(
+  context: FormContext,
+  name: string,
+  { kind, schema }: ResolvedSchema,
+): ListLook | undefined {
+  if (kind !== "array") {
+    return undefined;
+  }
+
+  const { type } = itemSpec(context, resolveSchema(name, schema.items ?? {}, context.defs));
+  return type === "coordinate" || type === "choice" ? "pills" : "rows";
+}
+
+/** Why a setting that refers to `marker` has nothing to name on a step with a selection. */
+function selectedReason(
+  { selection }: FormContext,
+  marker: RecordMarker | undefined,
+): string | null {
+  return marker !== undefined && Object.hasOwn(selection, marker.dim)
+    ? `Unavailable because this step runs on ${marker.dim} ${selection[marker.dim]} only.`
+    : null;
 }
 
 function Field({
@@ -347,7 +422,7 @@ function Field({
   name,
   path,
   isRequired,
-  isBlocked = false,
+  isBlocked: isExcluded = false,
   resolved,
   value,
   onChange,
@@ -366,7 +441,10 @@ function Field({
   const help = nullable
     ? joinParagraphs(description, `None sets the value to null. ${resetHelp}`)
     : description;
-  const reason = blockedReason(context, name, label);
+  const marker = schema["x-record"];
+  const selected = selectedReason(context, marker ?? schema.items?.["x-record"]);
+  const reason = blockedReason(context, name, label) ?? selected;
+  const isBlocked = isExcluded || selected !== null;
   const isNull = value === null;
 
   const heading = (
@@ -443,8 +521,10 @@ function Field({
 
   let control: ReactNode;
 
-  const marker = schema["x-record"];
-  const options = kind === "enum" ? (schema.enum ?? []) : propertyOptions(context, marker, value);
+  const names = propertyNames(context, marker);
+  const isUnknownName = typeof value === "string" && names?.includes(value) === false;
+  const options =
+    kind === "enum" ? (schema.enum ?? []) : isUnknownName ? [value, ...(names ?? [])] : names;
 
   if (marker?.kind === "coordinate") {
     control = (
@@ -508,12 +588,13 @@ function Field({
     );
   } else if (kind === "array") {
     control = (
-      <ArrayField
-        context={context}
+      <ListInput
+        disabled={isBlocked}
         id={id}
-        isBlocked={isBlocked}
-        item={resolveSchema(name, schema.items ?? {}, context.defs)}
+        items={itemSpec(context, resolveSchema(name, schema.items ?? {}, context.defs))}
+        label={label}
         onChange={onChange}
+        record={context.record}
         value={
           Array.isArray(value) ? value : ((resolved.defaultValue as unknown[] | undefined) ?? [])
         }
@@ -571,7 +652,7 @@ function GroupSection({ context, group, root, onChange }: GroupSectionProps) {
             errors={errors}
             id={id}
             label={label}
-            note={describeOverride(context.expressions, path)}
+            lockedBy={describeOverride(context.expressions, path)}
             title={formatValue(written)}
             value={fixedValue(context, path, written)}
           />

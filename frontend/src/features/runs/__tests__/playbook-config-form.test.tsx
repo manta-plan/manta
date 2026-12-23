@@ -5,7 +5,11 @@
 import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { PlaybookConfigFormProps } from "../../../utils/playbookFormTypes";
-import type { BlockConfigSchema, JsonSchemaProperty } from "../../../utils/playbookTypes";
+import type {
+  BlockConfigSchema,
+  JsonSchemaProperty,
+  StepSelection,
+} from "../../../utils/playbookTypes";
 import { RunNodeConfigForm } from "../components/run-node-config-form";
 import { PlaybookConfigForm } from "../components/playbook-config-form";
 import { issue, playbook, runDraft } from "../../playbook-config/__fixtures__/playbook";
@@ -102,7 +106,7 @@ describe("PlaybookConfigForm", () => {
         expressions: typeof active === "string" ? { active: ["active"] } : {},
       });
       expect(form).toMatch(/<fieldset[^>]*>.*id="step.cost".*value="12".*<\/fieldset>/s);
-      expect(form.includes('disabled=""')).toBe(disabled);
+      expect(/<fieldset[^>]*disabled=""/.test(form)).toBe(disabled);
     },
   );
 
@@ -206,6 +210,22 @@ describe("PlaybookConfigForm", () => {
     },
   );
 
+  it("cannot change a list while a setting that excludes it is set", () => {
+    const form = renderForm({
+      schema: {
+        allOf: [{ oneOf: [{ required: ["hours"] }, { required: ["years"] }] }],
+        properties: {
+          hours: { type: "integer" },
+          years: { type: "array", items: { type: "integer" }, default: [2030, 2040] },
+        },
+      },
+      value: { hours: 3 },
+    });
+
+    expect(form.match(/aria-label="Years \d"[^>]*disabled=""/g)).toHaveLength(2);
+    expect(form.match(/<button[^>]*disabled=""/g)).toHaveLength(3);
+  });
+
   it.each([undefined, null, 12])(
     "uses the resolved blocker value %s without offering an impossible reset",
     (segments) => {
@@ -252,8 +272,8 @@ describe("PlaybookConfigForm", () => {
       /aria-labelledby="step\.optimize_config\.transmission_losses\.segments"[^>]*>5</,
     );
     expect(losses).toContain("The playbook sets this value, so a run cannot change it.");
-    expect(losses, "its description stays behind an (i) icon").toContain(
-      'aria-label="About Segments"',
+    expect(losses, "a lock, then an (i) icon with its description").toMatch(
+      /aria-label="Why Segments is locked".*aria-label="About Segments"/,
     );
     expect(losses, "no input edits it").not.toMatch(
       /<input[^>]*id="step\.optimize_config\.transmission_losses\.segments"/,
@@ -269,6 +289,32 @@ describe("PlaybookConfigForm", () => {
     expect(html.slice(html.indexOf('aria-labelledby="step.horizon"'))).toContain(shown);
   });
 
+  it.each<[string, JsonSchemaProperty, unknown[], number, number]>([
+    ["picked items as pills", { type: "string", enum: ["a", "b"] }, ["a", "b"], 1, 2],
+    ["typed items in a row each", { type: "integer" }, [2030, 2040], 2, 0],
+    ["no items as an empty field", { type: "integer" }, [], 1, 0],
+  ])("shows a list that the playbook sets with %s", (_, items, value, fields, pills) => {
+    const form = renderForm({
+      schema: { properties: { modes: { type: "array", items } } },
+      written: { modes: value },
+    });
+    const count = (part: string) => form.split(part).length - 1;
+
+    expect(count("min-h-8"), "fields").toBe(fields);
+    expect(count("bg-surface-700 "), "pills").toBe(pills);
+    expect(form).not.toMatch(/>\[/);
+    value.forEach((item) => expect(form).toContain(`>${item}<`));
+  });
+
+  it("shows a switch that the playbook sets as a checkbox that cannot be changed", () => {
+    const form = renderForm({
+      schema: { properties: { solve: { type: "boolean" } } },
+      written: { solve: true },
+    });
+
+    expect(form).toMatch(/<input[^>]*aria-labelledby="step.solve"[^>]*disabled=""[^>]*checked=""/);
+  });
+
   it("shows an issue with a setting that the playbook sets, under its read-only value", () => {
     const form = renderForm({
       errors: [{ path: "horizon", message: "is too long" }],
@@ -277,7 +323,9 @@ describe("PlaybookConfigForm", () => {
       written: { horizon: "${{ inputs.hours }}" },
     });
 
-    expect(form).toMatch(/>9000<.*The input hours sets this value.*Is too long/);
+    expect(form).toMatch(
+      /Why Horizon is locked.*The input hours sets this value.*>9000<.*Is too long/,
+    );
   });
 
   it("shows the issues inside a group that the playbook sets through one expression", () => {
@@ -329,6 +377,19 @@ describe("PlaybookConfigForm", () => {
 
       expect(input).toContain('role="combobox"');
       expect(input).toContain('value="H2"');
+    });
+
+    it.each([
+      ["one label", names("coordinate", "bus")],
+      ["a list of labels", { type: "array", items: names("coordinate", "bus") } as const],
+    ])("cannot set %s of a dimension that the step selects", (_case, given) => {
+      const of = (selection: StepSelection) =>
+        renderForm({ schema: { properties: { given } }, selection });
+
+      expect(of({ bus: "north" })).toContain(
+        "Unavailable because this step runs on bus north only.",
+      );
+      expect(of({ period: 2030 })).not.toContain("Unavailable");
     });
 
     it.each(["property", "coordinate"] as const)("picks the items of a list by %s", (kind) => {

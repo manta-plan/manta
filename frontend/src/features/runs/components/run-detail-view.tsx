@@ -10,7 +10,12 @@ import { splitDraftIssues } from "../../playbook-config/issues";
 import { RaiMascot } from "../../project/components/rai-mascot";
 import { projectRunHref } from "../../project/lib/project-route";
 import { useProjectStore } from "../../project/store/project-store";
-import { describeDraftIssues, getActiveSteps, getSkippedRunStepIds } from "../run-draft";
+import {
+  describeDraftIssues,
+  draftRecord,
+  getActiveSteps,
+  getSkippedRunStepIds,
+} from "../run-draft";
 import { useRunScenarioText } from "../run-scenario";
 import {
   draftStatus,
@@ -26,7 +31,6 @@ import { formatRunStartedAt } from "../utils";
 import { DraftStatus, StatusRow } from "./draft-status";
 import { IssueList } from "./issue-list";
 import { PlaybookInputsForm } from "./playbook-inputs-form";
-import { RecordHandle } from "../../project/lib/record-server/handle";
 import { RunFlowSnapshot } from "./run-flow-snapshot";
 import { InspectRunButton, RunId } from "./run-id";
 import type { RunFlowNodeStatus } from "./run-flow-node";
@@ -71,16 +75,6 @@ export function ScenarioRow({ scenario }: { scenario: string | null }) {
     />
   ) : (
     <TopBarText label="Scenario" value={scenario} />
-  );
-}
-
-/** The revision of the data record a draft runs on. */
-function draftRecord(draft: RunDraft): RecordHandle {
-  return new RecordHandle(
-    draft.projectId,
-    draft.dataRecord.name,
-    draft.dataRecord.revision_uuid,
-    new Map(),
   );
 }
 
@@ -572,8 +566,8 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
             draft={draft}
             runSettings={selected.kind === "run" ? (selected.detail?.settings ?? null) : null}
             resolved={resolvedSettings?.[selectedStep.id]}
-            record={draft === null ? null : draftRecord(draft)}
             available={plan?.available_properties?.[selectedStep.id]}
+            selection={selections?.[selectedStep.id]}
             issues={issues?.byStep.get(selectedStep.id)}
           />
         </section>

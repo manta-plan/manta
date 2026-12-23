@@ -13,7 +13,7 @@ import {
   type Label,
 } from "./coordinate-labels";
 import { MultiPicker } from "./multi-picker";
-import { itemClassName, popupClassName } from "./picker-classes";
+import { PickerPopup } from "./picker-popup";
 
 type CoordinatePickerProps = {
   id: string;
@@ -107,22 +107,7 @@ export function CoordinatePicker({
           id={id}
           placeholder={placeholder}
         />
-        <Combobox.Portal>
-          <Combobox.Positioner align="start" className="z-50" side="bottom" sideOffset={4}>
-            <Combobox.Popup className={popupClassName}>
-              <Combobox.Empty className="text-surface-500 px-2 py-1.5 text-[12px] empty:hidden">
-                No label matches.
-              </Combobox.Empty>
-              <Combobox.List>
-                {(label: Label) => (
-                  <Combobox.Item className={itemClassName} key={String(label)} value={label}>
-                    {String(label)}
-                  </Combobox.Item>
-                )}
-              </Combobox.List>
-            </Combobox.Popup>
-          </Combobox.Positioner>
-        </Combobox.Portal>
+        <PickerPopup />
       </Combobox.Root>
       <LabelNotes dim={dim} error={error} loaded={loaded} />
     </>

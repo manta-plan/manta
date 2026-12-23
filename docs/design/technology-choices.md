@@ -125,7 +125,7 @@ We chose it for three reasons:
 
 - Each scenario and each block adds a layer and overwrites nothing, so every result can be traced to the model and the blocks that produced it.
 - A data record contains its own schema, so a record can be shared and read without Manta.
-  The `playbook` package can also check, before a run starts, that the settings of each step name properties and coordinates that the record contains.
+  Manta can also check, before a run starts, that the inputs and the settings of each step name properties and labels that the record contains.
 - DuckDB reads the files where they are, in the object store, and also runs in the browser.
   The web app sends queries from the browser to the user's [datarecord session](parts.md#datarecord-session), which reads the data record, so a chart comes straight from the data record.
   For many charts on the Analyse tab, the browser keeps a small table of values that the session has added up and answers changes of a filter from it, as [ADR 938](../contributing/decisions/0938-browser-tables-in-analyse.md) records.
