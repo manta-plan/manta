@@ -255,16 +255,21 @@ function PeriodTree({ period }: { period: string | null }) {
   const record = useProjectStore((s) => s.record);
   const recordStatus = useProjectStore((s) => s.recordStatus);
   const reconnect = useProjectStore((s) => s.reconnect);
-  const counts = useLastReady(
-    useShownData("tree-counts", period === null ? null : [period], (handle) =>
-      treeCounts(handle, period!),
-    ),
+  const args = period === null ? null : [period];
+  const countState = useShownData("tree-counts", args, (handle) => treeCounts(handle, period!), {
+    keepPreviousData: false,
+  });
+  const locationState = useShownData(
+    "tree-locations",
+    args,
+    (handle) => treeLocations(handle, period!),
+    {
+      keepPreviousData: false,
+    },
   );
-  const locations = useLastReady(
-    useShownData("tree-locations", period === null ? null : [period], (handle) =>
-      treeLocations(handle, period!),
-    ),
-  );
+  const counts = useLastReady(countState);
+  const locations = useLastReady(locationState);
+  const failure = [countState, locationState].find((state) => state.status === "error");
   const countries = useLastReady(useLocationCountries()) ?? NO_COUNTRIES;
   const [containerRef, size] = useElementSize<HTMLDivElement>();
   const [loaded, setLoaded] = useState<Record<string, TreeNode[]>>({});
@@ -349,7 +354,7 @@ function PeriodTree({ period }: { period: string | null }) {
   return (
     <div className="flex h-full flex-col overflow-hidden">
       {/* The server opens a record on its first use, which can take a while. */}
-      {!treeData && recordStatus !== "error" && <RecordTreeSkeletonHeader />}
+      {!treeData && !failure && recordStatus !== "error" && <RecordTreeSkeletonHeader />}
       <ShownScenarioNote />
       {treeData && (
         <RecordSearchBox
@@ -385,13 +390,18 @@ function PeriodTree({ period }: { period: string | null }) {
           </div>
         )}
         {!treeData ? (
-          recordStatus === "error" ? (
-            <div className="text-surface-400 flex h-full items-center justify-center px-4 text-center text-[12px]">
-              <span>
-                Can't reach the datarecord session.{" "}
+          failure || recordStatus === "error" ? (
+            <div
+              role="alert"
+              className="text-surface-400 flex h-full items-center justify-center px-4 text-center text-[12px]"
+            >
+              <span className="min-w-0 break-words">
+                {failure
+                  ? "Could not load the tree. " + failure.error
+                  : "Can't reach the datarecord session."}{" "}
                 <button
                   type="button"
-                  onClick={reconnect}
+                  onClick={failure ? failure.retry : reconnect}
                   className="text-accent-400 cursor-pointer font-medium hover:underline"
                 >
                   Retry
