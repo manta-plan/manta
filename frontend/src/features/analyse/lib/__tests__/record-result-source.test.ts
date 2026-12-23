@@ -22,11 +22,11 @@ vi.mock("../../../project/lib/record-server/api", () => api);
 
 const record = new RecordHandle("project", "store", "base", new Map());
 
-const registration = (name: string, attributes: string[] = []) => ({
+const registration = (name: string, attributes: string[] = ["p"]) => ({
   name,
   prefix: name,
   kind: "view",
-  views: {},
+  views: { attributes },
   manifest: { schema: { attributes: Object.fromEntries(attributes.map((name) => [name, {}])) } },
 });
 
@@ -276,25 +276,25 @@ describe("the periods a result solved", () => {
   it("are those of the period its step selected, asked once and only by SQL that reads them", async () => {
     const handle = record.withRevision("dispatched");
     api.getResultSelection.mockResolvedValue({ selection: { period: 2050 } });
-    const sqls: string[] = [];
-    vi.spyOn(RecordHandle.prototype, "serverQuery").mockImplementation(async (sql: string) => {
-      sqls.push(sql);
-      return sql.includes("struct_keys(snapshot)") ? [{ periods: true }] : [];
-    });
+    vi.spyOn(RecordHandle.prototype, "serverQuery").mockImplementation(async (sql: string) =>
+      sql.includes("struct_keys(snapshot)")
+        ? [{ periods: true }]
+        : [{ period: "2030" }, { period: "2040" }, { period: "2050" }],
+    );
 
     await runResultSql(handle, "SELECT * FROM attributes.p");
     expect(api.getResultSelection, "SQL that reads no solved period asks nothing").not.toBeCalled();
 
     await recordResultSource.loadSolvedPeriods(handle);
-    await recordResultSource.loadSolvedPeriods(handle);
+    expect(
+      await recordResultSource.loadSolvedPeriods(handle),
+      "the p inherited in 2030 and 2040 is left out",
+    ).toEqual(["2050"]);
 
     expect(api.getResultSelection, "the selection is read once per result").toHaveBeenCalledTimes(
       1,
     );
     expect(api.getResultSelection).toHaveBeenCalledWith("project", "store", "dispatched");
-    expect(sqls.at(-1), "the p inherited in 2030 and 2040 is left out").toContain(
-      "AND CAST(snapshot.period AS VARCHAR) = '2050'",
-    );
   });
 
   it("are read once from the dispatch, and written into the elements as a list", async () => {
@@ -327,18 +327,17 @@ describe("the periods a result solved", () => {
   ])("are all those with dispatch when %s", async (name, error, requests) => {
     const handle = record.withRevision(name);
     api.getResultSelection.mockRejectedValue(error);
-    const sqls: string[] = [];
-    vi.spyOn(RecordHandle.prototype, "serverQuery").mockImplementation(async (sql: string) => {
-      sqls.push(sql);
-      return sql.includes("struct_keys(snapshot)") ? [{ periods: true }] : [];
-    });
-
-    await recordResultSource.loadSolvedPeriods(handle);
-    await recordResultSource.loadSolvedPeriods(handle);
-
-    expect(sqls.at(-1), "the query runs, and leaves no period with dispatch out").toMatch(
-      /IS NOT NULL ORDER BY 1$/,
+    vi.spyOn(RecordHandle.prototype, "serverQuery").mockImplementation(async (sql: string) =>
+      sql.includes("struct_keys(snapshot)")
+        ? [{ periods: true }]
+        : [{ period: "2030" }, { period: "2050" }],
     );
+
+    await recordResultSource.loadSolvedPeriods(handle);
+    expect(
+      await recordResultSource.loadSolvedPeriods(handle),
+      "no period with dispatch is left out",
+    ).toEqual(["2030", "2050"]);
     expect(
       api.getResultSelection,
       "only a failure that may pass is asked again",

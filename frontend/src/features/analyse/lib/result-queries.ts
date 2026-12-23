@@ -328,19 +328,7 @@ JOIN properties.bus b ON b.bus = s.bus
 JOIN manta.bus_location bl ON bl.bus = s.bus
 JOIN manta.snapshot t ON t.snapshot = s.snapshot`;
 
-/**
- * SQL that reads the periods a result solved, in order, as manta.snapshot names them: those its `p`
- * has a value in, of the periods its step solved: `stepPeriod` alone, or all of them when that is
- * null. A run of some periods has the record's other periods in its snapshots too, with no
- * dispatch, and the result of a later step keeps the `p` that earlier steps wrote in the periods it
- * did not solve itself.
- */
-export const solvedPeriodsSql = (stepPeriod: string | null): string =>
-  `SELECT DISTINCT @period_text(snapshot) AS period FROM attributes.p WHERE @timestep(snapshot) IS NOT NULL${
-    stepPeriod === null ? "" : ` AND @period_text(snapshot) = ${sqlString(stepPeriod)}`
-  } ORDER BY 1`;
-
-/** The periods a result solved, as a query over them. Written out as a list, as a scan of `p` in each query that asks can double its time. */
+/** The periods a result solved (see readSolvedPeriods), as a query over them. Written out as a list, as a scan of `p` in each query that asks can double its time. */
 export const SOLVED_PERIODS = "@solved_periods";
 
 /**

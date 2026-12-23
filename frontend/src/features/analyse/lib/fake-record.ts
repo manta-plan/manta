@@ -50,6 +50,7 @@ export const fakeApi = {
     selection: stepSelections[revision] ?? null,
   }),
   putRegistration: async () => ({
+    views: { attributes: ["p"] },
     manifest: { schema: { attributes: { p: {}, p_shed: {}, marginal_cost_shed: {} } } },
   }),
 };
