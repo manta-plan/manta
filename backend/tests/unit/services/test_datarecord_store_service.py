@@ -14,7 +14,7 @@ from pydantic import ValidationError
 
 from manta.entities import Project
 from manta.services.datarecord_store_service import DatarecordStoreService
-from manta.services.errors import AuthorizationError, BackendError
+from manta.services.errors import AuthorizationError, BackendError, NotFoundError
 from manta.services.results.authenticated_user_result import AuthenticatedUserResult
 from manta.services.results.datarecord_store_result import DatarecordStoreResult
 from manta.services.user_service import UserService
@@ -304,3 +304,98 @@ def test_listing_needs_an_owned_project(
     with pytest.raises(error) as excinfo:
         listing(service, project.uuid, _user(user_id=2))
     assert excinfo.value.status_code == status_code
+
+
+def test_record_contents_has_the_labels_of_the_dimensions_asked_for(
+    workspace, project, tmp_path, mock_db_class, build_datarecord_store
+) -> None:
+    # Given
+    url = f"{tmp_path}/{project.uuid}/store"
+    revision = build_datarecord_store(workspace, url).references[0].revision
+    service = _service(workspace, tmp_path, project, mock_db_class)
+
+    # When
+    contents, without_labels = (
+        service.record_contents(project.uuid, url, revision, dims, _user())
+        for dims in (frozenset({"period"}), frozenset())
+    )
+
+    # Then
+    assert contents.coordinates == {"period": {2030, 2050}}
+    assert without_labels.coordinates == {}
+    assert contents.dims.keys() == {"period"}, "the record has no entities"
+
+
+def test_record_contents_reads_a_revision_once(
+    workspace, project, tmp_path, mock_db_class, build_datarecord_store
+) -> None:
+    # Given
+    url = f"{tmp_path}/{project.uuid}/store"
+    revision = build_datarecord_store(workspace, url).references[0].revision
+    service = _service(workspace, tmp_path, project, mock_db_class)
+    asked = (project.uuid, url, revision, frozenset({"period"}))
+
+    # When
+    first = service.record_contents(*asked, _user())
+    again = service.record_contents(*asked, _user())
+
+    # Then
+    assert again is first
+    with pytest.raises(AuthorizationError):
+        service.record_contents(*asked, _user(user_id=2))
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "../{other}/store",
+        "../example-data/store",
+        "./../{other}/store",
+        "%2e%2e/{other}/store",
+        "store/../../{other}/store",
+        "nested/store",
+        "store?versionId=1",
+        "",
+    ],
+)
+def test_record_contents_refuses_a_store_outside_the_projects_storage(
+    path, workspace, project, tmp_path, mock_db_class
+) -> None:
+    # Given
+    service = _service(workspace, tmp_path, project, mock_db_class)
+    url = f"{tmp_path}/{project.uuid}/{path.format(other=uuid4())}"
+
+    # When / Then
+    with pytest.raises(AuthorizationError):
+        service.record_contents(project.uuid, url, uuid4(), frozenset(), _user())
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["{root}/{other}/store", "s3://other-bucket/{project}/store", "file:///{project}/store"],
+    ids=["other_project", "other_bucket", "other_scheme"],
+)
+def test_record_contents_refuses_a_store_that_is_not_the_projects(
+    url, workspace, project, tmp_path, mock_db_class
+) -> None:
+    # Given
+    service = _service(workspace, tmp_path, project, mock_db_class)
+    store_url = url.format(root=tmp_path, other=uuid4(), project=project.uuid)
+
+    # When / Then
+    with pytest.raises(AuthorizationError):
+        service.record_contents(project.uuid, store_url, uuid4(), frozenset(), _user())
+
+
+def test_record_contents_of_an_unknown_revision_raises_404(
+    workspace, project, tmp_path, mock_db_class, build_datarecord_store
+) -> None:
+    # Given
+    url = f"{tmp_path}/{project.uuid}/store"
+    build_datarecord_store(workspace, url)
+    service = _service(workspace, tmp_path, project, mock_db_class)
+
+    # When / Then
+    with pytest.raises(NotFoundError) as exc_info:
+        service.record_contents(project.uuid, url, uuid4(), frozenset(), _user())
+    assert (exc_info.value.status_code, exc_info.value.code) == (404, "record.revision_missing")

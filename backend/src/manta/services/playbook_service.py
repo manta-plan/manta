@@ -5,7 +5,7 @@
 from collections.abc import Mapping
 
 from fastapi import Depends
-from playbook.blocks import Catalogue, Selection
+from playbook.blocks import Catalogue, RecordContents, Selection
 from playbook.playbooks import (
     BlockStep,
     BlockStepDoc,
@@ -20,6 +20,7 @@ from playbook.playbooks import (
     StepDoc,
     apply_settings,
     check_playbook,
+    coordinate_dims,
     effective_inputs,
     expression_inputs,
     playbook_from_doc,
@@ -218,21 +219,33 @@ class PlaybookService:
             expression_inputs=expression_inputs(playbook),
         )
 
+    def coordinate_dims(self, playbook_id: str) -> frozenset[str]:
+        """Return the dimensions whose labels a check of `playbook_id` compares with the record.
+
+        Pass them to `DatarecordStoreService.record_contents`.
+        """
+        return coordinate_dims(self._get_library_playbook(playbook_id))
+
     def run_playbook(
-        self, playbook_id: str, inputs: dict, settings: Mapping[str, dict]
+        self,
+        playbook_id: str,
+        inputs: dict,
+        settings: Mapping[str, dict],
+        record: RecordContents,
     ) -> Playbook:
         """Return the playbook `playbook_id` with `settings` applied, as a run uses it.
 
         The blocks are known here only from the catalogue, so their settings are
         checked against its JSON schemas: wrong types, missing and unknown settings, and
-        broken rules between settings are caught. What a block checks in the data still
-        fails when that block runs.
+        broken rules between settings are caught. The names and labels that the inputs,
+        the selections and the settings refer to are checked against `record`. What a
+        block checks in the data itself still fails when that block runs.
 
         Raises:
             InvalidRequestError: A 422 `run.has_issues` that lists every reason the
-                playbook cannot run with `inputs` and `settings`.
+                playbook cannot run on `record` with `inputs` and `settings`.
         """
-        playbook, _, issues = self._check(playbook_id, inputs, settings)
+        playbook, _, issues = self._check(playbook_id, inputs, settings, record)
         if issues:
             raise InvalidRequestError(
                 "run.has_issues",
@@ -243,7 +256,11 @@ class PlaybookService:
         return playbook
 
     def _check(
-        self, playbook_id: str, inputs: dict, settings: Mapping[str, dict]
+        self,
+        playbook_id: str,
+        inputs: dict,
+        settings: Mapping[str, dict],
+        record: RecordContents,
     ) -> tuple[Playbook, PlannedGroup | None, list[PlaybookIssue]]:
         """Return the playbook that a run uses, its plan, and every reason that it cannot run.
 
@@ -252,7 +269,7 @@ class PlaybookService:
         is reported at once.
         """
         playbook, issues = self._apply(playbook_id, settings)
-        planned, found = check_playbook(playbook, inputs)
+        planned, found = check_playbook(playbook, inputs, record)
         return playbook, planned, [*issues, *found]
 
     def _apply(
@@ -262,9 +279,13 @@ class PlaybookService:
         return apply_settings(playbook, settings, _fixed_by_instance())
 
     def validate_playbook_config(
-        self, playbook_id: str, inputs: dict, settings: Mapping[str, dict]
+        self,
+        playbook_id: str,
+        inputs: dict,
+        settings: Mapping[str, dict],
+        record: RecordContents,
     ) -> ValidatePlaybookConfigResult:
-        """Check whether `playbook_id` can run with `inputs` and `settings`, and plan the run.
+        """Check whether `playbook_id` can run on `record` with `inputs` and `settings`.
 
         A run goes through the same check (see `RunService.create_run`), but here the
         issues are returned rather than raised. An editor can therefore show each
@@ -277,7 +298,7 @@ class PlaybookService:
         an issue with an input value, the plan has only the inputs that are left out. An
         issue with a dimension or a setting leaves the plan complete.
         """
-        playbook, planned, issues = self._check(playbook_id, inputs, settings)
+        playbook, planned, issues = self._check(playbook_id, inputs, settings, record)
         shown = None if {issue.kind for issue in issues} & _UNPLANNED else planned
         return ValidatePlaybookConfigResult(
             valid=not issues,

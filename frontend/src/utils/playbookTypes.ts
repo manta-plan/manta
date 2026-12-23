@@ -194,6 +194,9 @@ export type RunInputs = Record<string, unknown>;
 export type RunSettings = Record<string, StepSettings>;
 
 export type ValidatePlaybookConfigRequest = {
+  project_uuid: string;
+  /** The revision that the inputs and settings are checked against. */
+  data_record: { store_url: string; revision_uuid: string };
   inputs: RunInputs;
   settings: RunSettings;
 };

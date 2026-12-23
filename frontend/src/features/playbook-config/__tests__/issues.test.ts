@@ -25,7 +25,6 @@ describe("splitDraftIssues", () => {
 
   it.each<[string, Partial<PlaybookIssue>]>([
     ["an input without a field", { kind: "inputs", input_path: ["region"] }],
-    ["an entry of an input", { kind: "inputs", input_path: ["period", "from"] }],
     ["an input of a nested playbook", { kind: "inputs", step_path: "a/b", input_path: ["mode"] }],
     ["a step of a nested playbook", { step_path: "plan/cluster", setting_path: ["segments"] }],
     ["the whole playbook", { kind: "structure" }],
@@ -33,6 +32,22 @@ describe("splitDraftIssues", () => {
     const found = issue(overrides);
 
     expect(split([found])).toEqual({ byInput: new Map(), byStep: new Map(), other: [found] });
+  });
+
+  it("files a label the data record does not have under its input", () => {
+    const missing = issue({ kind: "dims", input_path: ["period"], message: "has no 2045" });
+
+    expect(split([missing]).byInput).toEqual(new Map([["period", "has no 2045"]]));
+  });
+
+  it("names the entry of an input that an issue is about", () => {
+    const ofEntry = issue({
+      kind: "inputs",
+      input_path: ["period", "from"],
+      message: "is required",
+    });
+
+    expect(split([ofEntry]).byInput).toEqual(new Map([["period", "from: is required"]]));
   });
 
   it("files issues under names that every object has", () => {

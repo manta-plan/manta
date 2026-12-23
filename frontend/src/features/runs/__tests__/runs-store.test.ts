@@ -54,6 +54,10 @@ const refused: ValidatePlaybookConfigResponse = {
 };
 const project = "project-1";
 const dataRecord = { name: "ac-dc-meshed", revision_uuid: "rev-1" };
+const recordRequest = {
+  project_uuid: project,
+  data_record: { store_url: "s3://manta/project-1/ac-dc-meshed", revision_uuid: "rev-1" },
+};
 
 function run(uuid: string, status = "COMPLETED"): GetRunResponse {
   return {
@@ -404,7 +408,7 @@ describe("the check of a draft", () => {
 
     expect(validate).toHaveBeenCalledWith(
       playbook.id,
-      { inputs, settings: { cluster: { segments: 730 } } },
+      { ...recordRequest, inputs, settings: { cluster: { segments: 730 } } },
       expect.any(AbortSignal),
     );
     expect(checkOf(draft.id)).toEqual({
@@ -488,19 +492,19 @@ describe("the check of a draft", () => {
     validate.mockResolvedValue(refused);
     const { checkNewRun, dropNewRunCheck } = useRunsStore.getState();
 
-    checkNewRun(playbook.id, { expansion_mode: "overnight" });
-    checkNewRun(playbook.id, { expansion_mode: "myopic" });
+    checkNewRun(project, dataRecord, playbook.id, { expansion_mode: "overnight" });
+    checkNewRun(project, dataRecord, playbook.id, { expansion_mode: "myopic" });
     expect(checkOf(newRunCheckKey).state).toBe("outdated");
     await vi.runAllTimersAsync();
 
     expect(validate).toHaveBeenCalledExactlyOnceWith(
       playbook.id,
-      { inputs: { expansion_mode: "myopic" }, settings: {} },
+      { ...recordRequest, inputs: { expansion_mode: "myopic" }, settings: {} },
       expect.any(AbortSignal),
     );
     expect(checkOf(newRunCheckKey)).toEqual({ state: "checked", error: null, answer: refused });
 
-    checkNewRun(playbook.id, {});
+    checkNewRun(project, dataRecord, playbook.id, {});
     dropNewRunCheck();
     await vi.runAllTimersAsync();
 
@@ -572,6 +576,21 @@ describe("startDraft", () => {
         scenario: "scenario-a",
       }),
     );
+  });
+
+  it("checks a refused draft against the revision its scenario points to now", async () => {
+    const draft = await checkedDraft();
+    vi.mocked(recordApi.listRevisions).mockResolvedValue(storeRevisions("scenario-a", "rev-2"));
+    vi.mocked(runsApi.createRun).mockRejectedValue(
+      new ApiError(422, "cannot run", null, "run.has_issues", [settingIssue]),
+    );
+
+    await useRunsStore.getState().startDraft(draft.id);
+    expect(useRunsStore.getState().draftChecks[draft.id].answer?.issues).toEqual([settingIssue]);
+    await useRunsStore.getState().checkDraft(draft.id);
+
+    const [, request] = vi.mocked(playbooksApi.validatePlaybookConfig).mock.lastCall ?? [];
+    expect(request?.data_record.revision_uuid).toBe("rev-2");
   });
 
   it("keeps the draft when its scenario is no longer in the data record", async () => {
@@ -793,6 +812,7 @@ describe("run details", () => {
     await useRunsStore.getState().resolveRunSettings("a");
 
     expect(playbooksApi.validatePlaybookConfig).toHaveBeenCalledWith(playbook.id, {
+      ...recordRequest,
       inputs: started.inputs,
       settings: started.settings,
     });

@@ -6106,6 +6106,25 @@
         "title": "RequestIssueResult",
         "description": "A problem with one key of a request."
       },
+      "RevisionRequest": {
+        "properties": {
+          "store_url": {
+            "type": "string",
+            "title": "Store Url"
+          },
+          "revision_uuid": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Revision Uuid"
+          }
+        },
+        "type": "object",
+        "required": [
+          "store_url",
+          "revision_uuid"
+        ],
+        "title": "RevisionRequest"
+      },
       "RunStatus": {
         "type": "string",
         "enum": [
@@ -6546,6 +6565,14 @@
       },
       "ValidatePlaybookConfigRequest": {
         "properties": {
+          "project_uuid": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Project Uuid"
+          },
+          "data_record": {
+            "$ref": "#/components/schemas/RevisionRequest"
+          },
           "inputs": {
             "additionalProperties": true,
             "type": "object",
@@ -6562,8 +6589,12 @@
         },
         "additionalProperties": false,
         "type": "object",
+        "required": [
+          "project_uuid",
+          "data_record"
+        ],
         "title": "ValidatePlaybookConfigRequest",
-        "description": "The inputs and settings to check, exactly as they would be sent to POST /v1/runs\n(see PlaybookRequest)."
+        "description": "The inputs and settings to check, and the data record to check them against, exactly\nas they would be sent to POST /v1/runs (see CreateRunRequest)."
       },
       "ValidatePlaybookConfigResult": {
         "properties": {

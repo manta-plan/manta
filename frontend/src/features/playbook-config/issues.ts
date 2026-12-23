@@ -12,7 +12,7 @@ export type FieldError = {
 };
 
 export type DraftIssues = {
-  /** The message of the issue with each input that has a field, by the input's name. */
+  /** The message of the issue with each input that has a field, or with an entry of it, by name. */
   byInput: Map<string, string>;
   /** The issues of each step that has a settings panel, by the step's id. */
   byStep: Map<string, PlaybookIssue[]>;
@@ -29,18 +29,18 @@ export function splitDraftIssues(
   const result: DraftIssues = { byInput: new Map(), byStep: new Map(), other: [] };
 
   for (const issue of issues) {
-    const { kind, message, step_path: step, input_path: input } = issue;
+    const { message, step_path: step, input_path } = issue;
+    const [input, ...entry] = input_path ?? [];
 
     if (step !== null && stepIds.includes(step)) {
       result.byStep.set(step, [...(result.byStep.get(step) ?? []), issue]);
     } else if (
-      kind === "inputs" &&
       step === null &&
-      input?.length === 1 &&
-      inputs.includes(input[0]) &&
-      !result.byInput.has(input[0])
+      input !== undefined &&
+      inputs.includes(input) &&
+      !result.byInput.has(input)
     ) {
-      result.byInput.set(input[0], message);
+      result.byInput.set(input, entry.length === 0 ? message : `${entry.join(".")}: ${message}`);
     } else {
       result.other.push(issue);
     }

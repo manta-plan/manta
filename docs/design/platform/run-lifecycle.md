@@ -92,21 +92,24 @@ To add a block, you currently regenerate the catalogue, rebuild the block image,
 ## While a user prepares a run
 
 While a user prepares a run, the backend starts no flow run and no solver.
-It serves everything from the catalogue, without importing a block.
+It serves the playbooks and their settings from the catalogue, without importing a block, and reads the project's data record only to check a run against it.
 
 `GET /v1/playbooks` lists the playbooks `playbook-library` ships.
 `GET /v1/playbooks/{playbook_id}` returns one: its inputs, its steps as written in the playbook, and the summary and settings schema of each block.
 
-`POST /v1/playbooks/{playbook_id}/validate` checks a set of input values and settings and returns every issue it finds.
+`POST /v1/playbooks/{playbook_id}/validate` checks a set of input values and settings against a data record and returns every issue it finds.
+The request names the project and the revision that the run would start from.
+From that revision the backend reads the names of the properties, and the labels of the dimensions that the playbook refers to, such as the periods.
+A revision never changes, so the backend keeps what it read for the next check.
 It answers with HTTP 200 even when it finds issues, because an editor calls it while the user types, when issues are the expected answer.
 Each issue states its step path and, where one is at fault, its settings path, so an editor can mark the right step and the right field.
 It also returns the plan of the run: the steps and the inputs that the input values leave out, and the settings and the selection of each remaining step.
-An issue with a setting leaves the plan complete, but an issue with an input value leaves only the list of unused inputs.
+An issue with a setting or with a label of the data record leaves the plan complete, but an issue with an input value leaves only the list of unused inputs.
 An editor cannot work these out for itself, because only the backend evaluates the `if` and the `${{ }}` expressions of a step.
 
 The web app keeps a run that a user has set up but not started (a draft run) in the browser's local storage, because the backend stores no drafts.
 It builds the form of a draft run from the first two endpoints.
-The **New Run** panel checks the input values in the same way before the draft run exists.
+The **New Run** panel checks the input values in the same way before the draft run exists, against the scenario that the user picked.
 The web app calls `validate` with the input values and the settings when the user opens a draft run, and again 300 ms after the last of a series of edits.
 It has no copy of the rules of a block, so the last answer decides everything the page shows: the issues, the steps, and the inputs.
 While an issue with an input value leaves no plan, the page shows no steps and no settings.
@@ -117,22 +120,22 @@ The web app then sends `POST /v1/runs`, which makes the same checks again (see [
 
 ## When a run starts
 
-`POST /v1/runs` does seven things, in this order:
+`POST /v1/runs` does eight things, in this order:
 
 1. It finds the project and refuses a user who does not own it.
 2. It finds the playbook in `playbook-library` by its id, the stem of its filename.
    The request contains the input values under `playbook.inputs` and the settings of each step under `playbook.settings`, keyed by step path such as `plan/expansion_myopic`.
-3. It merges the solver threads that [the block CPU limit](orchestration.md#how-much-memory-and-cpu-a-block-may-use) sets into each step's `with`, then the request's settings, using `apply_settings`.
-   It then checks the playbook against the input values.
-   If it finds any issues, it refuses the run with HTTP 422 and returns every one of them.
-4. It checks the starting record.
+3. It opens the revision that the run starts from.
    It refuses the run with HTTP 403 if the store is not a folder of the project's own storage.
    It refuses the run with HTTP 404 if the store has no such revision.
-   When the request names a `scenario` under `data_record`, it also checks that the store has a scenario of that name, which is not a result and points to the revision the run starts from, and refuses the run with HTTP 422 if not.
-5. It counts the user's active runs and refuses the run with HTTP 429 if they already have [as many as one user may have at once](orchestration.md#how-many-runs-one-user-has-at-once).
-6. It starts a `run-playbook` flow run, without waiting for it.
+4. It merges the solver threads that [the block CPU limit](orchestration.md#how-much-memory-and-cpu-a-block-may-use) sets into each step's `with`, then the request's settings, using `apply_settings`.
+   It then checks the playbook against the input values and the contents of the revision.
+   If it finds any issues, it refuses the run with HTTP 422 and returns every one of them.
+5. When the request names a `scenario` under `data_record`, it checks that the store has a scenario of that name, which is not a result and points to the revision the run starts from, and refuses the run with HTTP 422 if not.
+6. It counts the user's active runs and refuses the run with HTTP 429 if they already have [as many as one user may have at once](orchestration.md#how-many-runs-one-user-has-at-once).
+7. It starts a `run-playbook` flow run, without waiting for it.
    The flow run gets the playbook document with the merged settings, the input values, the starting record, and the catalogue.
-7. It inserts a `runs` row that has the project, the playbook name, and the flow run id, with the inputs, the settings, and the scenario as the request gave them.
+8. It inserts a `runs` row that has the project, the playbook name, and the flow run id, with the inputs, the settings, and the scenario as the request gave them.
 
 The request currently states the starting record, as a store URL and a revision uuid under `data_record`, because the backend does not look up a project's model for itself.
 The run writes its revisions into that store, which is why the store has to be one of the project's own.
@@ -142,7 +145,7 @@ The run writes its revisions into that store, which is why the store has to be o
     We plan to record in Manta's own database the layers of a data record that each run reads and writes, as [The layers of a run](../../roadmap/what-manta-will-become.md#the-layers-of-a-run) describes.
 
 The flow run receives the playbook as its document, not as a name.
-The run uses the playbook as it was at step 6, even if the library changes a second later.
+The run uses the playbook as it was at step 7, even if the library changes a second later.
 The backend also reads that document back from the flow run when it reports the run's steps.
 
 ## Where a playbook is checked
@@ -151,8 +154,8 @@ Manta checks a run's playbook, input values, and settings in three places, each 
 
 | Where                      | What it checks against                     | What it can catch                                                                         |
 | -------------------------- | ------------------------------------------ | ----------------------------------------------------------------------------------------- |
-| The backend                | The catalogue's JSON schemas               | Every structure, reference, input, dimension, settings, and environment problem           |
-| The `run-playbook` flow run | The catalogue it was handed                | The same, before any block container starts                                               |
+| The backend                | The catalogue's JSON schemas, and the names and labels in the starting revision | Every structure, reference, input, dimension, settings, and environment problem           |
+| The `run-playbook` flow run | The catalogue it was handed                | The same, except for names and labels that the data does not have, before any block container starts |
 | The `run-block` flow run   | The block's own configuration              | The same settings again, then what the block checks in the data                           |
 
 The backend checks first, so that it refuses a run that cannot work before anything is queued.

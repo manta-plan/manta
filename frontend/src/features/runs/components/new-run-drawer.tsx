@@ -112,12 +112,20 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
   const dropNewRunCheck = useRunsStore((s) => s.dropNewRunCheck);
   const checkedPlaybook = detail?.id;
 
+  const scenarioName = pickedScenario ?? record?.info.defaultScenario ?? null;
+  const scenarioRevision = record?.info.revisions.find((item) => item.name === scenarioName)?.id;
+
   useEffect(() => dropNewRunCheck, [checkedPlaybook, dropNewRunCheck]);
   useEffect(() => {
-    if (checkedPlaybook !== undefined) {
-      checkNewRun(checkedPlaybook, inputs);
+    if (
+      checkedPlaybook !== undefined &&
+      dataRecordName !== null &&
+      scenarioRevision !== undefined
+    ) {
+      const dataRecord = { name: dataRecordName, revision_uuid: scenarioRevision };
+      checkNewRun(projectId, dataRecord, checkedPlaybook, inputs);
     }
-  }, [checkedPlaybook, inputs, checkNewRun]);
+  }, [projectId, dataRecordName, scenarioRevision, checkedPlaybook, inputs, checkNewRun]);
 
   const answer = check?.answer ?? null;
   const checkError = check?.error ?? null;
@@ -125,12 +133,10 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
   const isChecking = detail !== undefined && !isCurrent;
   const { byInput } = splitDraftIssues(answer?.issues ?? [], Object.keys(detail?.inputs ?? {}), []);
   const scenarios = record === null ? [] : listRecordScenarios(record.info.revisions);
-  const scenarioName = pickedScenario ?? record?.info.defaultScenario ?? null;
-  const scenarioRevision = record?.info.revisions.find((item) => item.name === scenarioName);
   const scenarioRecord =
     record === null || scenarioRevision === undefined
       ? null
-      : record.handle.withRevision(scenarioRevision.id);
+      : record.handle.withRevision(scenarioRevision);
   const isLoadingDetail = playbook !== null && detail === undefined && detailError === undefined;
   const blockedReason =
     playbook === null
@@ -141,9 +147,11 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
           ? "The playbook could not be loaded."
           : dataRecordName === null
             ? (recordError ?? "Loading the project's data record...")
-            : checkError === null
-              ? describeDraftIssues({ byInput, byStep: new Map(), other: [] }, "creating")
-              : null;
+            : scenarioRevision === undefined
+              ? "The scenario is not in the data record. Pick another one."
+              : checkError === null
+                ? describeDraftIssues({ byInput, byStep: new Map(), other: [] }, "creating")
+                : null;
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
