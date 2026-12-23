@@ -251,7 +251,7 @@ export function ProjectsSection() {
         <ProjectsError error={projects.error} onRetry={projects.retry} />
       ) : projects.data.length === 0 ? (
         <div className="border-surface-600 flex min-h-64 flex-col items-center justify-center border-y border-dashed px-6 text-center">
-          <div className="bg-accent-600/15 text-accent-400 flex h-10 w-10 items-center justify-center rounded-full">
+          <div className="bg-navigation-fill/15 text-navigation flex h-10 w-10 items-center justify-center rounded-full">
             <LuFolder size={18} />
           </div>
           <h2 className="text-surface-100 mt-3 text-[14px] font-medium">No projects yet</h2>
