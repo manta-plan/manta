@@ -86,9 +86,11 @@ const STATUS_COLOR: Record<string, string> = {
 export function StatusCell({ status }: { status: string | null }) {
   if (!status) return <span className="text-surface-500">—</span>;
   return (
-    <span className={`flex items-center gap-1.5 ${STATUS_COLOR[status] ?? "text-surface-300"}`}>
-      <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-current" />
-      {status}
+    <span
+      className={`flex min-w-0 items-center gap-1.5 ${STATUS_COLOR[status] ?? "text-surface-300"}`}
+    >
+      <span aria-hidden className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" />
+      <span className="truncate">{status}</span>
     </span>
   );
 }
