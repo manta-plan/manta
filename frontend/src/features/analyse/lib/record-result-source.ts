@@ -5,6 +5,7 @@
 import {
   allQueries,
   snapshotHasPeriods,
+  solvedPeriods,
   compileResultSql,
   runResultSql,
   runElementSql,
@@ -19,7 +20,6 @@ import { browserTable, readingTables } from "../../project/lib/record-server/bro
 import {
   BROWSER_TABLES,
   followsPlacesInside,
-  SOLVED_PERIODS,
   type BrowserTotal,
   type ResultQuery,
 } from "./result-queries";
@@ -65,8 +65,7 @@ async function loadPeriods(handle: RecordHandle): Promise<string[]> {
 async function loadSolvedPeriods(handle: RecordHandle): Promise<string[]> {
   await handle.register();
   if (!(await snapshotHasPeriods(handle))) return [];
-  const rows = await runResultSql<{ period: string }>(handle, `${SOLVED_PERIODS} ORDER BY 1`);
-  return rows.map((row) => row.period);
+  return solvedPeriods(handle);
 }
 
 /** The SQL an element's query runs for one result, in full, for anyone who wants to reproduce its table. */

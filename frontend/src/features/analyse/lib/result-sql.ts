@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { carrierRoles, type CarrierRoles } from "./carrier-roles";
+import { ApiError } from "../../../api/manta";
 import { getResultSelection } from "../../project/lib/record-server/api";
 import { coalescer, type Coalescer } from "../../project/lib/record-server/coalesce";
 import type { RecordHandle } from "../../project/lib/record-server/handle";
@@ -10,7 +11,8 @@ import { hasPeriodsSql } from "../../level/level-sql";
 import {
   BUILT_IN_QUERIES,
   compileQuerySql,
-  readsStepPeriod,
+  readsSolvedPeriods,
+  solvedPeriodsSql,
   type OutputColumn,
   type ResultQuery,
 } from "./result-queries";
@@ -39,23 +41,53 @@ export function snapshotHasPeriods(handle: RecordHandle): Promise<boolean> {
   return shape;
 }
 
-const stepPeriods = new Map<string, Promise<string | null>>();
+/** Whether the backend answered that it knows no selection of a result (its run is gone, say), which asking again won't change. */
+const isUnknownSelection = (error: unknown) =>
+  error instanceof ApiError && (error.status === 404 || error.status === 409);
 
 /**
- * The one period that the step which wrote the result selected, or null when it selected none or
+ * The one `period` that the step which wrote the result selected, or null when it selected none or
  * the result has no recorded run. Such a step solved that period alone, though its revision keeps
- * the `p` of the periods that earlier steps solved. Read once per result, however many ask at once.
+ * the `p` of the periods that earlier steps solved. A failed read gives null too, so that the
+ * result counts every period with dispatch rather than failing each element; `isFinal` says whether
+ * asking again would give the same.
  */
-export function stepPeriod(handle: RecordHandle): Promise<string | null> {
+async function stepPeriod(
+  handle: RecordHandle,
+): Promise<{ period: string | null; isFinal: boolean }> {
+  try {
+    const { selection } = await getResultSelection(handle.project, handle.store, handle.revision);
+    return {
+      period: selection?.period === undefined ? null : String(selection.period),
+      isFinal: true,
+    };
+  } catch (error) {
+    return { period: null, isFinal: isUnknownSelection(error) };
+  }
+}
+
+const solvedPeriodLists = new Map<string, Promise<string[]>>();
+
+/** The periods the result solved, in order (see solvedPeriodsSql); read once per result, however many ask at once. */
+export function solvedPeriods(handle: RecordHandle): Promise<string[]> {
   const key = `${handle.project}\n${handle.store}\n${handle.revision}`;
-  const known = stepPeriods.get(key);
+  const known = solvedPeriodLists.get(key);
   if (known !== undefined) return known;
-  const period = getResultSelection(handle.project, handle.store, handle.revision).then(
-    ({ selection }) => (selection?.period === undefined ? null : String(selection.period)),
-  );
-  stepPeriods.set(key, period);
-  period.catch(() => stepPeriods.delete(key));
-  return period;
+  const read = async () => {
+    const hasPeriods = await snapshotHasPeriods(handle);
+    const { period, isFinal } = hasPeriods
+      ? await stepPeriod(handle)
+      : { period: null, isFinal: true };
+    const rows = await handle.serverQuery<{ period: string }>(
+      compileQuerySql(solvedPeriodsSql(period), handle.prefix, new Set(), hasPeriods),
+    );
+    if (!isFinal) solvedPeriodLists.delete(key);
+    return rows.map((row) => row.period);
+  };
+  const periods = read();
+  solvedPeriodLists.set(key, periods);
+  periods.catch(() => solvedPeriodLists.delete(key));
+  return periods;
 }
 
 /** `sql` ready to run on one result, its markers written out for what that result declares. */
@@ -69,8 +101,8 @@ export async function compileResultSql(
     snapshotHasPeriods(handle),
     handle.declaredAttributes(),
   ]);
-  const selected = hasPeriods && readsStepPeriod(sql) ? await stepPeriod(handle) : null;
-  return compileQuerySql(sql, handle.prefix, declared, hasPeriods, roles, selected);
+  const solved = readsSolvedPeriods(sql) ? await solvedPeriods(handle) : [];
+  return compileQuerySql(sql, handle.prefix, declared, hasPeriods, roles, solved);
 }
 
 /** Rows of `sql` (plain record names; computed tables by name) for one result. */

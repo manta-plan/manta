@@ -69,7 +69,7 @@ beforeAll(async () => {
   await openDuckDb();
   createRecord(result);
   duckdb.run(atRecord(COSTS, result));
-  await recordResultSource.loadPeriods(result);
+  await recordResultSource.loadSolvedPeriods(result);
 });
 
 beforeEach(() => {

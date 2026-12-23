@@ -9,6 +9,7 @@ import {
   compileQuerySql,
   resolveSnapshotParts,
   SOLVED_PERIODS,
+  solvedPeriodsSql,
 } from "../result-queries";
 
 describe("resolveSnapshotParts", () => {
@@ -99,7 +100,7 @@ describe("built-in queries", () => {
 
 describe("the periods a result solved", () => {
   const solved = (stepPeriod: string | null, hasPeriods = true) =>
-    compileQuerySql(SOLVED_PERIODS, "rec", new Set(), hasPeriods, undefined, stepPeriod);
+    compileQuerySql(solvedPeriodsSql(stepPeriod), "rec", new Set(), hasPeriods);
 
   it("are those of the one period its step selected", () => {
     expect(solved("2050"), "an inherited p of 2030 or 2040 is left out").toContain(
@@ -108,10 +109,18 @@ describe("the periods a result solved", () => {
   });
 
   it("are every period with a p when its step selected none", () => {
-    expect(solved(null), "no period is left out").toMatch(/IS NOT NULL AND true$/);
+    expect(solved(null), "no period is left out").toMatch(/IS NOT NULL ORDER BY 1$/);
     expect(solved(null, false), "a record without periods reads none").not.toMatch(
       /snapshot\.period/,
     );
+  });
+
+  it("are written into a query as a list, which may be empty", () => {
+    const listed = (periods: string[]) =>
+      compileQuerySql(SOLVED_PERIODS, "rec", new Set(), true, undefined, periods);
+
+    expect(listed(["2030", "2040"])).toBe("SELECT unnest(['2030', '2040']::VARCHAR[]) AS period");
+    expect(listed([])).toBe("SELECT unnest([]::VARCHAR[]) AS period");
   });
 });
 

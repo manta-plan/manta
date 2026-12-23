@@ -89,7 +89,7 @@ beforeAll(async () => {
     ),
   );
   await Promise.all(
-    [result, hourly, expanding, gaps].map((handle) => recordResultSource.loadPeriods(handle)),
+    [result, hourly, expanding, gaps].map((handle) => recordResultSource.loadSolvedPeriods(handle)),
   );
 });
 

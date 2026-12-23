@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "../../../../api/manta";
 import { RecordHandle } from "../../../project/lib/record-server/handle";
 import { viewRegistrationName } from "../../../project/lib/record-server/registrations";
 import { BUILT_IN_ELEMENT_SPECS, follow } from "../built-in-element-specs";
@@ -119,7 +120,10 @@ describe("element queries", () => {
 
     expect(shared, "the three element queries went in one request").toHaveBeenCalledTimes(1);
     expect(shared.mock.calls[0][0]).toHaveLength(3);
-    expect(single, "only the shape of the snapshot was asked on its own").toHaveBeenCalledTimes(1);
+    expect(
+      single,
+      "only the shape of the snapshot and the solved periods were asked on their own",
+    ).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -291,5 +295,53 @@ describe("the periods a result solved", () => {
     expect(sqls.at(-1), "the p inherited in 2030 and 2040 is left out").toContain(
       "AND CAST(snapshot.period AS VARCHAR) = '2050'",
     );
+  });
+
+  it("are read once from the dispatch, and written into the elements as a list", async () => {
+    const handle = record.withRevision("listed");
+    const sqls: string[] = [];
+    vi.spyOn(RecordHandle.prototype, "serverQuery").mockImplementation(async (sql: string) => {
+      sqls.push(sql);
+      if (sql.includes("struct_keys(snapshot)")) return [{ periods: true }];
+      return sql.startsWith("SELECT DISTINCT") ? [{ period: "2030" }, { period: "2040" }] : [];
+    });
+    const { query } = BUILT_IN_ELEMENT_SPECS["merit-order-last-period"];
+
+    const shown = await Promise.all([
+      reproducingSql(handle, { query, filters: EMPTY_FILTERS }),
+      reproducingSql(handle, { query, filters: { ...EMPTY_FILTERS, timeRange: [1, 31] } }),
+    ]);
+
+    expect(
+      sqls.filter((sql) => sql.startsWith("SELECT DISTINCT")),
+      "the dispatch is scanned for its periods once",
+    ).toHaveLength(1);
+    for (const sql of shown) expect(sql).toContain("unnest(['2030', '2040']::VARCHAR[])");
+  });
+
+  it.each([
+    ["no reference holds the revision", new ApiError(404, "No reference matches"), 1],
+    ["no step matches the revision", new ApiError(409, "No run step matches"), 1],
+    ["the backend fails", new ApiError(502, "Bad gateway"), 2],
+    ["the network fails", new TypeError("Failed to fetch"), 2],
+  ])("are all those with dispatch when %s", async (name, error, requests) => {
+    const handle = record.withRevision(name);
+    api.getResultSelection.mockRejectedValue(error);
+    const sqls: string[] = [];
+    vi.spyOn(RecordHandle.prototype, "serverQuery").mockImplementation(async (sql: string) => {
+      sqls.push(sql);
+      return sql.includes("struct_keys(snapshot)") ? [{ periods: true }] : [];
+    });
+
+    await recordResultSource.loadSolvedPeriods(handle);
+    await recordResultSource.loadSolvedPeriods(handle);
+
+    expect(sqls.at(-1), "the query runs, and leaves no period with dispatch out").toMatch(
+      /IS NOT NULL ORDER BY 1$/,
+    );
+    expect(
+      api.getResultSelection,
+      "only a failure that may pass is asked again",
+    ).toHaveBeenCalledTimes(requests);
   });
 });
