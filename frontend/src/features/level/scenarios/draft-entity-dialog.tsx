@@ -14,6 +14,7 @@ import {
   loadCtypeAttributes,
   loadCtypeConnections,
 } from "../../project/lib/draft-scenarios";
+import { draftNameProblem } from "../../project/lib/draft-save";
 import { toLoaded, useRecordData } from "../../project/lib/record-data";
 import { isYearAttribute } from "../../project/lib/record-format";
 import { useShownDraft } from "../../project/lib/use-shown-draft";
@@ -257,6 +258,11 @@ export function DraftEntityDialog() {
   const valuesValid = parsedRows.every((row) => row.attribute && Number.isFinite(row.number));
   const busesValid = roles.every(({ role }) => Boolean(buses[role]));
   const isChecking = Boolean(trimmed) && (checkedName !== trimmed || existing.status === "loading");
+  const newNameProblem = draftNameProblem(newName, {
+    revisions: record?.info.revisions ?? [],
+    drafts,
+    recordId,
+  });
   const canSave = Boolean(
     record &&
     ctype &&
@@ -266,7 +272,7 @@ export function DraftEntityDialog() {
     connections.status === "ready" &&
     busesValid &&
     valuesValid &&
-    (draftId !== NEW_DRAFT || newName.trim()),
+    (draftId !== NEW_DRAFT || (newName.trim() && !newNameProblem)),
   );
   const isEditing = Boolean(seed?.change);
 
@@ -354,7 +360,11 @@ export function DraftEntityDialog() {
         </Field>
       )}
       {!isEditing && draftId === NEW_DRAFT && (
-        <Field label="New scenario's name">
+        <Field
+          label="New scenario's name"
+          hint={newNameProblem ?? undefined}
+          error={newNameProblem !== null}
+        >
           <input
             value={newName}
             onChange={(event) => setNewName(event.target.value)}

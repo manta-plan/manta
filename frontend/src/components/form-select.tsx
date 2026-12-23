@@ -25,6 +25,7 @@ export function FormSelect({
   disabled,
   placeholder,
   icon: Icon,
+  autoFocus,
   ariaLabel,
 }: {
   value: string | null;
@@ -36,6 +37,7 @@ export function FormSelect({
   icon?: IconType;
   /** For selects without a wrapping <label>. */
   ariaLabel?: string;
+  autoFocus?: boolean;
 }) {
   return (
     <Select.Root
@@ -46,6 +48,7 @@ export function FormSelect({
     >
       <Select.Trigger
         aria-label={ariaLabel}
+        autoFocus={autoFocus}
         title={options.find((option) => option.value === value)?.label ?? placeholder}
         className="border-surface-600 bg-surface-900 text-surface-50 focus-visible:border-accent-500 flex h-8 items-center gap-2 rounded border px-2 text-left text-[13px] outline-none data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50"
       >

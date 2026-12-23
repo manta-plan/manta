@@ -6,7 +6,12 @@ import { Button } from "@base-ui/react/button";
 import { FiPlay, FiRefreshCw } from "react-icons/fi";
 import { LuCirclePlay, LuGitCommitVertical, LuWorkflow } from "react-icons/lu";
 import { useProjectStore } from "../../project/store/project-store";
-import { summarizeRunStatuses } from "../status-groups";
+import {
+  failedStatuses,
+  inProgressStatuses,
+  succeededStatuses,
+  summarizeRunStatuses,
+} from "../status-groups";
 import { useRunsStore } from "../store/runs-store";
 import { useOpenNewRun } from "../use-open-new-run";
 import { describeScenarioCount } from "../list-record-scenarios";
@@ -24,6 +29,8 @@ const conceptTextClassName = "text-surface-400 mt-2 text-[12px] leading-5";
 const conceptCountClassName = "text-surface-200 mt-3 text-[11px] font-medium";
 
 function HowRunsWork() {
+  const openNewRun = useOpenNewRun();
+  const isOpen = useProjectStore((s) => s.isNewRunDrawerOpen);
   const record = useProjectStore((s) => s.record);
   const recordStatus = useProjectStore((s) => s.recordStatus);
   const playbooksCount = useRunsStore((s) => s.playbooks.length);
@@ -38,7 +45,13 @@ function HowRunsWork() {
         <div className={conceptClassName}>
           <div className={conceptTitleClassName}>
             <LuGitCommitVertical className="text-accent-400" size={15} aria-hidden="true" />
-            Scenario
+            <Button
+              className="hover:text-accent-400 focus-visible:outline-accent-400 cursor-pointer underline decoration-dotted underline-offset-4 disabled:cursor-default disabled:no-underline"
+              disabled={isOpen}
+              onClick={() => openNewRun({ focus: "scenario" })}
+            >
+              Scenario
+            </Button>
           </div>
           <p className={conceptTextClassName}>
             A scenario is a variant of the record. It is the input a run starts from.
@@ -48,7 +61,13 @@ function HowRunsWork() {
         <div className={conceptClassName}>
           <div className={conceptTitleClassName}>
             <LuWorkflow className="text-warn-500" size={15} aria-hidden="true" />
-            Playbook
+            <Button
+              className="hover:text-accent-400 focus-visible:outline-accent-400 cursor-pointer underline decoration-dotted underline-offset-4 disabled:cursor-default disabled:no-underline"
+              disabled={isOpen}
+              onClick={() => openNewRun({ focus: "playbook" })}
+            >
+              Playbook
+            </Button>
           </div>
           <p className={conceptTextClassName}>
             A playbook defines the model workflow: the blocks to run and their settings.
@@ -77,21 +96,31 @@ function HowRunsWork() {
 function RunStatistics({ draftCount }: { draftCount: number }) {
   const runSummary = useRunsStore((s) => s.runSummary);
   const counts = summarizeRunStatuses(runSummary);
+  const selected = useRunsStore((s) => s.selectedStatuses);
+  const setStatuses = useRunsStore((s) => s.setSelectedStatuses);
+
+  function filter(statuses: string[]) {
+    const active =
+      selected.length === statuses.length && statuses.every((status) => selected.includes(status));
+    return { active, onClick: () => void setStatuses(active ? [] : statuses) };
+  }
 
   return (
     <OverviewStatGrid title="Run Statistics">
       <OverviewStat
         detail={draftCount > 0 ? `${draftCount} draft` : undefined}
         label="Total Runs"
+        {...filter([])}
         value={counts.total}
       />
       <OverviewStat
         detail={counts.successRate === null ? undefined : `${counts.successRate}% success rate`}
         label="Succeeded"
+        {...filter(succeededStatuses)}
         value={counts.succeeded}
       />
-      <OverviewStat label="In Progress" value={counts.inProgress} />
-      <OverviewStat label="Failed" value={counts.failed} />
+      <OverviewStat label="In Progress" {...filter(inProgressStatuses)} value={counts.inProgress} />
+      <OverviewStat label="Failed" {...filter(failedStatuses)} value={counts.failed} />
     </OverviewStatGrid>
   );
 }

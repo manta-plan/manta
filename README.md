@@ -241,7 +241,9 @@ This explains what you see in the app:
    The Prefect UI at `localhost:4200` shows each step's flow run and logs, and asks for the login in `PREFECT_API_AUTH_STRING` (`prefect:prefect` in `backend/.env`).
 7. **Open Inspect.**
    Before you select a run, check that the page asks you to choose one and the record tree shows "No run selected".
-   In the **Scenarios** panel, select one of the example run's two results, "Base case: Overnight capacity expansion" or "Base case: Rolling horizon dispatch 2050".
+   In the **Scenarios** panel, expand the example run under **Base case** by selecting its date and time.
+   If a run shows an ID in place of the date and time, select the ID to expand it.
+   Select **Overnight capacity expansion** or **Rolling horizon dispatch** beneath the run.
    Check that the page names the selected result and shows its record tree and charts.
    If the project has no results yet, check that Inspect directs you to the **Run** tab.
    Once your own run has completed, its results appear here too, after the frontend refreshes the list.
