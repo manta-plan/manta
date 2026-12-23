@@ -13,8 +13,17 @@
     pointer-events: revert-layer;
   }
 
+  /* The path outlines the highlighted element and the window. The clip hides the
+   * window's outline, and the shadow dims the 1px it leaves. */
+  .driver-overlay {
+    box-shadow: inset 0 0 0 1px rgb(5 7 11 / 35%);
+  }
+
   .driver-overlay path {
     pointer-events: none !important;
+    stroke: var(--color-accent-500);
+    stroke-width: 2px;
+    clip-path: inset(1px) view-box;
   }
 
   @supports (top: anchor(--tour-map top)) {
@@ -41,7 +50,9 @@
         z-index: 10000;
         pointer-events: none;
         border-radius: 4px;
-        box-shadow: 0 0 0 100vmax rgb(5 7 11 / 25%);
+        box-shadow:
+          0 0 0 2px var(--color-accent-500),
+          0 0 0 100vmax rgb(5 7 11 / 35%);
       }
     }
   }
@@ -275,30 +286,90 @@
 }
 
 .manta-driver-popover.driver-popover {
-  border: 1px solid var(--color-surface-600);
-  border-radius: 6px;
-  background: var(--color-surface-900);
+  min-width: min(260px, calc(100vw - 24px));
+  max-width: min(340px, calc(100vw - 24px));
+  padding: 18px;
+  border: 2px solid var(--color-accent-500);
+  border-radius: 8px;
+  background: var(--color-surface-800);
   color: var(--color-surface-100);
-  box-shadow: 0 16px 36px rgb(0 0 0 / 35%);
+  box-shadow:
+    0 0 0 4px color-mix(in srgb, var(--color-accent-500) 25%, transparent),
+    0 20px 48px rgb(0 0 0 / 50%);
+}
+
+/* driver.js places the popover with inline styles, which only !important overrides. */
+.manta-driver-popover-centred.driver-popover {
+  inset: 0 !important;
+  width: fit-content;
+  max-width: min(480px, calc(100vw - 24px));
+  height: fit-content;
+  margin: auto;
+
+  .driver-popover-arrow {
+    display: none;
+  }
+}
+
+/* A short window scrolls the popover. Scrolling clips the arrow, so it goes. */
+@media (max-height: 640px) {
+  .manta-driver-popover.driver-popover {
+    max-height: calc(100dvh - 24px);
+    overflow-y: auto;
+  }
+
+  .manta-driver-popover .driver-popover-arrow {
+    display: none;
+  }
+}
+
+.manta-driver-popover .driver-popover-arrow {
+  border-width: 8px;
+}
+
+.manta-driver-popover .driver-popover-arrow-side-left {
+  border-left-color: var(--color-accent-500);
+}
+
+.manta-driver-popover .driver-popover-arrow-side-right {
+  border-right-color: var(--color-accent-500);
+}
+
+.manta-driver-popover .driver-popover-arrow-side-top {
+  border-top-color: var(--color-accent-500);
+}
+
+.manta-driver-popover .driver-popover-arrow-side-bottom {
+  border-bottom-color: var(--color-accent-500);
 }
 
 .manta-driver-popover .driver-popover-title {
+  padding-right: 20px;
   color: var(--color-surface-50);
-  font-size: 13px;
+  font-size: 16px;
+  line-height: 1.4;
 }
 
-.manta-driver-popover .driver-popover-description,
+.manta-driver-popover .driver-popover-description {
+  color: var(--color-surface-200);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
 .manta-driver-popover .driver-popover-progress-text {
-  color: var(--color-surface-400);
-  font-size: 12px;
+  color: var(--color-surface-300);
+  font-size: 14px;
 }
 
 .manta-driver-popover .driver-popover-prev-btn,
 .manta-driver-popover .driver-popover-next-btn {
+  padding: 6px 14px;
   border: 1px solid var(--color-surface-600);
   border-radius: 4px;
-  background: var(--color-surface-800);
+  background: var(--color-surface-700);
   color: var(--color-surface-100);
+  font-size: 14px;
+  font-weight: 500;
   text-shadow: none;
 }
 
@@ -311,19 +382,34 @@
 .manta-driver-popover .driver-popover-prev-btn:hover,
 .manta-driver-popover .driver-popover-prev-btn:focus {
   border-color: var(--color-surface-500);
-  background: var(--color-surface-700);
+  background: var(--color-surface-600);
   color: var(--color-surface-50);
 }
 
 .manta-driver-popover .driver-popover-next-btn:hover,
 .manta-driver-popover .driver-popover-next-btn:focus {
-  border-color: var(--color-accent-500);
-  background: var(--color-accent-500);
+  border-color: var(--color-accent-700);
+  background: var(--color-accent-700);
   color: white;
 }
 
 .manta-driver-popover .driver-popover-close-btn {
-  color: var(--color-surface-400);
+  color: var(--color-surface-300);
+}
+
+.manta-driver-popover .driver-popover-close-btn:hover,
+.manta-driver-popover .driver-popover-close-btn:focus-visible {
+  color: var(--color-surface-50);
+}
+
+.manta-driver-popover button:focus-visible {
+  outline: 2px solid var(--color-accent-500);
+  outline-offset: 2px;
+}
+
+.manta-driver-popover .driver-popover-close-btn:focus-visible {
+  border-radius: 4px;
+  outline-offset: -4px;
 }
 
 body {
