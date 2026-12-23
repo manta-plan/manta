@@ -242,6 +242,7 @@ This explains what you see in the app:
 7. **Open Inspect.**
    Before you select a run, check that the page asks you to choose one and the record tree shows "No run selected".
    In the **Scenarios** panel, expand the example run under **Base case** by selecting its date and time.
+   If a run shows an ID in place of the date and time, select the ID to expand it.
    Select **Overnight capacity expansion** or **Rolling horizon dispatch** beneath the run.
    Check that the page names the selected result and shows its record tree and charts.
    If the project has no results yet, check that Inspect directs you to the **Run** tab.
