@@ -13,7 +13,6 @@ SPDX-License-Identifier: CC-BY-4.0
 The runner runs every element of the syntax in [ADR 227](../0227-playbook-syntax-after-github-actions.md) on Prefect.
 A block then receives the revision cut to its selection.
 Each block run has the path of its step.
-A run checks the settings of every planned block before the first block starts.
 A failed block run states its reason.
 A user can cancel a run with its block run in flight.
 
@@ -23,7 +22,6 @@ Out of scope: blocks on Kubernetes (manta-plan/manta#77, manta-plan/manta#190), 
 
 The runner implements the `BlockRunner` protocol of `playbook` as `PrefectBlockRunner`.
 `run-playbook` runs `execute_playbook` in the playbook worker; `run-block` runs one block in a container of the block's environment.
-A new `check-settings` flow builds the settings models of the planned blocks of one environment, in a container of that environment.
 The backend reads the state of a run from Prefect itself.
 The names of the flows and of the `step_name` parameter, which holds the step path joined with `/`, are therefore part of the contract between the runner and the backend.
 A `run-block` flow run imports its block from the `locator` parameter, the `module:Class` that the catalogue of the backend gives, so a block container needs no list of block libraries.
@@ -43,7 +41,7 @@ The table below shows the state of each element in the runner on 13 December 202
 | The block of a `run-block` flow run imported from its `locator`, and no `MANTA_BLOCK_SOURCES` in a block container | Open PR, which now conflicts with #666 and #751 in `src/runner/config.py` | #694 |
 | A `step_path` parameter on `run-block`, a list beside `step_name` | Open PR, against step 2 | #716 |
 | The output of a block run reused for the same block, settings with their defaults, input revision with its selection, and image; the Prefect state `Cached`, a `cached-from:` tag, `block-cache-*` artifacts, and images pinned to their digests in `deploy.py` | Open PR | #705 |
-| The errors of `playbook` for a block run, the check of settings at the start of a run, and the reason of a failed block | Steps 2 to 4 | No PR has them |
+| The errors of `playbook` for a block run, and the reason of a failed block | Steps 2 and 3 | No PR has them |
 
 ## Steps
 
@@ -69,36 +67,19 @@ A step that changes how a run behaves updates `docs/explanation/orchestration.md
    `PrefectBlockRunner` raises `BlockFailedError`, `BlockCrashedError`, `BlockTimedOutError`, or `BlockCancelledError` of `playbook`, from the final state of the block run.
    This step closes the runner part of manta-plan/manta#480.
    Check: a test with a nested step expects the parameter `step_name` to be `plan/expansion_myopic`, and the same text as the flow run name.
-3. Check the settings of every block when a run starts.
-   Files: `src/runner/flows.py` (a new `check-settings` flow), `src/runner/deploy.py`, `tests/test_flows.py`, `tests/test_deploy.py`.
-   The backend checks settings from the JSON schema.
-   A rule that a block states only in code is therefore first enforced inside the block's container, which can be hours into a run.
-   Before the first block, `run_playbook` starts one `check-settings` flow run per environment of the plan.
-   The flow imports every planned block of that environment from the `locator` of its catalogue entry, as `run-block` does after #694.
-   It builds the settings model of each, and returns the problems as issues with the path of the step and the setting.
-   With an issue, the run fails with the code `settings.invalid` before any block starts.
-   The playbook run waits for a `check-settings` flow run as for a block run, so it sends the awaited event under the name of that flow, and cancels the flow run when the wait is cut short.
-   The playbook run publishes the issues as an artifact, which step 7 of the [plan for the backend](backend.md) reads.
-   `deploy.py` deploys `check-settings` to the blocks pool, so it runs under the memory and CPU limits of #666, and extends the heartbeat automations from `run-block` to every flow of that pool.
-   Check: a test with a setting that only the block's model refuses expects no `run-block` flow run and one issue in the artifact.
-   A second test ends the playbook run while `check-settings` runs, and expects that flow run cancelled.
-4. Publish the reason of a failed block.
+3. Publish the reason of a failed block.
    Files: `src/runner/flows.py`, `tests/test_flows.py`.
    A block library raises `BlockRunError` with a message for the user, such as "the model is infeasible", and the `run-block` flow publishes that message in an artifact, without the traceback.
    Any other exception gets the code `block.error` and the message "The block `<name>` stopped with an unexpected error. Its log has the details."
    Its class and message go to the log of the block run only.
-   Where the error has a `setting_path`, as step 7 of the [plan for `playbook`](playbook.md) adds, the artifact also has one issue with the step path and the setting path, in the shape of the issues of step 3.
+   Where the error has a `setting_path`, as step 7 of the [plan for `playbook`](playbook.md) adds, the artifact also has one issue with the step path and the setting path, in the shape of the issues of validation.
    Check: a test with a block that raises expects the artifact, and no traceback in it.
    A second test with a block that raises with a `setting_path` expects one issue in the artifact.
 
 ## Risks
 
-- `check-settings` adds one container start per environment to every run.
-  It runs once per run, not once per block.
-  It replaces a failure hours later.
-- The backend reads a run through Prefect in several places today.
-  A new child flow run such as `check-settings` breaks its list of steps.
-  Step 6 of the [plan for the backend](backend.md) reads only the `run-block` children, and merges in the same release as step 3 of this plan.
+- No check of the settings runs in the image of a block before that block starts.
+  This is enough while the blocks and their images are built together from this repository; [ADR 227](../0227-playbook-syntax-after-github-actions.md#blocks-or-images-that-users-manage-are-a-reason-to-read-this-adr-again) says when to add one.
 - The backend finds the step of a block run by `step_name` alone.
   A change to how `flows.py` builds that parameter from the step path breaks step 6 of the [plan for the backend](backend.md), so its test checks the parameter of a nested step.
 - The cache of #705 fills the defaults of the settings of a block from its JSON schema, beside `apply_settings` of `playbook`, which resolves the settings of a run.
@@ -110,6 +91,5 @@ A step that changes how a run behaves updates `docs/explanation/orchestration.md
 - `uv run pytest` passes in `runner/`.
 - `capacity-expansion` runs through the stack with `period: 2030`.
   Each block run has its step path as its name.
-- A run with a setting that only the block's model refuses fails before any block starts, with one issue.
 - A failed block run has an artifact with its reason.
   A cancelled run has no block run in flight.

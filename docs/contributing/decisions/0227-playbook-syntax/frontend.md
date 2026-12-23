@@ -88,7 +88,8 @@ Each step also names what to see in the Run tab against a local stack.
    `playbook/feat/time-segments-cap` adds `boundProblem()` in `features/playbook-config/inputs.ts`, which checks `minimum` and `maximum` in the run form, beside the validation endpoint.
    It is a stopgap against the one check of a draft, and this step deletes it; the `min`, `max`, and `step` attributes of the field stay as hints.
    The Start button is disabled while the check has an issue or is not checked.
-   Start checks once more before it creates the run.
+   Start creates the run without another check, because `POST /v1/runs` runs the same check.
+   If it refuses the run with `run.has_issues`, the page shows its issues as those of a check.
    The reason of a refused Start stays on the page until the next change.
    This step closes manta-plan/manta#485.
    Check: with a number setting set to text, its field shows the issue within a second.
@@ -150,7 +151,7 @@ Each step also names what to see in the Run tab against a local stack.
    A status that the frontend does not know shows its name in a neutral colour.
    A step with `cached: true` is `COMPLETED`, and shows "Reused" with a link to the run in `cached_from`, as #705 builds it.
    The issues of a failure show on their fields, as the issues of a draft do, and not in the log.
-   They come from the check at the start of a run, and from a block that names the setting at fault.
+   They come from a block that names the setting at fault.
    Check: a run whose block raises "the model is infeasible" shows that text on the node of the step.
 7. Show the log of one step.
    Files: `features/runs/components/run-logs.tsx`, `features/runs/api.ts`, `features/runs/types.ts`.

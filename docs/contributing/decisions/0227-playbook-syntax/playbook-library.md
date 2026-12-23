@@ -100,14 +100,13 @@ A step that ships a playbook adds it to "Shipped playbooks" in `docs/reference/p
    Check: `library_playbooks()` returns each playbook as a `PlaybookDoc`, with no default settings.
    Each shipped playbook runs on the test network with inputs alone.
 4. State every rule between settings in the JSON schema.
-   Files: `time_partition.py`, `pypsa_configs.py`, `catalogue.json`, and a new `tests/test_schema_rules.py`.
+   Files: `time_partition.py`, `pypsa_configs.py`, `catalogue.json`, and their tests.
    `time_partition` requires exactly one of `n_hours` and `segments`.
    `pypsa_configs.py` has two more rules as a `model_validator`, `overlap_must_be_shorter_than_horizon` and `drop_needs_entity`, after #645.
-   Each rule that JSON schema can express gains a schema form, such as `oneOf` or `dependentRequired`, through the `json_schema_extra` of its model.
-   `overlap_must_be_shorter_than_horizon` compares two values, which JSON schema cannot, so it stays in the block's model, and the `check-settings` flow of step 3 of the [plan for the runner](runner.md) enforces it when a run starts.
+   Each rule gains a schema form, such as `oneOf` or `dependentRequired`, through the `json_schema_extra` of its model, which replaces the `model_validator`.
+   `overlap_must_be_shorter_than_horizon` compares two values, which standard JSON schema cannot, so `playbook` adds the keywords `x-less-than` and `x-at-most` for it.
    Each rule also gets a message that says what to write, which the schema has as a `description` of the rule.
-   `test_schema_rules.py` gives each `model_validator` one input that breaks it, and expects the JSON schema of the model to refuse the same input, apart from `overlap_must_be_shorter_than_horizon`.
-   Check: `find_playbook_issues` with the catalogue alone returns a `config` issue for a `cluster` step with both `n_hours` and `segments`.
+   Check: `find_playbook_issues` with the catalogue alone returns a `settings` issue for a `cluster` step with both `n_hours` and `segments`.
 5. Keep the dimensions and the label types of a record.
    Files: `blocks/record_refs.py` of `playbook`, where #694 moves `record_contents` from `datarecord_helpers.py`, and `tests/test_record_refs.py`.
    `record_contents` now returns every label as text.
@@ -141,10 +140,8 @@ A step that ships a playbook adds it to "Shipped playbooks" in `docs/reference/p
 
 - Step 1 changes what a user can set, so a stored run or a draft that sets `period` or `periods` is refused.
   The [plan for the frontend](frontend.md) drops such a draft setting.
-- A rule in code and its copy in the schema can drift.
-  The test of step 4 fails for a `model_validator` with no schema form, and for a schema form that accepts what the validator refuses.
-- Not every rule fits JSON schema, such as a rule that reads the data or compares two settings.
-  Step 3 of the [plan for the runner](runner.md) checks every block's settings with the block's own model when a run starts, before the first block.
+- A rule that reads the data does not fit JSON schema.
+  The block checks it when it runs.
 - Step 5 assumes that the manifest of a record states whether a dimension is ordered and how its labels are built.
   Not checked: where `datarecord` stores the parts of a compound label.
   If the manifest lacks either fact, step 5 reads it from the labels.

@@ -119,7 +119,7 @@ A step that changes a route, a request, or a result also runs `pixi run docs-ope
    Files: `routes/v1/requests/playbook_request.py`, `routes/v1/playbook_route.py`, `services/playbook_service.py`, `services/run_service.py`, and their tests.
    `ValidatePlaybookConfigRequest` gains an optional `project_uuid` and `data_record`, with the fields that `CreateRunRequest` has.
    The route runs the check of `RunService._raise_for_record_issues`, so a user cannot make the backend open a store of another project.
-   `PlaybookService.find_config_issues` builds the record contents for the dimensions that the playbook refers to, and passes them to `find_playbook_issues` as `record`.
+   `PlaybookService._check` builds the record contents for the dimensions that the playbook refers to, and passes them to `check_playbook` as `record`.
    It keeps the contents of each dimension by revision id and dimension, because a revision never changes.
    A playbook that refers to a dimension that is not in the cache reads that dimension from the store, so its check receives every dimension it refers to.
    A revision that is missing or a store that cannot be read is an issue of the new kind `record`, and not a failed request.
@@ -142,7 +142,7 @@ A step that changes a route, a request, or a result also runs `pixi run docs-ope
    Its migration `a3f9d2c6b104` chains from `e5a1c8d3f7b2`, and is to chain from `a3f81c7d2e46` of #679, the head on `main`.
    `get_run_steps` builds its rows from the `run-block` flow runs under the playbook run and from `walk_planned`, so it returns one row for each block step, nested steps included.
    A step whose `if` is false, or that sits in a nested playbook whose `if` is false, has a row with the status `SKIPPED`, as a top-level step has on `main`; step 5 of the [plan for the frontend](frontend.md) greys out the steps of those rows.
-   It filters the child flow runs by the name of the `run-block` flow, so a `check-settings` flow run is not a row.
+   It filters the child flow runs by the name of the `run-block` flow, so a child run of any other flow is not a row.
    It matches a block run to its step by its `step_name` parameter, which the runner already sets to the step path joined with `/`.
    Today `_step_block_run` and the rows of `run_service.py` look a block run up by the `id` of a top-level step, which is why a nested step shows as `UNKNOWN`.
    A row has `path` in place of `name`, the `select` of its step, and no row has the status `UNKNOWN`.
@@ -155,19 +155,18 @@ A step that changes a route, a request, or a result also runs `pixi run docs-ope
    The step rewrites `config/example_run.json` with `path` in place of `name`, and adds an Alembic migration that renames the key in the `steps` of every `runs.snapshot`.
    Every step of the example run is a top-level step, so its `path` is its old `name`, and the run does not need to be recorded again.
    Check: a test with a nested playbook expects a row with the path `plan/expansion_myopic` and the status of its block run.
-   A second test with one `run-block` child and one `check-settings` child expects no row for `check-settings`, and a `SKIPPED` row for a skipped nested step.
+   A second test with one `run-block` child and one child of another flow expects no row for the other flow, and a `SKIPPED` row for a skipped nested step.
    A third test seeds the example project and expects the rows of its run with `path`, and a test of the migration expects `path` in a snapshot stored with `name`.
 7. Return why a run or a step failed.
    Files: `services/results/run_result.py`, `services/run_service.py`, `services/prefect_states.py`, and their tests.
    `GetRunResult` and each run step gain `failure`, with a `code`, a `message`, and `issues` in the shape of the issues of validation.
    A failure has issues wherever its cause has a place in the settings, and none for a cause such as an infeasible model, a time limit, or a killed container.
    A code names one cause that a user can act on.
-   The codes of a step are `settings.invalid` from the check at the start of a run, and `block.error` and the codes that a block raises.
+   The codes of a step are `block.error` and the codes that a block raises.
    The others are `block.crashed` with its exit code, and `block.timed_out`.
    `block.crashed` also covers a container that the memory limit of #666, `MANTA_BLOCK_MEMORY_LIMIT_MB`, kills.
-   The backend reads the message of a block from the artifact of step 4 of the [plan for the runner](runner.md).
-   It reads the issues of `settings.invalid` from the artifact of step 3 of that plan, and the issue of a block error that names a setting from the artifact of step 4.
-   The codes of a run are `settings.invalid`, when the check at the start refuses a setting, and `run.timed_out`, `run.orphaned`, and `run.no_worker`.
+   The backend reads the message of a block from the artifact of step 3 of the [plan for the runner](runner.md), with the issue of an error that names a setting.
+   The codes of a run are `run.timed_out`, `run.orphaned`, and `run.no_worker`.
    A run that a user stopped has the status `CANCELLED`, the state message "Stopped by the user.", and no `failure`, as #642 built it.
    A run that has waited longer than a minute with no worker for its pool has the status `PENDING` and the code `run.no_worker`.
    A step has the status `CANCELLED` when a cancel stopped it, and `NOT_RUN` when it comes after a failed step.
@@ -217,8 +216,9 @@ A step that changes a route, a request, or a result also runs `pixi run docs-ope
     Check: a playbook with a `coordinate` input without a default returns its detail with status 200.
 13. Return the inputs that each expression in a `with` value reads.
     Files: `services/results/playbook_result.py`, `services/playbook_service.py`, and their tests.
-    `ValidatePlaybookConfigResult` and `GetPlaybookResult` gain `expression_inputs`, from `expression_inputs` of step 10 of the [plan for `playbook`](playbook.md).
-    It is by step path and then by setting path, and it does not depend on the inputs of a draft.
+    `GetPlaybookResult` gains `expression_inputs`, from `expression_inputs` of step 10 of the [plan for `playbook`](playbook.md).
+    It is by step path and then by setting path.
+    The validation endpoint does not return it, because the inputs and settings of a draft do not change it.
     The frontend then reads it, and parses no expression.
     Check: a test gets the detail of `capacity-expansion-plus-dispatch` and expects `["solver_name"]` at `optimize_config.solver_name` of `expansion_overnight`.
 14. Return the type and the dimension of each input that names labels, and the shape of each record reference.

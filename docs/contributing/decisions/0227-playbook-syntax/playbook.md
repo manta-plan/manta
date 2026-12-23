@@ -14,7 +14,7 @@ SPDX-License-Identifier: CC-BY-4.0
 A playbook with any key of the ADR then runs with `LocalBlockRunner`.
 `find_playbook_issues` reports every problem that can be known before the first block starts, each with a code, a path, and a message that says what to write instead.
 
-Out of scope: the `run-block` and `check-settings` flows, which the [plan for the runner](runner.md) covers.
+Out of scope: the `run-block` flow, which the [plan for the runner](runner.md) covers.
 
 ## Decision
 
@@ -74,19 +74,19 @@ A step that changes what a user writes updates `docs/reference/playbook/syntax.m
    `find_playbook_issues` and `raise_for_playbook_issues` take the selection of the starting revision.
    The `dims` check removes each selected dimension for the step and adds it back after the step.
    `_records_by_path` in `playbooks/validation.py` calls `RecordContents.without_dim` for each dimension that a step selects, as it now does only for the dimensions that a block removes.
-   With a `record`, a setting marked `RecordDimCoord` or `RecordProperty` on a selected dimension is then a `config` issue, because the record that the step receives has no such dimension.
+   With a `record`, a setting marked `RecordDimCoord` or `RecordProperty` on a selected dimension is then a `settings` issue, because the record that the step receives has no such dimension.
    Its message is the one of a value that the record does not have; it does not name the `select`.
    A step that selects a different member from an enclosing `select`, or from the starting revision, is a `dims` issue.
    `CATALOGUE_VERSION` in `blocks/registry.py` stays at 2, although every block entry gains two keys, because no code reads the version.
    Check: a test runs a block under `select` on a store with two members, and expects the other member unchanged.
-   A second test gives a block a `RecordDimCoord("period")` setting under `select: {period: 2030}`, and expects one `config` issue at that setting.
+   A second test gives a block a `RecordDimCoord("period")` setting under `select: {period: 2030}`, and expects one `settings` issue at that setting.
 3. Keep the type of a member, which #533 merged without.
    Files: `playbooks/syntax.py`, `playbooks/inputs.py`, `playbooks/planner.py`, `playbooks/validation.py`, and their tests.
    Today two places turn a member into text: `_resolve_item` in `playbooks/inputs.py` gives `str(value)` for a coordinate item, and `_selection` in `playbooks/planner.py` does the same for a `select`.
    `_typed_labels` in `blocks/run.py` converts the text back when the block runs.
    This step keeps the whole number or the text that the document or the input gave, in both places.
    A `coordinate` input whose value a `select` reads must name the dimension of that `select` in `dim`, or `find_playbook_issues` returns a `dims` issue.
-   Check: `resolve_inputs` on `capacity-expansion` with `period: 2030` gives the whole number 2030, `find_playbook_issues` returns no issue, and `plan` gives the member as the whole number 2030.
+   Check: `check_inputs` on the inputs of `capacity-expansion` with `period: 2030` gives the whole number 2030, `find_playbook_issues` returns no issue, and `plan` gives the member as the whole number 2030.
 4. Merge #516, #523, and #533 in that order, each after the review of its own PR. Merged on 2026-12-10, without step 3.
    Check: `main` has `case()`, the cut, and the three input types.
    Once `playbook/feat/time-segments-cap` merges, the example playbook in the ADR's Decision section has no issue from `find_playbook_issues`; until then, `main` refuses its `integer` type and its `minimum` and `maximum`.
@@ -138,9 +138,9 @@ A step that changes what a user writes updates `docs/reference/playbook/syntax.m
    Today `_with_installation_settings` in `backend/src/manta/services/playbook_service.py` merges them with `apply_settings` after the settings of a run, so the value of a run passes validation and is then replaced without an issue.
    `apply_settings` gains a `fixed` argument, with the values of the instance by setting path, for every step whose block has that setting.
    It merges them as a layer of their own, before the settings of the run.
-   A run setting at a fixed path is a `config` issue with the code `settings.fixed_by_instance`, and the flag for advanced users does not unlock it.
+   A run setting at a fixed path is a `settings` issue with the code `settings.fixed_by_instance`, and the flag for advanced users does not unlock it.
    A `with` that sets a fixed value, written out or through an expression, is an issue with the code `settings.instance_conflict`, which the backend finds for each playbook at startup.
-   Check: a run that sets `cluster.n_hours` on `capacity-expansion-plus-dispatch` gets a `config` issue at `cluster` and `n_hours`.
+   Check: a run that sets `cluster.n_hours` on `capacity-expansion-plus-dispatch` gets a `settings` issue at `cluster` and `n_hours`.
    A run that sets `optimize_config.solver_options.threads` with that path fixed at 4 gets one `settings.fixed_by_instance` issue at that setting.
    A playbook whose `with` sets the threads through an expression gets one `settings.instance_conflict` issue.
 10. List the inputs that each expression in a `with` value reads.
@@ -183,7 +183,7 @@ A step that changes what a user writes updates `docs/reference/playbook/syntax.m
     A list or a range written out in a `select` with an expression in it is a `dims` issue; the value is labels only, or one whole expression.
     `_records_by_path` keeps only the selected labels of a narrowed dimension.
     With `record`, `find_playbook_issues` refuses a range on a dimension that is not ordered or whose labels are not numbers or dates.
-    The issue is `inputs` for a `range` input, `config` for a setting, and `dims` for a `select` written out.
+    The issue is `inputs` for a `range` input, `settings` for a setting, and `dims` for a `select` written out.
     Each label of a list or a range has the type of the labels of its dimension, as step 6 checks for one label.
     The catalogue of `playbook-library` is regenerated in the same PR.
     Check: a test runs a block under `select: {period: [2030, 2040]}` on a store with three periods, and expects the third unchanged.
@@ -219,8 +219,7 @@ A step that changes what a user writes updates `docs/reference/playbook/syntax.m
 - Step 5 changes which issues a caller receives for one request.
   The frontend shows issues by field, so more issues at once do not hide each other.
 - A rule that a block states only in code cannot reach `find_playbook_issues`.
-  Step 4 of the [plan for `playbook-library`](playbook-library.md) moves each such rule into the JSON schema.
-  Step 3 of the [plan for the runner](runner.md) checks the rest when a run starts.
+  Step 4 of the [plan for `playbook-library`](playbook-library.md) moves each such rule into the JSON schema, and `ConfigSchema` refuses a settings model with a pydantic validator.
 - Step 7 refuses an `id` that a shipped or a saved playbook may already use.
   No shipped playbook has such an id; the issue names the character to remove.
 

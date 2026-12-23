@@ -271,7 +271,7 @@ For instance, a label of `period` is a whole number, so `2030` can be used to se
   `find_playbook_issues` returns a `dims` issue for `select: {period: {from: "${{ inputs.start }}", to: 2050}}`; a `range` input sets that selection instead.
 - Every label in a list or a range has the type of the labels of its dimension, as one label does.
 - A range needs an ordered dimension whose labels are numbers or dates.
-  On any other dimension, `find_playbook_issues` returns an issue: `inputs` for a `range` input, `config` for a setting, and `dims` for a `select` written out.
+  On any other dimension, `find_playbook_issues` returns an issue: `inputs` for a `range` input, `settings` for a setting, and `dims` for a `select` written out.
 - The type comes from the schema in the manifest of the data record that a run starts from, and never from the playbook.
 - The backend reads the dimensions, the labels, and their type from that record for validation.
   Validation refuses a member or a coordinate value that the record does not have, and a comparison between values of two types.
@@ -312,13 +312,13 @@ A user sees most problems while they edit a run, not after they press Start.
 - The validation endpoint of the backend is the one check of a run draft, and the frontend calls it after every change to an input or a setting.
   Since [#677][], the frontend also validates a loaded run against today's playbook, until it reads the resolved settings of the run from the backend.
 - `find_playbook_issues` returns the issues of every layer at once, so a wrong input does not hide a wrong setting.
-- A block states each rule of its settings in its JSON schema where the schema can express it, so the backend checks the rule without importing the block.
+- A block states each rule between its settings in its JSON schema, so the backend checks the rule without importing the block.
+  `playbook` refuses a block whose settings model has a rule in Python.
   The frontend has no copy of a block's rule.
 - With the data record of the project, the check starts from the dimensions that the record has.
   It covers each member and each `coordinate` value.
   It has to know the dimensions of a store and the parts of each compound label before it can accept `select: {weather_year: 2010}` ([#269][]).
 - When a run starts, the backend checks it again.
-  The runner then checks the settings of every planned block in the environment of that block, before the first block starts.
 
 Two kinds of problem remain for the run itself.
 The model can fail, as an infeasible problem does; the infrastructure can fail too.
@@ -334,11 +334,10 @@ Every problem has one shape, in a draft and in a run: a code, a message, and the
 - A message says what is wrong, where, and what to write instead, and has no text from Python or from a parser.
 - Every request that the API refuses has a `code` and a `message`, with its issues where it has any.
 - A failed run and a failed step have a `failure` with a code and a message.
-  A code names one cause: settings that the check at the start refused, an error that a block raised, or a killed container.
+  A code names one cause: an error that a block raised, or a killed container.
   The other causes are the time limit of a block and of a run that an instance sets ([#430][]), and a lost worker.
   A container that uses more memory than the instance allows ([#666][]) is a killed container.
 - A `failure` has `issues` of the same shape as the issues of a draft, wherever the cause has a place in the settings.
-  The check at the start of a run gives one issue for each setting it refuses.
   A block that knows which of its settings is at fault raises `BlockRunError` with the path of that setting.
   The runner adds the path of the step.
   A solver that returns infeasible, a time limit, or a killed container has no place in the settings, so its `failure` has no issues.
@@ -413,6 +412,10 @@ Every problem has one shape, in a draft and in a run: a code, a message, and the
 - A block could cap its own settings, such as `segments` of `time_partition`, in its settings model.
   The cap then applies to every playbook that uses the block.
   A playbook for a small model on a large machine could not raise it.
+- The runner could check the settings of every planned block before the first block starts, in a `check-settings` flow that builds the settings models in the environment of each block.
+  A rule that a block states only in Python would then stop the run at its start, and not hours later when that block starts.
+  No block can have such a rule, because `playbook` refuses it.
+  The flow would add one container start per environment to every run.
 - Every input could stay in the run form, with a description that names the option it applies to.
   A user then sets a value that the run does not read, and nothing in the form tells them so.
 
@@ -473,13 +476,12 @@ It needs only `datarecord`, so the backend reads a record with it and does not i
 It is one block library; an instance can name others beside it.
 A block has no setting that narrows its data to a member.
 It declares the dimensions it requires and excludes, and whether it runs under a `select`.
-A block states each rule between its settings in its JSON schema where the schema can express it, so the backend checks the rule without importing the block.
+A block states each rule between its settings in its JSON schema, so the backend checks the rule without importing the block.
 
 ### Runner
 
 The backend starts a `run-playbook` flow run with the playbook document and the input values.
-Before the first block, the playbook worker starts one `check-settings` flow run per block environment, which builds the settings model of every planned block.
-It then starts one `run-block` flow run for each block, with its settings, the `RevisionRef` with the selection of its step, the step path, and the `module:Class` of the block from the catalogue.
+The playbook worker starts one `run-block` flow run for each block, with its settings, the `RevisionRef` with the selection of its step, the step path, and the `module:Class` of the block from the catalogue.
 The block container imports that module and no other, so it needs no list of block libraries ([#694][]).
 A failed block publishes the message of a `BlockRunError` and the setting at fault where the block names one; any other error publishes a fixed message that points to its log.
 A cancel of the run also cancels the block run in flight.
@@ -574,6 +576,14 @@ Read this ADR again then, because its backend lists the steps of a run from the 
 
 Once Manta stores playbooks in its database ([#187][]), a run can refer to a stored set of settings instead of sending them.
 Read this ADR again then, because its run request sends the inputs and settings with every run.
+
+### Blocks or images that users manage are a reason to read this ADR again
+
+Currently, the blocks, their catalogue, and their images are all built from this repository, and a block states every rule between its settings in its JSON schema.
+The check of the backend therefore finds every setting that breaks a rule before the run starts.
+Read this ADR again once users write blocks or build images outside this repository, or once a block needs a rule that its JSON schema cannot express.
+An image can then differ from the catalogue that the backend checks against, or fail to import a block, and the run finds out only when that block starts.
+A check of every planned block in its own image before the first block, such as the `check-settings` flow under [Options not chosen](#options-not-chosen), may then be worth its extra container starts.
 
 [gha-syntax]: https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax
 [pydantic]: https://pydantic.dev/docs/validation

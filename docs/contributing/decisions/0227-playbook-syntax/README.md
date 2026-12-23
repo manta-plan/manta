@@ -54,7 +54,7 @@ A decision with a date and no thread is one the author made, and the ADR is its 
 | Evaluation | Only `playbook` evaluates an expression; validation returns `skipped_steps`, `resolved_settings`, and the inputs that each expression in a `with` value reads | Decided, merged 2026-12-04; the inputs of an expression decided 2026-12-09, and #635 reads them with regexes in the frontend | #561 (#481), #635, #677 |
 | Step display `name` | An optional `name` beside the `id` | Decided 2026-12-06, proposed in this ADR | #551 thread |
 | Step path format in the API | Text joined with `/` in every place; an `id` cannot contain `/`, `[`, `]`, or `=`; the `run-block` flow keeps `step_name` as its one parameter for the path | Decided 2026-12-06; #716 writes a path as a list and adds a `step_path` list parameter, and the plan steers it to text | #556, #561 threads, #480, #716 |
-| Checks while a user prepares a run | One check of a draft with the issues of every layer, each with a code; rules in JSON schema; a check against the data record; `check-settings` at the start of a run | Proposed in this ADR | #485, #269, #489 |
+| Checks while a user prepares a run | One check of a draft with the issues of every layer, each with a code; rules in JSON schema; a check against the data record | Proposed in this ADR | #485, #269, #489 |
 | Errors and failed runs | One shape for an issue and a refused request; a `failure` with a code on a run and a step, with issues on the fields at fault where it has a place in the settings; a status and a log per step, and a `SKIPPED` row for a step whose `if` is false, nested steps included; cancel and "Run again" | Proposed in this ADR; the log of a top-level step merged; cancel merged as Stop, with no `failure`; `SKIPPED` rows for top-level steps on `main`, for nested steps in #716 | #572 (#537), #618 (#534), #642 (#189), #716 |
 | Output of a run | The revision of its last planned step, when that step completed; the revisions of earlier steps are intermediate results, nested under it in the Inspect tab; each is a `result` reference in `store.json` with a `role` | Decided 2026-12-06 and 2026-12-09; references merged in #649, the `role` proposed in this ADR; #710 reports the last published reference as `result_revision_uuid`, which is an intermediate result for a run whose last step failed | #649, ADR 637, #370, #545, #710, #738 |
 | Caching of block outputs | A block run with the same block, settings with their defaults, input revision with its selection, and image as an earlier one reuses its output; the step is `COMPLETED` with `cached: true` and `cached_from`, a flag and not a status | Decided 2026-12-13, open PR | #705 (#124) |
@@ -68,7 +68,7 @@ Each part of the repository has a plan of its own, with its state, its numbered 
 | --- | --- | --- |
 | `playbook` | [`playbook.md`](playbook.md) | Every key of the ADR parses, is checked, and runs with `LocalBlockRunner`. |
 | `playbook-library` | [`playbook-library.md`](playbook-library.md) | A shipped playbook uses `select` and a `coordinate` input, and every rule of a block is in its JSON schema. |
-| Runner | [`runner.md`](runner.md) | Each block run has its step path, a run checks its settings first, and a failed block states its reason. |
+| Runner | [`runner.md`](runner.md) | Each block run has its step path, and a failed block states its reason. |
 | Backend | [`backend.md`](backend.md) | The API checks a draft against the record, and returns selections and the steps, failures, logs, and output of a run by path. |
 | Frontend | [`frontend.md`](frontend.md) | The Run tab prepares, starts, follows, cancels, and repeats a run with any element. |
 
@@ -86,7 +86,7 @@ A stage may add syntax to `playbook` that the backend and the frontend do not su
    The shipped `capacity-expansion` and `capacity-expansion-plus-dispatch` give their `coordinate` inputs a default, so they run.
    Until the first steps of stage 2, the backend answers 501 on the detail, validation, and run requests for a playbook with a `coordinate` or `list` input without a default, or a `dict` entry that needs a value, inherited inputs included.
 2. Early checks, errors, and the web app for that syntax.
-   `playbook` steps 5 to 13, `playbook-library` steps 4 to 8, runner steps 2 to 4, backend steps 2 to 10 and 12 to 16, and frontend steps 1 to 8 and 11 to 17.
+   `playbook` steps 5 to 13, `playbook-library` steps 4 to 8, runner steps 2 and 3, backend steps 2 to 10 and 12 to 16, and frontend steps 1 to 8 and 11 to 17.
    It starts with frontend steps 1 and 3 and then backend step 12, so that a playbook author can ship a `coordinate`, `list`, or `dict` input without a default before the rest of the stage merges.
    Backend step 2 comes next, because every later backend step raises the error classes that it adds.
    The part of backend step 9 that corrects `result_revision_uuid` can merge before any of them, because #738 already shows that value as the result of a run.
@@ -109,7 +109,7 @@ No single plan has these, so the last PR of each stage has them.
 - One end-to-end test in CI that runs a shipped playbook of the stage through the backend, the runner, and a block container on the smallest test network.
   Until it exists, the check of a stage is the manual run of `docs/howto/run-a-playbook-through-the-rest-api.md`.
   Since #751, that run needs the Prefect login in `PREFECT_API_AUTH_STRING`.
-- The deployment: each new flow, such as `check-settings`, in `runner/src/runner/deploy.py`.
+- The deployment: each new flow in `runner/src/runner/deploy.py`.
   Each new environment variable goes in the compose files under `docker/` and in the workflow that deploys an instance.
 - The removal of what a stage replaces: runs in an older shape, and issues that the stage closes.
 
