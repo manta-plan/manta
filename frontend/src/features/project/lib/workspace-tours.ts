@@ -5,23 +5,28 @@
 import type { DriveStep } from "driver.js";
 import {
   ACTION_SETTLE_MS,
+  centred,
   clickOn,
+  preparedBy,
   startTour,
   tourStep,
   waitsFor,
   whenTrue,
 } from "../../tours/tour-runner";
 import { ELECTRICITY_BALANCE, ENERGY_BALANCE } from "../../level/chart/statistics";
+import { useLevelStore } from "../../level/level-store";
 import { type ProjectState } from "../store/project-store";
 import { isRunResult } from "./record-scenarios";
 import { storeGrows, storeHolds } from "./store-tour-actions";
 
 export function startProjectTour(onBuildStarted?: () => void) {
   startTour("build", [
-    tourStep(
-      "stage-tabs",
-      "Four stages",
-      "Each project has four stages:<br>• <strong>Build</strong> is where you build your model, change it and create scenarios.<br>• <strong>Run</strong> is where you configure your analysis workflow and run it.<br>• <strong>Inspect</strong> is where you drill down into specific model results.<br>• <strong>Analyse</strong> is where you look at your complete model results and compare the results of several scenarios.<br><br>Each stage has its own tour.",
+    centred(
+      tourStep(
+        "stage-tabs",
+        "Four stages",
+        "Each project has four stages:<br>• <strong>Build</strong> is where you build your model, change it and create scenarios.<br>• <strong>Run</strong> is where you configure your analysis workflow and run it.<br>• <strong>Inspect</strong> is where you drill down into specific model results.<br>• <strong>Analyse</strong> is where you look at your complete model results and compare the results of several scenarios.<br><br>Each stage has its own tour.",
+      ),
     ),
     {
       element: '[data-tour="build-tab"]',
@@ -174,7 +179,10 @@ export function startBuildWorkspaceTour(onStarted?: () => void) {
   );
 }
 
-/** Puts the popover beside a dialog's fields, not over the fields that come next. */
+/**
+ * Puts the popover to the right of its target: beside a dialog's fields, not over the ones that
+ * come next, or over the map, not over the chart under the table.
+ */
 function sideStep(step: DriveStep): DriveStep {
   return {
     ...step,
@@ -231,6 +239,47 @@ function isShowingBalance(): boolean {
   return isShowingStatistic(ELECTRICITY_BALANCE, ENERGY_BALANCE, GENERATOR_DISPATCH);
 }
 
+/** `step`, expanding the chart first if the user has collapsed it. */
+function withChartOpen(step: DriveStep): DriveStep {
+  return preparedBy(step, () => useLevelStore.getState().setChartOpen(true));
+}
+
+/** What the user can click in and around the chart, once it shows the balance. */
+function chartSteps(): DriveStep[] {
+  return [
+    withChartOpen(
+      tourStep(
+        "charts",
+        "Read the chart",
+        "Point at the chart to read the values at that time. Power that is supplied is above zero, power that is drawn is below zero.",
+      ),
+    ),
+    withChartOpen(
+      tourStep(
+        "charts",
+        "Hide and show technologies",
+        "When the chart shows several technologies, their names are listed above it. Click a name to hide that technology, and click it again to show it.",
+      ),
+    ),
+    withChartOpen(
+      tourStep(
+        "chart-controls",
+        "Chart controls",
+        "• <strong>Chart</strong> collapses the chart and opens it again.<br>• <strong>Statistics</strong> has ready-made charts, <strong>Attributes</strong> shows one attribute over time.<br>• <strong>Download CSV</strong> saves the values of the chart.<br>• <strong>Full screen</strong> makes the chart larger.",
+      ),
+    ),
+    sideStep(
+      withChartOpen(
+        tourStep(
+          "table",
+          "Change what the chart shows",
+          "The chart follows your selection. Click a row in the table, a location on the map or a group in the tree, and the chart changes with it. Click a time series in the table to plot it.",
+        ),
+      ),
+    ),
+  ];
+}
+
 /** The open list of statistics, or the chart's controls once the list has closed. */
 function statisticList(): Element {
   return (
@@ -272,10 +321,12 @@ export function startInspectWorkspaceTour(onStarted?: () => void) {
         "The tables and map now include the results of the model, inputs and outputs next to each other.",
       ),
       waitsFor(
-        tourStep(
-          "chart-controls",
-          "Charts",
-          "Result charts are now available for your model. Select <strong>Statistics</strong> and open the drop-down menu next to it.",
+        withChartOpen(
+          tourStep(
+            "chart-controls",
+            "Charts",
+            "Result charts are now available for your model. Select <strong>Statistics</strong> and open the drop-down menu next to it.",
+          ),
         ),
         whenTrue(() => isShown("statistic-list") || isShowingBalance()),
       ),
@@ -290,6 +341,7 @@ export function startInspectWorkspaceTour(onStarted?: () => void) {
         }),
         whenTrue(isShowingBalance),
       ),
+      ...chartSteps(),
       tourStep(
         null,
         "Next steps",
