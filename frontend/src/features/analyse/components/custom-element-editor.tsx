@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { Segmented } from "../../../components/segmented";
-import { useRef, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { Menu } from "@base-ui/react/menu";
 import { Tooltip } from "@base-ui/react/tooltip";
 import type { IconType } from "react-icons";
@@ -35,8 +35,8 @@ import {
   RESOLUTION_LABELS,
   defaultQuery,
   isPlaceholderCondition,
-  parseQuerySql,
   querySql,
+  readElementSql,
   tablePlaceholders,
   type Aggregate,
   type CustomQuery,
@@ -56,7 +56,7 @@ import { availableOptions } from "../lib/chart-options";
 
 // The custom element's editor: a builder for the common shapes, and a SQL
 // editor for the same query. The builder writes the SQL as it goes; SQL
-// the builder can read switches back to it.
+// the builder can read switches back to it, and other SQL can be discarded.
 
 const CHARTS: { id: CustomChart; label: string; icon: IconType }[] = [
   { id: "bar", label: "Bar", icon: LuChartColumn },
@@ -538,21 +538,29 @@ function Builder({
 
 function SqlEditor({
   state,
+  draft,
+  onDraftChange,
   onRun,
   readOnly = false,
 }: {
   state: CustomElementState;
+  /** The text in the editor, run or not. */
+  draft: string;
+  onDraftChange: (draft: string) => void;
   onRun: (sql: string, query: CustomQuery) => void;
   readOnly?: boolean;
 }) {
   const { tables } = useResultCatalogue();
-  const [draft, setDraft] = useState(state.sql);
   const [error, setError] = useState<string | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const isChanged = draft !== state.sql;
 
+  const changeDraft = (next: string) => {
+    setError(null);
+    onDraftChange(next);
+  };
   const run = () => {
-    const parsed = parseQuerySql(draft, tables);
+    const parsed = readElementSql(draft, state.query, tables);
     if (!parsed.ok) return setError(parsed.error);
     setError(null);
     onRun(draft, parsed.query);
@@ -560,9 +568,9 @@ function SqlEditor({
 
   const insert = (text: string) => {
     const textarea = textareaRef.current;
-    if (!textarea) return setDraft((current) => current + text);
+    if (!textarea) return changeDraft(draft + text);
     const { selectionStart, selectionEnd } = textarea;
-    setDraft((current) => current.slice(0, selectionStart) + text + current.slice(selectionEnd));
+    changeDraft(draft.slice(0, selectionStart) + text + draft.slice(selectionEnd));
     requestAnimationFrame(() => {
       textarea.focus();
       textarea.setSelectionRange(selectionStart + text.length, selectionStart + text.length);
@@ -581,7 +589,7 @@ function SqlEditor({
         <textarea
           ref={textareaRef}
           value={draft}
-          onChange={(event) => setDraft(event.target.value)}
+          onChange={(event) => changeDraft(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
               event.preventDefault();
@@ -710,13 +718,6 @@ function ChartOptionsField({
   );
 }
 
-/** A query read from SQL, with the resolution of the one it replaces, which SQL has no way to say. */
-function keepResolution(query: CustomQuery, previous: CustomQuery): CustomQuery {
-  return previous.resolution && query.groupBy[0] === "snapshot"
-    ? { ...query, resolution: previous.resolution }
-    : query;
-}
-
 export function CustomElementEditor({
   state,
   onChange,
@@ -732,22 +733,37 @@ export function CustomElementEditor({
   const hasMap = useHasMapRegions();
   const { tables } = useResultCatalogue();
   const [modeError, setModeError] = useState<string | null>(null);
+  // SQL typed but not run yet; null when there is none.
+  const [draft, setDraft] = useState<string | null>(null);
+  const sql = draft ?? state.sql;
+  const tabId = useId();
   // Every builder change rewrites the SQL, so the SQL tab opens on what's drawn.
   const changeQuery = (query: CustomQuery, chart?: CustomChart) =>
     onChange({ query, sql: querySql(query), ...(chart ? { chart } : {}) });
 
+  const changeDraft = (next: string | null) => {
+    setModeError(null);
+    setDraft(next);
+  };
+  const openBuilder = (query: CustomQuery) => {
+    changeDraft(null);
+    onChange({ mode: "builder", query, sql: querySql(query) });
+  };
   const switchMode = (mode: CustomElementState["mode"]) => {
     if (mode === state.mode) return;
     if (mode === "sql") {
-      setModeError(null);
+      changeDraft(null);
       return onChange({ mode });
     }
     // Back to the builder only with SQL it can read; it then takes over the SQL.
-    const parsed = parseQuerySql(state.sql, tables);
+    const parsed = readElementSql(sql, state.query, tables);
     if (!parsed.ok) return setModeError(`The builder can't read this SQL: ${parsed.error}`);
-    setModeError(null);
-    const query = keepResolution(parsed.query, state.query);
-    onChange({ mode, query, sql: querySql(query) });
+    openBuilder(parsed.query);
+  };
+  const discardSql = () => {
+    openBuilder(state.query);
+    // The button that had the focus goes away with the error.
+    document.getElementById(`${tabId}-builder`)?.focus();
   };
 
   return (
@@ -757,6 +773,7 @@ export function CustomElementEditor({
           kind="tabs"
           equal
           ariaLabel="Editor"
+          idPrefix={tabId}
           value={state.mode}
           onChange={switchMode}
           options={[
@@ -774,9 +791,19 @@ export function CustomElementEditor({
           <LuX size={14} />
         </button>
       </div>
-      {modeError && (
-        <div className="border-danger-500/50 bg-danger-500/10 text-danger-400 mb-2 rounded border px-2 py-1.5 text-[11px] leading-4">
+      {modeError && state.mode === "sql" && (
+        <div
+          role="alert"
+          className="border-danger-500/50 bg-danger-500/10 text-danger-400 mb-2 flex flex-col items-start gap-1.5 rounded border px-2 py-1.5 text-[11px] leading-4"
+        >
           {modeError}
+          <button
+            type="button"
+            onClick={discardSql}
+            className="border-surface-600 text-surface-100 hover:bg-surface-700 focus-visible:border-accent-500 rounded border px-1.5 py-0.5 text-[11px] font-medium outline-none"
+          >
+            Discard SQL edits and go back
+          </button>
         </div>
       )}
       {readOnly && (
@@ -843,8 +870,13 @@ export function CustomElementEditor({
             </Field>
             <SqlEditor
               state={state}
+              draft={sql}
+              onDraftChange={changeDraft}
               readOnly={readOnly}
-              onRun={(sql, query) => onChange({ sql, query: keepResolution(query, state.query) })}
+              onRun={(sql, query) => {
+                changeDraft(null);
+                onChange({ sql, query });
+              }}
             />
           </>
         )}
