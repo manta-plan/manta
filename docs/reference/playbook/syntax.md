@@ -760,7 +760,7 @@ from playbook.playbooks import find_playbook_issues, playbook_from_doc
 from playbook_library import library_catalogue
 from playbook_library.playbooks import library_playbooks
 
-playbook = playbook_from_doc(library_playbooks()["capacity-expansion"].doc, catalogue=library_catalogue())
+playbook = playbook_from_doc(library_playbooks()["capacity-expansion"], catalogue=library_catalogue())
 for issue in find_playbook_issues(playbook, {"expansion_mode": "greenfield"}):
     print(issue)
 ```
@@ -862,8 +862,7 @@ If `initial_data` lists a dimension that the starting data does not populate, th
 ## Shipped playbooks
 
 `playbook-library` ships two playbooks.
-`playbook_library.playbooks.library_playbooks()` returns them as `LibraryPlaybook` objects, keyed by the stem of each filename.
-A shipped playbook has no default settings of its own, so its `default_settings` are empty.
+`playbook_library.playbooks.library_playbooks()` returns them as `PlaybookDoc` objects, keyed by the stem of each filename.
 Each setting that neither its `with` nor a run sets takes the default of its block.
 
 | Id | Name | Inputs | What it runs |

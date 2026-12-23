@@ -4,7 +4,7 @@
 
 import { BUILT_IN_ELEMENT_SPECS } from "./built-in-element-specs";
 import { DIFFERENCE_ELEMENT_ID } from "./difference-options";
-import { presetItem, type CustomItem, type ElementSetItem } from "./element-sets";
+import { newCustomItem, presetItem, type CustomItem, type ElementSetItem } from "./element-sets";
 
 export interface LibraryEntry {
   id: string;
@@ -100,9 +100,19 @@ export function libraryItem(entry: LibraryEntry): ElementSetItem | null {
   return entry.elementId ? presetItem(entry.elementId) : null;
 }
 
+export function editableCopyOf(item: ElementSetItem, mapViewState: CustomItem["mapViewState"]) {
+  if (item.kind !== "preset") return null;
+  const spec = BUILT_IN_ELEMENT_SPECS[item.elementId];
+  if (!spec) return null;
+  const { label, ...settings } = spec;
+  const copy = newCustomItem({ ...settings, title: label, mapViewState });
+  if (item.startRow !== undefined) copy.startRow = item.startRow;
+  return copy;
+}
+
 export function savedElementOf(item: ElementSetItem, title: string): SavedElement | null {
   if (item.kind === "note" || item.kind === "filter") return null;
-  const { id: _id, cols: _cols, height: _height, ...rest } = item;
+  const { id: _id, cols: _cols, height: _height, startRow: _startRow, ...rest } = item;
   return {
     id: crypto.randomUUID(),
     title: title.trim() || "Untitled element",

@@ -89,7 +89,6 @@ function SharePanel() {
   );
 }
 
-// The right drawer: Rai and Share, anchored to the right edge.
 export function RightDrawer() {
   const utilityDrawerFlow = useProjectStore((s) => s.utilityDrawerFlow);
   const closeUtilityDrawer = useProjectStore((s) => s.closeUtilityDrawer);
@@ -101,11 +100,14 @@ export function RightDrawer() {
 
   return (
     <aside
+      inert={!isUtilityOpen}
+      aria-label={utilityMeta?.title}
       className={clsx(
-        "absolute top-0 right-0 z-20 flex h-full w-96 max-w-full flex-col border-l border-surface-600/60 bg-surface-800/70 backdrop-blur-xl transition-transform duration-200 ease-out",
-        isUtilityOpen
-          ? "translate-x-0 pointer-events-auto"
-          : "translate-x-full pointer-events-none",
+        "border-surface-600/60 bg-surface-800/70 flex max-w-full shrink-0 flex-col backdrop-blur-xl",
+        utilityDrawerFlow === "ai-chat"
+          ? "h-2/5 w-full border-t @min-[46rem]:h-full @min-[46rem]:w-[clamp(18rem,33.333%,24rem)] @min-[46rem]:border-t-0 @min-[46rem]:border-l"
+          : "absolute top-0 right-0 z-20 h-full w-96 border-l transition-transform duration-200 ease-out",
+        !isUtilityOpen && "pointer-events-none translate-x-full",
       )}
     >
       <div className="border-surface-600/60 flex h-8 shrink-0 items-center justify-between border-b px-3">
@@ -115,6 +117,7 @@ export function RightDrawer() {
         </div>
         <button
           onClick={closeUtilityDrawer}
+          aria-label={utilityMeta ? `Close ${utilityMeta.title}` : undefined}
           className="text-surface-400 hover:text-surface-100 outline-none"
         >
           <LuX size={14} />

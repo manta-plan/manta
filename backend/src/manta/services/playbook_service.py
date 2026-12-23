@@ -12,6 +12,7 @@ from playbook.playbooks import (
     PlannedBlock,
     PlannedGroup,
     Playbook,
+    PlaybookDoc,
     PlaybookHasIssuesError,
     PlaybookIssue,
     PlaybookStep,
@@ -26,12 +27,7 @@ from playbook.playbooks import (
 )
 from playbook.playbooks.syntax import CoordinateInput, DictInput, InputSpec, ListInput
 
-# TODO(post-MVP): a direct dependency on one concrete block library here is an
-# MVP corner-cut, not the intended shape — see the TODO on these two
-# dependencies in backend/pyproject.toml.
-from playbook_library import library_catalogue
-from playbook_library.playbooks import LibraryPlaybook, library_playbooks
-
+from manta.config.block_library_config import block_catalogue, block_playbooks
 from manta.config.block_limit_config import solver_threads
 from manta.services.results.playbook_result import (
     GetPlaybookResult,
@@ -248,8 +244,8 @@ def _resolved_settings(planned: PlannedGroup) -> dict[str, dict]:
 class PlaybookService:
     def __init__(
         self,
-        playbooks: dict[str, LibraryPlaybook] = Depends(library_playbooks),
-        catalogue: Catalogue = Depends(library_catalogue),
+        playbooks: dict[str, PlaybookDoc] = Depends(block_playbooks),
+        catalogue: Catalogue = Depends(block_catalogue),
     ) -> None:
         self.playbooks = playbooks
         self.catalogue = catalogue
@@ -258,23 +254,21 @@ class PlaybookService:
         items = [
             PlaybookSummaryResult(
                 id=playbook_id,
-                name=playbook.doc.name,
-                description=playbook.doc.description,
-                steps=list(map(_build_step_summary_result, playbook.doc.steps)),
+                name=doc.name,
+                description=doc.description,
+                steps=list(map(_build_step_summary_result, doc.steps)),
             )
-            for playbook_id, playbook in self.playbooks.items()
+            for playbook_id, doc in self.playbooks.items()
         ]
         return ListPlaybooksResult(items=items, total=len(items))
 
     def get_playbook(self, playbook_id: str) -> GetPlaybookResult:
-        library_playbook, written = self._get_library_playbook(playbook_id)
-        playbook = _with_installation_settings(written)
+        playbook = _with_installation_settings(self._get_library_playbook(playbook_id))
         return GetPlaybookResult(
             id=playbook_id,
             name=playbook.name,
             description=playbook.description,
             inputs=effective_inputs(playbook),
-            default_settings=library_playbook.default_settings,
             doc=playbook.to_doc(),
             blocks=_blocks_of(playbook),
         )
@@ -283,17 +277,15 @@ class PlaybookService:
         """Return the playbook a run of `playbook_id` with `settings` uses.
 
         `settings` has the settings of a step under its path (see `_block_step_paths`).
-        The default settings of the library playbook are merged into the `with` of each
-        step first, and then the settings of the run, with `apply_settings`. So a run
-        can replace a default. The settings of this installation are merged last (see
-        `_with_installation_settings`), so a run cannot replace those.
+        They are merged into the `with` of each step with `apply_settings`. The settings
+        of this installation are merged last (see `_with_installation_settings`), so a run
+        cannot replace those.
 
         Raises:
             PlaybookHasIssuesError: If a setting cannot be applied.
         """
-        library_playbook, playbook = self._get_library_playbook(playbook_id)
-        with_defaults = apply_settings(playbook, library_playbook.default_settings)
-        of_the_run = apply_settings(with_defaults, _settings_by_step_id(playbook, settings))
+        playbook = self._get_library_playbook(playbook_id)
+        of_the_run = apply_settings(playbook, _settings_by_step_id(playbook, settings))
         return _with_installation_settings(of_the_run)
 
     def find_config_issues(
@@ -362,11 +354,11 @@ class PlaybookService:
             resolved_settings=_resolved_settings(planned),
         )
 
-    def _get_library_playbook(self, playbook_id: str) -> tuple[LibraryPlaybook, Playbook]:
-        library_playbook = self.playbooks.get(playbook_id)
-        if library_playbook is None:
+    def _get_library_playbook(self, playbook_id: str) -> Playbook:
+        doc = self.playbooks.get(playbook_id)
+        if doc is None:
             raise HTTPException(status_code=404, detail=f"Playbook {playbook_id!r} not found")
-        playbook = playbook_from_doc(library_playbook.doc, catalogue=self.catalogue)
+        playbook = playbook_from_doc(doc, catalogue=self.catalogue)
         for name, spec in effective_inputs(playbook).items():
             _check_input(playbook_id, name, spec)
-        return library_playbook, playbook
+        return playbook

@@ -99,22 +99,33 @@ export function ElementSkeleton() {
 }
 
 export function ElementError({ error, onRetry }: { error: string; onRetry: () => void }) {
+  const outOfMemory =
+    /(?:^|:)\s*Out of Memory Error:/im.test(error) ||
+    /(?:^|:)\s*WebAssembly\.Memory\.grow\(\): Maximum memory size exceeded\b/im.test(error);
   return (
     <div
       role="alert"
-      className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-6 text-center"
+      className="absolute inset-0 flex flex-col justify-center-safe gap-1 overflow-auto py-1 text-center wrap-anywhere"
     >
-      <LuTriangleAlert size={16} className="text-warn-500" />
-      <div className="text-surface-200 text-[12px] font-medium">Couldn't load this element</div>
-      <div className="text-surface-400 max-w-md text-[11px]">{error}</div>
-      <button
-        type="button"
-        onClick={onRetry}
-        className="border-surface-600 bg-surface-800 text-surface-200 hover:bg-surface-700 focus-visible:border-accent-500 mt-1 flex h-7 items-center gap-1.5 rounded border px-2 text-[12px] font-medium outline-none"
-      >
-        <LuRotateCw size={12} />
-        Try again
-      </button>
+      <div className="flex shrink-0 flex-wrap items-center justify-center gap-x-3 gap-y-1">
+        <div className="text-surface-200 flex items-center gap-1.5 text-[12px] font-medium">
+          <LuTriangleAlert size={16} className="text-warn-500 shrink-0" />
+          {outOfMemory ? "Not enough memory to load this element." : "Couldn't load this element"}
+        </div>
+        <button
+          type="button"
+          onClick={onRetry}
+          className="border-surface-600 bg-surface-800 text-surface-200 hover:bg-surface-700 focus-visible:border-accent-500 flex min-h-7 items-center gap-1.5 rounded border px-2 text-[12px] font-medium outline-none"
+        >
+          <LuRotateCw size={12} />
+          Try again
+        </button>
+      </div>
+      {!outOfMemory && (
+        <div className="text-surface-400 max-w-md shrink-0 self-center text-[11px] whitespace-pre-wrap">
+          {error}
+        </div>
+      )}
     </div>
   );
 }

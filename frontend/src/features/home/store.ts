@@ -63,6 +63,7 @@ type HomeState = {
     backend: { uuid: string; description?: string | null },
   ) => Project;
   syncProjects: (backendProjects: BackendProject[]) => void;
+  syncProject: (backendProject: BackendProject) => void;
   renameProject: (id: string, name: string, description?: string) => void;
   removeProject: (id: string) => Promise<void>;
 
@@ -141,6 +142,15 @@ export const useAppStore = create<HomeState>((set, get) => ({
   },
   syncProjects: (backendProjects) => {
     const projects = mergeBackendProjects(get().projects, backendProjects);
+    persistProjects(projects);
+    set({ projects });
+  },
+  syncProject: (backendProject) => {
+    const current = get().projects;
+    const [project] = mergeBackendProjects(current, [backendProject]);
+    const projects = current.some((item) => item.id === project.id)
+      ? current.map((item) => (item.id === project.id ? project : item))
+      : [...current, project];
     persistProjects(projects);
     set({ projects });
   },

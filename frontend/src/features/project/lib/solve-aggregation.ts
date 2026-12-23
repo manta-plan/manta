@@ -6,6 +6,9 @@ import { isObject } from "../../../utils/jsonObject";
 
 const MERGED_DIMS = ["bus", "entity", "snapshot"] as const;
 
+// "manta" is the namespace of results written before the playbook packages dropped the name.
+const META_NAMESPACES = ["playbook", "manta"] as const;
+
 type MergedDim = (typeof MERGED_DIMS)[number];
 
 export type SolveAggregation = Partial<Record<MergedDim, string[]>>;
@@ -14,11 +17,14 @@ export function metaAggregation(
   revision: string,
   meta: Record<string, unknown>,
 ): Partial<Record<MergedDim, string>> | null {
-  const { manta } = meta;
-  if (manta === undefined) return null;
-  if (!isObject(manta))
-    throw new Error(`Revision ${revision} records its Manta metadata as ${JSON.stringify(manta)}.`);
-  const value = manta.aggregation;
+  const key = META_NAMESPACES.find((name) => meta[name] !== undefined);
+  if (key === undefined) return null;
+  const namespace = meta[key];
+  if (!isObject(namespace))
+    throw new Error(
+      `Revision ${revision} records its ${key} metadata as ${JSON.stringify(namespace)}.`,
+    );
+  const value = namespace.aggregation;
   if (value === undefined) return null;
   if (!isObject(value))
     throw new Error(`Revision ${revision} records its aggregation as ${JSON.stringify(value)}.`);

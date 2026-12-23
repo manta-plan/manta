@@ -68,7 +68,7 @@ def exec_images() -> dict[str, str]:
     a PR against this codebase and a rebuild of its images. One possible
     direction — not a decision — is per-step, run-time resolution instead: a
     playbook names the blocks it needs and its container fetches exactly those
-    from whichever library publishes them (see `MantaBlock.MANIFEST` /
+    from whichever library publishes them (see `Block.MANIFEST` /
     `EnvironmentSpec.manifest` / `.image`, unused today), so the targeted
     library could change per run with no image rebuild. That would need real
     design work of its own — a fetch mechanism, and a cached or prebuilt
@@ -306,29 +306,15 @@ def block_loggers() -> str:
     return os.environ.get("MANTA_BLOCK_LOGGERS", "playbook_library")
 
 
-def block_sources() -> str:
-    """Which block library modules a job container should import, e.g. `playbook_library`.
-
-    Passed to every job container as `MANTA_BLOCK_SOURCES` (see
-    `job_environment`), which is exactly the environment variable
-    `playbook.blocks.registry.load_block_sources` reads by default. Without it, a
-    freshly started container has nothing importing the library that actually
-    registers the block being asked for, and `run_block` fails with
-    `BlockNotRegisteredError`.
-    """
-    load_dotenv()
-    return os.environ.get("MANTA_BLOCK_SOURCES", "playbook_library")
-
-
 def job_environment() -> dict[str, str]:
     """The environment every block container is started with.
 
     How to reach the Prefect API, and the login it requires (the flow run reports
-    its own state and ships its logs), which block library to import before
-    looking anything up, how long the block may run, and how to reach the object
-    store (blocks read and write records through the standard AWS_* variables).
-    Nothing else: a container that runs modelling code — eventually third-party
-    code — gets no route to the app database or the identity provider.
+    its own state and ships its logs), how long the block may run, and how to reach
+    the object store (blocks read and write records through the standard AWS_*
+    variables). Nothing else: a container that runs modelling code — eventually
+    third-party code — gets no route to the app database or the identity provider.
+    Which block to import arrives with each run, as a parameter of `run_block`.
 
     Under a CPU limit the environment also has `OMP_NUM_THREADS`, which the
     numerical libraries read when they size their thread pools (see
@@ -340,7 +326,6 @@ def job_environment() -> dict[str, str]:
         "PREFECT_API_URL": prefect_api_url(),
         "PREFECT_API_AUTH_STRING": prefect_api_auth_string(),
         "PREFECT_LOGGING_EXTRA_LOGGERS": block_loggers(),
-        "MANTA_BLOCK_SOURCES": block_sources(),
         "MANTA_BLOCK_TIMEOUT_SECONDS": str(block_timeout_seconds()),
         "AWS_ACCESS_KEY_ID": access_key,
         "AWS_SECRET_ACCESS_KEY": secret_key,

@@ -351,6 +351,24 @@ describe("what the level highlights", () => {
     expect(h.buses.has("BE0 2")).toBe(true);
   });
 
+  it("lights every destination of a Link entity without including nearby lines", () => {
+    const link = { ...branches[0], entity: "K1", ctype: "Link", carrier: "DC" };
+    const h = highlightOf({ kind: "entity", entity: "K1" }, row, buses, [
+      ...branches,
+      link,
+      { ...link, location1: "BE0 3", bus1: "BE0 3 H2" },
+    ]);
+    expect([...h.locations].sort()).toEqual(["BE0 1", "BE0 2", "BE0 3"]);
+    expect([...h.buses].sort()).toEqual(["BE0 1", "BE0 2", "BE0 3 H2"]);
+    expect([...h.lines]).toEqual(["K1"]);
+  });
+
+  it("keeps a local Link on its own location", () => {
+    const h = highlightOf({ kind: "entity", entity: "local" }, row, buses, branches);
+    expect([...h.locations]).toEqual(["BE0 1"]);
+    expect(h.lines.size).toBe(0);
+  });
+
   it("lights only the selected locations, their buses and the members' lines, whatever the level", () => {
     const selectionRow = { locations: ["BE0 2"], buses: ["BE0 2"], lines: ["L1"], members: 5 };
     for (const level of [ALL_ENTITIES, { kind: "location", location: "BE0 1" } as const]) {

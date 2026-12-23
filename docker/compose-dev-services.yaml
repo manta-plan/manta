@@ -156,7 +156,6 @@ services:
       MANTA_ENV_IMAGES: ${MANTA_ENV_IMAGES}
       MANTA_DOCKER_NETWORK: ${MANTA_DOCKER_NETWORK}
       MANTA_JOB_S3_ENDPOINT: ${MANTA_JOB_S3_ENDPOINT}
-      MANTA_BLOCK_SOURCES: ${MANTA_BLOCK_SOURCES}
       MANTA_BLOCK_LOGGERS: ${MANTA_BLOCK_LOGGERS}
       MANTA_BLOCK_TIMEOUT_SECONDS: ${MANTA_BLOCK_TIMEOUT_SECONDS}
       # The memory and CPU limits of every block container. 0 is no limit.
@@ -360,8 +359,8 @@ networks:
   default:
     ipam:
       config:
-        - subnet: 172.30.0.0/20
-          ip_range: 172.30.8.0/21
+        - subnet: ${MANTA_DOCKER_SUBNET:-172.30.0.0/20}
+          ip_range: ${MANTA_DOCKER_IP_RANGE:-172.30.8.0/21}
   # The datarecord sessions, which run SQL that users send. They reach nothing
   # but the object store, the backend, and the frontend's Caddy, so only those
   # join it. As on default, ip_range keeps Caddy's fixed address free, and caps
@@ -369,5 +368,5 @@ networks:
   sessions:
     ipam:
       config:
-        - subnet: 172.30.16.0/20
-          ip_range: 172.30.24.0/21
+        - subnet: ${DATARECORD_SESSION_SUBNET:-172.30.16.0/20}
+          ip_range: ${DATARECORD_SESSION_IP_RANGE:-172.30.24.0/21}

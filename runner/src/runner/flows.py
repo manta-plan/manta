@@ -25,7 +25,7 @@ import time
 from uuid import UUID
 
 from playbook.blocks import BlockSpec, Catalogue, RevisionRef
-from playbook.blocks.registry import get_block, load_block_sources
+from playbook.blocks.registry import import_block
 from playbook.playbooks import execute_playbook, parse_doc, playbook_from_doc
 from prefect import Task, flow, get_run_logger
 from prefect.artifacts import create_table_artifact
@@ -176,6 +176,7 @@ def set_block_log_levels() -> None:
 )
 def run_block(
     block: str,
+    locator: str,
     step_name: str,
     config: dict,
     revision: dict,
@@ -184,7 +185,10 @@ def run_block(
     """Run one block by name, in this container, and report where its result went.
 
     Every block shares the one deployment of this flow, so the block to run arrives as
-    a parameter. `step_name` is the path of the step that uses this block within its
+    a parameter: its name, and `locator`, the `module:Class` that the catalogue of the
+    dispatching process gives for it. Only that module is imported, so this container
+    loads no block library it was not asked for, and runs exactly the block the
+    catalogue describes. `step_name` is the path of the step that uses this block within its
     playbook, as ids joined by `/`. It differs from the name of the block, because
     more than one step can use the same block. `step_name` names the flow run above
     only, and plays no part in running the block. `settings_schema` is the
@@ -192,19 +196,14 @@ def run_block(
     resolved against describes them; the block refuses to run if its own differ.
 
     This is the only code in this runtime that runs inside a block's own
-    environment, and it does not import a block until asked for one by name.
+    environment, and it does not import a block until asked for one.
     """
     # Imported here: only a block's own image installs `playbook[run]`, and the
     # control image imports this module to dispatch at this flow.
     from playbook.blocks.run import run_block_on
 
-    # Nothing has imported this container's block library yet until this call
-    # does: MANTA_BLOCK_SOURCES (see config.block_sources) names it, but only
-    # importing it registers its blocks. Skipping this leaves every run failing
-    # with BlockNotRegisteredError.
-    load_block_sources()
     set_block_log_levels()
-    block_cls = get_block(block)
+    block_cls = import_block(locator)
     if settings_schema_digest(block_cls.CONFIG.model_json_schema()) != settings_schema:
         raise StaleCatalogueError(
             f"step {step_name!r} was resolved against a catalogue whose settings of block "
@@ -243,13 +242,16 @@ class PrefectBlockRunner:
         settings_schema = settings_schema_digest(block.config_schema)
         parameters = {
             "block": block.name,
+            "locator": block.description.module,
             "step_name": step_name,
             "config": config,
             "revision": revision.to_dict(),
             "settings_schema": settings_schema,
         }
         settings = _settings_with_defaults(block.config_schema, config)
-        cache_key = block_cache_key(block.name, settings, revision, image, settings_schema)
+        cache_key = block_cache_key(
+            block.name, block.description.module, settings, revision, image, settings_schema
+        )
         cached = _cached_output(cache_key)
         if cached is not None:
             return _reuse_output(*cached, image=image, parameters=parameters)
@@ -334,24 +336,32 @@ def settings_schema_digest(schema: dict) -> str:
 
 
 def block_cache_key(
-    block: str, config: dict, revision: RevisionRef, image: str, settings_schema: str
+    block: str,
+    locator: str,
+    config: dict,
+    revision: RevisionRef,
+    image: str,
+    settings_schema: str,
 ) -> str:
-    """The key of the artifact that caches the output of running `block` with `config`
-    on `revision` in `image`, with its defaults filled in from the settings schema whose
-    digest is `settings_schema`.
+    """The key of the artifact that caches the output of running `block`, imported from
+    `locator`, with `config` on `revision` in `image`, with its defaults filled in from
+    the settings schema whose digest is `settings_schema`.
 
     `config` is the block's settings with their defaults filled in (see
     `_settings_with_defaults`), so that two steps that spell out a default or leave it
-    out share a key. A hash of all five, so that a step reuses an earlier output only
+    out share a key. A hash of all six, so that a step reuses an earlier output only
     when nothing that could change it differs. That holds because the blocks are deterministic,
     and because `image` is pinned to a digest (see `deploy.pinned_exec_images`): it
     names the block code exactly, where a tag could move on to a new build.
+    `locator` names the class in that image, which a change of block libraries can
+    point at another class under the same block name.
     `settings_schema` binds the filled-in defaults to that code: a run still queued
     with an older catalogue gets a key of its own, and its block refuses to run in an
     image whose settings differ (see `run_block`), so it never writes one.
     """
     payload = {
         "block": block,
+        "locator": locator,
         "config": config,
         "revision": revision.to_dict(),
         "image": image,

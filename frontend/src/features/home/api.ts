@@ -14,6 +14,10 @@ export type ListProjectsResponse = {
   offset: number;
 };
 
+export function getProject(projectUuid: string) {
+  return getJson<ProjectResponse>(`/v1/projects/${encodeURIComponent(projectUuid)}`);
+}
+
 // The backend allows at most 100 projects per page.
 export function listProjects(limit = 100, offset = 0) {
   const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });

@@ -10,9 +10,9 @@ where a result goes.
 
 How a single block actually runs is behind `BlockRunner`. The default runner executes
 blocks in this process, which is what tests and plain local use want. An orchestrator
-(Manta) plugs in a runner that hands each block to whatever isolated environment it
-manages - a container, a cluster job - and this package never learns which
-orchestration tool that is.
+plugs in a runner that hands each block to an isolated environment it manages, such
+as a container or a cluster job. This package never learns which orchestration tool
+that is.
 
 The `select` of a step narrows the revision to one member of each dimension it names,
 for that step and every step inside it. A block receives the revision without those
