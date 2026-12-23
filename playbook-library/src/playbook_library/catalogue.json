@@ -1240,24 +1240,11 @@
                 ]
               }
             ]
-          },
-          {
-            "description": "`period` and `timestep` are the parts of a snapshot. Give the time aggregation another `name`.",
-            "properties": {
-              "name": {
-                "not": {
-                  "enum": [
-                    "period",
-                    "timestep"
-                  ]
-                }
-              }
-            }
           }
         ],
         "properties": {
           "name": {
-            "description": "Name later steps use to solve by this time aggregation. Not `period` or `timestep`.",
+            "description": "New name that later steps use to solve by this time aggregation.",
             "title": "Name",
             "type": "string",
             "x-record": {

@@ -15,7 +15,8 @@ catalogue includes the rules between its settings. Only what a block checks in t
 itself, once it runs, cannot be reported here.
 """
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping, Set
+from datetime import datetime
 
 from jsonschema.exceptions import best_match
 from pydantic_core import to_jsonable_python
@@ -28,10 +29,17 @@ from playbook.blocks import (
     Selection,
     record_schema,
 )
-from playbook.blocks.record_refs import created_properties
+from playbook.blocks.core import Label
+from playbook.blocks.record_refs import (
+    SHOWN_OPTIONS,
+    RecordLabel,
+    created_properties,
+    referenced_dims,
+    some_of,
+)
 from playbook.blocks.settings_rules import SettingsValidator
 from playbook.playbooks.expressions import Ref, expressions_in, refs
-from playbook.playbooks.inputs import collect_inputs
+from playbook.playbooks.inputs import check_inputs, collect_inputs
 from playbook.playbooks.issues import (
     PlaybookHasIssuesError,
     PlaybookIssue,
@@ -47,7 +55,7 @@ from playbook.playbooks.planner import (
     walk_planned,
 )
 from playbook.playbooks.playbook import Playbook, PlaybookStep
-from playbook.playbooks.syntax import CoordinateItem, DictInput, InputSpec
+from playbook.playbooks.syntax import CoordinateItem, DictInput, InputSpec, ListInput
 
 _BLOCKING = frozenset({"structure", "reference"})
 
@@ -65,8 +73,11 @@ def find_playbook_issues(
     settings of every step that runs with them. An input value with an issue is replaced
     by its default, and a step that needs an input with an issue and no default is left
     out (see `plan_with_issues`), so that one wrong input hides no other issue. With
-    `record` as well, settings that name part of the record have to name something the
-    record, or an earlier step, provides. `selection` is the selection of the revision
+    `record` as well, the steps start with the dimensions that the record has data for,
+    and not those of `initial_data`. Each selected label, each `coordinate` input, and
+    each setting that names part of the record then has to name something the record, or
+    an earlier step, provides. `record` needs the coordinates of each dimension that
+    `coordinate_dims` returns. `selection` is the selection of the revision
     the playbook will run on, which no step can select another member of.
     """
     return check_playbook(playbook, inputs, record, selection)[1]
@@ -95,8 +106,9 @@ def check_playbook(
     selection = selection or {}
     return planned, [
         *issues,
+        *([] if record is None else _label_issues(playbook, inputs, planned, record)),
         *_select_issues(planned, selection),
-        *_dims_issues(planned, selection)[1],
+        *_dims_issues(planned, selection, None if record is None else record.dims.keys())[1],
         *_config_issues(blocks, records),
         *_environment_issues(blocks),
     ]
@@ -316,8 +328,140 @@ def _coordinate_dim_issues(
     return issues
 
 
-def _dims_issues(group: PlannedGroup, outer: Selection) -> tuple[BlockDims, list[PlaybookIssue]]:
+def coordinate_dims(playbook: Playbook) -> frozenset[str]:
+    """Return the dimensions whose coordinates `find_playbook_issues` compares with `record`.
+
+    Those are the dimensions that a `select`, a `coordinate` input, or a setting names, in
+    `playbook` and every playbook nested in it. Pass them to `record_contents`.
+    """
+    specs = collect_inputs(playbook)[0]
+    dims = {dim for spec in specs.values() for dim in _input_dims(spec)}
+    for step in playbook.steps:
+        dims |= step.select.keys()
+        if isinstance(step, PlaybookStep):
+            dims |= coordinate_dims(step.playbook)
+        else:
+            dims |= referenced_dims(step.block.config_schema, "coordinate")
+    return frozenset(dims)
+
+
+def _input_dims(spec: InputSpec) -> Iterator[str]:
+    match spec:
+        case CoordinateItem():
+            yield spec.dim
+        case ListInput(items=CoordinateItem() as item):
+            yield item.dim
+        case DictInput():
+            for entry in spec.properties.values():
+                yield from _input_dims(entry)
+
+
+def _input_labels(
+    spec: InputSpec, path: tuple[str, ...], value: object
+) -> Iterator[tuple[tuple[str, ...], str, Label]]:
+    """Yield the path, the dimension, and the label of each coordinate in an input value."""
+    match spec:
+        case _ if value is None:
+            return
+        case CoordinateItem():
+            yield path, spec.dim, value
+        case ListInput(items=CoordinateItem() as item):
+            for index, label in enumerate(value):
+                yield (*path, str(index)), item.dim, label
+        case DictInput():
+            for name, entry in spec.properties.items():
+                yield from _input_labels(entry, (*path, name), value[name])
+
+
+def _label_issues(
+    playbook: Playbook, inputs: dict, planned: PlannedGroup, record: RecordContents
+) -> list[PlaybookIssue]:
+    """Return an issue for each label of an input or a `select` that `record` does not have.
+
+    A label that an input of `playbook` gives is an issue of that input alone, not of each
+    step that selects it. A dimension without data in `record`, or that an earlier step
+    removes, has no labels to compare with, so `_dims_issues` reports it instead.
+    """
+    specs = collect_inputs(playbook)[0]
+    checked = check_inputs(specs, inputs)
+    issues = []
+    reported = set()
+    for name in specs.keys() - checked.unresolved:
+        for path, dim, label in _input_labels(specs[name], (name,), checked.values[name]):
+            problem = _label_problem(dim, label, record)
+            if problem is not None:
+                reported.add((dim, label))
+                code, message = problem
+                issues.append(PlaybookIssue(code=code, message=message, input_path=path))
+    for step in walk_planned(planned):
+        for dim, label in step.select.items():
+            problem = _label_problem(dim, label, record)
+            if problem is not None and (dim, label) not in reported:
+                code, message = problem
+                issues.append(PlaybookIssue(code=code, message=message, step_path=step.path))
+        if isinstance(step, PlannedBlock):
+            for dim in step.block.dims.removes:
+                record = record.without_dim(dim)
+    return issues
+
+
+_LABEL_KINDS = {
+    "bigint": "whole numbers, such as 2030 without quotes",
+    "double": "numbers, such as 0.5 without quotes",
+    "timestamp": "dates written as text, such as '2030-01-31T18:00:00'",
+    "varchar": "text",
+    "enum": "text",
+}
+"""What the labels of a dimension of each type are, for a message."""
+
+
+def _label_problem(
+    dim: str, label: Label, record: RecordContents
+) -> tuple[PlaybookIssueCode, str] | None:
+    """Return why `label` names nothing on `dim` of `record`, if it does not."""
+    if dim not in record.dims:
+        return None
+    multi = record.multi_dimension_problem(dim)
+    if multi is not None:
+        return "dims.multi_dimension", multi
+    dtype = record.dims[dim]
+    comparable = _comparable(label, dtype)
+    if comparable is None:
+        return (
+            "dims.member_type",
+            f"names {label!r} of {dim!r}, but the labels of {dim!r} are {_LABEL_KINDS[dtype]}",
+        )
+    labels = record.coordinates[dim]
+    if comparable in labels:
+        return None
+    return (
+        "dims.member_missing",
+        f"names {label!r}, which {dim!r} does not have in the data. "
+        f"Choose from {some_of(sorted(labels))}",
+    )
+
+
+def _comparable(label: Label, dtype: str) -> RecordLabel | None:
+    """Return `label` as `RecordContents` has the labels of `dtype`, or None if it is not one."""
+    if dtype in ("bigint", "double"):
+        return label if isinstance(label, int) else None
+    if not isinstance(label, str):
+        return None
+    if dtype != "timestamp":
+        return label
+    try:
+        return datetime.fromisoformat(label).isoformat()
+    except ValueError:
+        return None
+
+
+def _dims_issues(
+    group: PlannedGroup, outer: Selection, held: Set[str] | None = None
+) -> tuple[BlockDims, list[PlaybookIssue]]:
     """Return the effect of `group` on the dimensions, and an issue for each step that lacks one.
+
+    `group` starts with the dimensions `held`, or with those its `initial_data` states if
+    `held` is None because the data is not known.
 
     `outer` is the selection the data `group` runs on is already cut to, whose
     dimensions `group` starts without. A step may select a dimension of `outer` again,
@@ -333,19 +477,21 @@ def _dims_issues(group: PlannedGroup, outer: Selection) -> tuple[BlockDims, list
     step removes each dimension that one of its steps removes and no later step adds
     back, including dimensions that its `initial_data` does not state.
     """
-    initial = group.initial_dims - group.select.keys() - outer.keys()
+    starting = group.initial_dims if held is None else frozenset(held)
+    initial = starting - group.select.keys() - outer.keys()
     dims = initial
     removed: frozenset[str] = frozenset()
     removed_by: dict[str, tuple[str, ...]] = {}
     issues = []
     for step in group.steps:
+        selected = step.select.keys() & dims
+        received = dims - selected
         if isinstance(step, PlannedBlock):
             effect = step.block.dims
         else:
-            effect, inner = _dims_issues(step, {**outer, **step.select})
+            nested_held = None if held is None else received
+            effect, inner = _dims_issues(step, {**outer, **step.select}, nested_held)
             issues.extend(inner)
-        selected = step.select.keys() & dims
-        received = dims - selected
         problems: list[tuple[PlaybookIssueCode, str]] = []
         for dim in sorted(((step.select.keys() - outer.keys()) | effect.requires) - dims):
             listed = ", ".join(map(repr, sorted(dims)))
@@ -473,6 +619,9 @@ def _settings_schema_problems(schema: dict, values: dict) -> list[SettingProblem
                 for name in error.instance
                 if name not in accepted
             )
+        elif error.validator == "enum" and len(error.validator_value) > SHOWN_OPTIONS:
+            message = f"{error.instance!r} is not one of {some_of(error.validator_value)}"
+            problems.append((where, "settings.invalid", message))
         else:
             problems.append((where, "settings.invalid", error.message))
     return list(dict.fromkeys(problems))

@@ -15,6 +15,7 @@ import pytest
 
 from playbook.blocks import Catalogue, RecordContents, describe_block
 from playbook.blocks.tests.fakes import (
+    FakeCreatesBusProperty,
     FakeNestedSettings,
     FakePassthrough,
     FakeReadsRecord,
@@ -30,7 +31,7 @@ from playbook.playbooks.tests.specs import (
     steps,
     with_period,
 )
-from playbook.playbooks.validation import find_playbook_issues
+from playbook.playbooks.validation import coordinate_dims, find_playbook_issues
 
 DESCRIBED = Catalogue(
     blocks={
@@ -38,7 +39,14 @@ DESCRIBED = Catalogue(
             update={"name": f"described_{block.name}"}
         )
         for block in map(
-            describe_block, [FakeStrictConfig, FakePassthrough, FakeNestedSettings, FakeReadsRecord]
+            describe_block,
+            [
+                FakeStrictConfig,
+                FakePassthrough,
+                FakeNestedSettings,
+                FakeReadsRecord,
+                FakeCreatesBusProperty,
+            ],
         )
     }
 )
@@ -511,7 +519,9 @@ def test_an_issue_reads_well_when_printed(build_playbook):
 
 
 RECORD = RecordContents(
-    coordinates={"carrier": frozenset({"H2"})}, properties={"bus": frozenset({"zone"})}
+    dims={"carrier": "varchar", "bus": "varchar"},
+    coordinates={"carrier": frozenset({"H2"}), "bus": frozenset({"a"})},
+    properties={"bus": frozenset({"zone"})},
 )
 
 
@@ -572,6 +582,117 @@ READ_REGION = block("read", "fake_reads_record", **{"with": {"by": "region"}})
 def test_a_property_an_earlier_step_adds_can_be_named(build_playbook, listed, problems):
     pb = build_playbook(steps(*listed))
     assert [i.step_path for i in pb.find_issues({}, RECORD)] == problems
+
+
+@IMPORTED_OR_DESCRIBED
+@pytest.mark.parametrize(
+    ("name", "between", "problems"),
+    [
+        ("region", [], []),
+        ("zone", [], [("make",)]),
+        ("bus", [], [("make",)]),
+        ("region", [{**MAKE_REGION, "id": "earlier"}], [("make",)]),
+        ("zone", [block("drop", "fake_removes_bus")], []),
+    ],
+    ids=["new", "property", "dimension", "earlier-step", "dimension-removed"],
+)
+def test_a_new_property_needs_a_name_nothing_before_it_has(
+    build_playbook, prefix, name, between, problems
+):
+    make = block("make", f"{prefix}fake_creates_bus_property", **{"with": {"name": name}})
+    issues = find_playbook_issues(build_playbook(steps(*between, make), DESCRIBED), {}, RECORD)
+    assert [(i.step_path, i.setting_path) for i in issues] == [
+        (path, ("name",)) for path in problems
+    ]
+
+
+def test_a_refused_label_lists_only_some_of_many(build_playbook):
+    labels = frozenset(f"c{i:03}" for i in range(500))
+    doc = steps(block("read", "fake_reads_record", **{"with": {"carriers": ["gas"]}}))
+    record = RecordContents(dims={"carrier": "varchar"}, coordinates={"carrier": labels})
+    [issue] = build_playbook(doc).find_issues({}, record)
+    assert issue.message.endswith("'c009'] and 490 more")
+
+
+TIMES = RecordContents(
+    dims={"period": "bigint", "timestep": "timestamp", "scenario": "varchar", "snapshot": "struct"},
+    coordinates={
+        "period": frozenset({2030, 2050}),
+        "timestep": frozenset({"2030-01-01T00:00:00"}),
+        "scenario": frozenset({"low"}),
+    },
+)
+
+
+@pytest.mark.parametrize(
+    ("select", "codes"),
+    [
+        ({"period": 2030}, []),
+        ({"period": 2031}, ["dims.member_missing"]),
+        ({"period": "2030"}, ["dims.member_type"]),
+        ({"scenario": "low"}, []),
+        ({"scenario": 1}, ["dims.member_type"]),
+        ({"timestep": "2030-01-01"}, []),
+        ({"timestep": "2030-01-01T01:00:00"}, ["dims.member_missing"]),
+        ({"timestep": "first"}, ["dims.member_type"]),
+        ({"snapshot": 2030}, ["dims.multi_dimension"]),
+        ({"country": "BE"}, ["dims.dim_missing"]),
+    ],
+)
+@pytest.mark.parametrize("nested", [False, True])
+def test_a_select_has_to_name_a_label_of_the_record(build_playbook, nested, select, codes):
+    step = {"id": "a", "select": select}
+    doc = steps({**step, "playbook": steps(block("b"))} if nested else {**block("a"), **step})
+    issues = build_playbook(doc).find_issues({}, TIMES)
+    assert [(i.code, i.step_path) for i in issues] == [(code, ("a",)) for code in codes]
+
+
+PERIOD_INPUT = {"type": "coordinate", "dim": "period", "default": 2050}
+PERIOD_INPUTS = {
+    "one": PERIOD_INPUT,
+    "many": {"type": "list", "items": {"type": "coordinate", "dim": "period"}},
+    "group": {"type": "dict", "properties": {"year": PERIOD_INPUT}},
+}
+
+
+@pytest.mark.parametrize(
+    ("given", "paths"),
+    [
+        ({}, []),
+        ({"one": 2031}, [("one",)]),
+        ({"many": [2030, 2031]}, [("many", "1")]),
+        ({"group": {"year": 2031}}, [("group", "year")]),
+    ],
+)
+def test_a_label_an_input_gives_is_an_issue_of_that_input_alone(build_playbook, given, paths):
+    selecting = [
+        block("a", select={"period": "${{ inputs.one }}"}),
+        block("b", select={"period": "${{ inputs.group.year }}"}),
+    ]
+    issues = build_playbook(steps(*selecting, **PERIOD_INPUTS)).find_issues(given, TIMES)
+    assert [(i.code, i.step_path, i.input_path) for i in issues] == [
+        ("dims.member_missing", (), path) for path in paths
+    ]
+
+
+@pytest.mark.parametrize("stated", [[], ["period", "country"]], ids=["nothing", "too-much"])
+def test_with_a_record_its_dimensions_replace_those_the_playbook_states(build_playbook, stated):
+    listed = [
+        block("has", "fake_requires_period"),
+        {"id": "n", "playbook": steps(block("nested", "fake_requires_period"))},
+        block("drops", "fake_removes_period"),
+        block("lacks", "fake_requires_period"),
+    ]
+    pb = build_playbook({**steps(*listed), "initial_data": {"dims": stated}})
+    issues = pb.find_issues({}, TIMES)
+    assert [(i.code, i.step_path) for i in issues] == [("dims.dim_missing", ("lacks",))]
+
+
+def test_the_dimensions_to_read_are_those_a_label_is_named_of(build_playbook):
+    inner = steps(block("b", "fake_reads_record"))
+    nested = {"id": "n", "select": {"node": "a"}, "playbook": inner}
+    pb = build_playbook(steps(nested, block("a", select={"scenario": "low"}), **PERIOD_INPUTS))
+    assert coordinate_dims(pb) == {"node", "carrier", "scenario", "period"}
 
 
 CONDITIONAL_PERIOD = {

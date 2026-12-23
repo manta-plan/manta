@@ -9,6 +9,7 @@ from typing import get_args
 
 import pytest
 
+from playbook.blocks import RecordContents
 from playbook.playbooks.issues import (
     PLAYBOOK_ISSUE_CODES,
     PlaybookIssue,
@@ -98,6 +99,9 @@ FOUND = {
         {},
         None,
     ),
+    "dims.member_missing": (steps(block("a", select={"period": 2031})), {}, None),
+    "dims.member_type": (steps(block("a", select={"period": "2030"})), {}, None),
+    "dims.multi_dimension": (steps(block("a", select={"snapshot": 2030})), {}, None),
     "settings.required": (steps(block("a", "fake_strict_config")), {}, None),
     "settings.unknown_key": (steps(block("a", **{"with": {"lable": "x"}})), {}, None),
     "settings.invalid": (steps(block("a", **{"with": {"label": [1]}})), {}, None),
@@ -118,6 +122,12 @@ APPLIED = {
 }
 
 
+RECORD = RecordContents(
+    dims={"period": "bigint", "snapshot": "struct"}, coordinates={"period": frozenset({2030, 2050})}
+)
+NEED_A_RECORD = {"dims.member_missing", "dims.member_type", "dims.multi_dimension"}
+
+
 def issues_with(code: str, build_playbook) -> list[PlaybookIssue]:
     if code in APPLIED:
         settings, fixed = APPLIED[code]
@@ -130,7 +140,8 @@ def issues_with(code: str, build_playbook) -> list[PlaybookIssue]:
         pb = build_playbook(steps(block("a", "fake_other_env"), block("b", "relocated")), RELOCATED)
         return find_playbook_issues(pb, {})
     doc, inputs, selection = FOUND[code]
-    return find_playbook_issues(build_playbook(doc), inputs, selection=selection)
+    record = RECORD if code in NEED_A_RECORD else None
+    return find_playbook_issues(build_playbook(doc), inputs, record, selection)
 
 
 def test_each_code_starts_with_a_kind():

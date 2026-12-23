@@ -18,7 +18,8 @@ PlaybookIssueKind = Literal["structure", "reference", "inputs", "dims", "setting
   input that its nested playbook does not declare
 - `inputs`: an input value is unknown, missing, null where it cannot be, of the wrong
   type, or not an option, or an expression cannot be evaluated with the input values
-- `dims`: a step requires a dimension that the data does not have when the step runs
+- `dims`: a step requires a dimension that the data does not have when the step runs, or
+  a step or an input names a label that its dimension does not have
 - `settings`: a setting does not fit what its block accepts, or a setting a run gives
   cannot be applied
 - `environment`: two blocks describe the same environment differently
@@ -47,6 +48,9 @@ PlaybookIssueCode = Literal[
     "dims.dim_excluded",
     "dims.member_conflict",
     "dims.not_selectable",
+    "dims.member_missing",
+    "dims.member_type",
+    "dims.multi_dimension",
     "settings.required",
     "settings.unknown_key",
     "settings.invalid",

@@ -5,17 +5,32 @@
 """Settings that name part of a record: checked against one, and offered from one."""
 
 import json
+import re
+from typing import Annotated
 
 import pytest
 from pydantic import ValidationError
 
 from playbook.blocks import RecordContents, record_schema
-from playbook.blocks.record_refs import RECORD_MARKER, created_properties, referenced_dims
+from playbook.blocks.core import ConfigSchema
+from playbook.blocks.record_refs import (
+    RECORD_MARKER,
+    CreatesProperty,
+    RecordDimCoord,
+    RecordProperty,
+    created_properties,
+    referenced_dims,
+)
+from playbook.blocks.settings_rules import SettingsValidator
 from playbook.blocks.tests.fakes import CreatesBusPropertyConfig, ReadsRecordConfig
 
 RECORD = RecordContents(
     coordinates={"carrier": frozenset({"H2", "AC"})},
     properties={"bus": frozenset({"zone", "country"})},
+)
+SNAPSHOT = RecordContents(
+    dims={"snapshot": "struct", "timestep": "timestamp"},
+    properties={"snapshot": frozenset({"agg_3h"})},
 )
 
 
@@ -61,6 +76,61 @@ def test_the_record_schema_offers_the_record_values_as_a_plain_enum(field, where
 def test_the_record_schema_leaves_no_marker_for_a_form_to_interpret(config):
     assert RECORD_MARKER in json.dumps(config.model_json_schema())
     assert RECORD_MARKER not in json.dumps(record_schema(config.model_json_schema(), RECORD))
+
+
+def test_a_whole_number_label_is_offered_and_checked_as_a_whole_number():
+    class PeriodConfig(ConfigSchema):
+        period: Annotated[int, RecordDimCoord("period")]
+
+    record = RecordContents(coordinates={"period": frozenset({2050, 2030})})
+    schema = record_schema(PeriodConfig.model_json_schema(), record)
+    assert schema["properties"]["period"]["type"] == "integer"
+    assert schema["properties"]["period"]["enum"] == [2030, 2050]
+    PeriodConfig.model_validate({"period": 2030}, context={"record": record})
+
+
+@pytest.mark.parametrize(
+    ("name", "message"),
+    [
+        ("seg_730", None),
+        ("snapshot", r"dimensions with the names \['snapshot', 'timestep'\]"),
+        ("timestep", r"dimensions with the names \['snapshot', 'timestep'\]"),
+        ("agg_3h", r"already has properties with the names \['agg_3h'\]"),
+    ],
+)
+def test_a_new_property_cannot_take_the_name_of_a_dimension_or_property(name, message):
+    class PartitionConfig(ConfigSchema):
+        name: Annotated[str, CreatesProperty("snapshot")]
+
+    schema = record_schema(PartitionConfig.model_json_schema(), SNAPSHOT)
+    errors = [error.message for error in SettingsValidator(schema).iter_errors({"name": name})]
+    assert len(errors) == (message is not None)
+    assert all(re.search(message, error) for error in errors)
+
+
+@pytest.mark.parametrize(
+    ("reference", "valid"),
+    [
+        (RecordDimCoord("snapshot"), False),
+        (RecordProperty("snapshot"), True),
+    ],
+)
+def test_a_setting_can_name_a_property_of_a_multi_dimension_but_no_label(reference, valid):
+    class SnapshotConfig(ConfigSchema):
+        name: Annotated[str, reference]
+
+    schema = record_schema(SnapshotConfig.model_json_schema(), SNAPSHOT)
+    errors = [error.message for error in SettingsValidator(schema).iter_errors({"name": "agg_3h"})]
+    assert (errors == []) == valid
+
+
+def test_a_refused_label_of_a_multi_dimension_names_the_dimensions_to_use():
+    assert SNAPSHOT.multi_dimension_problem("timestep") is None
+    assert "Name a label of one of ['timestep']" in SNAPSHOT.multi_dimension_problem("snapshot")
+
+
+def test_a_removed_dimension_leaves_no_names_behind():
+    assert SNAPSHOT.without_dim("snapshot") == RecordContents(dims={"timestep": "timestamp"})
 
 
 CREATES_BUS = {RECORD_MARKER: {"kind": "creates", "dim": "bus"}}
