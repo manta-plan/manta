@@ -23,7 +23,7 @@ import {
   type Axis,
   type CategoryValue,
 } from "./chart-sql";
-import { ACCENT, durationCurve, NEUTRAL, type ChartSpec, type SpecSeries } from "./spec";
+import { ACCENT, hasValues, NEUTRAL, type ChartSpec, type SpecSeries } from "./spec";
 
 export interface CarrierLook {
   name: string;
@@ -93,8 +93,8 @@ function timeSpec(
   series: SpecSeries[],
   stacked = false,
 ): ChartSpec | null {
-  if (series.length === 0 || axis.times.length === 0) return null;
-  return { kind: "time", unit, times: axis.times, series, stacked };
+  if (!hasValues(series)) return null;
+  return { kind: "time", unit, times: axis.times, weights: axis.weights, series, stacked };
 }
 
 /** One line, or one series per carrier stacked: a carrier level shows its one carrier as a line. */
@@ -108,25 +108,6 @@ function byCarrierSpec(
 ): ChartSpec | null {
   const series = carrierSeries(lists, context.carrier, factor);
   return timeSpec(axis, unit, series, stacked && series.length > 1);
-}
-
-function durationSpec(
-  axis: Axis,
-  unit: string,
-  name: string,
-  values: (number | null)[] | null,
-  color = ACCENT,
-): ChartSpec | null {
-  if (!values) return null;
-  const curve = durationCurve(values, axis.weights);
-  if (curve.values.length === 0) return null;
-  return {
-    kind: "duration",
-    unit,
-    xName: "Hours",
-    x: curve.x,
-    series: [{ name, color, values: curve.values }],
-  };
 }
 
 function categoryBars(
@@ -299,11 +280,6 @@ async function balance(context: StatisticContext): Promise<ChartSpec | null> {
 const balanceNote = (where: string, branches: string) =>
   `Power into ${where} per snapshot, stacked by carrier: generators, discharge and load shed (p_shed and the shedding carrier’s generators) above zero, loads and charge below; storage as sign × p, ${branches}, GW`;
 
-async function loadDuration(context: StatisticContext): Promise<ChartSpec | null> {
-  const [axis, load] = await Promise.all([loadAxis(context), loadTotalLoad(context)]);
-  return durationSpec(axis, "GW", "Load", load && scale(load, GW), NEUTRAL);
-}
-
 async function totalLoad(context: StatisticContext): Promise<ChartSpec | null> {
   const [axis, load] = await Promise.all([loadAxis(context), loadTotalLoad(context)]);
   return load
@@ -311,13 +287,8 @@ async function totalLoad(context: StatisticContext): Promise<ChartSpec | null> {
     : null;
 }
 
-async function meanPrice(
-  context: StatisticContext,
-  duration: boolean,
-  name: string,
-): Promise<ChartSpec | null> {
+async function meanPrice(context: StatisticContext, name: string): Promise<ChartSpec | null> {
   const [axis, price] = await Promise.all([loadAxis(context), loadMeanPrice(context)]);
-  if (duration) return durationSpec(axis, context.priceUnit, name, price);
   return price ? timeSpec(axis, context.priceUnit, [{ name, color: ACCENT, values: price }]) : null;
 }
 
@@ -353,7 +324,7 @@ async function curtailment(context: StatisticContext): Promise<ChartSpec | null>
   ]);
 }
 
-async function availabilityDuration(
+async function availability(
   context: StatisticContext,
   optimised: boolean,
 ): Promise<ChartSpec | null> {
@@ -365,7 +336,8 @@ async function availabilityDuration(
       "weighted",
     ),
   ]);
-  return durationSpec(axis, "per unit", "p_max_pu", lists.get("value") ?? null);
+  const values = lists.get("value");
+  return values ? timeSpec(axis, "per unit", [{ name: "p_max_pu", color: ACCENT, values }]) : null;
 }
 
 async function capacityBars(
@@ -510,7 +482,7 @@ function levelStatistics(level: Level, inspect: boolean): Statistic[] {
             `${actual ? "p_nom_opt" : "p_nom"} × p_max_pu (1 where none is given), stacked by carrier, GW`,
           (context, actual) => availableGeneration(context, actual, true),
         ),
-        input("Load duration curve", "Summed p_set, sorted, against hours, GW", loadDuration),
+        input("Total load", "Summed p_set, GW", totalLoad),
         result(
           ELECTRICITY_BALANCE,
           balanceNote("the AC buses", "each end of a link or line on an AC bus as −p"),
@@ -522,12 +494,7 @@ function levelStatistics(level: Level, inspect: boolean): Statistic[] {
           (context) => supply(context, true),
         ),
         result("Mean bus price", "marginal_price averaged over the AC buses", (context) =>
-          meanPrice(context, false, "Mean price"),
-        ),
-        result(
-          "Price duration curve",
-          "Mean marginal_price over the AC buses, sorted, against hours",
-          (context) => meanPrice(context, true, "Mean price"),
+          meanPrice(context, "Mean price"),
         ),
         result("Hydrogen state of charge", "e summed over the H2 stores, GWh", (context) =>
           stateOfCharge(context, "Store", "%H2%"),
@@ -558,9 +525,9 @@ function levelStatistics(level: Level, inspect: boolean): Statistic[] {
               (context, actual) => availableGeneration(context, actual, grouped),
             ),
             input(
-              "Availability duration curve",
-              `Capacity-weighted mean p_max_pu (${inspect ? "p_nom_opt" : "p_nom"}), sorted, against hours`,
-              (context) => availabilityDuration(context, inspect),
+              "Availability",
+              `Capacity-weighted mean p_max_pu (${inspect ? "p_nom_opt" : "p_nom"})`,
+              (context) => availability(context, inspect),
             ),
             ...capacityStatistics(level, ctype, inspect, ["Generator"]),
             result(
@@ -577,7 +544,6 @@ function levelStatistics(level: Level, inspect: boolean): Statistic[] {
         case "Load":
           return [
             input("Total load", "Summed p_set, GW", totalLoad),
-            input("Load duration curve", "Summed p_set, sorted, against hours, GW", loadDuration),
             input(
               "Peak load by location",
               "The 12 locations with the highest summed p_set in the window, MW",
@@ -710,7 +676,7 @@ function levelStatistics(level: Level, inspect: boolean): Statistic[] {
             level.kind === "bus"
               ? "marginal_price"
               : "marginal_price averaged over the AC buses here",
-            (context) => meanPrice(context, false, "Price"),
+            (context) => meanPrice(context, "Price"),
           ),
         );
       return out;

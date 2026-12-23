@@ -10,15 +10,24 @@ import { useLevelStore } from "../level-store";
 import { useLevelData } from "../use-level-data";
 import { pickInfos, type PickInfo } from "./attributes";
 import { loadAxis, loadPicked } from "./chart-sql";
-import { ChartEmpty, ChartLoading, IconButton } from "./controls";
+import { ChartEmpty, ChartLoading, DurationNote, DurationSwitch, IconButton } from "./controls";
 import { DrawerFrame } from "./drawer-frame";
 import { SeriesTable } from "./series-table";
 import { SpecChart } from "./spec-chart";
-import { distributionOf, downloadCsv, LINE_THRESHOLD, type ChartSpec } from "./spec";
+import {
+  asDurationCurve,
+  distributionOf,
+  downloadCsv,
+  durationCurves,
+  hasDurationCurve,
+  LINE_THRESHOLD,
+  timeIso,
+  type ChartSpec,
+} from "./spec";
 
 // The series picked in the table: a chip per series, one plot per unit
 // (beyond the line threshold, that unit's plot is a distribution and its
-// chips hide), the table toggle and a wide CSV.
+// chips hide), the table toggle, the duration curve switch and a wide CSV of what shows.
 
 export function PickedView({
   inspect,
@@ -34,6 +43,7 @@ export function PickedView({
   const picked = useLevelStore((s) => s.pickedSeries);
   const toggle = useLevelStore((s) => s.togglePickedSeries);
   const setPicked = useLevelStore((s) => s.setPickedSeries);
+  const isDurationCurve = useLevelStore((s) => s.isDurationCurve);
   const [asTable, setAsTable] = useState(false);
   const infos = useMemo(() => pickInfos(picked, record?.info.manifest), [picked, record]);
   // Results aren't in a scenario's registration: in Build only inputs are read.
@@ -61,14 +71,50 @@ export function PickedView({
   const valuesOf = (info: PickInfo) =>
     data.status === "ready" ? (data.data.values[readable.indexOf(info)] ?? []) : [];
 
+  const axis = data.status === "ready" ? data.data.axis : { times: [], weights: [] };
+  const plots = (asTable ? [] : units).map((unit) => {
+    const group = readable.filter((info) => info.unit === unit);
+    const many = group.length > LINE_THRESHOLD;
+    const spec: ChartSpec = many
+      ? {
+          kind: "time",
+          unit,
+          times: axis.times,
+          weights: axis.weights,
+          series: [],
+          distribution: distributionOf(group.map(valuesOf)),
+        }
+      : {
+          kind: "time",
+          unit,
+          times: axis.times,
+          weights: axis.weights,
+          series: group.map((info) => ({
+            name: info.label,
+            color: info.color,
+            values: valuesOf(info),
+          })),
+        };
+    return { unit, group, many, spec };
+  });
+  const canSwitch = plots.length > 0 && plots.every((plot) => hasDurationCurve(plot.spec));
+  const isDuration = canSwitch && isDurationCurve;
+
   const download = () => {
     if (data.status !== "ready") return;
+    const lines = readable.map(valuesOf);
+    const curves = isDuration ? durationCurves(lines, axis.weights) : null;
     downloadCsv(
       readable.length === 1
         ? readable[0].label.replace(" · ", "-")
         : `${readable[0]?.pick.attribute ?? "series"}-picked`,
-      data.data.axis.times,
-      readable.map((info) => ({ header: `${info.label} [${info.unit}]`, values: valuesOf(info) })),
+      curves
+        ? { header: "Hours", values: curves.x }
+        : { header: "Time", values: axis.times.map(timeIso) },
+      readable.map((info, index) => ({
+        header: `${info.label} [${info.unit}]`,
+        values: (curves?.values ?? lines)[index],
+      })),
     );
   };
 
@@ -104,7 +150,7 @@ export function PickedView({
   else if (asTable)
     body = (
       <SeriesTable
-        times={data.data.axis.times}
+        times={axis.times}
         columns={readable.map((info) => ({
           label: info.label,
           unit: info.unit,
@@ -114,27 +160,8 @@ export function PickedView({
       />
     );
   else
-    body = units.map((unit) => {
-      const group = readable.filter((info) => info.unit === unit);
-      const many = group.length > LINE_THRESHOLD;
-      const spec: ChartSpec = many
-        ? {
-            kind: "time",
-            unit,
-            times: data.data.axis.times,
-            series: [],
-            distribution: distributionOf(group.map(valuesOf)),
-          }
-        : {
-            kind: "time",
-            unit,
-            times: data.data.axis.times,
-            series: group.map((info) => ({
-              name: info.label,
-              color: info.color,
-              values: valuesOf(info),
-            })),
-          };
+    body = plots.map(({ unit, group, many, spec }) => {
+      const shown = isDuration ? asDurationCurve(spec) : spec;
       return (
         <div key={unit} className={data.refreshing ? "opacity-60 transition-opacity" : ""}>
           {(units.length > 1 || many) && (
@@ -145,7 +172,8 @@ export function PickedView({
                 `Distribution of ${group.length} series: median line, P25–P75 band (darker) and min–max band (lighter). Unpick series, or clear them with ×, to get back to one line each.`}
             </div>
           )}
-          <SpecChart spec={spec} height={units.length > 1 ? 170 : 220} group="level-picked" />
+          <DurationNote spec={shown} />
+          <SpecChart spec={shown} height={units.length > 1 ? 170 : 220} group="level-picked" />
         </div>
       );
     });
@@ -154,7 +182,12 @@ export function PickedView({
     <DrawerFrame
       mode="attributes"
       statisticsOn={statisticsOn}
-      controls={controls}
+      controls={
+        <>
+          {controls}
+          {canSwitch && <DurationSwitch />}
+        </>
+      }
       actions={actions}
     >
       {chips.length > 0 && (
