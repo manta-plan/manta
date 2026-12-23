@@ -52,7 +52,7 @@ export function InfoTooltip({ name, text }: InfoTooltipProps) {
         </span>
       </Tooltip.Trigger>
       <Tooltip.Portal>
-        <Tooltip.Positioner className="z-50" sideOffset={6}>
+        <Tooltip.Positioner className="z-50" side="bottom" sideOffset={24}>
           <Tooltip.Popup className="border-surface-600 bg-surface-950 text-surface-100 grid max-w-72 gap-1.5 rounded border px-2 py-1.5 text-[11px] leading-snug font-normal break-words shadow-lg">
             <Paragraphs text={text} />
           </Tooltip.Popup>
