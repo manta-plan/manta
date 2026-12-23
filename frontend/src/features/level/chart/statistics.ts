@@ -10,6 +10,7 @@ import {
   loadAvailable,
   loadAxis,
   loadAttributeAggregate,
+  loadBalance,
   loadCapacity,
   loadLines,
   loadMeanPrice,
@@ -46,6 +47,10 @@ export interface Statistic {
 }
 
 const GW = 1e-3;
+/** The label of the Entities and Locations chart of what enters the AC buses. */
+export const ELECTRICITY_BALANCE = "Electricity balance";
+/** The label of the same chart on a bus, which may not be an AC one. */
+export const ENERGY_BALANCE = "Energy balance";
 const WIND_SOLAR = "#f2c94c";
 const RED = "#e06c5b";
 const SHED_LOOK: CarrierLook = { name: LOAD_SHEDDING, color: RED };
@@ -284,6 +289,16 @@ async function supply(context: StatisticContext, shedOnly = false): Promise<Char
   return byCarrierSpec(axis, "GW", lists, context, GW, true);
 }
 
+/** The power into the level's AC buses per carrier, stacked: supply above zero, demand below. */
+async function balance(context: StatisticContext): Promise<ChartSpec | null> {
+  const [axis, lists] = await Promise.all([loadAxis(context), loadBalance(context)]);
+  return byCarrierSpec(axis, "GW", lists, context, GW, true);
+}
+
+/** The balance's note: what counts, and with which sign. */
+const balanceNote = (where: string, branches: string) =>
+  `Power into ${where} per snapshot, stacked by carrier: generators, discharge and load shed (p_shed and the shedding carrier’s generators) above zero, loads and charge below; storage as sign × p, ${branches}, GW`;
+
 async function loadDuration(context: StatisticContext): Promise<ChartSpec | null> {
   const [axis, load] = await Promise.all([loadAxis(context), loadTotalLoad(context)]);
   return durationSpec(axis, "GW", "Load", load && scale(load, GW), NEUTRAL);
@@ -497,9 +512,9 @@ function levelStatistics(level: Level, inspect: boolean): Statistic[] {
         ),
         input("Load duration curve", "Summed p_set, sorted, against hours, GW", loadDuration),
         result(
-          "Dispatch by carrier",
-          "Generators’ p, stacked by carrier, with load shed on top (p_shed and the shedding carrier’s generators), GW",
-          (context) => supply(context),
+          ELECTRICITY_BALANCE,
+          balanceNote("the AC buses", "each end of a link or line on an AC bus as −p"),
+          balance,
         ),
         result(
           "Load shedding",
@@ -656,11 +671,22 @@ function levelStatistics(level: Level, inspect: boolean): Statistic[] {
           (actual) => `Generators’ ${actual ? "p_nom_opt" : "p_nom"} per carrier, MW`,
           (context, actual) => capacityBars(context, ["Generator"], "carrier", "MW", actual),
         ),
-        result(
-          "Dispatch",
-          "Generators’ p, stacked by carrier, with load shed on top (p_shed and the shedding carrier’s generators), GW",
-          (context) => supply(context),
-        ),
+        level.kind === "bus"
+          ? result(
+              ENERGY_BALANCE,
+              balanceNote("the bus", "each end of a link or line on it as −p"),
+              balance,
+            )
+          : result(
+              ELECTRICITY_BALANCE,
+              balanceNote(
+                level.kind === "location" ? "the AC buses here" : "the AC buses",
+                level.kind === "location"
+                  ? "each end of a link or line here as −p, so one that crosses the border shows its import (+) or export (−)"
+                  : "each end of a link or line on an AC bus as −p",
+              ),
+              balance,
+            ),
         result(
           "Load shedding",
           `p_shed and the shedding carrier’s generators${level.kind === "bus" ? "" : ", summed over the buses here"}, GW`,

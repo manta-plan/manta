@@ -11,6 +11,7 @@ import {
   waitsFor,
   whenTrue,
 } from "../../tours/tour-runner";
+import { ELECTRICITY_BALANCE, ENERGY_BALANCE } from "../../level/chart/statistics";
 import { type ProjectState } from "../store/project-store";
 import { isRunResult } from "./record-scenarios";
 import { storeGrows, storeHolds } from "./store-tour-actions";
@@ -222,13 +223,12 @@ export function startRunWorkspaceTour(onStarted?: () => void) {
   );
 }
 
-const DISPATCH_BY_CARRIER = "Dispatch by carrier";
-
-/** The Generator level, which the tab switch keeps, calls the same chart "Dispatch". */
+/** The Generator level, which the tab switch keeps, has its own chart "Dispatch", which the step takes too. */
 const GENERATOR_DISPATCH = "Dispatch";
 
-function isShowingDispatch(): boolean {
-  return isShowingStatistic(DISPATCH_BY_CARRIER, GENERATOR_DISPATCH);
+/** Whether the chart shows the balance under the name its level gives it, or the Generator level's "Dispatch". */
+function isShowingBalance(): boolean {
+  return isShowingStatistic(ELECTRICITY_BALANCE, ENERGY_BALANCE, GENERATOR_DISPATCH);
 }
 
 /** The open list of statistics, or the chart's controls once the list has closed. */
@@ -277,18 +277,18 @@ export function startInspectWorkspaceTour(onStarted?: () => void) {
           "Charts",
           "Result charts are now available for your model. Select <strong>Statistics</strong> and open the drop-down menu next to it.",
         ),
-        whenTrue(() => isShown("statistic-list") || isShowingDispatch()),
+        whenTrue(() => isShown("statistic-list") || isShowingBalance()),
       ),
       waitsFor(
         sideStep({
           ...tourStep(
             "statistic-list",
             "Pick a statistic",
-            `Pick <strong>${DISPATCH_BY_CARRIER}</strong> to see how much each technology generated over time.`,
+            `Pick <strong>${ELECTRICITY_BALANCE}</strong> (<strong>${ENERGY_BALANCE}</strong> on a bus) to see what each technology supplied and drew over time.`,
           ),
           element: statisticList,
         }),
-        whenTrue(isShowingDispatch),
+        whenTrue(isShowingBalance),
       ),
       tourStep(
         null,
