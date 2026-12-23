@@ -47,6 +47,8 @@ vi.mock("../../../tours/tour-runner", async (importOriginal) => ({
   startTour,
 }));
 
+import { statisticsFor } from "../../../level/chart/statistics";
+import { ALL_ENTITIES, type Level } from "../../../level/level";
 import { ACTION_SETTLE_MS } from "../../../tours/tour-runner";
 import {
   startBuildWorkspaceTour,
@@ -234,6 +236,13 @@ describe("Run tour", () => {
 const RESULT = { name: "base-run", kind: "result" };
 const SCENARIO = { name: "base", kind: "scenario" };
 
+const BUS: Level = { kind: "bus", bus: "b", location: null };
+
+/** The label a level's list of statistics gives its balance chart. */
+function balanceLabel(level: Level): string | undefined {
+  return statisticsFor(level, true).find((statistic) => statistic.label.endsWith("balance"))?.label;
+}
+
 function showRevision(name: string, switchingScenario: string | null = null) {
   projectStore.setState({
     switchingScenario,
@@ -288,46 +297,62 @@ describe("Inspect tour", () => {
     expect(target(), "the list is open").toBe(list);
   });
 
-  it("moves on once the list of statistics opens, then once Dispatch by carrier shows", () => {
-    const found: Record<string, object> = {};
-    const picker = { textContent: "Capacity by carrier" };
-    vi.stubGlobal("document", {
-      body: {},
-      querySelector: (selector: string) => found[selector] ?? null,
-    });
-    const changes = new Set<() => void>();
-    vi.stubGlobal(
-      "MutationObserver",
-      class {
-        onChange: () => void;
-        constructor(onChange: () => void) {
-          this.onChange = onChange;
-        }
-        observe() {
-          changes.add(this.onChange);
-        }
-        disconnect() {
-          changes.delete(this.onChange);
-        }
-      },
-    );
-    const change = () => [...changes].forEach((onChange) => onChange());
-    found['[data-tour="charts"] [aria-label="Choose a statistic"]'] = picker;
-    const steps = inspectSteps();
+  it.each([
+    ["Entities or a location", "Electricity balance"],
+    ["a bus", "Energy balance"],
+    ["the Generator level", "Dispatch"],
+  ])(
+    "moves on once the list of statistics opens, then once the chart of %s shows",
+    (_level, label) => {
+      const found: Record<string, object> = {};
+      const picker = { textContent: "Capacity by carrier" };
+      vi.stubGlobal("document", {
+        body: {},
+        querySelector: (selector: string) => found[selector] ?? null,
+      });
+      const changes = new Set<() => void>();
+      vi.stubGlobal(
+        "MutationObserver",
+        class {
+          onChange: () => void;
+          constructor(onChange: () => void) {
+            this.onChange = onChange;
+          }
+          observe() {
+            changes.add(this.onChange);
+          }
+          disconnect() {
+            changes.delete(this.onChange);
+          }
+        },
+      );
+      const change = () => [...changes].forEach((onChange) => onChange());
+      found['[data-tour="charts"] [aria-label="Choose a statistic"]'] = picker;
+      const steps = inspectSteps();
 
-    const afterOpen = open(steps[3], 3);
-    change();
-    expect(afterOpen, "the list is still closed").not.toHaveBeenCalled();
-    found['[data-tour="statistic-list"]'] = {};
-    change();
-    expect(afterOpen).toHaveBeenCalledOnce();
+      const afterOpen = open(steps[3], 3);
+      change();
+      expect(afterOpen, "the list is still closed").not.toHaveBeenCalled();
+      found['[data-tour="statistic-list"]'] = {};
+      change();
+      expect(afterOpen).toHaveBeenCalledOnce();
 
-    const afterPick = open(steps[4], 4);
-    change();
-    expect(afterPick, "another statistic shows").not.toHaveBeenCalled();
-    picker.textContent = "Dispatch by carrier";
-    change();
-    expect(afterPick).toHaveBeenCalledOnce();
+      const afterPick = open(steps[4], 4);
+      change();
+      expect(afterPick, "another statistic shows").not.toHaveBeenCalled();
+      picker.textContent = label;
+      change();
+      expect(afterPick, `${label} is the level's balance chart`).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("names the balance as each level's list of statistics does", () => {
+    const description = inspectSteps()[4].popover?.description;
+
+    for (const level of [ALL_ENTITIES, BUS])
+      expect(description, `the label on ${level.kind}`).toContain(
+        `<strong>${balanceLabel(level)}</strong>`,
+      );
   });
 
   it("moves on once a run's results show, not a scenario's or one still switching", () => {
