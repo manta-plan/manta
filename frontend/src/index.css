@@ -215,6 +215,8 @@
   --color-accent-400: #5699ff;
   --color-accent-300: #8ec1ff;
   --color-accent-200: #bcd9ff;
+  --color-navigation: var(--color-accent-400);
+  --color-navigation-fill: var(--color-accent-600);
 
   /* Brand secondary, muted from #00a896 toward the navy surfaces. */
   --color-secondary-700: #0f5850;
@@ -234,6 +236,8 @@
 :root[data-theme="dark"] {
   /* Native controls and scrollbars (tree, table) follow the theme. */
   color-scheme: dark;
+  --color-navigation: #5eead4;
+  --color-navigation-fill: #0c7169;
   --color-surface-950: #05090f;
   --color-surface-900: #0a121d;
   --color-surface-800: #0f1a29;
