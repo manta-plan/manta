@@ -31,6 +31,7 @@ import { runRevision } from "../run-revision";
 import {
   appendLogLines,
   describeStepErrors,
+  draftInputFromRun,
   getStepErrors,
   getStepLogLines,
   toMessage,
@@ -147,6 +148,11 @@ export type RunsState = {
   /** Why the last request to stop a run failed; null once it is dismissed or another is made. */
   stopError: { runId: string; message: string } | null;
 
+  /** The runs being copied into a draft, by run id. */
+  copyingRunIds: Record<string, true>;
+  /** Why the last copy of a run failed; null once it is dismissed or another is made. */
+  copyError: { runId: string; message: string } | null;
+
   startingDraftId: string | null;
   startPhase: "validating" | "submitting" | null;
   startError: { draftId: string; message: string; issues: PlaybookIssue[] } | null;
@@ -180,6 +186,13 @@ export type RunsState = {
   /** Asks the backend to stop a run, then reads the run and the list again. */
   stopRun: (runId: string) => Promise<void>;
   clearStopError: () => void;
+  /**
+   * Makes a draft with the playbook, data record, scenario, inputs and settings of a run, and
+   * resolves to the draft's id. `scenarioLabel` is the label of the run's scenario. Resolves to
+   * null when the copy failed, which `copyError` explains, or when the project changed meanwhile.
+   */
+  copyRunToDraft: (runId: string, scenarioLabel: string | null) => Promise<string | null>;
+  clearCopyError: () => void;
 };
 
 type RunStepsResult = { steps: RunStep[]; error: null } | { steps: null; error: string };
@@ -334,6 +347,9 @@ export const useRunsStore = create<RunsState>((set, get) => {
     stoppingRunIds: {},
     stopError: null,
 
+    copyingRunIds: {},
+    copyError: null,
+
     startingDraftId: null,
     startPhase: null,
     startError: null,
@@ -358,6 +374,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
           expandedRuns: {},
           lookedUpRun: null,
           stopError: null,
+          copyError: null,
         });
       } else {
         set({ owner });
@@ -892,6 +909,55 @@ export const useRunsStore = create<RunsState>((set, get) => {
     },
 
     clearStopError: () => set({ stopError: null }),
+
+    copyRunToDraft: async (runId, scenarioLabel) => {
+      if (get().copyingRunIds[runId] === true) {
+        return null;
+      }
+
+      const version = projectVersion;
+      const loaded = get().expandedRuns[runId]?.detail ?? null;
+
+      set((state) => ({
+        copyingRunIds: { ...state.copyingRunIds, [runId]: true },
+        copyError: null,
+      }));
+
+      try {
+        const run = loaded ?? (await getRun(runId));
+
+        await get().loadPlaybookDetail(run.playbook);
+
+        if (version !== projectVersion) {
+          return null;
+        }
+
+        const detail = get().playbookDetails[run.playbook];
+
+        if (detail === undefined) {
+          throw new Error(
+            get().playbookDetailErrors[run.playbook] ??
+              "The playbook is still loading. Try again in a moment.",
+          );
+        }
+
+        return get().createDraft(draftInputFromRun(run, detail, scenarioLabel)).id;
+      } catch (error) {
+        if (version === projectVersion) {
+          set({ copyError: { runId, message: toMessage(error, "Failed to copy the run.") } });
+        }
+
+        return null;
+      } finally {
+        set((state) => {
+          const { [runId]: _copied, ...copyingRunIds } = state.copyingRunIds;
+
+          return { copyingRunIds };
+        });
+      }
+    },
+
+    clearCopyError: () => set({ copyError: null }),
   };
 });
 

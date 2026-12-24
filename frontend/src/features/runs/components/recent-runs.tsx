@@ -7,6 +7,7 @@ import type { FormEvent } from "react";
 import { FiChevronLeft, FiChevronRight, FiPlay, FiRefreshCw, FiSearch, FiX } from "react-icons/fi";
 import { runSearchMaxLength, runsPageSize, useRunsStore } from "../store/runs-store";
 import { OverviewSectionHeader } from "./workspace-overview-parts";
+import { CopyRunError } from "./rerun-button";
 import { RunsTable } from "./runs-table";
 import { StopRunError } from "./stop-run-button";
 
@@ -80,6 +81,7 @@ export function RecentRuns() {
       </OverviewSectionHeader>
 
       <StopRunError className="border-surface-700 border-b px-5 py-3" />
+      <CopyRunError className="border-surface-700 border-b px-5 py-3" />
 
       {shouldShowTableArea ? (
         hasRuns ? (
