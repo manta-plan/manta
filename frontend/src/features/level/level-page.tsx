@@ -31,6 +31,7 @@ import { pickLevel } from "./level-pick";
 import { NO_PERIOD, levelCtes, scopeKey } from "./level-sql";
 import { useLevelData } from "./use-level-data";
 import {
+  NO_SELECTION,
   SPLIT_HEIGHT_MAX,
   SPLIT_HEIGHT_MIN,
   SPLIT_RATIO_DEFAULT,
@@ -228,6 +229,7 @@ function useEntityPlace(level: Level) {
 
 function Breadcrumb() {
   const { level, openLevel } = useLevelPage();
+  const setSelection = useLevelStore((s) => s.setSelection);
   const carriers = useProjectStore((s) => s.record?.carriers);
   const recordLabel = useProjectStore((s) => s.record?.info.label ?? "Record");
   const place = useEntityPlace(level);
@@ -287,7 +289,10 @@ function Breadcrumb() {
         <span key={levelPageId(crumb.level) ?? "root"} className="flex min-w-0 items-center gap-1">
           <button
             type="button"
-            onClick={() => openLevel(crumb.level)}
+            onClick={() => {
+              if (crumb.level.kind === "all-locations") setSelection(NO_SELECTION);
+              openLevel(crumb.level);
+            }}
             title={crumb.label}
             className="hover:text-surface-50 focus-visible:ring-accent-500 truncate rounded px-0.5 underline-offset-2 outline-none hover:underline focus-visible:ring-1"
           >

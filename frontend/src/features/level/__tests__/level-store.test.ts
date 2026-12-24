@@ -50,6 +50,28 @@ describe("chart visibility", () => {
   });
 });
 
+describe("full screen navigation", () => {
+  it("keeps the graph open when following a node and closes it on project change", () => {
+    const store = useLevelStore.getState();
+    store.setMapGraphTab("graph");
+    store.setExpandedBlock("map-graph");
+    store.resetForLevel("entity:nuclear");
+    expect(useLevelStore.getState().expandedBlock).toBe("map-graph");
+    store.resetForProject();
+    expect(useLevelStore.getState().expandedBlock).toBeNull();
+  });
+
+  it.each(["table", "chart", "map-graph"] as const)(
+    "still closes %s outside graph mode",
+    (block) => {
+      const store = useLevelStore.getState();
+      store.setExpandedBlock(block);
+      store.resetForLevel("bus:AC");
+      expect(useLevelStore.getState().expandedBlock).toBeNull();
+    },
+  );
+});
+
 describe("splitHeight", () => {
   it("is automatic until the user drags", () => {
     expect(useLevelStore.getState().splitHeight, "the split starts automatic").toBeNull();
