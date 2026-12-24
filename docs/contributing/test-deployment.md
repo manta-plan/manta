@@ -264,6 +264,9 @@ git cherry-pick -x <commit on main>
 git push origin <branch of the fix>
 ```
 
+The check `all-checks` ignores the DCO check on a PR into a release branch.
+The second PR copies the squash commit from `main`, and GitHub can give that commit an author email that differs from the one in its sign-off, so DCO can fail there although it passed on the first PR.
+
 ## The staging instance
 
 The VM `staging` follows the release branches: [`deploy-staging.yml`](https://github.com/manta-plan/manta/blob/main/.github/workflows/deploy-staging.yml) runs the Deploy workflow on every push to a branch named `release/mvp-beta-*` and deploys the pushed commit to `staging.manta-plan.org`.

@@ -26,4 +26,6 @@ jobs:
           interval: 30
           # Both report a neutral conclusion the gate would count as a failure: CodeRabbit when it skips a review,
           # CodeQL until all its analyses finish. Neither is a required check today.
-          ignore: CodeRabbit,CodeQL
+          # DCO on a release branch: a backport copies a squash commit from main, whose author email GitHub sets
+          # and which can differ from the sign-off. DCO already passed on the PR into main.
+          ignore: CodeRabbit,CodeQL${{ startsWith(github.base_ref, 'release/') && ',DCO' || '' }}
