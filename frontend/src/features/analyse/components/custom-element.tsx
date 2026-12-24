@@ -356,6 +356,9 @@ function useChartOption(
         : undefined,
       tooltip: {
         trigger: "axis",
+        enterable: comparison !== null,
+        confine: comparison !== null,
+        extraCssText: comparison ? "max-height: min(14rem, 40vh); overflow-y: auto;" : undefined,
         axisPointer: { type: isLine ? "line" : "shadow" },
         backgroundColor: colors.tooltipBackground,
         borderColor: colors.axisLine,
