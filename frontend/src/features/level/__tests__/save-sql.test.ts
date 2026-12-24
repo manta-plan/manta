@@ -5,7 +5,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { DraftAttributeChange } from "../../project/lib/draft-scenarios";
 import { RecordHandle } from "../../project/lib/record-server/handle";
-import { loadDraftBase, SERIES_READ_ENTITIES } from "../scenarios/save-sql";
+import { loadDraftBase, periodsRead, SERIES_READ_ENTITIES } from "../scenarios/save-sql";
 
 const filter: DraftAttributeChange = {
   id: "c1",
@@ -222,5 +222,65 @@ describe("reading a draft's parent for a save", () => {
     await loadDraftBase(handle, [activeIn2040], ["2030", "2040"], "2030");
 
     expect(sqls[1], "the stored values of the matched entity").toContain("attribute_summary");
+  });
+});
+
+const activeIn = (periods: string[], overrides: Partial<DraftAttributeChange> = {}) =>
+  ({
+    ...filter,
+    target: {
+      kind: "filter",
+      ctype: "Generator",
+      carrier: "wind",
+      location: null,
+      periods,
+      scope: "active",
+    },
+    ...overrides,
+  }) as DraftAttributeChange;
+
+describe("the periods a save reads of a series", () => {
+  const all = ["2030", "2040", "2050"];
+
+  it("is the union of the periods the changes rewrite", () => {
+    const read = periodsRead([activeIn(["2030"]), activeIn(["2050", "2030"])], all);
+
+    expect([...read!].sort()).toEqual(["2030", "2050"]);
+  });
+
+  it("is every period when any change rewrites whole series", () => {
+    const built = {
+      ...filter,
+      target: { ...filter.target, scope: "built", periods: ["2030"] },
+    } as DraftAttributeChange;
+
+    expect(
+      periodsRead([activeIn(["2030"]), built], all),
+      "a built scope rewrites whole series",
+    ).toBeNull();
+    expect(
+      periodsRead([activeIn(all)], all),
+      "active in every period rewrites whole series",
+    ).toBeNull();
+    expect(
+      periodsRead([activeIn(["2030"]), filter], all),
+      "a filter without periods rewrites whole series",
+    ).toBeNull();
+  });
+
+  it("asks the view for those periods only, and for every period otherwise", async () => {
+    const answer = (sql: string) => {
+      if (sql.includes("AS id, e.entity")) return [{ id: "c1", entity: "w1" }];
+      if (sql.includes("attribute_summary"))
+        return [{ entity: "w1", attribute: "p_max_pu", constant: null, isSeries: true }];
+      return [];
+    };
+    const subset = handleAnswering(answer);
+    await loadDraftBase(subset.handle, [activeIn(["2030"])], all, "2030");
+    const whole = handleAnswering(answer);
+    await loadDraftBase(whole.handle, [activeIn(all)], all, "2030");
+
+    expect(subset.sqls.at(-1)).toContain("CAST(a.snapshot.period AS VARCHAR) IN ('2030')");
+    expect(whole.sqls.at(-1)).not.toContain("a.snapshot.period AS VARCHAR");
   });
 });
