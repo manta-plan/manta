@@ -198,6 +198,14 @@ function sentence(text: string): string {
   return /[.!?]$/.test(text) ? text : `${text}.`;
 }
 
+/** Whether the error is the session ending a read with a 502, as it does when it is killed for running out of memory. */
+export const isSessionLost = (error: unknown): boolean =>
+  /HTTP 502|Bad Gateway/i.test(describe(error));
+
+/** What a read of the parent says when the session ended it. */
+export const SESSION_LOST_WHILE_READING =
+  "The session stopped while reading the values these changes apply to, most likely because there are too many of them. Nothing was saved. Narrow the changes to fewer entities, for example one carrier or one location, and save them in separate drafts.";
+
 /** What a refusal says when the project's scenarios moved under the save: the parent changed, or the session ended. */
 function failureText(error: unknown): string {
   if (isNameTaken(error)) return describe(error);
@@ -305,7 +313,14 @@ async function amendScenario(
 export async function saveDraft(request: SaveRequest): Promise<SavedScenario> {
   const { project, store, draft, parent } = request;
   if (hasUnsavableChange(draft)) throw new SaveFailure(NEW_ENTITY_UNSAVABLE);
-  const { operations, leftOut } = expandChanges(draft.changes, await request.read());
+  let base: DraftBase;
+  try {
+    base = await request.read();
+  } catch (error) {
+    if (isSessionLost(error)) throw new SaveFailure(SESSION_LOST_WHILE_READING);
+    throw error;
+  }
+  const { operations, leftOut } = expandChanges(draft.changes, base);
   if (operations.length === 0)
     throw new SaveFailure(
       draft.changes.length === 0

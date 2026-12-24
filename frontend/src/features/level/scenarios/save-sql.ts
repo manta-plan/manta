@@ -67,8 +67,16 @@ async function loadSummaries(
 }
 
 /**
+ * The most entities whose series one read asks for. A year of hourly values is 8,760 rows per
+ * entity and period, and the session sorts what one read returns in its memory: 433 entities in
+ * one read filled the 1.5 GiB of a session, which was killed.
+ */
+export const SERIES_READ_ENTITIES = 25;
+
+/**
  * The series of the entities in the attribute's view, as runs per entity and
- * period. Timesteps are ISO text without an offset, as a commit takes them.
+ * period, read SERIES_READ_ENTITIES entities at a time. Timesteps are ISO text
+ * without an offset, as a commit takes them.
  */
 async function loadSeries(
   handle: RecordHandle,
@@ -76,6 +84,25 @@ async function loadSeries(
   attribute: string,
   entities: string[],
 ): Promise<Map<string, SeriesBlock[]>> {
+  const series = new Map<string, SeriesBlock[]>();
+  for (let start = 0; start < entities.length; start += SERIES_READ_ENTITIES)
+    await loadSeriesOf(
+      handle,
+      period,
+      attribute,
+      entities.slice(start, start + SERIES_READ_ENTITIES),
+      series,
+    );
+  return series;
+}
+
+async function loadSeriesOf(
+  handle: RecordHandle,
+  period: string,
+  attribute: string,
+  entities: string[],
+  series: Map<string, SeriesBlock[]>,
+): Promise<void> {
   const view = handle.name(`attributes.${sqlName(attribute)}`);
   const rows = await handle.serverQuery<{
     entity: string;
@@ -88,7 +115,6 @@ async function loadSeries(
     FROM ${view} a
     WHERE a.snapshot.timestep IS NOT NULL AND a.entity IN (${entities.map(sqlString).join(", ")})
     ORDER BY a.entity, a.snapshot`);
-  const series = new Map<string, SeriesBlock[]>();
   for (const row of rows) {
     const blocks = series.get(row.entity) ?? [];
     let block = blocks.at(-1);
@@ -100,7 +126,6 @@ async function loadSeries(
     block.values.push(row.value);
     series.set(row.entity, blocks);
   }
-  return series;
 }
 
 /**
