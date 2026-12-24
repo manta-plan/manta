@@ -4,7 +4,7 @@
 
 import { create } from "zustand";
 import type { ExpandableBlock } from "./fullscreen/fullscreen-context";
-import { levelPageId, type Level } from "./level";
+import { isLocationLevel, levelOfPageId, levelPageId, type Level } from "./level";
 import type { CrossFilter } from "./level-pick";
 
 // What the parts of a level's page share: the investment period and time
@@ -220,16 +220,22 @@ export const useLevelStore = create<LevelState>((set) => ({
   chartAggregation: null,
   setChartAggregation: (chartAggregation) => set({ chartAggregation, pickedSeries: [] }),
 
-  resetForLevel: (page) =>
-    set(({ graphFilterPage, columnFilters }) => ({
+  resetForLevel: (page) => {
+    const level = levelOfPageId(page);
+    const canShowGraph = level && (level.kind === "entity" || isLocationLevel(level));
+    set(({ graphFilterPage, columnFilters, expandedBlock, mapGraphTab }) => ({
       crossFilter: null,
       columnFilters: page !== null && graphFilterPage === page ? columnFilters : {},
       graphFilterPage: graphFilterPage === page ? page : null,
       columnSort: null,
       mapFocus: null,
       pickedSeries: [],
-      expandedBlock: null,
-    })),
+      expandedBlock:
+        canShowGraph && expandedBlock === "map-graph" && mapGraphTab === "graph"
+          ? expandedBlock
+          : null,
+    }));
+  },
   resetForProject: () =>
     set({
       graphFilterPage: null,
