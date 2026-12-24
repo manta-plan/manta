@@ -640,7 +640,6 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
           >
             <DashboardGrid
               items={items}
-              groupFilters={isBuiltIn}
               deferOffscreen
               isEditing={isEditing}
               insertBeforeId={insertTarget?.tabId === tab.id ? insertTarget.beforeItemId : null}
