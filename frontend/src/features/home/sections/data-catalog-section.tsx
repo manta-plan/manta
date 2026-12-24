@@ -3,17 +3,97 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { LuDatabase, LuRotateCw } from "react-icons/lu";
+import { Dialog } from "@base-ui/react/dialog";
+import { useState } from "react";
 import type { StoreSummary } from "../../project/lib/record-server/api";
 import { SidebarSkeletonBlock } from "../../../components/element-states";
 import { skeletonWidth } from "../../project/lib/skeleton";
 import { HomeCard, HomeSectionFrame } from "../components/home-primitives";
 import { StoreDescription } from "../components/store-description";
 import { SectionHeader } from "../components/section-header";
-import { useProjects, useProjectStores } from "../lib/home-data";
+import { useProjects, useProjectStores, previewLimit, useStorePreview } from "../lib/home-data";
 import type { HomeData } from "../lib/home-data";
 import { descriptionText } from "../lib/description-links";
 
-type ProjectStore = StoreSummary & { project: string };
+type ProjectStore = StoreSummary & { project: string; projectId: string };
+
+function StorePreview({ store }: { store: ProjectStore }) {
+  const [selected, setSelected] = useState("");
+  const { info, record, revision, tables, active, rows } = useStorePreview(
+    store.projectId,
+    store,
+    selected,
+  );
+  const columns = Object.keys(rows.data?.[0] ?? {});
+  return (
+    <>
+      <Dialog.Title className="text-sm font-semibold wrap-anywhere">{store.label}</Dialog.Title>
+      <Dialog.Description className="text-surface-300 text-xs">
+        {store.project} · {revision?.label} · Up to {previewLimit} rows per table
+      </Dialog.Description>
+      {tables.length > 0 && (
+        <select
+          aria-label="Data table"
+          value={active?.id}
+          onChange={(event) => setSelected(event.target.value)}
+          className="bg-surface-900 border-surface-600 max-w-full self-start rounded border p-2 text-xs"
+        >
+          {tables.map(({ id, schema, table }) => (
+            <option key={id} value={id}>
+              {schema}.{table}
+            </option>
+          ))}
+        </select>
+      )}
+      {info.error || rows.error ? (
+        <p role="alert" className="text-danger-300 text-xs">
+          Could not read the data. {String(info.error ?? rows.error)}{" "}
+          <button
+            type="button"
+            className="underline"
+            onClick={() => void (info.error ? info.mutate() : rows.mutate())}
+          >
+            Try again
+          </button>
+        </p>
+      ) : record && !revision ? (
+        <p role="alert">The default scenario is missing.</p>
+      ) : record && !active ? (
+        <p>No tables are available.</p>
+      ) : !rows.data ? (
+        <p role="status">Loading data…</p>
+      ) : !rows.data.length ? (
+        <p>This table has no rows.</p>
+      ) : (
+        <div className="min-h-0 overflow-auto">
+          <table className="w-full text-left text-xs whitespace-nowrap">
+            <thead className="bg-surface-900 sticky top-0">
+              <tr>
+                {columns.map((column) => (
+                  <th key={column} className="px-3 py-2">
+                    {column}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.data.map((row, index) => (
+                <tr key={index} className="border-surface-700 border-b">
+                  {columns.map((column) => (
+                    <td key={column} className="px-3 py-1.5">
+                      {row[column] === null ? <i>NULL</i> : String(row[column])}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <Dialog.Close className="text-accent-300 self-end text-xs">Close</Dialog.Close>
+    </>
+  );
+}
 
 function StoreRow({ store }: { store: ProjectStore }) {
   return (
@@ -22,10 +102,21 @@ function StoreRow({ store }: { store: ProjectStore }) {
         className="px-4 py-2.5"
         title={store.description ? descriptionText(store.description) : undefined}
       >
-        <span className="text-surface-50 flex items-center gap-2">
-          <LuDatabase size={14} className="text-accent-400 shrink-0" />
-          {store.label}
-        </span>
+        <Dialog.Root>
+          <Dialog.Trigger
+            className="text-accent-300 flex items-center gap-2 text-left underline-offset-2 hover:underline"
+            aria-label={`View data in ${store.label} for ${store.project}`}
+          >
+            <LuDatabase size={14} className="shrink-0" />
+            {store.label}
+          </Dialog.Trigger>
+          <Dialog.Portal>
+            <Dialog.Backdrop className="fixed inset-0 z-40 bg-black/50" />
+            <Dialog.Popup className="bg-surface-800 text-surface-100 border-surface-600 fixed top-1/2 left-1/2 z-40 flex max-h-[85vh] w-[min(90vw,64rem)] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-lg border p-5 text-sm shadow-xl">
+              <StorePreview store={store} />
+            </Dialog.Popup>
+          </Dialog.Portal>
+        </Dialog.Root>
         {store.label !== store.name && (
           <span className="text-surface-500 ml-6 block font-mono text-[11px]">{store.name}</span>
         )}
@@ -93,7 +184,11 @@ function useStoreRows(): HomeData<ProjectStore[]> {
   return {
     status: "ready",
     data: stores.data.flatMap(({ project, stores: found }) =>
-      found.map((store) => ({ ...store, project: names.get(project) ?? project })),
+      found.map((store) => ({
+        ...store,
+        projectId: project,
+        project: names.get(project) ?? project,
+      })),
     ),
   };
 }
@@ -130,7 +225,7 @@ export function DataCatalogSection() {
               <NoteRow note="No data stores yet." />
             ) : (
               rows.data.map((store) => (
-                <StoreRow key={`${store.project}/${store.name}`} store={store} />
+                <StoreRow key={`${store.projectId}/${store.name}`} store={store} />
               ))
             )}
           </tbody>
