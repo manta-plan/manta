@@ -2,8 +2,11 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { DEFAULT_CARRIER_ROLES } from "../../analyse/lib/carrier-roles";
+import { RecordHandle } from "../../project/lib/record-server/handle";
 import type { Level } from "../level";
+import { hasDurationCurve } from "../chart/spec";
 import { carrierSeries, statisticsFor } from "../chart/statistics";
 import {
   aggregationsFor,
@@ -96,6 +99,65 @@ describe("statistics per level", () => {
       const bases = statisticsFor(level, true).map((s) => s.label);
       expect(new Set(bases).size).toBe(bases.length);
     }
+  });
+});
+
+describe("statistics that show as a time series or a duration curve", () => {
+  /** What the statistic loads at a level whose only series, under `key`, is `vals` over two snapshots. */
+  async function load(level: Level, label: string, key: string, vals: (number | null)[]) {
+    const handle = new RecordHandle("project", "store", "rec", new Map());
+    const register = { name: "rec", prefix: handle.prefix, kind: "view", views: {} };
+    vi.spyOn(handle, "register").mockResolvedValue({
+      ...register,
+      manifest: { schema: { attributes: {} } },
+    } as never);
+    vi.spyOn(handle, "serverQuery").mockImplementation(async (sql: string) =>
+      sql.includes("epoch_ms")
+        ? [
+            { t: 0, w: 3 },
+            { t: 1, w: 5 },
+          ]
+        : [{ key, vals }],
+    );
+    const statistic = statisticsFor(level, true).find((item) => item.label === label);
+    if (!statistic) throw new Error(`no statistic "${label}" at ${level.kind}`);
+    return statistic.load({
+      handle,
+      scope: { level, period: "2030", timeWindow: null },
+      roles: DEFAULT_CARRIER_ROLES,
+      carrier: (name) => ({ name: name ?? "", color: "#000" }),
+      priceUnit: "€/MWh",
+    });
+  }
+
+  const all: Level = { kind: "all-entities" };
+  const generators: Level = { kind: "component", ctype: "Generator" };
+  const loads: Level = { kind: "component", ctype: "Load" };
+
+  it.each([
+    { level: all, label: "Total load", key: "load", values: [2, 1] },
+    { level: loads, label: "Total load", key: "load", values: [2, 1] },
+    { level: all, label: "Mean bus price", key: "price", values: [2000, 1000] },
+    { level: generators, label: "Availability", key: "value", values: [2000, 1000] },
+  ])("loads $label at $level.kind over time, with its hours", async (item) => {
+    const spec = await load(item.level, item.label, item.key, [2000, 1000]);
+    expect(spec).toMatchObject({ kind: "time", times: [0, 1], weights: [3, 5] });
+    expect(spec!.series[0].values).toEqual(item.values);
+    expect(hasDurationCurve(spec!), "it can be switched").toBe(true);
+  });
+
+  it("has nothing to plot where no snapshot has a value", async () => {
+    expect(await load(generators, "Availability", "value", [null, null])).toBeNull();
+  });
+
+  it.each([all, generators, loads])("has no separate duration curve entry at $kind", (level) => {
+    expect(labels(level, true).filter((label) => /duration curve/i.test(label))).toEqual([]);
+  });
+
+  it("keeps the ranks of lines, which have no time series", () => {
+    expect(labels({ kind: "component", ctype: "Line" }, true)).toEqual(
+      expect.arrayContaining(["Loading duration curve", "Length distribution"]),
+    );
   });
 });
 

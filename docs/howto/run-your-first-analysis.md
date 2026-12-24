@@ -36,6 +36,7 @@ In this guide, you will follow the four tabs of a project: **Build**, **Run**, *
    The page now counts only the entities that exist or can be built in 2050.
    The chart below shows the **Starting residual load**, the remaining demand after accounting for dispatch from today's power plants modelled as still present in 2050.
    The chart can be changed to show other statistics, which combine different input attributes, or individual attributes such as the capacity factor profiles of renewable power plants (`p_max_pu` in PyPSA).
+   A chart of lines over time can also be shown as a **Duration curve**, which sorts the values from highest to lowest.
 3. The tiles above the table and map give high-level figures for the selected part of the tree,
    such as the peak load and number of active assets (a.k.a. "entities") in the model.
    In the directory tree on the left, select **Generator** under **Entities**.

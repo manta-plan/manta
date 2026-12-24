@@ -34,6 +34,8 @@ export type ChartSpec =
       unit: string;
       /** Epoch milliseconds, one per snapshot of the window. */
       times: number[];
+      /** Hours each snapshot stands for, one per time. */
+      weights: number[];
       series: SpecSeries[];
       stacked?: boolean;
       distribution?: Distribution;
@@ -56,6 +58,9 @@ export type ChartSpec =
       /** One colour per bar (a single series coloured by category, e.g. carriers). */
       barColors?: string[];
     };
+
+/** Where a chart's lines run over time. */
+export type TimeSpec = Extract<ChartSpec, { kind: "time" }>;
 
 /** The 12 colours picked series take, in pick order. */
 export const PALETTE = [
@@ -133,7 +138,8 @@ export function distributionOf(series: (number | null)[][]): Distribution {
 /**
  * A duration curve: the values sorted high to low, against the hours each
  * snapshot stands for summed (snapshot_weighting_generators), so a record
- * with uneven snapshots still spans the year.
+ * with uneven snapshots still spans the year. The hours are rounded, so the
+ * same weights summed in another order end at the same position.
  */
 export function durationCurve(
   values: (number | null)[],
@@ -150,9 +156,73 @@ export function durationCurve(
   let hours = 0;
   for (const entry of order) {
     hours += entry.weight;
-    x.push(hours);
+    x.push(Math.round(hours * 1e6) / 1e6);
   }
   return { x, values: order.map((entry) => entry.value) };
+}
+
+/**
+ * Several duration curves on one axis. Lines end their steps at different
+ * hours when their nulls or the snapshots' weights differ, so `x` has every
+ * line's positions and each line has, at each, the value it holds there: null
+ * after its last hour.
+ */
+export function durationCurves(
+  lines: (number | null)[][],
+  weights: number[],
+): { x: number[]; values: (number | null)[][] } {
+  const curves = lines.map((values) => durationCurve(values, weights));
+  const x = [...new Set(curves.flatMap((curve) => curve.x))].sort((a, b) => a - b);
+  const values = curves.map((curve) => {
+    let at = 0;
+    return x.map((hours) => {
+      while (at < curve.x.length && curve.x[at] < hours) at += 1;
+      return curve.values[at] ?? null;
+    });
+  });
+  return { x, values };
+}
+
+/**
+ * The points of a duration curve for a line that steps at the start of each: a value holds over the
+ * hours up to its `x`, so the first one starts at 0.
+ */
+export function stepPoints(
+  x: number[],
+  values: (number | null)[],
+): [hours: number, value: number | null][] {
+  const points = x.map((hours, index): [number, number | null] => [hours, values[index] ?? null]);
+  return points.length === 0 ? [] : [[0, points[0][1]], ...points];
+}
+
+/** Whether any series has a number to draw. */
+export function hasValues(series: SpecSeries[]): boolean {
+  return series.some((item) => item.values.some((value) => Number.isFinite(value)));
+}
+
+/**
+ * Whether a chart can also show as a duration curve: only lines over time.
+ * Sorting the layers of a stack breaks their total, a distribution's bands
+ * are no series, and bars and ranks have no hours to sort.
+ */
+export function hasDurationCurve(spec: ChartSpec): spec is TimeSpec {
+  return spec.kind === "time" && !spec.stacked && !spec.distribution && hasValues(spec.series);
+}
+
+/** A time series chart as its duration curve, each line sorted by its own values; any other chart as it is. */
+export function asDurationCurve(spec: ChartSpec): ChartSpec {
+  if (!hasDurationCurve(spec)) return spec;
+  const { x, values } = durationCurves(
+    spec.series.map((item) => item.values),
+    spec.weights,
+  );
+  return {
+    kind: "duration",
+    unit: spec.unit,
+    xName: "Hours",
+    x,
+    series: spec.series.map((item, index) => ({ ...item, values: values[index] })),
+  };
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -218,18 +288,32 @@ export function formatNumber(value: number | null | undefined): string {
   });
 }
 
-/** Downloads a CSV of a time axis and columns (wide: Time, then one column per series). */
-export function downloadCsv(
-  fileName: string,
-  times: number[],
-  columns: { header: string; values: (number | null)[] }[],
-) {
+export interface CsvColumn {
+  header: string;
+  values: (string | number | null)[];
+}
+
+/** The first column of a chart's CSV: its times, or its hours (or ranks); null for bars, which have no CSV. */
+export function csvAxis(spec: ChartSpec): CsvColumn | null {
+  if (spec.kind === "bar") return null;
+  return spec.kind === "time"
+    ? { header: "Time", values: spec.times.map(timeIso) }
+    : { header: spec.xName, values: spec.x };
+}
+
+/** A wide CSV: the axis, then one column per series. */
+export function csvText(axis: CsvColumn, columns: CsvColumn[]): string {
   const quote = (text: string) => (/[",\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text);
-  const lines = [["Time", ...columns.map((column) => column.header)].map(quote).join(",")];
-  times.forEach((time, index) =>
-    lines.push([timeIso(time), ...columns.map((column) => column.values[index] ?? "")].join(",")),
+  const lines = [[axis, ...columns].map((column) => quote(column.header)).join(",")];
+  axis.values.forEach((position, index) =>
+    lines.push([position, ...columns.map((column) => column.values[index] ?? "")].join(",")),
   );
-  const href = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/csv" }));
+  return lines.join("\n");
+}
+
+/** Downloads csvText. */
+export function downloadCsv(fileName: string, axis: CsvColumn, columns: CsvColumn[]) {
+  const href = URL.createObjectURL(new Blob([csvText(axis, columns)], { type: "text/csv" }));
   const link = document.createElement("a");
   link.href = href;
   link.download = fileName.endsWith(".csv") ? fileName : `${fileName}.csv`;

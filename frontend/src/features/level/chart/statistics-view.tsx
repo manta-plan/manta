@@ -7,10 +7,19 @@ import { useProjectStore } from "../../project/store/project-store";
 import { useLevelPage } from "../level-page-context";
 import { useLevelStore } from "../level-store";
 import { useLevelData } from "../use-level-data";
-import { Caption, ChartEmpty, ChartLoading, ChartSelect, CsvButton } from "./controls";
+import {
+  Caption,
+  ChartEmpty,
+  ChartLoading,
+  ChartSelect,
+  CsvButton,
+  DurationNote,
+  DurationSwitch,
+} from "./controls";
 import { DrawerFrame } from "./drawer-frame";
 import { SpecChart } from "./spec-chart";
-import { NEUTRAL } from "./spec";
+import { hasDurationCurve, NEUTRAL } from "./spec";
+import { useShownSpec } from "./use-shown-spec";
 import { statisticsFor, type StatisticContext } from "./statistics";
 
 const PLOT_HEIGHT = 240;
@@ -45,6 +54,7 @@ export function StatisticsView({ inspect }: { inspect: boolean }) {
     group: item.result ? "Run results" : "Inputs",
   }));
   const spec = data.status === "ready" ? data.data : null;
+  const shown = useShownSpec(spec);
 
   let body;
   if (!statistic)
@@ -57,7 +67,7 @@ export function StatisticsView({ inspect }: { inspect: boolean }) {
   else if (data.status === "error")
     body = <ChartEmpty title="The chart couldn't be read" detail={data.error} />;
   else if (data.status === "loading") body = <ChartLoading height={PLOT_HEIGHT} />;
-  else if (!spec)
+  else if (!shown)
     body = (
       <ChartEmpty
         title="Nothing to plot"
@@ -68,7 +78,8 @@ export function StatisticsView({ inspect }: { inspect: boolean }) {
     body = (
       <div className={data.refreshing ? "opacity-60 transition-opacity" : ""}>
         <Caption>{statistic.note}</Caption>
-        <SpecChart spec={spec} height={PLOT_HEIGHT} />
+        <DurationNote spec={shown} />
+        <SpecChart spec={shown} height={PLOT_HEIGHT} />
       </div>
     );
 
@@ -78,17 +89,20 @@ export function StatisticsView({ inspect }: { inspect: boolean }) {
       statisticsOn
       controls={
         statistics.length > 0 && (
-          <ChartSelect
-            ariaLabel="Choose a statistic"
-            placeholder="Choose a statistic…"
-            value={statistic?.label ?? null}
-            items={items}
-            onChange={setChosen}
-            tourId="statistic-list"
-          />
+          <>
+            <ChartSelect
+              ariaLabel="Choose a statistic"
+              placeholder="Choose a statistic…"
+              value={statistic?.label ?? null}
+              items={items}
+              onChange={setChosen}
+              tourId="statistic-list"
+            />
+            {spec && hasDurationCurve(spec) && <DurationSwitch />}
+          </>
         )
       }
-      actions={spec && statistic && <CsvButton spec={spec} name={statistic.label} />}
+      actions={shown && statistic && <CsvButton spec={shown} name={statistic.label} />}
     >
       {body}
     </DrawerFrame>

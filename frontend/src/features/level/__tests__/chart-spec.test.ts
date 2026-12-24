@@ -4,14 +4,22 @@
 
 import { describe, expect, it } from "vitest";
 import {
+  asDurationCurve,
+  csvAxis,
+  csvText,
   distributionOf,
   durationCurve,
+  durationCurves,
   formatNumber,
+  hasDurationCurve,
   isPerUnit,
   isRate,
+  stepPoints,
   sumUnit,
   timeIso,
   timeLabel,
+  type ChartSpec,
+  type TimeSpec,
 } from "../chart/spec";
 
 describe("chart spec helpers", () => {
@@ -80,5 +88,175 @@ describe("chart spec helpers", () => {
       (0.001).toLocaleString(undefined, { maximumFractionDigits: 3 }),
     );
     expect(formatNumber(0.5)).toBe((0.5).toLocaleString(undefined, { maximumFractionDigits: 3 }));
+  });
+});
+
+/** A chart of `lines`, hourly unless `weights` says otherwise. */
+function timeSpec(lines: (number | null)[][], weights = lines[0].map(() => 1)): TimeSpec {
+  return {
+    kind: "time",
+    unit: "GW",
+    times: weights.map((_, index) => Date.UTC(2013, 0, 1, index)),
+    weights,
+    series: lines.map((values, index) => ({ name: `line ${index + 1}`, color: "#000", values })),
+  };
+}
+
+describe("which charts have a duration curve", () => {
+  const distribution = distributionOf([[1, 2]]);
+  const ranks: ChartSpec = {
+    kind: "duration",
+    unit: "km",
+    xName: "Lines",
+    x: [1, 2],
+    series: [{ name: "length", color: "#000", values: [5, 3] }],
+  };
+  const bars: ChartSpec = { kind: "bar", unit: "MW", categories: ["a"], series: [] };
+
+  it.each<{ name: string; spec: ChartSpec }>([
+    { name: "one line", spec: timeSpec([[1, 2]]) },
+    {
+      name: "several lines",
+      spec: timeSpec([
+        [1, 2],
+        [3, null],
+      ]),
+    },
+    {
+      name: "a line beside an empty one",
+      spec: timeSpec([
+        [null, null],
+        [3, 4],
+      ]),
+    },
+  ])("offers it for $name", ({ spec }) => {
+    expect(hasDurationCurve(spec)).toBe(true);
+    expect(asDurationCurve(spec).kind).toBe("duration");
+  });
+
+  it.each<{ name: string; spec: ChartSpec }>([
+    {
+      name: "stacked areas",
+      spec: {
+        ...timeSpec([
+          [1, 2],
+          [3, 4],
+        ]),
+        stacked: true,
+      },
+    },
+    { name: "a distribution", spec: { ...timeSpec([[1, 2]]), series: [], distribution } },
+    { name: "lines without a value", spec: timeSpec([[null, null]]) },
+    { name: "no lines", spec: { ...timeSpec([[1]]), series: [] } },
+    { name: "bars", spec: bars },
+    { name: "ranks", spec: ranks },
+  ])("leaves $name as it is", ({ spec }) => {
+    expect(hasDurationCurve(spec)).toBe(false);
+    expect(asDurationCurve(spec), "the choice has no effect here").toBe(spec);
+  });
+});
+
+describe("the duration curve of a time series", () => {
+  it("sorts high to low against the hours each snapshot stands for", () => {
+    expect(asDurationCurve(timeSpec([[1, -4, 3]], [10, 2, 5]))).toEqual({
+      kind: "duration",
+      unit: "GW",
+      xName: "Hours",
+      x: [5, 15, 17],
+      series: [{ name: "line 1", color: "#000", values: [3, 1, -4] }],
+    });
+  });
+
+  it("sorts each line by its own values", () => {
+    const { x, values } = durationCurves(
+      [
+        [1, 2, 3],
+        [9, 8, 7],
+      ],
+      [1, 1, 1],
+    );
+    expect(x).toEqual([1, 2, 3]);
+    expect(values).toEqual([
+      [3, 2, 1],
+      [9, 8, 7],
+    ]);
+  });
+
+  it("ends a line with fewer values earlier, without shifting it", () => {
+    const { x, values } = durationCurves(
+      [
+        [1, 2, 3, 4],
+        [null, 6, null, 5],
+      ],
+      [1, 1, 1, 1],
+    );
+    expect(x).toEqual([1, 2, 3, 4]);
+    expect(values[1], "two hours of values, then none").toEqual([6, 5, null, null]);
+  });
+
+  it("holds each line's value between its own positions when weights are uneven", () => {
+    const { x, values } = durationCurves(
+      [
+        [1, 2],
+        [8, 7],
+      ],
+      [10, 3],
+    );
+    expect(x, "every line's positions").toEqual([3, 10, 13]);
+    expect(values[0], "2 lasts 3 hours, 1 the 10 after").toEqual([2, 1, 1]);
+    expect(values[1], "8 lasts 10 hours, 7 the 3 after").toEqual([8, 8, 7]);
+  });
+
+  it("does not split a position over the rounding of summed weights", () => {
+    const { x } = durationCurves(
+      [
+        [3, 2, 1],
+        [1, 2, 3],
+      ],
+      [0.1, 0.2, 0.3],
+    );
+    expect(x, "0.1 + 0.2 + 0.3 ends where 0.3 + 0.2 + 0.1 does").toEqual([0.1, 0.3, 0.5, 0.6]);
+  });
+});
+
+describe("the points of a duration curve", () => {
+  it("draw each value over the hours it lasts, the first from 0", () => {
+    expect(stepPoints([5, 15], [3, 1])).toEqual([
+      [0, 3],
+      [5, 3],
+      [15, 1],
+    ]);
+    expect(stepPoints([5, 15], [3, null])[2], "a line ends after its last hour").toEqual([
+      15,
+      null,
+    ]);
+    expect(stepPoints([], [])).toEqual([]);
+  });
+});
+
+describe("the CSV of the chart shown", () => {
+  const csv = (spec: ChartSpec) =>
+    csvText(
+      csvAxis(spec)!,
+      spec.series.map((item) => ({ header: item.name, values: item.values })),
+    );
+  const spec = timeSpec([
+    [1, 2],
+    [null, 5],
+  ]);
+
+  it("has the times of a time series and the hours of its duration curve", () => {
+    expect(csv(spec)).toBe("Time,line 1,line 2\n2013-01-01 00:00,1,\n2013-01-01 01:00,2,5");
+    expect(csv(asDurationCurve(spec))).toBe("Hours,line 1,line 2\n1,2,5\n2,1,");
+  });
+
+  it("quotes a header with a comma", () => {
+    expect(csvText({ header: "Hours", values: [1] }, [{ header: "a, b", values: [2] }])).toBe(
+      'Hours,"a, b"\n1,2',
+    );
+  });
+
+  it("has none for bars", () => {
+    expect(csvAxis({ kind: "bar", unit: "MW", categories: [], series: [] })).toBeNull();
   });
 });
