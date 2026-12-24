@@ -13,6 +13,7 @@ import {
   getRunsPanelEmptyMessage,
   getSkippedRunStepIds,
   getStepErrors,
+  getUnusedInputReasons,
   toMessage,
   toSkippedStepIds,
 } from "../run-draft";
@@ -175,5 +176,94 @@ describe("getRunsPanelEmptyMessage", () => {
     expect(getRunsPanelEmptyMessage({ hasRows: false, isFiltered: true })).toBe(
       "No runs match the current filters.",
     );
+  });
+});
+
+describe("getUnusedInputReasons", () => {
+  const overnight = "${{ inputs.expansion_mode == 'overnight' }}";
+  const myopic = "${{ inputs.expansion_mode == 'myopic' }}";
+  const planning = {
+    ...playbook,
+    inputs: {
+      ...playbook.inputs,
+      period: {
+        type: "coordinate",
+        dim: "period",
+        default: 2050,
+        required: false,
+        description: null,
+      },
+      time_segments: { type: "integer", default: 730, required: false, description: null },
+    },
+    doc: {
+      ...playbook.doc,
+      steps: [
+        {
+          id: "cluster",
+          if: null,
+          block: "time_partition",
+          with: { segments: "${{ inputs.time_segments }}" },
+        },
+        {
+          id: "expansion_overnight",
+          if: overnight,
+          block: "overnight",
+          with: {},
+          select: { period: "${{ inputs.period }}" },
+        },
+        { id: "expansion_myopic", if: myopic, block: "myopic", with: {} },
+      ],
+    },
+  } as unknown as PlaybookDetail;
+
+  it("names the skipped step that alone reads an input", () => {
+    expect(getUnusedInputReasons(planning, ["expansion_overnight"])).toEqual({
+      period:
+        "Not used: Expansion Overnight, the only step that reads it, is skipped with these inputs.",
+    });
+  });
+
+  it.each<[string, string[]]>([
+    ["no step is skipped", []],
+    ["only steps that read no input are skipped", ["expansion_myopic"]],
+  ])("leaves every input usable when %s", (_, skipped) => {
+    expect(getUnusedInputReasons(planning, skipped)).toEqual({});
+  });
+
+  it("keeps an input that a step's condition reads, even when that step is skipped", () => {
+    expect(
+      getUnusedInputReasons(planning, ["expansion_overnight", "expansion_myopic"]),
+      "expansion_mode decides which steps run",
+    ).not.toHaveProperty("expansion_mode");
+  });
+
+  it("keeps an input that a running step also reads", () => {
+    expect(
+      getUnusedInputReasons(playbook, ["expansion_myopic"]),
+      "solver_name is still read by expansion_overnight and dispatch",
+    ).toEqual({});
+  });
+
+  it("lists every skipped step that reads an input", () => {
+    expect(
+      getUnusedInputReasons(playbook, ["expansion_overnight", "expansion_myopic", "dispatch"]),
+    ).toEqual({
+      solver_name:
+        "Not used: Expansion Overnight, Expansion Myopic, and Dispatch, the only steps that read it, are skipped with these inputs.",
+    });
+  });
+
+  it("counts every input as read by a nested playbook that inherits them", () => {
+    const nested = {
+      ...planning,
+      doc: {
+        ...planning.doc,
+        steps: [
+          ...planning.doc.steps,
+          { id: "report", if: null, playbook: "report", with: {}, inputs: "inherit" },
+        ],
+      },
+    } as unknown as PlaybookDetail;
+    expect(getUnusedInputReasons(nested, ["expansion_overnight"])).toEqual({});
   });
 });

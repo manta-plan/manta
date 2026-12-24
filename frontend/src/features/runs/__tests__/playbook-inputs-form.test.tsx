@@ -68,4 +68,24 @@ describe("PlaybookInputsForm", () => {
   ])("given %j and backend issues %j, shows %j", (value, issues, expected) => {
     expect(alerts(render(value, issues))).toEqual(expected);
   });
+
+  it("disables an input it gives a reason for, and shows the reason", () => {
+    const reason = "Not used: Expansion overnight, the only step that reads it, is skipped.";
+    const html = renderToString(
+      <PlaybookInputsForm
+        disabledReasons={{ segments: reason }}
+        idPrefix="run"
+        onChange={() => {}}
+        record={null}
+        specs={{ segments }}
+        value={{}}
+      />,
+    );
+    const field = html.match(/<input[^>]*id="run.segments"[^>]*>/)?.[0] ?? "";
+    expect(field, "the field can't be edited").toMatch(/\bdisabled=""/);
+    expect(field, "the field points at its reason").toContain(
+      'aria-describedby="run.segments-disabled-reason"',
+    );
+    expect(html).toContain(`id="run.segments-disabled-reason">${reason}<`);
+  });
 });

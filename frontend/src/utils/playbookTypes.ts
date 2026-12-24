@@ -112,6 +112,8 @@ export type BlockStepDoc = {
   id: string;
   /** An expression such as `${{ inputs.mode == 'overnight' }}`. Only the backend evaluates it. */
   if: string | null;
+  /** The labels of the data the step reads, by dimension, as written: a label may be an expression. */
+  select?: Record<string, unknown>;
   block: string;
   /** Settings the playbook sets, as written: a value may be an expression. */
   with: StepSettings;
@@ -120,6 +122,8 @@ export type BlockStepDoc = {
 export type PlaybookStepDoc = {
   id: string;
   if: string | null;
+  /** The labels of the data the step reads, by dimension, as written: a label may be an expression. */
+  select?: Record<string, unknown>;
   /** The backend writes a nested playbook out in place. */
   playbook: PlaybookDoc | string;
   /** The values of the nested playbook's inputs, as written. */

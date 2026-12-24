@@ -42,6 +42,13 @@ describe("getRunStatusHint", () => {
     expect(getRunStatusHint("SCHEDULED")).toMatch(/free slot/);
   });
 
+  it("says a queued run starts once other runs finish", () => {
+    expect(
+      getRunStatusHint("SCHEDULED"),
+      "the slots are shared by every user, so the run it waits for doesn't have to be from the current user",
+    ).toMatch(/once other runs finish/);
+  });
+
   it("says a timed-out run took too long, so Manta cancelled it", () => {
     expect(getRunStatusHint("TIMED_OUT")).toBe(
       "The run took longer than allowed, so Manta cancelled it.",

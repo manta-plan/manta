@@ -18,7 +18,7 @@ const noteClassName = "text-surface-400 text-[12px] leading-5";
 
 // The values the playbook passes to the inputs of a nested playbook, as written. A run sets
 // none of them: one that follows an input of the run names that input.
-function NestedPlaybookInputs({ step }: { step: PlaybookStep }) {
+function NestedPlaybookInputs({ step, started }: { step: PlaybookStep; started: boolean }) {
   const names = Object.keys(step.with);
 
   if (names.length === 0) {
@@ -32,7 +32,7 @@ function NestedPlaybookInputs({ step }: { step: PlaybookStep }) {
           id={`${step.id}.${name}`}
           key={name}
           label={humanize(name)}
-          note={describeOverride(step.with[name])}
+          note={describeOverride(step.with[name], started)}
           value={formatValue(step.with[name])}
         />
       ))}
@@ -99,7 +99,7 @@ export function RunNodeConfigForm({
             <p className={noteClassName}>
               This step runs a nested playbook and has no settings of its own.
             </p>
-            <NestedPlaybookInputs step={step} />
+            <NestedPlaybookInputs started={draft === null} step={step} />
           </>
         ) : settings === null ? (
           <p className={noteClassName}>Loading the settings of this run...</p>
@@ -115,6 +115,7 @@ export function RunNodeConfigForm({
               onChange={(next) => draft !== null && setDraftStepSettings(draft.id, step.id, next)}
               resolved={resolved}
               schema={step.configSchema}
+              started={draft === null}
               value={isObject(stepValue) ? stepValue : {}}
               written={written}
             />

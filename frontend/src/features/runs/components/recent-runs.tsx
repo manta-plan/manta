@@ -37,6 +37,7 @@ export function RecentRuns() {
   const hasRuns = runs.length > 0;
   const hasProjectRuns = runSummary.total > 0;
   const hasRunSearch = activeSearch.length > 0;
+  const isSearchPending = searchText.trim() !== activeSearch;
   const shouldShowTableArea = hasProjectRuns || selectedStatuses.length > 0 || hasRunSearch;
   const pageStart = runsTotal > 0 ? runsOffset + 1 : 0;
   const pageEnd = Math.min(runsOffset + runs.length, runsTotal);
@@ -58,7 +59,9 @@ export function RecentRuns() {
             Search runs by playbook, scenario, data record or UUID
           </label>
           <input
+            aria-describedby="run-search-hint"
             className="placeholder:text-surface-500 text-surface-50 min-w-0 flex-1 bg-transparent outline-none"
+            enterKeyHint="search"
             id="run-search"
             maxLength={runSearchMaxLength}
             onChange={(event) => setSearchText(event.target.value)}
@@ -66,6 +69,12 @@ export function RecentRuns() {
             type="search"
             value={searchText}
           />
+          <span
+            className={`text-surface-400 shrink-0 text-[11px] ${isSearchPending ? "" : "sr-only"}`}
+            id="run-search-hint"
+          >
+            Press Enter to search
+          </span>
           {searchText.length > 0 ? (
             <Button
               aria-label="Clear run search"
