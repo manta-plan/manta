@@ -6,7 +6,7 @@ import { Segmented } from "../../../components/segmented";
 import { FullscreenButton } from "../fullscreen/fullscreen-button";
 import { useInFullscreen } from "../fullscreen/fullscreen-context";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { LuChartLine, LuChevronDown, LuChevronRight, LuMousePointerClick } from "react-icons/lu";
+import { LuChartLine, LuMousePointerClick } from "react-icons/lu";
 import { useLevelPage } from "../level-page-context";
 import { NO_PERIOD, baseScope } from "../level-sql";
 import { useLevelData } from "../use-level-data";
@@ -51,7 +51,7 @@ export function DrawerFrame({
   }, [open]);
   const title = (
     <>
-      <LuChartLine size={13} className="text-surface-400" />
+      <LuChartLine size={13} aria-hidden="true" />
       Chart
     </>
   );
@@ -61,21 +61,10 @@ export function DrawerFrame({
         data-tour={inDialog ? undefined : "chart-controls"}
         className={`border-surface-700 bg-surface-800 flex shrink-0 flex-wrap items-center gap-2 border-b px-3 ${open ? "min-h-11 py-1.5" : "py-1"}`}
       >
-        {inDialog ? (
+        {inDialog && (
           <span className="text-surface-100 flex items-center gap-1.5 text-[12px] font-medium">
             {title}
           </span>
-        ) : (
-          <button
-            type="button"
-            aria-expanded={open}
-            title={open ? "Collapse chart" : "Expand chart"}
-            onClick={() => setOpen(!open)}
-            className={`text-surface-100 hover:bg-surface-700 focus-visible:ring-accent-500 -ml-1 flex h-7 items-center gap-1.5 rounded px-1 text-[12px] font-medium outline-none focus-visible:ring-1 ${open ? "" : "flex-1"}`}
-          >
-            {open ? <LuChevronDown size={14} /> : <LuChevronRight size={14} />}
-            {title}
-          </button>
         )}
         {open && (
           <>
@@ -84,9 +73,26 @@ export function DrawerFrame({
             <span className="flex-1" />
             <PeriodNote />
             {actions}
-            <FullscreenButton block="chart" />
           </>
         )}
+        <div className="ml-auto flex items-center gap-2">
+          {open && <FullscreenButton block="chart" />}
+          {!inDialog && (
+            <button
+              type="button"
+              aria-pressed={open}
+              title={open ? "Hide chart" : "Show chart"}
+              onClick={() => setOpen(!open)}
+              className={`focus-visible:border-accent-500 flex h-7 shrink-0 items-center gap-1.5 rounded border px-2 text-[12px] outline-none ${
+                open
+                  ? "border-accent-500 bg-accent-600/15 text-accent-200"
+                  : "border-surface-600 text-surface-300 hover:border-surface-500 hover:text-surface-100"
+              }`}
+            >
+              {title}
+            </button>
+          )}
+        </div>
       </div>
       {open && (
         <>

@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ElementBody } from "../../../../components/element-states";
 import type { CustomQuery } from "../custom-query";
 import { ElementNearContext } from "../element-visibility";
+import { createFilterBatch } from "../inspect-filters";
 import { ResultCatalogueContext, useColumnValues, useResultQuery } from "../use-result-data";
 
 const read = vi.hoisted(() => ({
@@ -58,6 +59,22 @@ function render(isNear: boolean | null) {
     );
   return renderToStaticMarkup(probe);
 }
+
+describe("dashboard filter changes", () => {
+  it("releases the charts together after the last read finishes or leaves", () => {
+    const batch = createFilterBatch();
+    const states: boolean[] = [];
+    const unsubscribe = batch.subscribe(() => states.push(batch.busy()));
+    const first = batch.start();
+    const second = batch.start();
+    first();
+    expect(batch.busy()).toBe(true);
+    expect(createFilterBatch().busy()).toBe(false);
+    second();
+    unsubscribe();
+    expect(states).toEqual([true, false]);
+  });
+});
 
 describe("useResultQuery", () => {
   beforeEach(() => {

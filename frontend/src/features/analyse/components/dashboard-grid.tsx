@@ -189,7 +189,6 @@ function GridCell({
   onMove,
   isFirst,
   isLast,
-  isPinned,
   onInsert,
   onChooseFromLibrary,
   isInsertTarget,
@@ -205,8 +204,6 @@ function GridCell({
   onMove: (step: -1 | 1) => void;
   isFirst: boolean;
   isLast: boolean;
-  /** Whether the cell stays at the top while the page scrolls: the filters that open the tab. */
-  isPinned: boolean;
   onInsert: (added: ElementSetItem) => void;
   onChooseFromLibrary: () => void;
   isInsertTarget: boolean;
@@ -253,7 +250,7 @@ function GridCell({
         isEditing
           ? `outline-1 outline-offset-2 outline-dashed ${isInsertTarget || isOver ? "outline-accent-500" : "outline-surface-500"}`
           : ""
-      } ${item.startRow ? "col-start-1" : ""} ${drag.draggingId === item.id ? "opacity-40" : ""} ${isPinned && !isEditing ? "sticky top-0 z-20" : ""}`}
+      } ${item.startRow ? "col-start-1" : ""} ${drag.draggingId === item.id ? "opacity-40" : ""}`}
     >
       <ElementNearContext.Provider value={isNear}>{children}</ElementNearContext.Provider>
       {isEditing && (
@@ -382,7 +379,6 @@ function EndDropZone({ onDrop }: { onDrop: (data: DataTransfer) => void }) {
 /** A tab's elements on a 12-column grid, flowing in order. In edit mode each one carries its layout controls. */
 export function DashboardGrid({
   items,
-  groupFilters = false,
   isEditing,
   insertBeforeId,
   renderItem,
@@ -396,7 +392,6 @@ export function DashboardGrid({
   children,
 }: {
   items: ElementSetItem[];
-  groupFilters?: boolean;
   isEditing: boolean;
   insertBeforeId: string | null;
   renderItem: (item: ElementSetItem) => ReactNode;
@@ -414,13 +409,12 @@ export function DashboardGrid({
   const isLibraryDragging = useLibraryDragging();
   const leadingFilters = items.findIndex((item) => item.kind !== "filter");
   const pinnedCount = leadingFilters === -1 ? items.length : leadingFilters;
-  const groupedCount = groupFilters && !isEditing ? pinnedCount : 0;
+  const groupedCount = isEditing ? 0 : pinnedCount;
   const cells = items.map((item, index) => (
     <GridCell
       key={item.id}
       isFirst={index === 0}
       isLast={index === items.length - 1}
-      isPinned={!groupFilters && index < pinnedCount}
       onMove={(step) => onMove(item.id, step)}
       item={item}
       isEditing={isEditing}
@@ -446,7 +440,7 @@ export function DashboardGrid({
     >
       {groupedCount > 0 && (
         <div
-          className="sticky top-0 z-20 col-span-full grid grid-cols-12"
+          className="bg-surface-900 sticky top-0 z-20 col-span-full grid grid-cols-12"
           style={{ gap: GRID_GAP_PX }}
         >
           {cells.slice(0, groupedCount)}
