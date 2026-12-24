@@ -112,13 +112,14 @@ describe("RunLogsSection", () => {
 });
 
 describe("RunLogContent", () => {
-  function stepLog(step: RunStep, state: Partial<ExpandedRunState> = {}) {
+  function stepLog(step: RunStep, state: Partial<ExpandedRunState> = {}, status = "RUNNING") {
     return renderToStaticMarkup(
       <Router ssrPath="/project/p1/run/r1">
         <Route path="/project/:projectId/run/:runId">
           <RunLogContent
             layout="drawer"
             selectedStep={step.name}
+            status={status}
             state={{ ...loaded, steps: [step], ...state }}
           />
         </Route>
@@ -131,6 +132,39 @@ describe("RunLogContent", () => {
     expect(stepLog(dispatch, { stepLogs: { dispatch: [] } })).toContain(
       "No logs are available yet.",
     );
+  });
+
+  it.each([
+    ["FAILED", "failed"],
+    ["CRASHED", "crashed"],
+    ["TIMED_OUT", "timed out"],
+    ["CANCELLED", "was cancelled"],
+  ])("explains why a step never started on a %s run", (status, reason) => {
+    const markup = stepLog(
+      { ...dispatch, status: "NOT_STARTED" },
+      { stepLogs: { dispatch: [] } },
+      status,
+    );
+
+    expect(markup).toContain(`This step did not run because the run ${reason}.`);
+    expect(markup).not.toContain("available yet");
+  });
+
+  it("does not promise logs for a finished run or claim a failed step never started", () => {
+    expect(html("FAILED", { logs: { uuid: "r1", logs: [], run_status: "FAILED" } })).toContain(
+      "No logs were recorded.",
+    );
+    expect(stepLog({ ...dispatch, status: "FAILED" }, {}, "FAILED")).toContain(
+      "No logs were recorded.",
+    );
+  });
+
+  it("keeps a pending step waiting and reports a read error instead of an empty log", () => {
+    const step = { ...dispatch, status: "NOT_STARTED" };
+    expect(stepLog(step)).toContain("No logs are available yet.");
+    const markup = stepLog(step, { error: "Could not read the log." }, "FAILED");
+    expect(markup).toContain("Could not read the log.");
+    expect(markup).not.toContain("This step did not run");
   });
 
   it("shows the failed block and its message with only that step's log", () => {
