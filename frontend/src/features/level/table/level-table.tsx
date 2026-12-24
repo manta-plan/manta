@@ -16,6 +16,8 @@ import {
   type OpenAttributeChange,
 } from "../scenarios/use-attribute-change";
 import { AttributesTable } from "./attributes-table";
+import { loadAttributeOptions } from "../chart/chart-sql";
+import { SeriesChip } from "./cells";
 import { useCarrierInfo } from "./format";
 import type { TableColumn } from "./columns";
 import { DataTable } from "./data-table";
@@ -176,7 +178,65 @@ export function LevelTable() {
     return <LocationsTable scope={scope} ctx={ctx} hasView={hasView} />;
   if (level.kind === "component" || level.kind === "carrier")
     return <MembersTable scope={scope} ctx={ctx} ctype={level.ctype} />;
+  if (level.kind === "bus" && inspect)
+    return (
+      <div className="flex h-full min-h-0 flex-col">
+        <BusResults scope={scope} bus={level.bus} ctx={ctx} />
+        <div className="min-h-0 flex-1">
+          <MixedTable scope={scope} ctx={ctx} hasView={hasView} />
+        </div>
+      </div>
+    );
   return <MixedTable scope={scope} ctx={ctx} hasView={hasView} />;
+}
+
+function BusResults({
+  scope,
+  bus,
+  ctx,
+}: {
+  scope: LevelQueryScope;
+  bus: string;
+  ctx: ColumnContext;
+}) {
+  const data = useLevelData("level-chart-attributes", scope, [true], (context) =>
+    loadAttributeOptions(context, true),
+  );
+  if (data.status === "error")
+    return (
+      <p role="alert" className="text-danger-300 px-3 py-2 text-xs">
+        Could not read bus results. {data.error}
+      </p>
+    );
+  if (data.status === "loading")
+    return (
+      <p role="status" className="px-3 py-2 text-xs">
+        Loading bus results…
+      </p>
+    );
+  const results = data.data.options.filter(
+    ({ ctype, attribute }) =>
+      ctype === "Bus" && (attribute === "marginal_price" || attribute === "p_shed"),
+  );
+  if (!results.length) return null;
+  return (
+    <div className="border-surface-700 flex flex-wrap items-center gap-2 border-b px-3 py-2 text-xs">
+      Bus results
+      {results.map(({ attribute }) => (
+        <SeriesChip
+          key={attribute}
+          hours={ctx.hours}
+          series={{
+            entity: bus,
+            ctype: "Bus",
+            attribute,
+            bus,
+            unit: ctx.manifest.attributes[attribute]?.unit ?? null,
+          }}
+        />
+      ))}
+    </div>
+  );
 }
 
 type DataState =
