@@ -4,7 +4,7 @@
 
 import { sqlString } from "../../project/lib/record-server/client";
 import type { RecordHandle } from "../../project/lib/record-server/handle";
-import { entitiesSql } from "../level-sql";
+import { entitiesAtSql, entitiesSql } from "../level-sql";
 
 // The record tree's reads (the SQL tab's "Record tree"): every count and list
 // is of entities active in the investment period, from the shared
@@ -55,7 +55,7 @@ export function treeLocations(handle: RecordHandle, period: string): Promise<Tre
   return handle.serverQuery<TreeLocation>(`${withEntities(handle, period)}
     SELECT l.location, count(DISTINCT e.entity)::INTEGER AS entities
     FROM ${handle.name("manta.locations")} l
-    LEFT JOIN entities e ON e.in_period AND list_contains(e.locations, l.location)
+    LEFT JOIN ${entitiesAtSql("locations")} e ON e.place = l.location
     GROUP BY ALL ORDER BY l.location`);
 }
 
@@ -74,7 +74,7 @@ export function treeBuses(
   return handle.serverQuery<TreeBus>(`${withEntities(handle, period)}
     SELECT b.bus, b.carrier, count(DISTINCT e.entity)::INTEGER AS entities
     FROM ${handle.name("manta.bus_location")} b
-    LEFT JOIN entities e ON e.in_period AND list_contains(e.buses, b.bus)
+    LEFT JOIN ${entitiesAtSql("buses")} e ON e.place = b.bus
     WHERE b.location = ${sqlString(location)}
     GROUP BY ALL ORDER BY b.bus`);
 }
