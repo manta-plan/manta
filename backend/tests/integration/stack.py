@@ -6,17 +6,21 @@
 server, shared by every test of a run.
 
 The process that starts the run boots it: the xdist controller, or the only process
-without xdist. The controller passes its description to each xdist worker in
-`workerinput`. A pytest plugin that tests/conftest.py loads, so the controller has
-these hooks even though it never collects tests/integration itself."""
+without xdist. The controller writes its description to a file, which each xdist worker
+reads (see `_deployment_file`). A pytest plugin that tests/conftest.py loads, so the
+controller has these hooks even though it never collects tests/integration itself.
 
+What takes longest to boot runs side by side (see `_boot`)."""
+
+import json
 import os
 import socket
 import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Generator, Iterator
+from collections.abc import Callable, Generator, Iterator
+from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
 from fnmatch import fnmatch
 from pathlib import Path
@@ -52,7 +56,12 @@ SERVICE_PORTS = {
     "prefect-server": 4200,
     "keycloak": 8080,
 }
-"""Each Compose service the tests reach, with the port it listens on in its container."""
+"""Each Compose service the tests reach, with the port it listens on in its container.
+The app needs the same ones to start, and each runs an image that is pulled, not built."""
+DATARECORD_SESSION_IMAGE = "manta-datarecord-session:test"
+"""The datarecord session's image, built from the working tree while the stack boots."""
+_SERVICES_HEALTHY_TIMEOUT = 600.0
+"""How long the services of SERVICE_PORTS may take to be healthy, their images pulled first."""
 
 
 class Deployment(TypedDict):
@@ -63,9 +72,23 @@ class Deployment(TypedDict):
 
 
 _DEPLOYMENT = pytest.StashKey[Deployment]()
+_DEPLOYMENT_FILE = pytest.StashKey[Path]()
 _APP = pytest.StashKey[ExitStack]()
 _SERVICES = pytest.StashKey[ExitStack]()
-_WORKERINPUT_KEY = "manta_deployment"
+_WORKERINPUT_KEY = "manta_deployment_file"
+
+
+def _deployment_file(config: pytest.Config) -> Path:
+    """The file the controller writes the deployment to once it has booted.
+
+    The xdist workers start before the boot and are told this path then. Each reads the
+    file when its first test asks for the deployment, and a test only runs once the
+    controller has booted."""
+    if _DEPLOYMENT_FILE not in config.stash:
+        handle, name = tempfile.mkstemp(prefix="manta-test-deployment-", suffix=".json")
+        os.close(handle)
+        config.stash[_DEPLOYMENT_FILE] = Path(name)
+    return config.stash[_DEPLOYMENT_FILE]
 
 
 def shared_deployment(request: pytest.FixtureRequest) -> Deployment:
@@ -73,7 +96,8 @@ def shared_deployment(request: pytest.FixtureRequest) -> Deployment:
     config = request.config
     if is_xdist_worker(request):
         workerinput: dict = config.workerinput  # pyright: ignore[reportAttributeAccessIssue]
-        booted = workerinput.get(_WORKERINPUT_KEY)
+        written = workerinput.get(_WORKERINPUT_KEY)
+        booted = json.loads(Path(written).read_text()) if written else None
     else:
         booted = config.stash.get(_DEPLOYMENT, None)
     if booted is None:
@@ -250,53 +274,173 @@ def _print_compose_logs(config: pytest.Config, compose: DockerCompose) -> None:
     )
 
 
-def pytest_sessionstart(session: pytest.Session) -> None:
-    """Boots the same stack dev uses, compose-dev-services.yaml, with
-    compose-test-services.yaml on top: isolated under its own Compose project name and
-    ephemeral host ports (see docker/.env.test), and running the test block library's
-    blocks in a slim image. Then it starts the app on it.
+def _kill_services(compose: DockerCompose) -> None:
+    """Ends every container of the stack at once: its services, and the block containers
+    of the runs no test waited for, which are on the network of the stack but are not
+    Compose's to stop. Nothing in them outlives the run, and `stop()` alone waits for
+    each service to shut down in its own time, and cannot remove a network that a block
+    container is still on."""
+    subprocess.run(  # noqa: S603 — fixed args, no untrusted input
+        [*compose.compose_command_property, "kill"],
+        cwd=DOCKER_DIR,
+        capture_output=True,
+        check=False,
+    )
+    listing = [
+        "docker",
+        "ps",
+        "--quiet",
+        "--filter",
+        f"network={os.environ['MANTA_DOCKER_NETWORK']}",
+    ]
+    listed = subprocess.run(listing, capture_output=True, text=True, check=False)  # noqa: S603 — fixed args, no untrusted input
+    if on_network := listed.stdout.split():
+        killing = ["docker", "kill", *on_network]
+        subprocess.run(killing, capture_output=True, check=False)  # noqa: S603 — container ids from docker itself
 
-    Compose prefers the process environment over its env files, which may hold
-    backend/.env already, so docker/.env.test is set there as well.
+
+@contextmanager
+def _in_background(label: str, cmd: list[str], cwd: Path) -> Iterator[Callable[[], None]]:
+    """Runs `cmd` beside the block, and yields the function that waits for it to end
+    and raises with its output if it failed. A command that still runs when the block
+    ends, as after another part of the boot failed, is ended there."""
+    with tempfile.TemporaryFile("w+") as output:
+        process = subprocess.Popen(  # noqa: S603 — fixed args, no untrusted input
+            cmd, cwd=cwd, stdout=output, stderr=subprocess.STDOUT
+        )
+
+        def finish() -> None:
+            if process.wait() != 0:
+                output.seek(0)
+                raise RuntimeError(f"{label} failed:\n{output.read()}")
+
+        try:
+            yield finish
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                process.wait()
+
+
+def _start_services(compose: DockerCompose) -> None:
+    """Brings the whole Compose stack up, and returns once every service runs.
+
+    The services of SERVICE_PORTS start first, while the images the other services run
+    are built: Keycloak alone takes longer to start than those builds, and waits for
+    neither. `up --build` then finds the images built and those services running, and
+    starts the rest. It builds again whatever changed since, so the tests never run
+    images of an older working tree."""
+    command = compose.compose_command_property
+    up = [*command, "up", "--detach", *SERVICE_PORTS]
+    with (
+        _in_background("docker compose up", up, DOCKER_DIR) as finish_up,
+        _in_background("docker compose build", [*command, "build"], DOCKER_DIR) as finish_build,
+    ):
+        finish_build()
+        finish_up()
+    compose.start()
+
+
+def _build_session_image() -> None:
+    """Builds DATARECORD_SESSION_IMAGE from the working tree."""
+    build = ["docker", "build", "--quiet", "--tag", DATARECORD_SESSION_IMAGE, "."]
+    with _in_background(
+        "the build of the datarecord session image", build, REPO_ROOT / "datarecord-session"
+    ) as finish:
+        finish()
+
+
+def _endpoints_once_healthy(
+    compose: DockerCompose, starting: Future[None], timeout: float = _SERVICES_HEALTHY_TIMEOUT
+) -> dict[str, dict[str, str]]:
+    """The host and port of each service of SERVICE_PORTS, once all of them are healthy.
+
+    That is before `starting`, which brings the stack up, is done: Keycloak is healthy
+    seconds before the commands that follow its start have set up its realm, which the
+    tests need and the app does not. Raises what `starting` failed with."""
+    deadline = time.monotonic() + timeout
+    health: dict[str | None, str | None] = {}
+    while time.monotonic() < deadline:
+        if starting.done():
+            starting.result()
+        health = {container.Service: container.Health for container in compose.get_containers()}
+        if all(health.get(name) == "healthy" for name in SERVICE_PORTS):
+            return {name: _endpoint(compose, name, port) for name, port in SERVICE_PORTS.items()}
+        time.sleep(0.5)
+    raise TimeoutError(f"the services were not healthy within {timeout}s: {health}")
+
+
+def _boot(config: pytest.Config, services: ExitStack) -> None:
+    """Boots the stack and the app on it, with what takes longest side by side: the
+    services, the image of the datarecord sessions, and the app, which starts as soon
+    as the services it needs are healthy rather than once the whole stack is up.
 
     The app migrates the app database at startup, so it runs here before any other app
     subprocess a test starts."""
+    compose = DockerCompose(
+        DOCKER_DIR,
+        compose_file_name=["compose-dev-services.yaml", "compose-test-services.yaml"],
+        env_file=[str(BACKEND_ENV_FILE), str(DOCKER_ENV_TEST_FILE)],
+        # Otherwise images built before a change to runner or the test blocks are
+        # reused, and the tests silently run the old code.
+        build=True,
+    )
+    services.callback(compose.stop)
+    services.callback(_kill_services, compose)
+    services.callback(_print_compose_logs, config, compose)
+    pool = services.enter_context(ThreadPoolExecutor(max_workers=2))
+    starting = pool.submit(_start_services, compose)
+    building = pool.submit(_build_session_image)
+
+    endpoints = _endpoints_once_healthy(compose, starting)
+    endpoints["prefect-server"]["auth_string"] = os.environ.get(
+        "PREFECT_API_AUTH_STRING",
+        str(dotenv_values(BACKEND_ENV_FILE)["PREFECT_API_AUTH_STRING"]),
+    )
+    _migrate_vector_db(endpoints["vector-postgres"])
+    with ExitStack() as app:
+        log = app.enter_context(tempfile.TemporaryFile("w+"))
+        app.callback(_print_file, config, "app server", log)
+        app_url = app.enter_context(run_app(app_environment(endpoints), log))
+        starting.result()
+        building.result()
+        config.stash[_DEPLOYMENT] = {"services": endpoints, "app_url": app_url}
+        if _DEPLOYMENT_FILE in config.stash:
+            config.stash[_DEPLOYMENT_FILE].write_text(json.dumps(config.stash[_DEPLOYMENT]))
+        config.stash[_APP] = app.pop_all()
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_sessionstart(session: pytest.Session) -> Generator[None, object, object]:
+    """Boots the same stack dev uses, compose-dev-services.yaml, with
+    compose-test-services.yaml on top: isolated under its own Compose project name and
+    ephemeral host ports (see docker/.env.test), and running the test block library's
+    blocks in a slim image. Then it starts the app on it (see `_boot`).
+
+    A wrapper, so that it boots after every other plugin has started the session: xdist
+    starts its workers in this hook, and they import and collect the tests while the
+    stack boots.
+
+    Compose prefers the process environment over its env files, which may hold
+    backend/.env already, so docker/.env.test is set there as well. It is set before
+    the workers start, so that they inherit it, and with it the apps they start."""
     config = session.config
     if is_xdist_worker(session) or not _runs_integration_tests(config):
-        return
+        return (yield)
     with ExitStack() as services:
         env = services.enter_context(pytest.MonkeyPatch.context())
         for name, value in dotenv_values(DOCKER_ENV_TEST_FILE).items():
             env.setenv(name, value or "")
-        compose = DockerCompose(
-            DOCKER_DIR,
-            compose_file_name=["compose-dev-services.yaml", "compose-test-services.yaml"],
-            env_file=[str(BACKEND_ENV_FILE), str(DOCKER_ENV_TEST_FILE)],
-            # Otherwise images built before a change to runner or the test blocks are
-            # reused, and the tests silently run the old code.
-            build=True,
-        )
-        services.enter_context(compose)
-        services.callback(_print_compose_logs, config, compose)
-        endpoints = {name: _endpoint(compose, name, port) for name, port in SERVICE_PORTS.items()}
-        endpoints["prefect-server"]["auth_string"] = os.environ.get(
-            "PREFECT_API_AUTH_STRING",
-            str(dotenv_values(BACKEND_ENV_FILE)["PREFECT_API_AUTH_STRING"]),
-        )
-        _migrate_vector_db(endpoints["vector-postgres"])
-        with ExitStack() as app:
-            log = app.enter_context(tempfile.TemporaryFile("w+"))
-            app.callback(_print_file, config, "app server", log)
-            app_url = app.enter_context(run_app(app_environment(endpoints), log))
-            config.stash[_DEPLOYMENT] = {"services": endpoints, "app_url": app_url}
-            config.stash[_APP] = app.pop_all()
+        started = yield
+        _boot(config, services)
         config.stash[_SERVICES] = services.pop_all()
+    return started
 
 
 @pytest.hookimpl(optionalhook=True)
 def pytest_configure_node(node: WorkerController) -> None:
-    if _DEPLOYMENT in node.config.stash:
-        node.workerinput[_WORKERINPUT_KEY] = node.config.stash[_DEPLOYMENT]
+    if _runs_integration_tests(node.config):
+        node.workerinput[_WORKERINPUT_KEY] = str(_deployment_file(node.config))
 
 
 def _close(config: pytest.Config, key: pytest.StashKey[ExitStack]) -> None:
@@ -321,3 +465,5 @@ def pytest_sessionfinish(session: pytest.Session) -> None:
     fixtures, which may still talk to it, are torn down."""
     _close(session.config, _APP)
     _close(session.config, _SERVICES)
+    if _DEPLOYMENT_FILE in session.config.stash:
+        session.config.stash[_DEPLOYMENT_FILE].unlink(missing_ok=True)

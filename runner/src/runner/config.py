@@ -162,6 +162,20 @@ def check_timeouts() -> None:
         )
 
 
+def block_poll_seconds() -> float:
+    """How often a playbook run asks whether the step it waits for has finished, from
+    `MANTA_BLOCK_POLL_SECONDS`.
+
+    Read where the `run-playbook` flow executes, in the playbook worker. The default is
+    the interval Prefect's `run_deployment` polls at when it does the waiting itself.
+    A step is noticed up to one interval after it ended, so a stack whose blocks take
+    seconds, such as the backend's test stack, sets a shorter one. `check_heartbeat`
+    refuses one above the heartbeat interval.
+    """
+    load_dotenv()
+    return float(os.environ.get("MANTA_BLOCK_POLL_SECONDS", "5"))
+
+
 def playbook_heartbeat_seconds() -> int:
     """How often a playbook run reports that its process is alive, and which step it
     is waiting for, from `MANTA_PLAYBOOK_HEARTBEAT_SECONDS`."""
@@ -181,8 +195,16 @@ def playbook_heartbeat_timeout_seconds() -> int:
 
 def check_heartbeat() -> None:
     """Refuse heartbeat settings under which a run that is alive could be ended: an
-    interval Prefect does not accept, or a timeout that spans too few intervals."""
+    interval Prefect does not accept, a timeout that spans too few intervals, or a
+    poll interval that keeps a run from reporting its step at the heartbeat interval."""
     interval, timeout = playbook_heartbeat_seconds(), playbook_heartbeat_timeout_seconds()
+    poll = block_poll_seconds()
+    if not 0 < poll <= interval:
+        raise InvalidHeartbeatError(
+            f"MANTA_BLOCK_POLL_SECONDS ({poll:g}) must be above 0 and at most "
+            f"MANTA_PLAYBOOK_HEARTBEAT_SECONDS ({interval}): a playbook run reports the step "
+            "it waits for between two polls, so it cannot report more often than it polls"
+        )
     if interval < MIN_HEARTBEAT_SECONDS:
         raise InvalidHeartbeatError(
             f"MANTA_PLAYBOOK_HEARTBEAT_SECONDS ({interval}) must be at least "

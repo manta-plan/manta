@@ -3,7 +3,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import json
-import subprocess
 import threading
 from collections.abc import Callable, Iterator
 from functools import cache
@@ -23,10 +22,10 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from integration.stack import (
     BACKEND_ENV_FILE,
+    DATARECORD_SESSION_IMAGE,
     DOCKER_ENV_TEST_FILE,
     EXAMPLE_STORE,
     MAX_CONCURRENT_RUNS_PER_USER,
-    REPO_ROOT,
     Deployment,
     app_environment,
     free_port,
@@ -58,8 +57,6 @@ from manta.services.datarecord_session_launcher import (
 from manta.services.example_data_service import ExampleDataService
 from manta.services.quack_upstreams import QuackUpstreams
 from manta.services.worker_state import worker_state_path
-
-DATARECORD_SESSION_IMAGE = "manta-datarecord-session:test"
 
 
 @pytest.fixture(scope="session")
@@ -447,8 +444,15 @@ def chat_app_server(
 @pytest.fixture(scope="session")
 def app_server_with_example_projects(app_env: dict[str, str], app_server: str) -> Iterator[str]:
     """An app subprocess that gives each new user an example project, as a deployment does.
-    Started after `app_server`, so migrations and example data are already in place."""
-    env = {**app_env, "EXAMPLE_DATA_SEED": "false", "EXAMPLE_PROJECT_FOR_NEW_USERS": "true"}
+    Started after `app_server`, so migrations and example data are already in place.
+    With one worker, which serves in the process that starts it and so is up in half the
+    time: what several workers share is `app_server`'s to show."""
+    env = {
+        **app_env,
+        "EXAMPLE_DATA_SEED": "false",
+        "EXAMPLE_PROJECT_FOR_NEW_USERS": "true",
+        "APP_WORKERS": "1",
+    }
     with run_app(env) as base_url:
         yield base_url
 
@@ -456,10 +460,12 @@ def app_server_with_example_projects(app_env: dict[str, str], app_server: str) -
 @pytest.fixture
 def app_server_without_vector_db(app_env: dict[str, str], app_server: str) -> Iterator[str]:
     """An app subprocess whose vector database is down: nothing listens on its port.
-    Started after `app_server`, so migrations and example data are already in place."""
+    Started after `app_server`, so migrations and example data are already in place.
+    With one worker, as `app_server_with_example_projects`."""
     env = {
         **app_env,
         "EXAMPLE_DATA_SEED": "false",
+        "APP_WORKERS": "1",
         "VECTOR_POSTGRES_HOST": "127.0.0.1",
         "VECTOR_POSTGRES_PORT": str(free_port()),
     }
@@ -524,13 +530,9 @@ class _ReachableDockerLauncher(DockerDatarecordSessionLauncher):
 
 
 @pytest.fixture(scope="session")
-def datarecord_session_image(docker_services: dict[str, dict[str, str]]) -> str:
-    """The datarecord session's image, built from the working tree."""
-    subprocess.run(  # noqa: S603 — fixed args, no untrusted input
-        ["docker", "build", "--quiet", "--tag", DATARECORD_SESSION_IMAGE, "."],  # noqa: S607
-        cwd=REPO_ROOT / "datarecord-session",
-        check=True,
-    )
+def datarecord_session_image(deployment: Deployment) -> str:
+    """The datarecord session's image, built from the working tree when the stack boots
+    (see stack.py)."""
     return DATARECORD_SESSION_IMAGE
 
 

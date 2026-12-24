@@ -9,6 +9,7 @@ on:
   pull_request:
     paths:
       - "backend/**"
+      - "datarecord-session/**"
       - "playbook/**"
       - "playbook-library/**"
       - "runner/**"
@@ -16,8 +17,6 @@ on:
       - ".dockerignore"
       - ".github/workflows/backend-test.yml"
       - "!**/README.md"
-  push:
-    branches: [main]
 
 permissions:
   contents: read

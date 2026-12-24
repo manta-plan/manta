@@ -454,6 +454,29 @@ def test_a_heartbeat_timeout_has_to_span_three_heartbeat_intervals(
     assert "MANTA_PLAYBOOK_HEARTBEAT_SECONDS (30)" in str(exc_info.value)
 
 
+@pytest.mark.parametrize(
+    ("poll", "accepted"),
+    [("1", True), ("30", True), ("30.5", False), ("0", False)],
+    ids=["shorter", "the-interval", "longer", "zero"],
+)
+def test_a_block_poll_interval_has_to_fit_in_one_heartbeat_interval(
+    monkeypatch: pytest.MonkeyPatch, poll: str, accepted: bool
+) -> None:
+    # Given
+    monkeypatch.setenv("MANTA_PLAYBOOK_HEARTBEAT_SECONDS", "30")
+    monkeypatch.setenv("MANTA_PLAYBOOK_HEARTBEAT_TIMEOUT_SECONDS", "300")
+    monkeypatch.setenv("MANTA_BLOCK_POLL_SECONDS", poll)
+
+    # When / Then: a run that polls less often than that cannot report its step in time
+    if accepted:
+        config.check_heartbeat()
+        return
+    with pytest.raises(config.InvalidHeartbeatError) as exc_info:
+        config.check_heartbeat()
+    assert f"MANTA_BLOCK_POLL_SECONDS ({poll})" in str(exc_info.value)
+    assert "MANTA_PLAYBOOK_HEARTBEAT_SECONDS (30)" in str(exc_info.value)
+
+
 def test_a_playbook_run_that_stays_silent_for_the_heartbeat_timeout_is_ended_as_crashed() -> None:
     # When
     automation = deploy.silent_run_automation(timeout_seconds=300)
