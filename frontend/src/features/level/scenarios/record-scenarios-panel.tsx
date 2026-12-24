@@ -49,6 +49,7 @@ import {
   opWords,
   periodWords,
   plural,
+  refusedChangesWords,
   savedChangeWords,
 } from "./change-wording";
 import { usePeriods } from "../periods";
@@ -160,6 +161,7 @@ export function RecordScenariosPanel({
           const changes = record.scenarioChanges.filter(
             (change) => change.scenario === scenario.name,
           );
+          const refusal = record.refusedScenarios.get(scenario.name);
           const runResults = runResultsOf(info, scenario.name);
           const childCount = activeTab === "changes" ? changes.length : runResults.length;
           const key = `${activeTab}:${scenario.name}`;
@@ -184,6 +186,8 @@ export function RecordScenariosPanel({
               <HiddenResultName info={info} result={hiddenRunResult} />
             ) : activeTab === "results" ? (
               ""
+            ) : refusal ? (
+              refusedChangesWords(refusal).text
             ) : parent ? (
               plural(changes.length, "change", "changes")
             ) : (
@@ -199,6 +203,7 @@ export function RecordScenariosPanel({
                     hiddenRunResult?.label,
                     scenario.description,
                     parent && `Starts from ${parent.label}`,
+                    activeTab === "changes" && refusal && refusedChangesWords(refusal).title,
                     isBuild && !isShown && "Click to show it",
                   ]
                     .filter(Boolean)

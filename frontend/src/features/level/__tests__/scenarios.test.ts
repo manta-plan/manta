@@ -362,6 +362,7 @@ describe("a saved change's wording", () => {
     shiftMax: null,
     ratioMin: null,
     ratioMax: null,
+    beforeVaries: [],
     ...overrides,
   });
 
@@ -412,6 +413,26 @@ describe("a saved change's wording", () => {
     expect(mixed.text).toBe("×1.5");
     expect(mixed.title).toMatch(/different amounts/);
     expect(savedChangeWords(summary({ seriesRows: 8760, ratio: 0.8 })).text).toBe("×0.8");
+  });
+
+  it.each([
+    [["snapshot"], "a time series"],
+    [["scenario"], "values per scenario"],
+    [["scenario", "snapshot"], "values per scenario and a time series"],
+  ])("says one value replaces what varied along %j", (dims, replaced) => {
+    const one = savedChangeWords(
+      summary({ subjects: 1, afters: 1, onlyAfter: "0.7", ratio: null, beforeVaries: dims }),
+      "p.u.",
+    );
+    expect(one.text).toBe(`replaces ${replaced} with 0.7`);
+    expect(one.title).toBe(`Replaces ${replaced} with 0.7 p.u.`);
+  });
+
+  it("says on how many one value replaces what varied", () => {
+    const words = savedChangeWords(
+      summary({ afters: 1, onlyAfter: "0.7", ratio: null, beforeVaries: ["snapshot"] }),
+    );
+    expect(words.title).toBe("Replaces a time series with 0.7 on 3 of them");
   });
 
   it("shows a changed word or flag as before and after", () => {

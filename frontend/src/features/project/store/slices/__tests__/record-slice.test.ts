@@ -31,7 +31,12 @@ vi.mock("../../../../auth/session", async (importOriginal) => ({
     (await import("../../../lib/record-server/__tests__/fake-session")).access(),
 }));
 
-import { registrationPrefix, viewRegistrationName } from "../../../lib/record-server/registrations";
+import { ApiError } from "../../../../../api/manta";
+import {
+  diffPrefix,
+  registrationPrefix,
+  viewRegistrationName,
+} from "../../../lib/record-server/registrations";
 import type { ProjectState, ProjectStoreSet } from "../../types";
 import { createRecordSlice } from "../record-slice";
 
@@ -82,6 +87,7 @@ function createStore(): () => ProjectState {
 beforeEach(() => {
   vi.clearAllMocks();
   session.queries.length = 0;
+  session.rows = () => [];
   api.listStores.mockResolvedValue([{ name: "s", label: "S", description: null }]);
   api.listRevisions.mockImplementation(async (project: string) => revisionsOf(project));
   api.putRegistration.mockImplementation(
@@ -341,6 +347,50 @@ describe("the record slice", () => {
       revisions.find((revision) => revision.name === "x")?.aggregation,
       "a scenario is no solve",
     ).toBeNull();
+  });
+
+  it("loads the other scenarios' changes when the session refuses one scenario's diff", async () => {
+    api.putRegistration.mockImplementation(
+      async (_project: string, name: string, request: RegistrationRequest) => {
+        if (request.kind === "diff" && request.after === "refused-x")
+          throw new ApiError(422, "rows of 'p' cross", null, "diff_refused");
+        return registration(name, request);
+      },
+    );
+    session.rows = (sql) =>
+      sql.includes("ORDER BY scenario, attribute")
+        ? [{ scenario: "y", attribute: "p", beforeVaries: [] }]
+        : [];
+    const get = createStore();
+    get().loadRecord("refused", "s");
+    await until(() => get().recordStatus !== "loading", "the record loaded");
+
+    expect(get().recordStatus).toBe("ready");
+    expect(get().record!.refusedScenarios).toEqual(new Map([["x", "rows of 'p' cross"]]));
+    expect(get().record!.scenarioChanges.map((change) => change.scenario)).toEqual(["y"]);
+    expect(
+      session.queries.some(({ sql }) => sql.includes(diffPrefix("refused-x", "refused-root"))),
+      "the refused diff is never read",
+    ).toBe(false);
+  });
+
+  it.each([
+    ["another refusal", new ApiError(422, "refused", null, "invalid_changeset")],
+    ["a server error", new ApiError(500, "failed")],
+  ])("fails the load on %s of a scenario's diff", async (project, error) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    api.putRegistration.mockImplementation(
+      async (_project: string, name: string, request: RegistrationRequest) => {
+        if (request.kind === "diff" && request.after === `${project}-x`) throw error;
+        return registration(name, request);
+      },
+    );
+    const get = createStore();
+    get().loadRecord(project, "s");
+    await until(() => get().recordStatus !== "loading", "the record loaded");
+
+    expect(get().recordStatus).toBe("error");
+    expect(get().recordError).toBe(error.message);
   });
 
   it("registers the diff of a scenario that a refresh found, so its changes can be read", async () => {

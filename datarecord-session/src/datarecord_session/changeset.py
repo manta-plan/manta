@@ -63,12 +63,12 @@ class Changeset(BaseModel, frozen=True):
 def refusal(
     code: str, exception: str, message: str, index: int | None = None, op: str | None = None
 ) -> dict[str, Any]:
-    """The `detail` of the session's 422 answer to a changeset or commit it refuses."""
+    """The `detail` of the session's 422 answer to a changeset, commit or diff it refuses."""
     return {"code": code, "index": index, "op": op, "exception": exception, "message": message}
 
 
 class RefusedError(Exception):
-    """A changeset or commit the session refuses, with the body of its 422 answer."""
+    """A changeset, commit or diff the session refuses, with the body of its 422 answer."""
 
     def __init__(
         self, code: str, error: Exception, index: int | None = None, op: str | None = None

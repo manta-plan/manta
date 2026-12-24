@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import { ApiError } from "../../../../api/manta";
 import type { ViewRegistration } from "./api";
 import { fillBrowserTable, serverQuery } from "./client";
 import { serverQueries } from "./batch";
@@ -93,11 +94,37 @@ export class RecordHandle {
     );
   }
 
-  /** The prefix of a scenario's diff registration: what it changed against the scenario it was made from. */
-  diff(scenario: string): string {
+  private pair(scenario: string): DiffPair {
     const pair = this.diffs.get(scenario);
     if (!pair) throw new Error(`The changes of ${scenario} are not registered.`);
-    return diffPrefix(pair.after, pair.before);
+    return pair;
+  }
+
+  /** The prefix of a scenario's diff registration: what it changed against the scenario it was made from. */
+  diff(scenario: string): string {
+    const { after, before } = this.pair(scenario);
+    return diffPrefix(after, before);
+  }
+
+  /**
+   * Registers the diff of each of `scenarios`, and answers why the session refused those it
+   * refused (`diff_refused`), by scenario. Any other failure rejects.
+   */
+  async refusedDiffs(scenarios: string[]): Promise<Map<string, string>> {
+    const refusals = await Promise.all(
+      scenarios.map(async (scenario): Promise<[string, string] | null> => {
+        const { after, before } = this.pair(scenario);
+        try {
+          await registerDiff(this.project, this.store, after, before);
+          return null;
+        } catch (error) {
+          if (error instanceof ApiError && error.code === "diff_refused")
+            return [scenario, error.message];
+          throw error;
+        }
+      }),
+    );
+    return new Map(refusals.filter((refusal) => refusal !== null));
   }
 
   /** Whether `other` reads the same revision of the same project: what recordKey keys a read by. */

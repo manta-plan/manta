@@ -24,7 +24,7 @@ import { initialScenario, revisionId, writeScenarioToUrl } from "../../lib/recor
 import type { RecordInfo, Revision } from "../../lib/record-server/types";
 import { type ProjectStoreGet, type ProjectStoreSet, type LoadedRecord } from "../types";
 
-type ScenarioParts = Omit<LoadedRecord, "info" | "scenarioChanges">;
+type ScenarioParts = Omit<LoadedRecord, "info" | "scenarioChanges" | "refusedScenarios">;
 
 async function openRevision(
   recordHandle: RecordHandle,
@@ -56,6 +56,10 @@ function changedScenarios(info: RecordInfo): string[] {
     .map((revision) => revision.name);
 }
 
+// The scenarios with changes whose diff the session did not refuse: those the panel reads.
+const shownChanges = (info: RecordInfo, refused: ReadonlyMap<string, string>) =>
+  changedScenarios(info).filter((name) => !refused.has(name));
+
 /**
  * What a scenario made, or moved to a new revision, after the record loaded changes: its diff
  * pair, which a read registers when it names it, and its row of changes, which the load reads for
@@ -66,11 +70,10 @@ async function changesOfNewScenarios(record: LoadedRecord, info: RecordInfo) {
   const byName = new Map(info.revisions.map((revision) => [revision.name, revision.id]));
   if (changedScenarios(info).every((name) => known.get(name) === byName.get(name))) return null;
   const diffs = scenarioDiffs(info);
-  const scenarioChanges = await getScenarioChanges(
-    record.handle.withDiffs(diffs),
-    changedScenarios(info),
-  );
-  return { diffs, scenarioChanges };
+  const handle = record.handle.withDiffs(diffs);
+  const refusedScenarios = await handle.refusedDiffs(changedScenarios(info));
+  const scenarioChanges = await getScenarioChanges(handle, shownChanges(info, refusedScenarios));
+  return { diffs, scenarioChanges, refusedScenarios };
 }
 
 // What differs per scenario: read from its registration, through the handle
@@ -79,11 +82,14 @@ async function fetchScenario(
   recordHandle: RecordHandle,
   info: RecordInfo,
   scenario: string | null,
+  refused: ReadonlyMap<string, string>,
 ): Promise<ScenarioParts> {
   const handle = recordHandle.withRevision(revisionId(info, scenario));
   const [{ carriers, entityCounts, locations, zones }, changes] = await Promise.all([
     getSetup(handle),
-    scenario ? getScenarioChangeValues(handle, scenario) : Promise.resolve(new Map()),
+    scenario && !refused.has(scenario)
+      ? getScenarioChangeValues(handle, scenario)
+      : Promise.resolve(new Map()),
   ]);
   return {
     handle,
@@ -116,9 +122,13 @@ async function fetchRecord(
   );
   const scenario = initialScenario(opened, likelyDashboardResult(opened, window.location.pathname));
   const info = withOpen(opened, await openRevision(recordHandle, opened, scenario));
-  const parts = await fetchScenario(recordHandle, info, scenario);
-  const scenarioChanges = await getScenarioChanges(parts.handle, changedScenarios(info));
-  return { info, scenarioChanges, ...parts };
+  const refusedScenarios = await recordHandle.refusedDiffs(changedScenarios(info));
+  const parts = await fetchScenario(recordHandle, info, scenario, refusedScenarios);
+  const scenarioChanges = await getScenarioChanges(
+    parts.handle,
+    shownChanges(info, refusedScenarios),
+  );
+  return { info, scenarioChanges, refusedScenarios, ...parts };
 }
 
 export function createRecordSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
@@ -204,6 +214,7 @@ export function createRecordSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
             ...(changed && {
               handle: current.handle.withDiffs(changed.diffs),
               scenarioChanges: changed.scenarioChanges,
+              refusedScenarios: changed.refusedScenarios,
             }),
           },
         });
@@ -239,7 +250,7 @@ export function createRecordSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
       openRevision(reads, record.info, name)
         .then(async (opened) => {
           signal.throwIfAborted();
-          const parts = await fetchScenario(reads, record.info, name);
+          const parts = await fetchScenario(reads, record.info, name, record.refusedScenarios);
           signal.throwIfAborted();
           const latest = get().record!;
           if (revisionId(latest.info, name) !== parts.handle.revision) {

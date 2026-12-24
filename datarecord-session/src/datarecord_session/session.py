@@ -27,7 +27,7 @@ from datarecord.store.manifest import Manifest
 from pydantic import AfterValidator, AwareDatetime, BaseModel, Field, JsonValue, TypeAdapter
 
 from datarecord_session import guard
-from datarecord_session.changes import create_changes
+from datarecord_session.changes import changes_select
 from datarecord_session.changeset import Changeset, RefusedError, stage
 from datarecord_session.config import Settings
 from datarecord_session.packs import Pack, create_pack, quote
@@ -332,55 +332,33 @@ class Session:
     def _create_diff(
         self, name: str, request: DiffRegistration, progress: Progress
     ) -> Registration:
+        """Build the changes from the layers between `before` and `after`, each read alone,
+        planned before the first step so that a diff they cannot tell is refused with a status
+        code."""
         after = self._revision(request.store, request.after)
         before = self._revision(request.store, request.before)
-        written = self._written_between(request.store, after, before)
-        after_name, before_name = f"_{name}_after", f"_{name}_before"
-        progress("diff")
-        con = self._workspace.con
-        after.record.register(after_name)
+        ancestry = after.ancestry()
+        if before.id not in ancestry:
+            error = ValueError(f"revision {before.id} is not an ancestor of {after.id}")
+            raise RefusedError("diff_refused", error)
+        store = self._store(request.store)
+        layers = [store.layer(i) for i in ancestry[ancestry.index(before.id) + 1 :]]
+        prefix, con = prefix_of(name), self._workspace.con
         try:
-            before.record.register(before_name)
+            select = changes_select(before.record, layers)
+            progress("diff")
+            con.execute(f"CREATE SCHEMA {prefix}")
             try:
-                con.execute(f"CREATE SCHEMA {prefix_of(name)}")
-                try:
-                    create_changes(
-                        con,
-                        prefix_of(name),
-                        prefix_of(after_name),
-                        prefix_of(before_name),
-                        after.record.schema,
-                        before.record.schema,
-                        written,
-                    )
-                except BaseException:
-                    con.execute(f"DROP SCHEMA {prefix_of(name)} CASCADE")
-                    raise
-            finally:
-                self._workspace.unregister(before_name)
+                con.execute(f"CREATE TABLE {prefix}.changes AS {select}")
+            except BaseException:
+                con.execute(f"DROP SCHEMA {prefix} CASCADE")
+                raise
         finally:
-            self._workspace.unregister(after_name)
+            for layer in layers:
+                layer.close()
         return Registration(
-            request=request, prefix=prefix_of(name), manifest={}, views={"diff": ["changes"]}
+            request=request, prefix=prefix, manifest={}, views={"diff": ["changes"]}
         )
-
-    def _written_between(self, store: str, after: Revision, before: Revision) -> list[str]:
-        """The attributes written by the layers that lead to `after` and to `before` from the
-        revision they share, or by all the layers of both when they share none."""
-        after_chain = self._ancestry(store, after)
-        before_chain = self._ancestry(store, before)
-        shared = {r.id for r in after_chain} & {r.id for r in before_chain}
-        names: set[str] = set()
-        for revision in (*after_chain, *before_chain):
-            if revision.id not in shared:
-                names.update(revision.manifest.files.attributes)
-        return sorted(names)
-
-    def _ancestry(self, store: str, revision: Revision) -> list[Revision]:
-        chain = [revision]
-        while chain[-1].manifest.parent is not None:
-            chain.append(self._revision(store, chain[-1].manifest.parent))
-        return chain
 
     def commit(self, request: CommitRequest) -> dict[str, Any]:
         credentials = self._write_credentials(request.credentials)

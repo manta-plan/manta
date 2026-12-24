@@ -18,6 +18,7 @@ import { getScenarioChange } from "../../project/lib/record-server/queries";
 import type { ScenarioChange } from "../../project/lib/record-server/types";
 import { skeletonWidth } from "../../project/lib/skeleton";
 import { useProjectStore } from "../../project/store/project-store";
+import { variedWords } from "./change-wording";
 
 const SNAP_POINTS = ["160px", 0.5, 0.92];
 
@@ -151,7 +152,9 @@ function ScenarioChangeTable({ scenario, attribute }: { scenario: string; attrib
                   ) : (
                     <>
                       <td className={`text-surface-400 tabular-nums ${cell}`}>
-                        {show(row.before)}
+                        {row.beforeVaries.length > 0
+                          ? variedWords(row.beforeVaries)
+                          : show(row.before)}
                       </td>
                       <td className={`text-surface-100 tabular-nums ${cell}`}>{show(row.after)}</td>
                     </>
