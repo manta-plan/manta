@@ -342,8 +342,28 @@ export function carrierAllowed(filters: InspectFilters, label: string) {
   return group !== null && filters.carriers.includes(group);
 }
 
+export function createFilterBatch() {
+  const listeners = new Set<() => void>();
+  let pending = 0;
+  const notify = () => listeners.forEach((listener) => listener());
+  return {
+    busy: () => pending > 0,
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    start() {
+      if (++pending === 1) notify();
+      return () => {
+        if (--pending === 0) notify();
+      };
+    },
+  };
+}
+
 export interface InspectFilterContextValue {
   filters: InspectFilters;
+  batch?: ReturnType<typeof createFilterBatch>;
   /** Every bus filters can pick from, for bus shares. */
   allBuses: string[];
 }
