@@ -56,7 +56,7 @@ import { CustomElement } from "./custom-element";
 import { NoteElement } from "./note-element";
 import { BUILT_IN_ELEMENT_SPECS } from "../lib/built-in-element-specs";
 import { itemScrollDelta, moveItem, placeItem, snapHeight } from "../lib/dashboard-layout";
-import { InspectFilterContext } from "../lib/inspect-filters";
+import { createFilterBatch, InspectFilterContext } from "../lib/inspect-filters";
 import { selectionOf, tabFilters, type FilterPicks } from "../lib/tab-filters";
 import { copyElementItem, type ElementSetItem, type ItemLayout } from "../lib/element-sets";
 import { useAddElement } from "../lib/use-add-element";
@@ -197,7 +197,10 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
     () => tabFilters(activeTab?.items ?? [], filterPicks),
     [activeTab, filterPicks],
   );
-  const filterContext = useMemo(() => ({ filters, allBuses }), [filters, allBuses]);
+  const filterContext = useMemo(
+    () => ({ filters, allBuses, batch: createFilterBatch() }),
+    [filters, allBuses],
+  );
 
   useEffect(() => {
     if (isEditing) setDataItemId(null);
