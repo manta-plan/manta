@@ -224,6 +224,13 @@ export function FeedbackDialog({
                 <span className="text-surface-400 text-[11px] font-medium">Message</span>
                 <textarea
                   value={message}
+                  onKeyDown={(event) => {
+                    if (event.key !== "Enter" || !event.ctrlKey || event.nativeEvent.isComposing)
+                      return;
+                    event.preventDefault();
+                    if (canSend && !overlayActive && !event.repeat)
+                      event.currentTarget.form?.requestSubmit();
+                  }}
                   onChange={(event) => update({ message: event.target.value })}
                   placeholder={activeCategory.placeholder}
                   maxLength={MAX_MESSAGE_LENGTH}
@@ -333,6 +340,8 @@ export function FeedbackDialog({
                 </Dialog.Close>
                 <button
                   type="submit"
+                  aria-keyshortcuts="Control+Enter"
+                  title="Send feedback (Ctrl+Enter)"
                   disabled={!canSend}
                   aria-busy={isSending}
                   className="bg-accent-600 hover:bg-accent-500 h-8 rounded px-3 text-[12px] font-medium text-white outline-none disabled:opacity-50"
