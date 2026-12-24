@@ -7,8 +7,9 @@ import { Fragment } from "react";
 import { FiChevronDown } from "react-icons/fi";
 import { Link, useParams } from "wouter";
 import { projectRunHref } from "../../project/lib/project-route";
+import { ColumnPicker } from "../../level/table/column-picker";
 import type { ExpandedRunState, RunListItem } from "../types";
-import { formatRunDuration, formatRunStartedAt } from "../utils";
+import { formatRunDuration, formatRunStartedAt, shortRunId } from "../utils";
 import { useRunScenarioText } from "../run-scenario";
 import { usePlaybookName } from "../playbook-name";
 import { RunDetailsPanel } from "./run-details-panel";
@@ -16,7 +17,36 @@ import { InspectRunButton, RunId } from "./run-id";
 import { RunStatusBadge } from "./run-status-badge";
 import { StopRunButton } from "./stop-run-button";
 
+const optionalColumns = [
+  "Playbook",
+  "Scenario",
+  "Status",
+  "Started",
+  "Duration",
+  "Trigger",
+  "Owner",
+] as const;
+const runColumns = ["Run", ...optionalColumns, "Details"].map((header) => ({ header }));
+
+export function RunColumnPicker({
+  hidden,
+  onChange,
+}: {
+  hidden: string[];
+  onChange: (hidden: string[]) => void;
+}) {
+  return (
+    <ColumnPicker
+      columns={runColumns}
+      hidden={new Set(hidden.filter((column) => column !== "Run" && column !== "Details"))}
+      onChange={onChange}
+      fixed={["Run", "Details"]}
+    />
+  );
+}
+
 type RunsTableProps = {
+  hidden?: string[];
   runs: RunListItem[];
   expandedRunId: string | null;
   expandedRuns: Record<string, ExpandedRunState>;
@@ -25,6 +55,7 @@ type RunsTableProps = {
 };
 
 export function RunsTable({
+  hidden = [],
   runs,
   expandedRunId,
   expandedRuns,
@@ -34,18 +65,19 @@ export function RunsTable({
   const { projectId } = useParams<{ projectId: string }>();
   const scenarioText = useRunScenarioText();
   const playbookName = usePlaybookName();
+  const visible = optionalColumns.filter((column) => !hidden.includes(column));
 
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[880px] border-collapse text-left text-[12px]">
+      <table className="w-full border-collapse text-left text-[12px]">
         <thead className="bg-surface-800 text-surface-400">
           <tr>
             <th className="px-4 py-2 font-semibold">Run</th>
-            <th className="px-4 py-2 font-semibold">Status</th>
-            <th className="px-4 py-2 font-semibold">Started</th>
-            <th className="px-4 py-2 font-semibold">Duration</th>
-            <th className="px-4 py-2 font-semibold">Trigger</th>
-            <th className="px-4 py-2 font-semibold">Owner</th>
+            {visible.map((column) => (
+              <th key={column} className="px-3 py-2 font-semibold">
+                {column}
+              </th>
+            ))}
             <th className="px-4 py-2 text-right font-semibold">Details</th>
           </tr>
         </thead>
@@ -54,41 +86,37 @@ export function RunsTable({
             const isExpanded = expandedRunId === run.id;
             const name = playbookName(run.playbook);
             const expandedRun = expandedRuns[run.id];
+            const cells = {
+              Playbook: <span title={run.playbook}>{name}</span>,
+              Scenario: scenarioText(run) ?? "—",
+              Status: <RunStatusBadge status={run.status} />,
+              Started: formatRunStartedAt(run.startedAt),
+              Duration: formatRunDuration(run.durationSeconds),
+              Trigger: run.trigger,
+              Owner: run.owner,
+            };
 
             return (
               <Fragment key={run.id}>
                 <tr className="hover:bg-surface-800/70 transition">
                   <td className="px-4 py-3">
                     <Link
+                      aria-label={`Open run ${shortRunId(run.id)}`}
                       className="text-surface-50 hover:text-accent-300 focus-visible:outline-accent-400 font-semibold focus-visible:outline-2"
                       href={projectRunHref(projectId, run.id)}
                     >
-                      {name}
+                      Open run
                     </Link>
                     <InspectRunButton projectId={projectId} run={run} />
                     <div className="text-surface-400 mt-1 flex items-center gap-2">
                       <RunId uuid={run.id} />
-                      <span aria-hidden="true">/</span>
-                      <span>{run.playbook}</span>
-                      {scenarioText(run) === null ? null : (
-                        <>
-                          <span aria-hidden="true">/</span>
-                          <span>{scenarioText(run)}</span>
-                        </>
-                      )}
                     </div>
                   </td>
-                  <td className="px-4 py-3">
-                    <RunStatusBadge status={run.status} />
-                  </td>
-                  <td className="text-surface-300 px-4 py-3">
-                    {formatRunStartedAt(run.startedAt)}
-                  </td>
-                  <td className="text-surface-300 px-4 py-3">
-                    {formatRunDuration(run.durationSeconds)}
-                  </td>
-                  <td className="text-surface-300 px-4 py-3">{run.trigger}</td>
-                  <td className="text-surface-300 px-4 py-3">{run.owner}</td>
+                  {visible.map((column) => (
+                    <td key={column} className="text-surface-200 max-w-56 px-3 py-3 break-words">
+                      {cells[column]}
+                    </td>
+                  ))}
                   <td className="px-4 py-3 text-right whitespace-nowrap">
                     <StopRunButton
                       className="mr-2 align-middle"
@@ -111,7 +139,7 @@ export function RunsTable({
                 </tr>
                 {isExpanded ? (
                   <tr className="bg-surface-800/40">
-                    <td className="px-4 py-4" colSpan={7}>
+                    <td className="px-4 py-4" colSpan={visible.length + 2}>
                       <RunDetailsPanel
                         state={expandedRun}
                         onRefresh={(step) => onRefreshRunDetails(run.id, step)}

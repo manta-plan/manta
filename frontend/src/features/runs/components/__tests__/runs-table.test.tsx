@@ -38,11 +38,12 @@ const run: RunListItem = {
   owner: "someone",
 };
 
-function renderTable(item: RunListItem) {
+function renderTable(item: RunListItem, hidden: string[] = []) {
   return renderToStaticMarkup(
     <Router ssrPath="/project/p1/run">
       <Route path="/project/:projectId/:tab?/:detailId?">
         <RunsTable
+          hidden={hidden}
           expandedRunId={null}
           expandedRuns={{}}
           onRefreshRunDetails={() => {}}
@@ -54,7 +55,19 @@ function renderTable(item: RunListItem) {
   );
 }
 
+function headings(hidden: string[] = []) {
+  return [...renderTable(run, hidden).matchAll(/<th[^>]*>([^<]*)<\/th>/g)].map((match) => match[1]);
+}
+
 describe("RunsTable", () => {
+  it("keeps the run and its details when optional columns are hidden", () => {
+    const hidden = ["Playbook", "Scenario", "Owner", "Status", "Started", "Duration", "Trigger"];
+    expect(headings(hidden)).toEqual(["Run", "Details"]);
+    const html = renderTable(run, hidden);
+    expect(html).toContain('aria-label="Open run 11223344"');
+    expect(html).toContain('aria-label="Inspect results for run 11223344"');
+  });
+
   it("offers Inspect for the published result of a completed run", () => {
     const markup = renderTable(run);
     expect(markup).toContain('aria-label="Inspect results for run 11223344"');
@@ -74,11 +87,10 @@ describe("RunsTable", () => {
   });
 
   it("names the column that opens a run's details after what it does", () => {
-    const headings = [...renderTable(run).matchAll(/<th[^>]*>([^<]*)<\/th>/g)].map(
-      (match) => match[1],
-    );
-    expect(headings, "the last column shows details, it offers no other actions").toEqual([
+    expect(headings(), "the last column shows details, it offers no other actions").toEqual([
       "Run",
+      "Playbook",
+      "Scenario",
       "Status",
       "Started",
       "Duration",
