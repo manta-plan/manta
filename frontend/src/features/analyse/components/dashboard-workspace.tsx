@@ -56,7 +56,7 @@ import { CustomElement } from "./custom-element";
 import { NoteElement } from "./note-element";
 import { BUILT_IN_ELEMENT_SPECS } from "../lib/built-in-element-specs";
 import { itemScrollDelta, moveItem, placeItem, snapHeight } from "../lib/dashboard-layout";
-import { InspectFilterContext } from "../lib/inspect-filters";
+import { createFilterBatch, InspectFilterContext } from "../lib/inspect-filters";
 import { selectionOf, tabFilters, type FilterPicks } from "../lib/tab-filters";
 import { copyElementItem, type ElementSetItem, type ItemLayout } from "../lib/element-sets";
 import { useAddElement } from "../lib/use-add-element";
@@ -116,6 +116,7 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
   const insertTarget = useProjectStore((s) => s.insertTarget);
   const freshItem = useProjectStore((s) => s.freshItem);
   const viewportRef = useRef<HTMLElement>(null);
+  const [rename, setRename] = useState<string | null>(null);
   const history = useProjectStore((s) => s.dashboardHistory[dashboardId]);
   const store = useProjectStore.getState;
   const addElement = useAddElement();
@@ -197,7 +198,10 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
     () => tabFilters(activeTab?.items ?? [], filterPicks),
     [activeTab, filterPicks],
   );
-  const filterContext = useMemo(() => ({ filters, allBuses }), [filters, allBuses]);
+  const filterContext = useMemo(
+    () => ({ filters, allBuses, batch: createFilterBatch() }),
+    [filters, allBuses],
+  );
 
   useEffect(() => {
     if (isEditing) setDataItemId(null);
@@ -478,7 +482,25 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
           <span className="text-surface-200 truncate">{dashboard.name}</span>
         </nav>
         <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-2">
-          {isEditing ? (
+          {rename !== null ? (
+            <input
+              autoFocus
+              aria-label="Dashboard name"
+              value={rename}
+              onFocus={(event) => event.target.select()}
+              onChange={(event) => setRename(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing) return;
+                if (event.key === "Escape") setRename(null);
+                if (event.key === "Enter") event.currentTarget.blur();
+              }}
+              onBlur={() => {
+                if (rename.trim()) store().renameDashboard(dashboard.id, rename.trim());
+                setRename(null);
+              }}
+              className="border-accent-500 bg-surface-950 text-surface-50 h-8 min-w-0 flex-1 rounded border px-2 text-[15px] font-semibold outline-none"
+            />
+          ) : isEditing ? (
             <input
               value={dashboard.name}
               onChange={(event) => store().renameDashboard(dashboard.id, event.target.value)}
@@ -486,9 +508,22 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
               className="border-surface-600 bg-surface-950 text-surface-50 focus-visible:border-accent-500 h-8 min-w-0 flex-1 rounded border px-2 text-[15px] font-semibold outline-none"
             />
           ) : (
-            <h1 className="text-surface-50 min-w-0 truncate text-[15px] font-semibold">
-              {dashboard.name}
-            </h1>
+            <div className="flex min-w-0 items-center gap-1">
+              <h1 className="text-surface-50 min-w-0 truncate text-[15px] font-semibold">
+                {dashboard.name}
+              </h1>
+              {!isBuiltIn && !frozen && (
+                <button
+                  type="button"
+                  title="Rename dashboard"
+                  aria-label="Rename dashboard"
+                  onClick={() => setRename(dashboard.name)}
+                  className={buttonClassName}
+                >
+                  <LuPencilRuler size={13} />
+                </button>
+              )}
+            </div>
           )}
           {frozen ? (
             <FrozenPill frozen={frozen} />
@@ -640,7 +675,6 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
           >
             <DashboardGrid
               items={items}
-              groupFilters={isBuiltIn}
               deferOffscreen
               isEditing={isEditing}
               insertBeforeId={insertTarget?.tabId === tab.id ? insertTarget.beforeItemId : null}
