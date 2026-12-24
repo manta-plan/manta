@@ -14,6 +14,9 @@ import {
   ratioTitle,
 } from "../../project/lib/record-format";
 import { useShownData } from "../../project/lib/record-data";
+import { useOpenRecordPage } from "../../project/lib/use-record-page";
+import { levelPageId } from "../level";
+import { NO_SELECTION, useLevelStore } from "../level-store";
 import { getScenarioChange } from "../../project/lib/record-server/queries";
 import type { ScenarioChange } from "../../project/lib/record-server/types";
 import { skeletonWidth } from "../../project/lib/skeleton";
@@ -62,6 +65,10 @@ function TableSkeleton({ columns = 4 }: { columns?: number }) {
 // changed instead, with their median ratio.
 function ScenarioChangeTable({ scenario, attribute }: { scenario: string; attribute: string }) {
   const record = useProjectStore((s) => s.record);
+  const openPage = useOpenRecordPage();
+  const showScenario = useProjectStore((s) => s.showScenario);
+  const close = useProjectStore((s) => s.closeScenarioChange);
+  const setSelection = useLevelStore((s) => s.setSelection);
   const state = useShownData<ScenarioChange[]>("scenario-change", [scenario, attribute], (handle) =>
     getScenarioChange(handle, scenario, attribute),
   );
@@ -127,7 +134,24 @@ function ScenarioChangeTable({ scenario, attribute }: { scenario: string; attrib
                     className={`bg-surface-800 sticky left-0 max-w-[320px] truncate font-mono ${cell}`}
                     title={name}
                   >
-                    {isBus ? row.label : entityLabel(row.label, row.location)}
+                    <button
+                      type="button"
+                      className="text-accent-300 hover:text-accent-200 focus-visible:outline-accent-400 max-w-full truncate align-middle underline-offset-2 hover:underline"
+                      onClick={() => {
+                        showScenario(scenario);
+                        setSelection(NO_SELECTION);
+                        openPage(
+                          levelPageId(
+                            isBus
+                              ? { kind: "bus", bus: row.label, location: row.location }
+                              : { kind: "entity", entity: row.label },
+                          ),
+                        );
+                        close();
+                      }}
+                    >
+                      {isBus ? row.label : entityLabel(row.label, row.location)}
+                    </button>
                     {row.bus && <span className="text-surface-500"> → {row.bus}</span>}
                   </td>
                   <td className={`text-surface-400 ${cell}`}>{row.location ?? "—"}</td>
