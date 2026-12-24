@@ -3,29 +3,20 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import type { PlaybookDetail, RunSettings } from "../../../utils/playbookTypes";
+import type { PlaybookDetail } from "../../../utils/playbookTypes";
 import {
+  blockedSettings,
   collectGroups,
+  exclusiveGroups,
   groupLabel,
   resolveSchema,
   seedDefaults,
   type SchemaGroup,
 } from "../../../utils/jsonSchema";
 import { buildSettings } from "../buildSettings";
-import fixture from "../__fixtures__/playbook-detail.json";
+import { playbook, validSettings } from "../__fixtures__/playbook";
 import { getInitialSettings, getPlaybookSteps } from "../steps";
-import { validateStep } from "../validation";
 
-const playbook = fixture as unknown as PlaybookDetail;
-const validSettings: RunSettings = {
-  cluster: { name: "seg_730", segments: 730 },
-  expansion_overnight: { aggregation: { snapshot: "seg_730" } },
-  expansion_myopic: { aggregation: { snapshot: "seg_730" } },
-  dispatch: {
-    optimize_config: { horizon_hours: 168, overlap_hours: 24 },
-    preparation: { load_shedding: {} },
-  },
-};
 const steps = getPlaybookSteps(playbook);
 const step = (id: string) => steps.find((item) => item.id === id)!;
 
@@ -35,9 +26,6 @@ function withClusterWith(written: Record<string, unknown>): PlaybookDetail {
 
   return { ...playbook, doc: { ...playbook.doc, steps: [{ ...cluster, with: written }, ...rest] } };
 }
-
-const clusterWith = { name: "seg_${{ inputs.segments }}", segments: 12 };
-const clusterStep = getPlaybookSteps(withClusterWith(clusterWith))[0];
 
 describe("steps", () => {
   it("lists the top-level steps with the summary and schema of their block", () => {
@@ -50,6 +38,8 @@ describe("steps", () => {
     expect(step("cluster").summary).toBe(playbook.blocks.time_partition.summary);
     expect(step("cluster").configSchema).toBe(playbook.blocks.time_partition.config_schema);
     expect(step("dispatch").with).toBe(playbook.doc.steps[3].with);
+    expect(step("dispatch").expressionInputs).toBe(playbook.expression_inputs.dispatch);
+    expect(step("cluster").expressionInputs, "a step without expressions").toEqual({});
   });
 
   it("gives a nested playbook step no block and no schema", () => {
@@ -70,6 +60,7 @@ describe("steps", () => {
       summary: null,
       configSchema: null,
       with: { mode: 1 },
+      expressionInputs: {},
     });
   });
 
@@ -132,86 +123,42 @@ describe("setting labels", () => {
   });
 });
 
-describe("validation", () => {
-  it("accepts valid settings for every step", () => {
-    for (const s of steps) {
-      expect(validateStep(s, validSettings[s.id])).toEqual([]);
-    }
+describe("exclusiveGroups", () => {
+  it("reads the settings of which exactly one must be set from the schema", () => {
+    expect(exclusiveGroups(step("cluster").configSchema!.allOf)).toEqual([["n_hours", "segments"]]);
   });
 
-  it("rejects a decimal n_hours", () => {
-    const errors = validateStep(step("cluster"), { name: "hourly", n_hours: 2.5 });
-    expect(errors.map((e) => e.path)).toContain("n_hours");
-  });
-
-  it("rejects an unknown key", () => {
-    const errors = validateStep(step("cluster"), { name: "hourly", segments: 5, nope: 1 });
-    expect(errors.map((e) => e.path)).toContain("nope");
-  });
-
-  it("rejects a missing required setting", () => {
-    const errors = validateStep(step("cluster"), { segments: 5 });
-    expect(errors.map((e) => e.path)).toContain("name");
-  });
-
-  it("rejects both n_hours and segments set, or neither", () => {
-    const both = validateStep(step("cluster"), { name: "hourly", n_hours: 3, segments: 15 });
-    const neither = validateStep(step("cluster"), { name: "hourly" });
-    expect(both.map((e) => e.message)).toContain("Set exactly one of segments or n_hours");
-    expect(neither.map((e) => e.message)).toContain("Set exactly one of segments or n_hours");
-    expect(validateStep(step("cluster"), { name: "hourly", segments: 15 })).toEqual([]);
-  });
-
-  it("does not require a setting the playbook sets with `with`", () => {
-    expect(validateStep(step("dispatch"), {})).toEqual([]);
-    expect(validateStep(clusterStep, {})).toEqual([]);
-  });
-
-  it("checks the settings of a run together with the values that `with` writes out", () => {
-    const errors = validateStep(clusterStep, { n_hours: 3 });
-
-    expect(errors.map((e) => e.message)).toEqual(["Set exactly one of segments or n_hours"]);
-    expect(
-      validateStep(clusterStep, { n_hours: 3, segments: null }).map((e) => e.message),
-      "a run cannot replace a value that `with` writes out",
-    ).toEqual(["Set exactly one of segments or n_hours"]);
-  });
-
-  it("leaves a value that `with` sets through an expression to the backend", () => {
-    const written = { name: "hourly", segments: "${{ inputs.segments }}" };
-    const [cluster] = getPlaybookSteps(withClusterWith(written));
-
-    expect(validateStep(cluster, {}), "the text of an expression is no integer").toEqual([]);
-  });
-
-  it.each<[string, Record<string, unknown> | undefined, string[]]>([
+  it.each([
+    ["no rules", undefined],
+    ["a rule without `oneOf`", [{ description: "Give another `name`." }]],
     [
-      "counts an expression that gives a value as set",
-      { segments: 12 },
-      ["Set exactly one of segments or n_hours"],
+      "an option that takes two settings",
+      [{ oneOf: [{ required: ["a", "b"] }, { required: ["c"] }] }],
     ],
-    ["counts an expression that gives null as not set", { segments: null }, []],
-    ["waits for the backend to evaluate an expression", undefined, []],
-  ])("%s", (_case, resolved, messages) => {
-    const written = { name: "hourly", segments: "${{ inputs.segments }}" };
-    const [cluster] = getPlaybookSteps(withClusterWith(written));
+  ])("finds no group in %s", (_case, rules) => {
+    expect(exclusiveGroups(rules)).toEqual([]);
+  });
+});
 
-    expect(validateStep(cluster, { n_hours: 3 }, resolved).map((e) => e.message)).toEqual(messages);
+describe("blockedSettings", () => {
+  it.each([
+    [{ segments: 12 }, [["n_hours", "segments"]]],
+    [{ n_hours: 3, segments: null }, [["segments", "n_hours"]]],
+    [{}, []],
+  ] as const)("given %o, blocks %o", (settings: Record<string, unknown>, blocked) => {
+    const found = blockedSettings([["n_hours", "segments"]], (key) => settings[key]);
+
+    expect([...found]).toEqual(blocked);
   });
 });
 
 describe("buildSettings", () => {
-  it("keeps and validates a disabled group's settings when sending a run", () => {
-    const load_shedding = { marginal_cost: 42 };
-    const preparation = { add_load_shedding: false, load_shedding };
-    const dispatch = { preparation };
-    expect(validateStep(step("dispatch"), dispatch)).toEqual([]);
-    expect(buildSettings(playbook, { dispatch }).dispatch.preparation).toEqual(preparation);
-    expect(
-      validateStep(step("dispatch"), {
-        preparation: { ...preparation, load_shedding: { marginal_cost: 0 } },
-      }).map((error) => error.path),
-    ).toContain("preparation/load_shedding/marginal_cost");
+  it("keeps the settings of a disabled group", () => {
+    const preparation = { add_load_shedding: false, load_shedding: { marginal_cost: 42 } };
+
+    expect(buildSettings(playbook, { dispatch: { preparation } }).dispatch).toEqual({
+      preparation,
+    });
   });
 
   it("keeps valid settings as they are", () => {

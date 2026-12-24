@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 from uuid import UUID, uuid4
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, status
 from playbook.blocks import RevisionRef
 from playbook.playbooks import BlockStep, Playbook, Step, parse_doc, plan, playbook_from_doc
 from prefect.client.orchestration import get_client
@@ -56,7 +56,15 @@ from manta.services.datarecord_store_file_service import (
     StoreReference,
 )
 from manta.services.datarecord_store_service import STORE_NAME
-from manta.services.errors import AuthorizationError, StoreNotFoundError
+from manta.services.errors import (
+    AuthorizationError,
+    BackendError,
+    ConflictError,
+    InvalidRequestError,
+    NotFoundError,
+    StoreNotFoundError,
+    TooManyRequestsError,
+)
 from manta.services.playbook_service import PlaybookService
 from manta.services.results.authenticated_user_result import AuthenticatedUserResult
 from manta.services.results.run_result import (
@@ -181,11 +189,10 @@ def _count_active_flow_runs(flow_run_ids: list[UUID]) -> int:
         )
 
 
-def _run_already_finished(status: str) -> HTTPException:
+def _run_already_finished(status: str) -> ConflictError:
     """The 409 for a request to stop a run that has reached a final state."""
-    return HTTPException(
-        status_code=409,
-        detail=f"The run has already finished ({status}), so it cannot be stopped",
+    return ConflictError(
+        "run.finished", f"The run has already finished ({status}), so it cannot be stopped"
     )
 
 
@@ -216,7 +223,7 @@ def _cancel_flow_run(flow_run_id: UUID) -> FlowRun:
         return flow_run
     if state is not None and state.is_final():
         raise _run_already_finished(_flow_run_status(flow_run))
-    raise HTTPException(
+    raise BackendError(
         status_code=status.HTTP_502_BAD_GATEWAY,
         detail=f"Prefect did not cancel the run, which is still {_flow_run_status(flow_run)}",
     )
@@ -283,11 +290,9 @@ def _latest_block_runs_by_step_name(block_runs: list[FlowRun]) -> dict[str, Flow
     }
 
 
-def _step_not_found(step_name: str) -> HTTPException:
+def _step_not_found(step_name: str) -> NotFoundError:
     """The 404 for a step name the run's playbook has no step of."""
-    return HTTPException(
-        status_code=404, detail=f"Step {step_name} not found in the run's playbook"
-    )
+    return NotFoundError("run.step_not_found", f"The playbook of the run has no step {step_name!r}")
 
 
 def _step_block_run(flow_run: FlowRun, block_runs: list[FlowRun], step_name: str) -> FlowRun | None:
@@ -580,12 +585,12 @@ def _read_publishable_flow_run(run: Run) -> FlowRun:
     try:
         flow_run = _read_flow_runs([run.prefect_flow_run_id])[run.prefect_flow_run_id]
     except ObjectNotFound as error:
-        raise HTTPException(
-            status_code=404, detail=f"Run {run.uuid} has no flow run in Prefect"
+        raise NotFoundError(
+            "run.flow_run_missing", f"Run {run.uuid} has no flow run in Prefect"
         ) from error
     if _flow_run_status(flow_run) != "COMPLETED":
-        raise HTTPException(
-            status_code=409, detail=f"Run {run.uuid} is not completed, so it has no results"
+        raise ConflictError(
+            "run.not_completed", f"Run {run.uuid} has not completed, so it has no results"
         )
     return flow_run
 
@@ -671,7 +676,7 @@ class RunService:
         # Before a run is minted or anything is dispatched, so inputs and settings that
         # cannot work are refused here with every reason, rather than failing minutes
         # later inside a block's container.
-        self.playbook_service.raise_for_config_issues(playbook, inputs, settings)
+        run_playbook = self.playbook_service.run_playbook(playbook, inputs, settings)
         self._raise_for_record_issues(project, store_url, revision_uuid)
         if scenario is not None:
             self._raise_for_scenario_issues(
@@ -681,7 +686,6 @@ class RunService:
         self._raise_if_at_run_limit(user)
 
         run_uuid = uuid4()
-        run_playbook = self.playbook_service.run_playbook(playbook, settings)
         run_document = run_playbook.to_doc().model_dump(
             mode="json", by_alias=True, exclude_unset=True, exclude_computed_fields=True
         )
@@ -735,9 +739,10 @@ class RunService:
         if not self.storage.file_exists(
             project.uuid, f"{store}/layers/{revision_uuid}/manifest.json"
         ):
-            raise HTTPException(
-                status_code=404,
-                detail=f"Revision {revision_uuid} not found in {store_url!r}",
+            raise NotFoundError(
+                "record.revision_missing",
+                f"Store {store_url!r} has no revision {revision_uuid}. "
+                f"Start the run from a revision of the store",
             )
 
     def _raise_for_scenario_issues(
@@ -759,14 +764,16 @@ class RunService:
         }
         reference = references.get(scenario)
         if reference is None or reference.kind == RESULT_KIND:
-            raise HTTPException(
-                status_code=422,
-                detail=f"{scenario!r} is not a scenario of store {store!r}",
+            raise InvalidRequestError(
+                "record.scenario_unknown",
+                f"{scenario!r} is not a scenario of store {store!r}. "
+                f"Give a scenario of the store, or leave it out",
             )
         if reference.revision != revision_uuid:
-            raise HTTPException(
-                status_code=422,
-                detail=f"Scenario {scenario!r} no longer points to revision {revision_uuid}",
+            raise InvalidRequestError(
+                "record.scenario_moved",
+                f"Scenario {scenario!r} no longer points to revision {revision_uuid}. "
+                f"Start the run from the revision it points to now",
             )
 
     def _project_store_name(self, project: Project, store_url: str) -> str:
@@ -791,12 +798,10 @@ class RunService:
 
         limit = max_concurrent_runs_per_user()
         if self._count_user_active_runs(user) >= limit:
-            raise HTTPException(
-                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                detail=(
-                    f"Active run limit reached ({limit}). "
-                    "Wait for one of your runs to finish, or stop one, then try again."
-                ),
+            raise TooManyRequestsError(
+                "run.limit_reached",
+                f"Active run limit reached ({limit}). "
+                "Wait for one of your runs to finish, or stop one, then try again.",
             )
 
     def _raise_if_run_request_in_flight(self, user: AuthenticatedUserResult) -> None:
@@ -812,9 +817,9 @@ class RunService:
         leave no connection for anyone else."""
         lock = select(func.pg_try_advisory_xact_lock(_RUN_LIMIT_LOCK_CLASS, user.id))
         if not self.db.execute(lock).scalar_one():
-            raise HTTPException(
-                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                detail="Another run of yours is still being started. Try again in a moment.",
+            raise TooManyRequestsError(
+                "run.request_in_flight",
+                "Another run of yours is still being started. Try again in a moment.",
             )
 
     def _count_user_active_runs(self, user: AuthenticatedUserResult) -> int:
@@ -991,10 +996,8 @@ class RunService:
         answers without Prefect."""
         try:
             self._get_run_with_project(run_uuid, user)
-        except HTTPException as error:
-            if error.status_code in (403, 404):
-                return False
-            raise
+        except NotFoundError, AuthorizationError:
+            return False
         return True
 
     def get_run_summary(
@@ -1019,9 +1022,10 @@ class RunService:
             flow_run.state is None or not flow_run.state.is_final()
             for flow_run in flow_runs.values()
         ):
-            raise HTTPException(
-                status_code=409,
-                detail="Only projects without active runs can be deleted",
+            raise ConflictError(
+                "project.runs_active",
+                "Only projects without active runs can be deleted. "
+                "Wait for the runs to finish, or stop them",
             )
 
     def delete_flow_runs(self, project: Project, user: AuthenticatedUserResult) -> None:
@@ -1214,11 +1218,11 @@ class RunService:
     ) -> tuple[Run, Project]:
         run = self.db.query(Run).filter(Run.uuid == run_uuid).one_or_none()
         if run is None:
-            raise HTTPException(status_code=404, detail=f"Run {run_uuid} not found")
+            raise NotFoundError("run.not_found", f"Run {run_uuid} not found")
 
         project = self.db.query(Project).filter(Project.id == run.project_id).one_or_none()
         if project is None:
-            raise HTTPException(status_code=404, detail=f"Project {run.project_id} not found")
+            raise NotFoundError("project.not_found", f"Project {run.project_id} not found")
         self.user_service.ensure_project_owner(project, user)
 
         return run, project
@@ -1277,7 +1281,9 @@ class RunService:
             raise StoreNotFoundError(project_uuid, store)
         references = [ref for ref in file.references.values() if ref.revision == revision_uuid]
         if not references:
-            raise HTTPException(status_code=404, detail="No reference matches this revision.")
+            raise NotFoundError(
+                "record.reference_missing", "No reference of the store matches this revision."
+            )
         for example in EXAMPLE_RUNS:
             if example["store"] == store:
                 for step in example["steps"]:
@@ -1292,13 +1298,15 @@ class RunService:
                 .one_or_none()
             )
             if run is None:
-                raise HTTPException(status_code=404, detail=f"Run {reference.run} not found")
+                raise NotFoundError("run.not_found", f"Run {reference.run} not found")
             flow = _read_publishable_flow_run(run)
             planned = plan(_flow_run_playbook(flow), flow.parameters["inputs"])
             for active in planned.steps:
                 if active.path[-1] == reference.step:
                     return GetResultSelectionResult(selection=active.select)
-            raise HTTPException(status_code=409, detail="No run step matches this result revision.")
+            raise ConflictError(
+                "run.step_missing", "No step of the run matches this result revision."
+            )
         return GetResultSelectionResult(selection=None)
 
     def get_run_steps(self, run_uuid: UUID, user: AuthenticatedUserResult) -> GetRunStepsResult:
@@ -1373,7 +1381,7 @@ class RunService:
         its store already. The store services are passed in, not injected."""
         run, project = self._get_run_with_project(run_uuid, user)
         if project.uuid != project_uuid:
-            raise HTTPException(status_code=404, detail=f"Run {run_uuid} not found")
+            raise NotFoundError("run.not_found", f"Run {run_uuid} not found")
         if run.snapshot is not None:
             return PublishRunResultsResult(results=[])
 
@@ -1392,9 +1400,9 @@ class RunService:
         if not published:
             placed = self.get_run(run_uuid, user, stores)
             if placed.scenario is None or placed.number is None:
-                raise HTTPException(
-                    status_code=409,
-                    detail=f"Revision {record.revision_uuid} the run started from is not a "
+                raise ConflictError(
+                    "record.scenario_missing",
+                    f"Revision {record.revision_uuid} the run started from is not a "
                     f"scenario reference of store {store!r}",
                 )
             new = self._result_references(

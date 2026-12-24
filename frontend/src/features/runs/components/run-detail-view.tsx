@@ -2,37 +2,31 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { FiRefreshCw } from "react-icons/fi";
-import {
-  LuArrowLeft,
-  LuChevronDown,
-  LuChevronUp,
-  LuCircleDashed,
-  LuCirclePlay,
-  LuX,
-} from "react-icons/lu";
+import { LuArrowLeft, LuChevronDown, LuChevronUp, LuCirclePlay, LuX } from "react-icons/lu";
 import { Link, useLocation } from "wouter";
-import type { PlaybookIssue } from "../../../utils/playbookTypes";
 import { loadPeriods } from "../../level/periods";
-import { splitInputIssues } from "../../playbook-config/inputs";
+import { splitDraftIssues } from "../../playbook-config/issues";
 import { RaiMascot } from "../../project/components/rai-mascot";
 import { projectRunHref } from "../../project/lib/project-route";
 import { useRecordData } from "../../project/lib/record-data";
 import { useProjectStore } from "../../project/store/project-store";
-import {
-  describeStepErrors,
-  getActiveSteps,
-  getSkippedRunStepIds,
-  getStepErrors,
-  toSentence,
-} from "../run-draft";
+import { describeDraftIssues, getActiveSteps, getSkippedRunStepIds } from "../run-draft";
 import { useRunScenarioText } from "../run-scenario";
-import { getRunStatusHint, isRunFailed, isStepSkipped, normalizeRunStatus } from "../status";
-import { draftIdPrefix, getDraftStartError, useRunsStore } from "../store/runs-store";
+import {
+  draftStatus,
+  getRunStatusHint,
+  isRunFailed,
+  isStepSkipped,
+  normalizeRunStatus,
+} from "../status";
+import { getDraftStartError, isDraftId, useRunsStore } from "../store/runs-store";
 import type { RunDraft, RunStep } from "../types";
 import { useSelectedRun } from "../use-selected-run";
 import { formatRunStartedAt } from "../utils";
+import { DraftStatus, StatusRow } from "./draft-status";
+import { IssueList } from "./issue-list";
 import { PlaybookInputsForm } from "./playbook-inputs-form";
 import { RecordHandle } from "../../project/lib/record-server/handle";
 import { RunFlowSnapshot } from "./run-flow-snapshot";
@@ -43,31 +37,13 @@ import { RunNodeConfigForm } from "./run-node-config-form";
 import { RunStatusBadge } from "./run-status-badge";
 import { StopRunButton, StopRunError } from "./stop-run-button";
 
-// How long an error message stays on screen.
-const messageVisibilityMs = 10_000;
 // What "Why did this fail?" puts in the chat, ready to send.
 const whyFailedQuestion = "Why did this run fail?";
-// A text field changes with every key: an edited draft is planned once the typing pauses.
-const planDelayMs = 300;
 
 const cardLabelClassName = "text-surface-400 text-[11px] font-semibold tracking-wide uppercase";
 
-function InputRow({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
-  return (
-    <div className="flex justify-between gap-3">
-      <dt className="text-surface-400 shrink-0">{label}</dt>
-      <dd
-        className={`text-surface-100 truncate text-right ${mono ? "font-mono" : ""}`}
-        title={value}
-      >
-        {value}
-      </dd>
-    </div>
-  );
-}
-
 /**
- * One named text of a started run's top bar, cut to its column with the whole text on hover,
+ * One named text of a run's top bar, cut to its column with the whole text on hover,
  * and `note`, when given, under it to explain it.
  */
 function TopBarText({ label, value, note }: { label: string; value: string; note?: string }) {
@@ -85,7 +61,7 @@ function TopBarText({ label, value, note }: { label: string; value: string; note
 }
 
 /**
- * The scenario a started run came from. The backend names it only while the run's data record
+ * The scenario of a run. The backend names that of a started run only while its data record
  * has a scenario it can match to the run, so null means the data record no longer has it.
  */
 export function ScenarioRow({ scenario }: { scenario: string | null }) {
@@ -118,22 +94,6 @@ function DraftPeriodWarning({ draft, periods }: { draft: RunDraft; periods: stri
         ? "Could not load the model’s investment periods"
         : "Selected period is not in this model"}
     </p>
-  );
-}
-
-function IssueList({ issues }: { issues: PlaybookIssue[] }) {
-  return (
-    <ul className="list-disc pl-5">
-      {issues.map((issue, index) => (
-        <li key={`${issue.kind}:${index}`}>
-          <span className="font-semibold">
-            {[...issue.step_path, ...(issue.input_path ?? issue.setting_path ?? [])].join(" › ") ||
-              "playbook"}
-          </span>
-          : {toSentence(issue.message)}
-        </li>
-      ))}
-    </ul>
   );
 }
 
@@ -202,17 +162,13 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
   const projectReady = useRunsStore((s) => s.projectId === projectId);
   const refreshRunDetails = useRunsStore((s) => s.refreshRunDetails);
   const loadPlaybookDetail = useRunsStore((s) => s.loadPlaybookDetail);
-  const planDraft = useRunsStore((s) => s.planDraft);
+  const checkDraft = useRunsStore((s) => s.checkDraft);
   const resolveRunSettings = useRunsStore((s) => s.resolveRunSettings);
   const setDraftInputs = useRunsStore((s) => s.setDraftInputs);
-  const selections = useRunsStore((s) => s.draftSelections[runId]);
-  const draftSkippedStepIds = useRunsStore((s) => s.draftSkippedSteps[runId]);
-  const draftPlanIssues = useRunsStore((s) => s.draftPlanIssues[runId]);
-  const resolvedSettings = useRunsStore((s) => s.resolvedSettings[runId]);
+  const check = useRunsStore((s) => s.draftChecks[runId]);
+  const resolvedRunSettings = useRunsStore((s) => s.resolvedSettings[runId]);
   const startDraft = useRunsStore((s) => s.startDraft);
-  const clearStartError = useRunsStore((s) => s.clearStartError);
   const startingDraftId = useRunsStore((s) => s.startingDraftId);
-  const startPhase = useRunsStore((s) => (s.startingDraftId === runId ? s.startPhase : null));
   const startError = useRunsStore((s) => getDraftStartError(s, runId));
   const [detailsOpen, setDetailsOpen] = useState(true);
   const [drawerPercent, setDrawerPercent] = useState(40);
@@ -254,7 +210,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
   }, [projectReady, kind, runId, lookUpRun]);
 
   useEffect(() => {
-    if (kind === "missing" && runId.startsWith(draftIdPrefix) && !isStartingThisDraft) {
+    if (kind === "missing" && isDraftId(runId) && !isStartingThisDraft) {
       navigate(projectRunHref(projectId), { replace: true });
     }
   }, [kind, isStartingThisDraft, navigate, projectId, runId]);
@@ -265,23 +221,15 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
     }
   }, [playbookId, loadPlaybookDetail]);
 
-  // Which steps a draft runs follows from its inputs, and only the backend works that out.
-  const draftInputs = selected?.kind === "draft" ? selected.draft.inputs : null;
+  const draftId = selected?.kind === "draft" ? selected.draft.id : null;
+  const hasPlaybook = playbook !== undefined;
 
-  const plannedRunId = useRef<string | null>(null);
-
+  // A draft that opens is checked at once; the store checks it again after each edit.
   useEffect(() => {
-    if (draftInputs === null) {
-      return;
+    if (draftId !== null && hasPlaybook) {
+      void checkDraft(draftId);
     }
-
-    // A draft that opens is planned at once; only its edits wait.
-    const delay = plannedRunId.current === runId ? planDelayMs : 0;
-    plannedRunId.current = runId;
-    const timer = setTimeout(() => void planDraft(runId), delay);
-
-    return () => clearTimeout(timer);
-  }, [draftInputs, runId, planDraft]);
+  }, [draftId, hasPlaybook, checkDraft]);
 
   const hasRunDetail = selected?.kind === "run" && selected.detail !== null;
 
@@ -299,18 +247,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
     }
   }, [kind, hasExpanded, runId, refreshRunDetails]);
 
-  // Messages stay visible for a limited time, then hide.
-  useEffect(() => {
-    if (startError === null) {
-      return;
-    }
-
-    const timer = setTimeout(clearStartError, messageVisibilityMs);
-
-    return () => clearTimeout(timer);
-  }, [startError, clearStartError]);
-
-  if (selected?.kind === "missing" && !runId.startsWith(draftIdPrefix)) {
+  if (selected?.kind === "missing" && !isDraftId(runId)) {
     return (
       <div className="text-surface-100 flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-sm">
         <h1 className="text-lg font-semibold" role="alert">
@@ -343,6 +280,11 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
   }
 
   const draft: RunDraft | null = selected.kind === "draft" ? selected.draft : null;
+  const answer = check?.answer ?? null;
+  // An issue with an input leaves no plan of the run, so no step is known to run.
+  const plan = answer === null || answer.skipped_steps === null ? null : answer;
+  const selections = plan?.resolved_select;
+  const resolvedSettings = draft === null ? resolvedRunSettings : plan?.resolved_settings;
   const selectedPeriods = selections
     ? Object.values(selections).flatMap((step) =>
         step.period === undefined ? [] : [String(step.period)],
@@ -350,11 +292,17 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
     : [];
   const runSteps = expanded?.steps ?? null;
   const skippedStepIds =
-    draft !== null ? (draftSkippedStepIds ?? []) : getSkippedRunStepIds(runSteps);
-  const steps = playbook === undefined ? [] : getActiveSteps(playbook, skippedStepIds);
-  // A started run's flow waits for its steps, so the skipped ones never show first.
-  const isLoadingRunSteps =
-    draft === null && runSteps === null && expanded?.error == null && expanded?.stepsError == null;
+    draft !== null ? (plan?.skipped_steps ?? null) : getSkippedRunStepIds(runSteps);
+  const steps =
+    playbook === undefined || skippedStepIds === null
+      ? []
+      : getActiveSteps(playbook, skippedStepIds);
+  // The flow waits for the steps of a started run, or for the first check of a draft, so the
+  // skipped ones never show first.
+  const isLoadingSteps =
+    draft === null
+      ? runSteps === null && expanded?.error == null && expanded?.stepsError == null
+      : answer === null && check?.state !== "failed";
   const runStatus =
     selected.kind === "run"
       ? normalizeRunStatus(
@@ -364,24 +312,21 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
   const statusHint = runStatus === null ? null : getRunStatusHint(runStatus);
   const nodeStatus: RunFlowNodeStatus = runStatus === null ? "planned" : toNodeStatus(runStatus);
 
-  const stepErrors =
+  const issues =
     draft !== null && playbook !== undefined
-      ? getStepErrors(playbook, draft.settings, skippedStepIds, resolvedSettings)
+      ? splitDraftIssues(
+          answer?.issues ?? [],
+          Object.keys(playbook.inputs),
+          steps.map((step) => step.id),
+        )
       : null;
-  const inputIssues =
-    draft !== null && playbook !== undefined
-      ? splitInputIssues(draftPlanIssues ?? [], playbook.inputs)
-      : null;
-  const blockedReason =
-    draft === null
-      ? null
-      : playbook === undefined
-        ? "The playbook is still loading."
-        : describeStepErrors(stepErrors ?? new Map());
+  const issueCounts = new Map([...(issues?.byStep ?? [])].map(([id, found]) => [id, found.length]));
+  const blockedReason = issues === null ? null : describeDraftIssues(issues, "starting");
   const selectedStep = steps.find((step) => step.id === configuringRunNodeId);
   const settingsOpen = selectedStep !== undefined && playbook !== undefined;
-  const startIssues = startError?.issues ?? [];
-  const isStartDisabled = startingDraftId !== null || blockedReason !== null;
+  const isReady = check?.state === "checked" && blockedReason === null;
+  const skippedInputs = answer?.skipped_inputs ?? [];
+  const isStartDisabled = startingDraftId !== null || !isReady;
 
   function resizeDrawer(percent: number) {
     setDrawerPercent(Math.max(25, Math.min(50, Math.round(percent))));
@@ -398,25 +343,6 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
       navigate(projectRunHref(projectId, uuid));
     }
   }
-
-  const startTitle =
-    blockedReason ??
-    (startPhase === "validating"
-      ? "Checking the settings..."
-      : startPhase === "submitting"
-        ? "Starting the run..."
-        : "Start run");
-  const startMessages =
-    draft === null ? null : startError !== null ? (
-      <div className="grid gap-2 text-[12px] text-red-300" role="alert">
-        <p>{startError.message}</p>
-        {startIssues.length > 0 ? <IssueList issues={startIssues} /> : null}
-      </div>
-    ) : blockedReason !== null ? (
-      <p className="text-[12px] text-red-300" role="alert">
-        {blockedReason}
-      </p>
-    ) : null;
 
   return (
     <div className="bg-surface-900 relative flex h-full w-full flex-col overflow-clip">
@@ -459,13 +385,12 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
             className="bg-accent-600 hover:bg-accent-500 focus-visible:outline-accent-400 ml-auto inline-flex h-7 shrink-0 items-center gap-1.5 rounded px-2.5 text-[12px] font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 disabled:pointer-events-none disabled:opacity-50"
             disabled={isStartDisabled}
             onClick={() => void handleStart()}
-            title={startTitle}
             type="button"
           >
-            {startPhase === null ? (
-              <LuCirclePlay size={15} aria-hidden="true" />
-            ) : (
+            {isStartingThisDraft ? (
               <FiRefreshCw className="size-3.5 animate-spin" aria-hidden="true" />
+            ) : (
+              <LuCirclePlay size={15} aria-hidden="true" />
             )}
             Start run
           </button>
@@ -498,100 +423,83 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
           className="max-h-[max(0px,calc(100%-11rem))] shrink-0 overflow-y-auto"
         >
           <div className="border-surface-600 shrink-0 border-b p-3">
-            {draft !== null ? (
-              <div className="border-surface-600 bg-surface-800/50 text-surface-400 flex items-center gap-2 rounded-lg border border-dashed p-3 text-[12px]">
-                <LuCircleDashed
-                  className="text-surface-500 shrink-0"
-                  size={16}
-                  aria-hidden="true"
+            <div
+              data-tour={draft === null ? "run-input" : undefined}
+              className="border-surface-700 bg-surface-800 rounded-lg border p-3"
+            >
+              <dl className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+                <div>
+                  <dt className={cardLabelClassName}>Status</dt>
+                  <dd className="mt-1">
+                    <RunStatusBadge status={runStatus ?? draftStatus} />
+                  </dd>
+                </div>
+                <TopBarText
+                  label="Started"
+                  value={
+                    selected.kind === "run"
+                      ? formatRunStartedAt(selected.detail?.created_at ?? selected.run.startedAt)
+                      : "-"
+                  }
                 />
-                {draftPlanIssues?.length
-                  ? draftSkippedStepIds === undefined
-                    ? "The flow shows all steps until the inputs are valid."
-                    : "The flow shows the last valid plan. Fix the input errors to update it."
-                  : "Not started yet — review the Planned Flow, then Start."}
-              </div>
-            ) : selected.kind === "run" ? (
-              <div
-                data-tour="run-input"
-                className="border-surface-700 bg-surface-800 rounded-lg border p-3"
-              >
-                <dl className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-                  <div>
-                    <dt className={cardLabelClassName}>Status</dt>
-                    <dd className="mt-1">
-                      {runStatus === null ? null : <RunStatusBadge status={runStatus} />}
-                      {statusHint === null ? null : (
-                        <p className="text-surface-400 mt-1.5 text-[11px] leading-4">
-                          {statusHint}
-                        </p>
-                      )}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className={cardLabelClassName}>Started</dt>
-                    <dd className="text-surface-50 mt-1 text-[13px] font-semibold">
-                      {formatRunStartedAt(selected.detail?.created_at ?? selected.run.startedAt)}
-                    </dd>
-                  </div>
-                  <ScenarioRow scenario={scenarioText(selected.detail ?? selected.run)} />
-                  <TopBarText label="Playbook" value={shownPlaybook} />
+                <ScenarioRow
+                  scenario={
+                    selected.kind === "run"
+                      ? scenarioText(selected.detail ?? selected.run)
+                      : selected.draft.scenarioLabel
+                  }
+                />
+                <TopBarText label="Playbook" value={shownPlaybook} />
+                {selected.kind === "run" ? (
                   <div className="min-w-0">
                     <dt className={cardLabelClassName}>Run ID</dt>
                     <dd className="text-surface-300 mt-1 text-[12px]">
                       <RunId uuid={selected.run.id} />
                     </dd>
                   </div>
-                </dl>
-                {playbook === undefined || playbook.description === "" ? null : (
-                  <p className="border-surface-700 text-surface-400 mt-3 border-t pt-2 text-[11px] leading-4">
-                    {playbook.description}
-                  </p>
+                ) : (
+                  <TopBarText label="Run ID" value="-" />
                 )}
-              </div>
-            ) : null}
-          </div>
-
-          {draft === null ? null : (
-            <div className="border-surface-600 shrink-0 border-b p-3">
-              <div className="border-surface-700 bg-surface-800 rounded-lg border p-3">
-                <h2 className={`${cardLabelClassName} mb-2`}>Input</h2>
-                <dl className="flex flex-col gap-1 text-[12px]">
-                  <InputRow label="Scenario" value={draft.scenarioLabel ?? "None (base model)"} />
-                  <InputRow label="Playbook" value={shownPlaybook} />
-                  <InputRow label="Data record" value={draft.dataRecord.name} />
-                </dl>
-                {playbook === undefined || playbook.description === "" ? null : (
-                  <p className="text-surface-400 mt-1 text-[11px]">{playbook.description}</p>
-                )}
-                {playbook !== undefined && inputIssues !== null ? (
-                  <>
-                    {Object.keys(playbook.inputs).length === 0 ? null : (
-                      <div className="border-surface-700 mt-3 border-t pt-3">
-                        <PlaybookInputsForm
-                          className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"
-                          idPrefix="draft-input"
-                          issues={inputIssues.byInput}
-                          onChange={(next) => setDraftInputs(draft.id, next)}
-                          record={draftRecord(draft)}
-                          specs={playbook.inputs}
-                          value={draft.inputs}
-                        />
-                      </div>
-                    )}
-                    {selectedPeriods.length > 0 ? (
-                      <DraftPeriodWarning draft={draft} periods={selectedPeriods} />
-                    ) : null}
-                    {inputIssues.other.length === 0 ? null : (
-                      <div className="mt-3 grid gap-1 text-[12px] text-red-300" role="alert">
-                        <IssueList issues={inputIssues.other} />
-                      </div>
-                    )}
-                  </>
-                ) : null}
-              </div>
+              </dl>
+              {statusHint === null ? null : (
+                <StatusRow>
+                  <p>{statusHint}</p>
+                </StatusRow>
+              )}
+              {draft === null ? null : (
+                <DraftStatus
+                  blockedReason={blockedReason}
+                  check={check}
+                  onRetry={() => void checkDraft(draft.id)}
+                />
+              )}
+              {draft !== null && playbook !== undefined && issues !== null ? (
+                <>
+                  {Object.keys(playbook.inputs).every((name) =>
+                    skippedInputs.includes(name),
+                  ) ? null : (
+                    <div className="border-surface-700 mt-3 border-t pt-3">
+                      <PlaybookInputsForm
+                        className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"
+                        helpInTooltip
+                        idPrefix="draft-input"
+                        issues={issues.byInput}
+                        onChange={(next) => setDraftInputs(draft.id, next)}
+                        record={draftRecord(draft)}
+                        skipped={skippedInputs}
+                        specs={playbook.inputs}
+                        value={draft.inputs}
+                      />
+                    </div>
+                  )}
+                  {selectedPeriods.length > 0 ? (
+                    <DraftPeriodWarning draft={draft} periods={selectedPeriods} />
+                  ) : null}
+                  <IssueList className="mt-3" issues={issues.other} />
+                </>
+              ) : null}
             </div>
-          )}
+          </div>
         </div>
 
         {selected.kind === "run" && isPlaybookMissing ? (
@@ -618,10 +526,14 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
           >
             {playbookError}
           </div>
-        ) : playbook === undefined || isLoadingRunSteps ? (
+        ) : playbook === undefined || isLoadingSteps ? (
           <div className="text-surface-400 border-surface-600 flex h-64 shrink-0 items-center justify-center gap-2 border-b text-[12px]">
             <FiRefreshCw className="size-4 animate-spin" aria-hidden="true" />
             {playbook === undefined ? "Loading playbook..." : "Loading steps..."}
+          </div>
+        ) : draft !== null && plan === null ? (
+          <div className="text-surface-400 flex min-h-0 flex-1 items-center justify-center p-3 text-center text-[12px]">
+            The blocks of this run show here once its inputs are valid.
           </div>
         ) : (
           <div
@@ -629,6 +541,8 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
             className={draft !== null || settingsOpen ? "min-h-0 flex-1" : "h-64 shrink-0"}
           >
             <RunFlowSnapshot
+              description={playbook.description}
+              issueCounts={issueCounts}
               onSelectStep={openRunNodeConfigDrawer}
               selections={selections}
               selectedStepName={settingsOpen ? configuringRunNodeId : null}
@@ -689,14 +603,15 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
             draft={draft}
             runSettings={selected.kind === "run" ? (selected.detail?.settings ?? null) : null}
             resolved={resolvedSettings?.[selectedStep.id]}
-            errors={stepErrors?.get(selectedStep.id) ?? []}
-            startIssues={startIssues}
+            issues={issues?.byStep.get(selectedStep.id)}
           />
         </section>
       ) : null}
-      {startMessages === null ? null : (
+      {draft === null || startError === null ? null : (
         <div className="border-surface-600 bg-surface-900 max-h-[15%] shrink-0 overflow-y-auto border-t px-4 py-2">
-          {startMessages}
+          <p className="text-[12px] text-red-300" role="alert">
+            {startError.message}
+          </p>
         </div>
       )}
       {draft === null ? (

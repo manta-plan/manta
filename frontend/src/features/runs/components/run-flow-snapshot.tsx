@@ -35,6 +35,8 @@ function FitOnResize() {
 }
 
 type RunFlowSnapshotProps = {
+  /** What the playbook does; empty when it does not say. */
+  description: string;
   /** The steps shown, in step order. */
   steps: PlaybookStep[];
   selections: StepSelections | null | undefined;
@@ -42,6 +44,8 @@ type RunFlowSnapshotProps = {
   status: RunFlowNodeStatus;
   /** The state of each step by its name, once the run's steps are loaded. */
   stepStatuses?: Record<string, RunFlowNodeStatus>;
+  /** How many issues each step of a draft has, by step id; a step without issues has none. */
+  issueCounts?: Map<string, number>;
   /** The step whose settings are open. */
   selectedStepName: string | null;
   onSelectStep: (stepName: string) => void;
@@ -50,10 +54,12 @@ type RunFlowSnapshotProps = {
 // A read-only picture of a run: its blocks in order. "Planned" before the run starts,
 // "Executed" after. Clicking a block opens its settings.
 export function RunFlowSnapshot({
+  description,
   steps,
   selections,
   status,
   stepStatuses,
+  issueCounts,
   selectedStepName,
   onSelectStep,
 }: RunFlowSnapshotProps) {
@@ -70,6 +76,7 @@ export function RunFlowSnapshot({
       category: step.block ?? "Nested playbook",
       subtitle: step.summary ?? "",
       status: stepStatuses?.[step.id] ?? status,
+      issueCount: issueCounts?.get(step.id) ?? 0,
     },
   }));
   const edges: Edge[] = steps.slice(1).map((step, index) => ({
@@ -84,6 +91,9 @@ export function RunFlowSnapshot({
         <h2 className="text-surface-400 text-[11px] font-semibold tracking-wide uppercase">
           {isPlanned ? "Planned Flow" : "Executed Flow"}
         </h2>
+        {description === "" ? null : (
+          <p className="text-surface-300 mb-1 text-[12px]">{description}</p>
+        )}
         <p className="text-surface-500 text-[11px]">
           {isPlanned
             ? "Click a block to configure its settings for this run."

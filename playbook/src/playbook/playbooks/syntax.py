@@ -11,6 +11,7 @@ well as the keys `if` and `with`. Dump a model with `by_alias=True` to write the
 """
 
 from functools import cache
+from graphlib import CycleError, TopologicalSorter
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from annotated_types import Interval
@@ -35,7 +36,13 @@ from pydantic import (
 )
 from pydantic_core import ErrorDetails, PydanticCustomError
 
-from playbook.playbooks.expressions import check_expression, check_expressions_in
+from playbook.playbooks.expressions import (
+    check_expression,
+    check_expressions_in,
+    input_names,
+    parse,
+    refs,
+)
 
 Identifier = Annotated[str, StringConstraints(pattern=r"^[A-Za-z_]\w*$")]
 Expr = Annotated[str, AfterValidator(check_expression)]
@@ -168,6 +175,8 @@ def value_problems(spec: "ItemSpec | _Input", value: object) -> list[tuple[tuple
 class _Input(_Typed):
     description: str | None = None
     required: bool = False
+    if_: Expr | None = Field(None, alias="if")
+    """Whether the run reads the input, from the values of other inputs."""
 
     if TYPE_CHECKING:
         default: object
@@ -252,9 +261,20 @@ class DictInput(Strict):
 
     type: Literal["dict"]
     description: str | None = None
+    if_: Expr | None = Field(None, alias="if")
     properties: dict[Identifier, ScalarInput] = Field(
         min_length=1, json_schema_extra={"additionalProperties": False}
     )
+
+    @model_validator(mode="after")
+    def _entries_have_no_if(self) -> "DictInput":
+        conditional = ", ".join(repr(name) for name, spec in self.properties.items() if spec.if_)
+        if conditional:
+            raise ValueError(
+                f"the entries {conditional} have an `if`, which an entry cannot have. "
+                f"Put the `if` on the `dict` input."
+            )
+        return self
 
     @computed_field
     @property
@@ -268,6 +288,13 @@ class DictInput(Strict):
 
 
 InputSpec = Annotated[ScalarInput | DictInput, Field(discriminator="type")]
+
+
+def if_reads(spec: "_Input | DictInput") -> frozenset[str]:
+    """Return the names of the inputs that the `if` of `spec` reads."""
+    if spec.if_ is None:
+        return frozenset()
+    return input_names([parse(spec.if_)])
 
 
 class _StepDoc(Strict):
@@ -335,6 +362,35 @@ class PlaybookDoc(Strict):
         default_factory=dict, json_schema_extra={"additionalProperties": False}
     )
     steps: list[StepDoc] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _input_ifs_read_other_inputs(self) -> "PlaybookDoc":
+        for name, spec in self.inputs.items():
+            read = refs(parse(spec.if_)) if spec.if_ else set()
+            unknown = ", ".join(
+                sorted(str(ref) for ref in read if not ref.path or ref.path[0] not in self.inputs)
+            )
+            if unknown:
+                raise ValueError(
+                    f"the `if` of input {name!r} reads {unknown}, which is not an input of the "
+                    f"playbook. Read only the inputs that the playbook declares."
+                )
+        graph = {name: if_reads(spec) for name, spec in self.inputs.items()}
+        try:
+            TopologicalSorter(graph).prepare()
+        except CycleError as exc:
+            names = sorted(set(exc.args[1]))
+            cycle = ", ".join(repr(name) for name in names)
+            if len(names) == 1:
+                raise ValueError(
+                    f"the `if` of input {cycle} reads input {cycle} itself, so it cannot be "
+                    f"decided. Read only other inputs in it, or remove it."
+                ) from exc
+            raise ValueError(
+                f"the `if` of the inputs {cycle} read each other in a cycle, so none of them "
+                f"can be decided first. Remove the `if` of one of them."
+            ) from exc
+        return self
 
 
 PlaybookStepDoc.model_rebuild()

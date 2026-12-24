@@ -21,9 +21,11 @@ export async function getPlaybook(playbookId: string) {
 export async function validatePlaybookConfig(
   playbookId: string,
   request: ValidatePlaybookConfigRequest,
+  signal?: AbortSignal,
 ) {
   return postJson<ValidatePlaybookConfigResponse>(
     `/v1/playbooks/${encodeURIComponent(playbookId)}/validate`,
     request,
+    signal,
   );
 }

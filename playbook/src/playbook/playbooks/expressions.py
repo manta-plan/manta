@@ -11,7 +11,7 @@ written in its place.
 
 import operator
 import re
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -253,11 +253,19 @@ def refs(node: Node) -> set[Ref]:
     return {ref for ref in _nodes(node) if isinstance(ref, Ref)}
 
 
+def input_names(nodes: Iterable[Node]) -> frozenset[str]:
+    """Return the names of the inputs that `nodes` read."""
+    return frozenset(ref.path[0] for node in nodes for ref in refs(node) if ref.path)
+
+
 def _lookup(ref: Ref, scope: Mapping[str, Any]) -> object:
+    """Return the value of `ref`. An entry of a null input, such as a skipped `dict`, is null."""
     if ref.root not in scope:
         raise ExpressionError(f"{ref} cannot be read here: nothing provides {ref.root!r}")
     value = scope[ref.root]
     for name in ref.path:
+        if value is None:
+            return None
         if not isinstance(value, Mapping) or name not in value:
             raise ExpressionError(f"{ref} does not exist")
         value = value[name]
@@ -363,6 +371,13 @@ def map_expressions(value: object, function: Callable[[Node], object]) -> object
     if is_expression(value):
         return function(parse(value))
     return value
+
+
+def expressions_in(value: object) -> list[Node]:
+    """Return each expression in `value`, at any depth, parsed."""
+    nodes: list[Node] = []
+    map_expressions(value, nodes.append)
+    return nodes
 
 
 def check_expressions_in(value: object) -> object:

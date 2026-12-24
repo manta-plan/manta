@@ -82,7 +82,7 @@ Frontend                                   Backend                         Sessi
 RecordHandle.serverQuery
   ensure its registrations ------------->  PUT .../registrations/{name} -> PUT /registrations/{name}, in memory
   query over /quack ------------------------------------------------------> views in manta.<name>
-  on 409 no_session from any route, or a lost session over Quack:
+  on 409 session.not_running from any route, or a lost session over Quack:
     POST .../datarecord-session -------->  start an empty session ------> (no replay)
     generation changed? forget all
     ensure its registrations again ----->  PUT ... ----------------------> PUT ...
@@ -109,7 +109,7 @@ RecordHandle.serverQuery
 - The three registration routes and the commit of a revision call `running`, which calls a new `_check`.
   `_check` takes a shared lock on the session's row (`FOR SHARE`), which waits until a start in progress ends.
   It runs no health check, which would hold the lock for as long as a hung container takes to answer: the call that follows a session that is gone fails to connect and answers the same 409.
-  A session that is stopped answers 409 with the `code` `no_session`.
+  A session that is stopped answers 409 with the `code` `session.not_running`.
   Its row stays as it is.
   A commit, which a failed connection would leave with a claim and a 502, asks the session's health check once `running` has released the lock, before it claims the revision.
   A session that does not answer gives the same 409.
@@ -121,7 +121,7 @@ RecordHandle.serverQuery
 - The `code` sets this 409 apart from the 409 of a commit whose reference has moved.
   The commit checks the session before it claims the new revision, so a 409 leaves nothing in the store.
   After a 409, the frontend can send the same commit again.
-- A registration route whose call then fails to reach the session also answers 409 `no_session`, because the frontend can repeat a registration.
+- A registration route whose call then fails to reach the session also answers 409 `session.not_running`, because the frontend can repeat a registration.
   A call that reaches the session but gets no answer in time keeps its 504, because the session may only be busy.
   A commit whose call fails that way keeps its answer of 502 or 504, because the session may have committed the revision already.
 - The Quack check answers 409 today too, with a plain-text `detail`, and gains the same `code`.
@@ -134,7 +134,7 @@ RecordHandle.serverQuery
 
 ### Frontend
 
-- The REST client in `api.ts` handles a 409 with the `code` `no_session` from any session route: it opens the session and repeats the call once.
+- The REST client in `api.ts` handles a 409 with the `code` `session.not_running` from any session route: it opens the session and repeats the call once.
   The Quack path in `client.ts` already recovers this way.
   Every start then passes through `POST .../datarecord-session`, so the frontend sees each new generation.
 - The refresh of the Quack secret in `client.ts` attaches with the current token.

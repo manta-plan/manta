@@ -145,7 +145,7 @@ describe("postStream", () => {
     });
   });
 
-  it.each(["daily_limit", "concurrency_limit"])(
+  it.each(["chat.daily_limit", "chat.concurrency_limit"])(
     "reads the code and message of a 429 detail: %s",
     async (code) => {
       fetchMock.mockResolvedValue(
@@ -163,6 +163,22 @@ describe("postStream", () => {
       });
     },
   );
+
+  it("reads the issues of a refused request", async () => {
+    const issues = [{ code: "settings.required", message: "is required" }];
+    fetchMock.mockResolvedValue(
+      Response.json(
+        { detail: { code: "run.has_issues", message: "Cannot run", issues } },
+        { status: 422 },
+      ),
+    );
+
+    await expect(getJson("/v1/runs")).rejects.toMatchObject({
+      code: "run.has_issues",
+      message: "Cannot run",
+      issues,
+    });
+  });
 
   it("has no code for a detail that is plain text or a list", async () => {
     fetchMock.mockResolvedValueOnce(Response.json({ detail: "Not Found" }, { status: 404 }));
@@ -274,7 +290,7 @@ describe("postNdjson and putNdjson", () => {
       Response.json(
         {
           detail: {
-            code: "no_session",
+            code: "session.not_running",
             message: "The project has no running session.",
           },
         },
@@ -284,7 +300,7 @@ describe("postNdjson and putNdjson", () => {
 
     await expect(putNdjson("/v1/x", {})).rejects.toMatchObject({
       status: 409,
-      code: "no_session",
+      code: "session.not_running",
       message: "The project has no running session.",
     });
   });

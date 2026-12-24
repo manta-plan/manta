@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { draftIdPrefix, useRunsStore } from "./store/runs-store";
+import { isDraftId, useRunsStore } from "./store/runs-store";
 import type { GetRunResponse, RunDraft, RunListItem } from "./types";
 
 export type SelectedRun =
@@ -41,7 +41,7 @@ export function useSelectedRun(runId: string | undefined): SelectedRun | null {
   }
 
   // A draft that is gone (deleted, or lost on reload) is not a run to look up.
-  if (runId.startsWith(draftIdPrefix) && draft === undefined) {
+  if (isDraftId(runId) && draft === undefined) {
     return { kind: "missing" };
   }
 

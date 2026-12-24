@@ -132,9 +132,7 @@ export function RunsPanel() {
                 <div className="min-w-0 flex-1">
                   <div className="text-surface-50 truncate font-medium">{name}</div>
                   <div className="text-surface-300 flex gap-1 text-[11px]">
-                    {draft.scenarioLabel && (
-                      <span className="truncate">{draft.scenarioLabel} ·</span>
-                    )}
+                    <span className="truncate">{draft.scenarioLabel} ·</span>
                     <span className="shrink-0">
                       {draftsSaved ? "Saved in this browser" : "Changes not saved"}
                     </span>

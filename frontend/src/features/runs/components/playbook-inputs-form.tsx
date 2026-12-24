@@ -5,17 +5,15 @@
 import type { ReactNode } from "react";
 import { FormSelect } from "../../../components/form-select";
 import { withKey } from "../../../utils/jsonObject";
-import { humanize } from "../../../utils/jsonSchema";
+import { describeLimits, humanize } from "../../../utils/jsonSchema";
 import type { InputSpec, RunInputs } from "../../../utils/playbookTypes";
 import { CoordinatePicker } from "../../playbook-config/coordinate-picker";
-import { boundProblem } from "../../playbook-config/inputs";
 import { formatValue } from "../../playbook-config/overrides";
 import type { RecordHandle } from "../../project/lib/record-server/handle";
-import { toSentence } from "../run-draft";
+import { joinParagraphs } from "../../../utils/text";
+import { FieldErrors, inputClassName, LabelWithHelp, TextOrNumberInput } from "./field-parts";
 
 const labelClassName = "text-surface-400 text-[11px] font-medium";
-const inputClassName =
-  "border-surface-600 bg-surface-900 text-surface-50 focus:border-accent-500 h-8 w-full rounded border px-2 text-[13px] outline-none";
 
 type PlaybookInputsFormProps = {
   /** The playbook's inputs, by name. */
@@ -27,14 +25,18 @@ type PlaybookInputsFormProps = {
   /** Keeps element ids unique between the forms on a page. */
   idPrefix: string;
   /** The message of the issue with an input, by the input's name. */
-  issues?: Record<string, string>;
+  issues?: Map<string, string>;
+  /** The inputs that a run does not use with these values, which have no field. */
+  skipped?: string[];
   /** Lays the fields out: one column in a drawer, several in a card. */
   className?: string;
+  /** Shows the description of an input, with its limits, in a tooltip and not under its field. */
+  helpInTooltip?: boolean;
 };
 
 /**
  * A form with one field for each input of a playbook, of the kind its type asks for; nothing for
- * a playbook without inputs. An input with no value in `value` takes its default: a cleared field
+ * a playbook without inputs. A skipped input keeps its value in `value`. An input with no value in `value` takes its default: a cleared field
  * removes the input.
  */
 export function PlaybookInputsForm({
@@ -43,19 +45,24 @@ export function PlaybookInputsForm({
   onChange,
   record,
   idPrefix,
-  issues = {},
+  issues = new Map(),
+  skipped = [],
   className = "grid gap-3",
+  helpInTooltip = false,
 }: PlaybookInputsFormProps) {
-  if (Object.keys(specs).length === 0) {
+  const shown = Object.entries(specs).filter(([name]) => !skipped.includes(name));
+
+  if (shown.length === 0) {
     return null;
   }
 
   return (
     <div className={className}>
-      {Object.entries(specs).map(([name, spec]) => (
+      {shown.map(([name, spec]) => (
         <InputField
+          helpInTooltip={helpInTooltip}
           id={`${idPrefix}.${name}`}
-          issue={issues[name] ?? boundProblem(spec, value[name])}
+          issue={issues.get(name) ?? null}
           key={name}
           name={name}
           onChange={(next) => onChange(withKey(value, name, next))}
@@ -77,29 +84,49 @@ type InputFieldProps = {
   onChange: (value: unknown) => void;
   record: RecordHandle | null;
   issue: string | null;
+  helpInTooltip: boolean;
 };
 
-function InputField({ id, name, spec, value, onChange, record, issue }: InputFieldProps) {
+/** The description of an input and the least and greatest value it may have; null without any. */
+function describeInput(name: string, spec: InputSpec): string | null {
+  const limits =
+    spec.type === "number" || spec.type === "integer"
+      ? describeLimits(name, {
+          minimum: spec.minimum ?? undefined,
+          maximum: spec.maximum ?? undefined,
+        })
+      : null;
+
+  return joinParagraphs(spec.description, limits);
+}
+
+function InputField({
+  id,
+  name,
+  spec,
+  value,
+  onChange,
+  record,
+  issue,
+  helpInTooltip,
+}: InputFieldProps) {
   const label = humanize(name);
   const placeholder = spec.default === null ? "" : formatValue(spec.default);
   const mark = spec.required ? <span className="ml-2 font-normal">required</span> : null;
+  const help = helpInTooltip ? describeInput(name, spec) : null;
   const footer = (
     <>
-      {spec.description === null ? null : (
+      {helpInTooltip || spec.description === null ? null : (
         <p className="text-surface-500 text-[11px]">{spec.description}</p>
       )}
-      {issue === null ? null : (
-        <p className="text-[11px] text-red-300" role="alert">
-          {toSentence(issue)}
-        </p>
-      )}
+      <FieldErrors messages={issue === null ? [] : [issue]} />
     </>
   );
 
   if (spec.type === "boolean") {
     return (
       <div className="flex min-w-0 flex-col gap-1">
-        <div className="flex items-center gap-2">
+        <LabelWithHelp help={help} name={label}>
           <input
             checked={typeof value === "boolean" ? value : spec.default === true}
             className="accent-primary size-3.5 shrink-0 cursor-pointer"
@@ -111,7 +138,7 @@ function InputField({ id, name, spec, value, onChange, record, issue }: InputFie
             {label}
             {mark}
           </label>
-        </div>
+        </LabelWithHelp>
         {footer}
       </div>
     );
@@ -134,22 +161,6 @@ function InputField({ id, name, spec, value, onChange, record, issue }: InputFie
         value={chosen === null || chosen === undefined ? null : String(chosen)}
       />
     );
-  } else if (spec.type === "number" || spec.type === "integer") {
-    field = (
-      <input
-        className={inputClassName}
-        id={id}
-        max={spec.maximum ?? undefined}
-        min={spec.minimum ?? undefined}
-        onChange={(event) =>
-          onChange(event.target.value === "" ? undefined : Number(event.target.value))
-        }
-        placeholder={placeholder}
-        step={spec.type === "integer" ? 1 : "any"}
-        type="number"
-        value={typeof value === "number" ? value : ""}
-      />
-    );
   } else if (spec.type === "coordinate") {
     field = (
       <CoordinatePicker
@@ -163,31 +174,35 @@ function InputField({ id, name, spec, value, onChange, record, issue }: InputFie
       />
     );
   } else {
+    const bounds = spec.type === "string" ? {} : { min: spec.minimum, max: spec.maximum };
+
     field = (
-      <input
-        className={inputClassName}
+      <TextOrNumberInput
+        {...bounds}
         id={id}
-        onChange={(event) => onChange(event.target.value === "" ? undefined : event.target.value)}
+        kind={spec.type}
+        onChange={onChange}
         placeholder={placeholder}
-        type="text"
-        value={typeof value === "string" ? value : ""}
+        value={value}
       />
     );
   }
 
   return (
     <div className="flex min-w-0 flex-col gap-1">
-      {spec.type === "choice" ? (
-        <span className={labelClassName}>
-          {label}
-          {mark}
-        </span>
-      ) : (
-        <label className={labelClassName} htmlFor={id}>
-          {label}
-          {mark}
-        </label>
-      )}
+      <LabelWithHelp help={help} name={label}>
+        {spec.type === "choice" ? (
+          <span className={labelClassName}>
+            {label}
+            {mark}
+          </span>
+        ) : (
+          <label className={labelClassName} htmlFor={id}>
+            {label}
+            {mark}
+          </label>
+        )}
+      </LabelWithHelp>
       {field}
       {footer}
     </div>

@@ -50,6 +50,7 @@ from manta.config.chat_config import (
 )
 from manta.config.database_config import get_db_session
 from manta.services.chat_tool_service import ChatToolService
+from manta.services.errors import TooManyRequestsError
 from manta.services.results.authenticated_user_result import AuthenticatedUserResult
 from manta.services.results.chat_result import (
     ChatCitationResult,
@@ -78,8 +79,8 @@ ERROR_MESSAGES: dict[str, str] = {
     "internal": "Something went wrong while answering. Try again.",
 }
 
-DAILY_LIMIT_CODE = "daily_limit"
-CONCURRENCY_LIMIT_CODE = "concurrency_limit"
+DAILY_LIMIT_CODE = "chat.daily_limit"
+CONCURRENCY_LIMIT_CODE = "chat.concurrency_limit"
 
 _DAILY_WINDOW_SECONDS = 24 * 60 * 60
 _CONCURRENCY_RETRY_AFTER_SECONDS = 5
@@ -340,18 +341,18 @@ class ChatService:
         self._ensure_enabled()
         self._raise_for_message_issues(messages)
         if not self.slots.acquire(blocking=False):
-            raise HTTPException(
-                status_code=429,
-                detail={"code": CONCURRENCY_LIMIT_CODE, "message": CONCURRENCY_LIMIT_MESSAGE},
+            raise TooManyRequestsError(
+                CONCURRENCY_LIMIT_CODE,
+                CONCURRENCY_LIMIT_MESSAGE,
                 headers={"Retry-After": str(_CONCURRENCY_RETRY_AFTER_SECONDS)},
             )
         try:
             # After the slot, so a message refused for being busy is not counted.
             retry_after = self.usage.record(user.id, self.daily_message_limit)
             if retry_after is not None:
-                raise HTTPException(
-                    status_code=429,
-                    detail={"code": DAILY_LIMIT_CODE, "message": DAILY_LIMIT_MESSAGE},
+                raise TooManyRequestsError(
+                    DAILY_LIMIT_CODE,
+                    DAILY_LIMIT_MESSAGE,
                     headers={"Retry-After": str(retry_after)},
                 )
             # A run that is not the user's is treated as no run at all, the same

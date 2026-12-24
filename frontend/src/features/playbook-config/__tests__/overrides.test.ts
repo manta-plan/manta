@@ -56,63 +56,42 @@ describe("writtenAt", () => {
   });
 });
 
-describe("isSetByExpression", () => {
-  it.each<[string, boolean]>([
-    ["${{ inputs.solver_name }}", true],
-    ["seg_${{ inputs.segments }}", true],
-    ["${{ steps.cluster.name }}", true],
-    ["seg_730", false],
-  ])("reads %s as set by an expression: %s", (text, expected) => {
-    expect(isSetByExpression({ value: text }, ["value"])).toBe(expected);
-  });
+const expressions = {
+  name: ["segments"],
+  "carriers.1": ["carrier"],
+  "optimize_config.solver_name": ["solver_name"],
+  "optimize_config.solver_options.threads": ["threads"],
+  "optimize_config.label": ["solver_name", "carrier"],
+  constant: [],
+};
 
-  it.each<[string[], boolean]>([
-    [["optimize_config"], true],
-    [["optimize_config", "horizon"], false],
-    [["carriers"], true],
-    [["preparation", "load_shedding"], false],
-    [["n_hours"], false],
-  ])("reads %j of `with` as set by an expression: %s", (path, expected) => {
-    expect(isSetByExpression(written, path)).toBe(expected);
+describe("isSetByExpression", () => {
+  it.each<[string, string[], boolean]>([
+    ["a setting", ["name"], true],
+    ["a nested setting", ["optimize_config", "solver_name"], true],
+    ["a group that holds expressions", ["optimize_config"], true],
+    ["a list with one expression", ["carriers"], true],
+    ["an expression that reads no input", ["constant"], true],
+    ["a written-out value beside an expression", ["optimize_config", "horizon"], false],
+    ["a setting whose name starts like another", ["name_of_run"], false],
+  ])("reads %s", (_case, path, expected) => {
+    expect(isSetByExpression(expressions, path)).toBe(expected);
   });
 });
 
 describe("describeOverride", () => {
   const playbookSets = "The playbook sets this value, so a run cannot change it.";
 
-  it.each<[unknown, string]>([
+  it.each<[string[], string]>([
+    [["name"], "The input segments sets this value. Change the input to change it."],
     [
-      "${{ inputs.solver_name }}",
-      "The input solver_name sets this value. Change the input to change it.",
+      ["optimize_config"],
+      "The inputs carrier, solver_name, and threads set this value. Change the inputs to change it.",
     ],
-    [
-      "${{ inputs.a }}_${{ inputs.b }}",
-      "The inputs a and b set this value. Change the inputs to change it.",
-    ],
-    [
-      written.optimize_config,
-      "The inputs solver_name and threads set this value. Change the inputs to change it.",
-    ],
-    ["${{ steps.cluster.name }}", playbookSets],
-    ["seg_730", playbookSets],
-    [null, playbookSets],
-  ])("says what sets %o", (value, expected) => {
-    expect(describeOverride(value)).toBe(expected);
-  });
-
-  it.each<[string, string[]]>([
-    ["${{ inputs.b == 1 && inputs.a.low < inputs.b }}", ["a", "b"]],
-    ["${{ inputs.mode == 'inputs.fake' }}", ["mode"]],
-    ["${{ inputs.first }}_${{ inputs.second }}", ["first", "second"]],
-    ["${{ inputs.a.inputs.b }}", ["a"]],
-    ["${{ inputs.a + inputs.b }}", ["a", "b"]],
-    ["${{ inputs.mode == '}}' && inputs.enabled }}", ["enabled", "mode"]],
-    ["${{ inputs . segments }}", ["segments"]],
-    ["${{ steps.cluster.name }}", []],
-  ])("names the inputs that %s reads", (text, inputs) => {
-    expect(describeOverride(text)).toBe(
-      describeOverride(inputs.map((name) => `\${{ inputs.${name} }}`)),
-    );
+    [["constant"], playbookSets],
+    [["segments"], playbookSets],
+  ])("names what sets %j", (path, expected) => {
+    expect(describeOverride(expressions, path)).toBe(expected);
   });
 });
 

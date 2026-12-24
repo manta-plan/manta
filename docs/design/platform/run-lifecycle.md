@@ -100,14 +100,19 @@ It serves everything from the catalogue, without importing a block.
 `POST /v1/playbooks/{playbook_id}/validate` checks a set of input values and settings and returns every issue it finds.
 It answers with HTTP 200 even when it finds issues, because an editor calls it while the user types, when issues are the expected answer.
 Each issue states its step path and, where one is at fault, its settings path, so an editor can mark the right step and the right field.
-When it finds no issues, it also returns the plan of the run: the steps that the input values leave out and the settings that each remaining block step receives.
+It also returns the plan of the run: the steps and the inputs that the input values leave out, and the settings and the selection of each remaining step.
+An issue with a setting leaves the plan complete, but an issue with an input value leaves only the list of unused inputs.
 An editor cannot work these out for itself, because only the backend evaluates the `if` and the `${{ }}` expressions of a step.
 
 The web app keeps a run that a user has set up but not started (a draft run) in the browser's local storage, because the backend stores no drafts.
 It builds the form of a draft run from the first two endpoints.
-While the user changes the input values of a draft run, the web app calls `validate` with the input values alone, to show which steps the run leaves out.
-When the user starts the draft run, the web app calls `validate` with the input values and the settings and shows every issue it returns.
-It sends `POST /v1/runs` only once the check finds no issues.
+The **New Run** panel checks the input values in the same way before the draft run exists.
+The web app calls `validate` with the input values and the settings when the user opens a draft run, and again 300 ms after the last of a series of edits.
+It has no copy of the rules of a block, so the last answer decides everything the page shows: the issues, the steps, and the inputs.
+While an issue with an input value leaves no plan, the page shows no steps and no settings.
+Each issue appears on its field, at the top of the settings of its step when no single field is at fault, or in a list below the inputs.
+The user can start the draft run only while the last answer is about the current values and has no issues.
+The web app then sends `POST /v1/runs`, which makes the same checks again (see [When a run starts](#when-a-run-starts)).
 [Start and follow a run](../../howto/start-and-follow-a-run.md) describes these steps in the web app.
 
 ## When a run starts
@@ -117,8 +122,7 @@ It sends `POST /v1/runs` only once the check finds no issues.
 1. It finds the project and refuses a user who does not own it.
 2. It finds the playbook in `playbook-library` by its id, the stem of its filename.
    The request contains the input values under `playbook.inputs` and the settings of each step under `playbook.settings`, keyed by step path such as `plan/expansion_myopic`.
-3. It merges the request's settings into each step's `with` using `apply_settings`.
-   Last, it merges the solver threads that [the block CPU limit](orchestration.md#how-much-memory-and-cpu-a-block-may-use) sets.
+3. It merges the solver threads that [the block CPU limit](orchestration.md#how-much-memory-and-cpu-a-block-may-use) sets into each step's `with`, then the request's settings, using `apply_settings`.
    It then checks the playbook against the input values.
    If it finds any issues, it refuses the run with HTTP 422 and returns every one of them.
 4. It checks the starting record.
@@ -149,7 +153,7 @@ Manta checks a run's playbook, input values, and settings in three places, each 
 | -------------------------- | ------------------------------------------ | ----------------------------------------------------------------------------------------- |
 | The backend                | The catalogue's JSON schemas               | Every structure, reference, input, dimension, settings, and environment problem           |
 | The `run-playbook` flow run | The catalogue it was handed                | The same, before any block container starts                                               |
-| The `run-block` flow run   | The block's own configuration              | Rules the block states in code                                                            |
+| The `run-block` flow run   | The block's own configuration              | The same settings again, then what the block checks in the data                           |
 
 The backend checks first, so that it refuses a run that cannot work before anything is queued.
 It checks the input values and settings that the run carries, because the input values decide which steps run and so which checks apply.
@@ -160,9 +164,9 @@ Any caller that dispatches a playbook gets the same check, whether or not it is 
 The second check is cheap, because it uses only data and imports nothing.
 
 The block's own configuration is the last check.
-It is also the only one that can test rules a JSON schema cannot state.
-For example, only the configuration of `time_partition` contains the rule that it needs exactly one of `n_hours` and `segments`.
-The backend has already checked everything a JSON schema can state, such as types, required settings, and unknown settings.
+The backend has already checked the same types, required settings, unknown settings, and rules between settings, because they are all in the block's JSON schema.
+Once the block runs, it can also check its settings against the data.
+For example, `rolling_horizon_dispatch` refuses a `horizon_hours` that is not a whole number of snapshots.
 
 ## Dispatching the steps
 

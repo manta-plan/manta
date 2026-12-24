@@ -2,10 +2,11 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import type { DraftIssues } from "../playbook-config/issues";
 import { getPlaybookSteps, type PlaybookStep } from "../playbook-config/steps";
-import { validateStep, type FieldError } from "../playbook-config/validation";
 import { humanize } from "../../utils/jsonSchema";
-import type { PlaybookDetail, PlaybookIssue, RunSettings } from "../../utils/playbookTypes";
+import type { PlaybookDetail } from "../../utils/playbookTypes";
+import { listText } from "../../utils/text";
 import type { RunDraft, RunStep } from "./types";
 
 /**
@@ -14,22 +15,6 @@ import type { RunDraft, RunStep } from "./types";
  */
 export function getActiveSteps(detail: PlaybookDetail, skippedStepIds: string[]): PlaybookStep[] {
   return getPlaybookSteps(detail).filter((step) => !skippedStepIds.includes(step.id));
-}
-
-/** The top-level steps among the step paths a check says are skipped. */
-export function toSkippedStepIds(skippedSteps: string[][]): string[] {
-  return skippedSteps.filter((path) => path.length === 1).map((path) => path[0]);
-}
-
-/**
- * The issues of a plan check that are about the draft: every one but the `config` issues.
- *
- * The check leaves the draft's settings out, so a `config` issue is about the settings the
- * draft leaves to its blocks and the `with` of its steps, which the draft's settings may
- * replace. Start checks the settings.
- */
-export function toPlanIssues(issues: PlaybookIssue[]): PlaybookIssue[] {
-  return issues.filter((issue) => issue.kind !== "config");
 }
 
 /** The steps a started run skipped; none while its steps have not loaded. */
@@ -70,44 +55,17 @@ export function appendLogLines(lines: string[], offset: number, newLines: string
   return seen < 0 || seen >= newLines.length ? lines : [...lines, ...newLines.slice(seen)];
 }
 
-/**
- * Ajv errors of the active steps, by step id. A step without errors has no entry. `resolved` has
- * the settings of each step as the backend's check resolved them, when it has answered.
- */
-export function getStepErrors(
-  detail: PlaybookDetail,
-  settings: RunSettings,
-  skippedStepIds: string[],
-  resolved?: RunSettings,
-): Map<string, FieldError[]> {
-  const byStep = new Map<string, FieldError[]>();
+/** What to resolve before the user can go on with `next`; null when there are no issues. */
+export function describeDraftIssues(
+  { byInput, byStep, other }: DraftIssues,
+  next: "creating" | "starting",
+): string | null {
+  const names = [...byInput.keys(), ...byStep.keys()].map(humanize);
+  const subjects = other.length === 0 ? names : [...names, "the playbook"];
 
-  for (const step of getActiveSteps(detail, skippedStepIds)) {
-    const found = validateStep(step, settings[step.id] ?? {}, resolved?.[step.id]);
-
-    if (found.length > 0) {
-      byStep.set(step.id, found);
-    }
-  }
-
-  return byStep;
-}
-
-/** What blocks Start, or null when the settings pass the local check. */
-export function describeStepErrors(errors: Map<string, FieldError[]>): string | null {
-  return errors.size === 0
+  return subjects.length === 0
     ? null
-    : `Resolve the settings of ${[...errors.keys()].map(humanize).join(", ")} before starting the run.`;
-}
-
-/** `message` with a capital: the backend writes an issue to follow the name of its subject. */
-export function toSentence(message: string): string {
-  return message.charAt(0).toUpperCase() + message.slice(1);
-}
-
-/** The message the backend or the network gave, with a capital; or the fallback when it has none. */
-export function toMessage(error: unknown, fallback: string): string {
-  return error instanceof Error && error.message !== "" ? toSentence(error.message) : fallback;
+    : `Resolve the issues of ${listText(subjects)} before ${next} the run.`;
 }
 
 /**
@@ -117,7 +75,7 @@ export function toMessage(error: unknown, fallback: string): string {
 export function draftMatchesSearch(draft: RunDraft, search: string): boolean {
   const needle = search.trim().toLowerCase();
 
-  return [draft.playbook, draft.dataRecord.name, draft.scenarioLabel ?? ""].some((text) =>
+  return [draft.playbook, draft.dataRecord.name, draft.scenarioLabel].some((text) =>
     text.toLowerCase().includes(needle),
   );
 }

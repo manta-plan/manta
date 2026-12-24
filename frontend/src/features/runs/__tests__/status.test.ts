@@ -32,6 +32,10 @@ describe("formatRunStatus", () => {
     expect(formatRunStatus("NOT_STARTED")).toBe("Not Started");
   });
 
+  it("says that a draft has not started", () => {
+    expect(formatRunStatus("DRAFT")).toBe("Draft - Not Started");
+  });
+
   it("labels the filter the same way, and still asks the backend for the Prefect state", () => {
     expect(statusOptions).toContainEqual({ label: "Queued", value: "SCHEDULED" });
   });

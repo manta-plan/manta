@@ -33,7 +33,7 @@ from typing import TYPE_CHECKING, get_args
 from pydantic import BaseModel, ConfigDict, Field, field_serializer
 from pydantic.fields import FieldInfo
 
-from playbook.blocks.core import Block, BlockDefinitionError, BlockDims, ConfigSchema
+from playbook.blocks.core import Block, BlockDefinitionError, BlockDims
 from playbook.blocks.environments import EnvironmentSpec, current_env
 
 if TYPE_CHECKING:
@@ -79,8 +79,8 @@ def _check_default_factories(
             if _factory_overrides_defaults(field, nested):
                 raise BlockDefinitionError(
                     f"{model.__name__}.{name} defaults to something other than "
-                    f"{nested.__name__}() with its own defaults, which its JSON schema "
-                    f"cannot say. Use `default_factory={nested.__name__}` and change "
+                    f"{nested.__name__}() with its own defaults, which cannot be "
+                    f"serialised to JSON. Use `default_factory={nested.__name__}` and change "
                     f"the defaults on {nested.__name__} instead."
                 )
             if nested not in seen:
@@ -213,10 +213,6 @@ class BlockSpec:
 
     def environment(self) -> EnvironmentSpec:
         return EnvironmentSpec(name=self.env, manifest=self.manifest)
-
-    def config_model(self) -> type[ConfigSchema] | None:
-        """The block's settings class, if the block can be imported here."""
-        return self._block_cls.CONFIG if self._block_cls is not None else None
 
     def block_class(self) -> type[Block]:
         """The real block class, for running it."""

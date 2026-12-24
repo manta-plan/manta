@@ -31,12 +31,14 @@ from manta.config.example_data_config import example_data_seed_enabled, example_
 from manta.config.keycloak_config import get_keycloak_openid, well_known
 from manta.config.logging_config import configure_logging
 from manta.config.s3_config import get_s3_client, s3_bucket_name
+from manta.error_handlers import add_error_handlers
 from manta.instance_headers import InstanceHeadersMiddleware
 from manta.migrations.runner import run_migrations
 from manta.routes.v1 import router as v1_router
 from manta.services.datarecord_session_service import run_datarecord_session_sweeps
 from manta.services.example_data_service import ExampleDataService
 from manta.services.instance_service import read_instance_id
+from manta.services.playbook_service import check_playbooks_fit_instance
 from manta.services.run_service import ensure_prefect_ready
 from manta.services.s3_file_storage_service import S3FileStorageService
 from manta.services.worker_state import (
@@ -101,8 +103,7 @@ def prepare() -> None:
                 idp_source=well_known(get_keycloak_openid())["issuer"]
             )
     logger.info("Loading block libraries...")
-    block_catalogue()
-    block_playbooks()
+    check_playbooks_fit_instance(block_playbooks(), block_catalogue())
     logger.info("Ensuring Prefect is ready...")
     ensure_prefect_ready()
     logger.info("Datarecord session limits: %s", datarecord_session_limits())
@@ -114,6 +115,7 @@ def create_app() -> FastAPI:
     configure_logging()
     app = FastAPI(title="Manta", lifespan=serve_as_worker)
     app.add_middleware(InstanceHeadersMiddleware)
+    add_error_handlers(app)
     app.include_router(v1_router)
     return app
 
