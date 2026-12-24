@@ -5,6 +5,7 @@
 import {
   allQueries,
   snapshotHasPeriods,
+  solvedPeriods,
   compileResultSql,
   runResultSql,
   runElementSql,
@@ -58,6 +59,13 @@ async function loadPeriods(handle: RecordHandle): Promise<string[]> {
     "SELECT DISTINCT @period_text(snapshot) AS period FROM dimensions.snapshot ORDER BY 1",
   );
   return rows.map((row) => row.period);
+}
+
+/** The periods one result solved, in order (cached by the caller, through SWR). */
+async function loadSolvedPeriods(handle: RecordHandle): Promise<string[]> {
+  await handle.register();
+  if (!(await snapshotHasPeriods(handle))) return [];
+  return solvedPeriods(handle);
 }
 
 /** The SQL an element's query runs for one result, in full, for anyone who wants to reproduce its table. */
@@ -243,4 +251,4 @@ async function runQuery(handle: RecordHandle, request: QueryRequest): Promise<Qu
   };
 }
 
-export const recordResultSource: ResultSource = { loadPeriods, runQuery };
+export const recordResultSource: ResultSource = { loadPeriods, loadSolvedPeriods, runQuery };

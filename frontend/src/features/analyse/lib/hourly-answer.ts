@@ -13,6 +13,7 @@ import {
   orderSql,
   isTime,
   conditionsOn,
+  solvedConditions,
 } from "./element-sql";
 import { readHourlyTable } from "./hourly-tables";
 import { carrierRoles, resolveCarrierRoles } from "./carrier-roles";
@@ -180,7 +181,10 @@ function sumsSql(
   const steps = groups.map((terms) =>
     atStepSql(kind, terms, isJoined || terms.some((term) => term.has_gaps)),
   );
-  const where = conditionsOn(request, isTime, TIME_STEP_LOOKUPS);
+  const where = [
+    ...solvedConditions(source, TIME_STEP_LOOKUPS),
+    ...conditionsOn(request, isTime, TIME_STEP_LOOKUPS),
+  ];
   const labels = query.groupBy.flatMap((name, index) =>
     isTime(name)
       ? `${labelSql(name, kind === "static" || filters.period === null, resolutionOf(query))} AS ${["x", "s"][index]}`

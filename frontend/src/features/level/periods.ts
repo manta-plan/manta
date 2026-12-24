@@ -6,12 +6,12 @@ import { useEffect, useMemo } from "react";
 import { useParams, useSearch } from "wouter";
 import { useShownData, useShownHandle } from "../project/lib/record-data";
 import { useRecordPageTab } from "../project/lib/use-record-page";
-import { getResultSelection } from "../project/lib/record-server/api";
 import { sqlString } from "../project/lib/record-server/client";
 import type { RecordHandle } from "../project/lib/record-server/handle";
 import type { Level } from "./level";
 import { hasPeriodsSql, NO_PERIOD, type LevelQueryScope } from "./level-sql";
 import { useCrossFilter, useLevelStore } from "./level-store";
+import { readSelectedPeriod, readSolvedPeriods } from "./solved-periods";
 
 // The record's investment periods (dimensions.snapshot's periods), each with its
 // span of timesteps, and the one shown: global, first by default. A record
@@ -51,22 +51,9 @@ export async function loadPeriods(
     FROM ${snapshots}
     GROUP BY ALL ORDER BY min(snapshot.period)`);
   if (mode === "build") return periods;
-  const solved = new Set<string>();
-  if (mode === "result" && (await handle.register()).views.attributes?.includes("p")) {
-    const rows = await handle.serverQuery<{ period: string }>(`
-      SELECT DISTINCT snapshot.period::VARCHAR AS period
-      FROM ${handle.name("attributes.p")}
-      WHERE snapshot.timestep IS NOT NULL`);
-    const selected =
-      rows.length > 0 && periods.length > 1
-        ? (await getResultSelection(handle.project, handle.store, handle.revision)).selection
-            ?.period
-        : undefined;
-    for (const row of rows) {
-      if (selected === undefined || String(selected) === row.period) solved.add(row.period);
-    }
-  }
-  return periods.map((span) => ({ ...span, disabled: !solved.has(span.period) }));
+  const readSelected = periods.length > 1 ? readSelectedPeriod : async () => null;
+  const solved = mode === "result" ? await readSolvedPeriods(handle, true, readSelected) : [];
+  return periods.map((span) => ({ ...span, disabled: !solved.includes(span.period) }));
 }
 
 export function selectedSpan(periods: PeriodOption[], period: string | null) {
