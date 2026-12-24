@@ -5,9 +5,11 @@
 import { useEffect } from "react";
 import useSWR, { useSWRConfig } from "swr";
 import { useSessionUser } from "../../auth/session";
+import { sqlName } from "../../project/lib/record-server/client";
+import { RecordHandle } from "../../project/lib/record-server/handle";
 import { listStores } from "../../project/lib/record-server/api";
 import type { StoreSummary } from "../../project/lib/record-server/api";
-import { loadProjectRecordInfo } from "../../project/lib/record-server/record-info";
+import { loadProjectRecordInfo, loadRecordInfo } from "../../project/lib/record-server/record-info";
 import { listProjects } from "../api";
 import type { ProjectResponse } from "../api";
 import { useAppStore } from "../store";
@@ -148,4 +150,38 @@ export function useProjectsCache() {
     remove: (uuid: string) =>
       change((projects) => projects.filter((project) => project.uuid !== uuid)),
   };
+}
+
+export const previewLimit = 100;
+
+export function previewRows(handle: RecordHandle, schema: string, table: string) {
+  const view = handle.name(`${sqlName(schema)}.${sqlName(table)}`);
+  return handle.serverQuery<Record<string, unknown>>(`SELECT * FROM ${view} LIMIT ${previewLimit}`);
+}
+
+export function useStorePreview(project: string, store: StoreSummary, selected: string) {
+  const user = useUserId();
+  const key = ["store-preview", user, project, store.name];
+  const info = useSWR(
+    user ? key : null,
+    () => loadRecordInfo(project, store, new AbortController().signal),
+    { revalidateOnFocus: false, shouldRetryOnError: false },
+  );
+  const record = info.data;
+  const revision = record?.revisions.find((item) => item.name === record.defaultScenario);
+  const tables = Object.entries(record?.views ?? {}).flatMap(([schema, names]) =>
+    names.map((table) => ({ schema, table, id: JSON.stringify([schema, table]) })),
+  );
+  const active = selected ? tables.find((item) => item.id === selected) : tables[0];
+  const rows = useSWR(
+    user && revision && active ? [...key, revision.id, active.id] : null,
+    () =>
+      previewRows(
+        new RecordHandle(project, store.name, revision!.id, new Map()),
+        active!.schema,
+        active!.table,
+      ),
+    { revalidateOnFocus: false, shouldRetryOnError: false },
+  );
+  return { info, record, revision, tables, active, rows };
 }
