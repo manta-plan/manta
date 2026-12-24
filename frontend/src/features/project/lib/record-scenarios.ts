@@ -14,6 +14,16 @@ export function isRunResult(revision: Revision | undefined): boolean {
   return revision?.kind === "result";
 }
 
+export function activeScenarioLabel(info: RecordInfo, name: string | null) {
+  const shown = info.revisions.find((item) => item.name === name);
+  if (shown?.kind === "scenario") return shown.label;
+  if (!shown) return undefined;
+  const separator = shown.name.lastIndexOf("/");
+  if (separator <= 0 || shown.name.slice(0, separator) !== shown.parent) return undefined;
+  return info.revisions.find((item) => item.kind === "scenario" && item.name === shown.parent)
+    ?.label;
+}
+
 export function runResultsOf(info: RecordInfo, scenario: string): Revision[] {
   return info.revisions.filter((revision) => isRunResult(revision) && revision.parent === scenario);
 }

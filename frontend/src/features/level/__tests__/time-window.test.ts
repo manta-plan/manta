@@ -176,14 +176,22 @@ describe("investment period selection", () => {
 });
 
 describe("record tree without investment periods", () => {
-  function renderTree(tab: "build" | "inspect", isResult: boolean, periods: string[] | null) {
+  function renderTree(
+    tab: "build" | "inspect",
+    isResult: boolean,
+    periods: string[] | null,
+    failedRead?: string,
+  ) {
     const handle = new RecordHandle("project", "store", "revision", new Map());
     vi.stubGlobal("location", { pathname: `/project/${handle.project}/${tab}`, search: "" });
     vi.spyOn(recordData, "useShownHandle").mockReturnValue({ handle, isResult });
-    const read = vi.spyOn(recordData, "useShownData").mockReturnValue({
-      status: "loading",
-      refreshing: false,
-    });
+    const read = vi
+      .spyOn(recordData, "useShownData")
+      .mockImplementation((name) =>
+        name === failedRead
+          ? { status: "error", error: "Query failed", refreshing: false, retry: vi.fn() }
+          : { status: "loading", refreshing: false },
+      );
     if (periods)
       read.mockReturnValueOnce({
         status: "ready",
@@ -200,6 +208,14 @@ describe("record tree without investment periods", () => {
       vi.restoreAllMocks();
     }
   }
+
+  it.each(["tree-counts", "tree-locations"])("offers a retry when %s fails", (key) => {
+    const { html } = renderTree("build", false, [NO_PERIOD], key);
+    expect(html).toContain('role="alert"');
+    expect(html).toContain("Query failed");
+    expect(html).toContain("Retry");
+    expect(html).not.toContain("Find an entity");
+  });
 
   it.each(["loading", "ready"])("hides the input tree before selecting a run (%s)", (status) => {
     const { html, reads } = renderTree("inspect", false, status === "ready" ? [] : null);

@@ -21,6 +21,7 @@ import { useShownData } from "../project/lib/record-data";
 import { getEntityListItem } from "../project/lib/record-server/queries";
 import type { InspectResult } from "../project/lib/record-results";
 import { isRunResult } from "../project/lib/record-scenarios";
+import { useShownScenarioLabel } from "../project/lib/use-shown-draft";
 import { Segmented } from "../../components/segmented";
 import { useElementSize } from "../project/lib/use-element-size";
 import { useOpenRecordPage } from "../project/lib/use-record-page";
@@ -229,7 +230,7 @@ function useEntityPlace(level: Level) {
 function Breadcrumb() {
   const { level, openLevel } = useLevelPage();
   const carriers = useProjectStore((s) => s.record?.carriers);
-  const recordLabel = useProjectStore((s) => s.record?.info.label ?? "Record");
+  const scenarioLabel = useShownScenarioLabel();
   const place = useEntityPlace(level);
   const crumbs: { label: string; level: Level }[] = [];
   const carrierLabel = (carrier: string) => carriers?.[carrier]?.niceName || carrier;
@@ -269,8 +270,6 @@ function Breadcrumb() {
         });
       break;
   }
-  // Always there, starting at the record, so the title row never moves
-  // between the root pages and the ones under them.
   return (
     <nav
       data-tour="breadcrumb"
@@ -278,8 +277,8 @@ function Breadcrumb() {
       className="text-surface-100 flex min-h-5 min-w-0 items-center gap-1 text-[13px] font-medium"
     >
       <span className="flex min-w-0 items-center gap-1">
-        <span className="text-surface-200 truncate px-0.5 font-normal" title={recordLabel}>
-          {recordLabel}
+        <span className="text-surface-200 truncate px-0.5 font-normal" title={scenarioLabel}>
+          {scenarioLabel}
         </span>
         <LuChevronRight size={14} className="text-surface-300 shrink-0" />
       </span>
@@ -440,9 +439,10 @@ export function ResultRunName({ result }: { result: InspectResult }) {
 function SourceNote() {
   const { stage, result } = useLevelPage();
   const record = useProjectStore((s) => s.record);
+  const inputs = useShownScenarioLabel();
   if (!record || (stage === "inspect" && !result)) return null;
   const shown = record.info.revisions.find((revision) => revision.name === record.scenario);
-  const inputs = result ? result.scenarioLabel : (shown?.label ?? record.info.label);
+
   return (
     <span
       className={`text-surface-500 grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-1.5 text-[11px] leading-tight ${shown?.aggregation ? "flex-1" : ""}`}
