@@ -7,14 +7,13 @@ vi.mock("../lib/library-drag", () => ({ useLibraryDragging: () => false }));
 
 describe("DashboardGrid", () => {
   it.each([true, false])(
-    "pins the Energy balance filters together only for built-ins (%s)",
-    (builtIn) => {
+    "keeps the filters on one opaque background outside layout editing (%s)",
+    (isEditing) => {
       const items = builtInDashboardById("energy-system")!.tabs[0].items.slice(0, 3);
       const html = renderToStaticMarkup(
         <DashboardGrid
           items={items}
-          groupFilters={builtIn}
-          isEditing={false}
+          isEditing={isEditing}
           insertBeforeId={null}
           renderItem={(item) => item.id}
           onResize={vi.fn()}
@@ -24,7 +23,7 @@ describe("DashboardGrid", () => {
           onChooseFromLibrary={vi.fn()}
         />,
       );
-      expect(html.match(/sticky top-0/g)).toHaveLength(builtIn ? 1 : 2);
+      expect(html.match(/bg-surface-900 sticky top-0/g) ?? []).toHaveLength(isEditing ? 0 : 1);
       expect(html.match(/role="listitem"/g)).toHaveLength(3);
     },
   );
