@@ -7,7 +7,13 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from manta.config.database_config import get_engine
 from manta.entities import Instance
+
+
+def check_database() -> None:
+    with get_engine().connect() as connection:
+        connection.execute(select(1))
 
 
 def read_instance_id(db: Session) -> UUID:

@@ -5,14 +5,57 @@
 import subprocess
 import sys
 from pathlib import Path
+from threading import Event
+from unittest.mock import MagicMock
 from uuid import uuid4
 
 import pytest
 from anyio import to_thread
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import TimeoutError as PoolTimeout
 
 from manta import main
+from manta.routes.v1 import health_route
+from manta.services import instance_service
+
+
+@pytest.mark.parametrize("failure", ["connect", "query", "pool"])
+def test_health_checks_the_database_on_every_request(monkeypatch, failure: str) -> None:
+    engine = MagicMock()
+    monkeypatch.setattr(instance_service, "get_engine", lambda: engine)
+    connection = engine.connect.return_value.__enter__.return_value
+    error = OperationalError(None, None, OSError("private connection details"))
+    if failure == "query":
+        connection.execute.side_effect = [error, None]
+    else:
+        engine.connect.side_effect = [
+            PoolTimeout() if failure == "pool" else error,
+            engine.connect.return_value,
+        ]
+
+    client = TestClient(main.app)
+    unavailable = client.get("/v1/health")
+    assert unavailable.status_code == 503
+    assert unavailable.json() == {"detail": "Database unavailable"}
+
+    recovered = client.get("/v1/health")
+    assert recovered.status_code == 200
+    assert recovered.json() == {"status": "ok"}
+
+
+def test_health_does_not_wait_for_a_stalled_database(monkeypatch) -> None:
+    app = FastAPI()
+    app.include_router(health_route.router)
+    resume = Event()
+    monkeypatch.setattr(health_route, "HEALTH_TIMEOUT_SECONDS", 0.1)
+    monkeypatch.setattr(health_route, "check_database", lambda: resume.wait(timeout=2))
+    with TestClient(app) as client:
+        try:
+            assert client.get("/health").status_code == 503
+        finally:
+            resume.set()
 
 
 def _request_threads() -> float:
