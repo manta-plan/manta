@@ -38,6 +38,7 @@ const run: RunListItem = {
   owner: "someone",
 };
 
+/** The table's markup with `item` as its only row. */
 function renderTable(item: RunListItem) {
   return renderToStaticMarkup(
     <Router ssrPath="/project/p1/run">
@@ -52,6 +53,12 @@ function renderTable(item: RunListItem) {
       </Route>
     </Router>,
   );
+}
+
+/** The text of the link that opens the run of the table's only row. */
+function linkText(markup: string) {
+  const link = new RegExp(`<a[^>]*href="/project/p1/run/${run.id}"[^>]*>([^<]*)</a>`);
+  return link.exec(markup)?.[1];
 }
 
 describe("RunsTable", () => {
@@ -86,5 +93,23 @@ describe("RunsTable", () => {
       "Owner",
       "Details",
     ]);
+  });
+
+  it("names a run by the name the user gave it, with a pencil to rename it", () => {
+    const markup = renderTable(run);
+
+    expect(linkText(markup)).toBe("Base run");
+    expect(markup).toContain('aria-label="Rename Base run"');
+    expect(markup, "the row's other controls name the run the same way").toContain(
+      'aria-label="Expand details for Base run"',
+    );
+    expect(markup, "the playbook still shows under the name").toContain("<span>dispatch</span>");
+  });
+
+  it("names a run that was never renamed by its playbook, as before runs had names", () => {
+    const markup = renderTable({ ...run, name: null });
+
+    expect(linkText(markup)).toBe("dispatch");
+    expect(markup).toContain('aria-label="Rename dispatch"');
   });
 });

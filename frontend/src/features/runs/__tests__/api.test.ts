@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ApiError, getJson, postJson } from "../../../api/manta";
+import { ApiError, getJson, patchJson, postJson } from "../../../api/manta";
 import {
   cancelRun,
   createRun,
@@ -12,16 +12,19 @@ import {
   getRunSteps,
   getRunSummary,
   listRuns,
+  renameRun,
   toFriendlyRunError,
 } from "../api";
 
 vi.mock("../../../api/manta", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../api/manta")>()),
   getJson: vi.fn(),
+  patchJson: vi.fn(),
   postJson: vi.fn(),
 }));
 
 const mockedGetJson = vi.mocked(getJson);
+const mockedPatchJson = vi.mocked(patchJson);
 const mockedPostJson = vi.mocked(postJson);
 
 beforeEach(() => {
@@ -199,6 +202,19 @@ describe("cancelRun", () => {
 
     await expect(cancelRun("r1")).resolves.toBe(cancelling);
     expect(mockedPostJson).toHaveBeenCalledWith("/v1/runs/r1/cancel", {});
+  });
+});
+
+describe("renameRun", () => {
+  it("sends the name as a PATCH of the run and returns the name the backend stored", async () => {
+    const renamed = { uuid: "r1", name: "Base case" };
+    mockedPatchJson.mockResolvedValue(renamed);
+
+    await expect(renameRun("r1", "Base case")).resolves.toBe(renamed);
+    expect(mockedPatchJson, "the body holds the name and nothing else").toHaveBeenCalledWith(
+      "/v1/runs/r1",
+      { name: "Base case" },
+    );
   });
 });
 

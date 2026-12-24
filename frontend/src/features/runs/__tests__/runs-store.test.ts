@@ -24,6 +24,7 @@ vi.mock("../api", () => ({
   getRunSummary: vi.fn(),
   listRuns: vi.fn(),
   publishRunResults: vi.fn(),
+  renameRun: vi.fn(),
 }));
 vi.mock("../../project/lib/record-server/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../project/lib/record-server/api")>()),
@@ -77,6 +78,7 @@ function run(uuid: string, status = "COMPLETED"): GetRunResponse {
   return {
     uuid,
     project_uuid: project,
+    name: null,
     playbook: playbook.id,
     status,
     created_at: "2026-11-01T10:00:00Z",
@@ -1095,6 +1097,167 @@ describe("stopRun", () => {
     await first;
 
     expect(runsApi.cancelRun).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("renameRun", () => {
+  const named = (uuid: string, name: string | null): GetRunResponse => ({ ...run(uuid), name });
+
+  async function listed(...items: GetRunResponse[]) {
+    vi.mocked(runsApi.listRuns).mockResolvedValue(page(items));
+    await useRunsStore.getState().init(project, "ada");
+  }
+
+  async function opened(item: GetRunResponse) {
+    vi.mocked(runsApi.getRun).mockResolvedValue(item);
+    vi.mocked(runsApi.getRunLogs).mockResolvedValue({
+      uuid: item.uuid,
+      logs: [],
+      run_status: "COMPLETED",
+    });
+    vi.mocked(runsApi.getRunSteps).mockResolvedValue({
+      uuid: item.uuid,
+      steps: [],
+      run_status: "COMPLETED",
+    });
+    await useRunsStore.getState().refreshRunDetails(item.uuid);
+  }
+
+  it("shows the name the backend stored in the list, on the run page and on a looked-up run", async () => {
+    await listed(run("a"), run("b"));
+    await opened(run("a"));
+    vi.mocked(runsApi.getProjectRun).mockResolvedValue(run("a"));
+    await useRunsStore.getState().lookUpRun("a");
+    vi.mocked(runsApi.renameRun).mockResolvedValue({ uuid: "a", name: "Base case" });
+
+    const saved = await useRunsStore.getState().renameRun("a", " Base case ");
+
+    const state = useRunsStore.getState();
+    expect(saved).toBe(true);
+    expect(runsApi.renameRun).toHaveBeenCalledWith("a", " Base case ");
+    expect(
+      state.runs.map((item) => item.name),
+      "the trimmed name of the answer, and only on the renamed run",
+    ).toEqual(["Base case", null]);
+    expect(state.expandedRuns.a.detail?.name).toBe("Base case");
+    expect(state.lookedUpRun?.run?.name).toBe("Base case");
+    expect(state.renamingRunIds).toEqual({});
+    expect(state.renameError).toBeNull();
+  });
+
+  it("reports a refusal and keeps the name the run had", async () => {
+    await listed(named("a", "Old name"));
+    vi.mocked(runsApi.renameRun).mockRejectedValue(new ApiError(422, "Name is too long"));
+
+    const saved = await useRunsStore.getState().renameRun("a", "New name");
+
+    const state = useRunsStore.getState();
+    expect(saved).toBe(false);
+    expect(state.renameError).toEqual({ runId: "a", message: "Name is too long" });
+    expect(state.runs[0].name).toBe("Old name");
+    expect(state.renamingRunIds).toEqual({});
+  });
+
+  it("forgets the last refusal when another rename is made or it is dismissed", async () => {
+    await listed(run("a"));
+    vi.mocked(runsApi.renameRun).mockRejectedValueOnce(new Error("backend down"));
+    await useRunsStore.getState().renameRun("a", "New name");
+    expect(useRunsStore.getState().renameError?.message).toBe("Backend down");
+
+    useRunsStore.getState().clearRenameError();
+    expect(useRunsStore.getState().renameError).toBeNull();
+
+    vi.mocked(runsApi.renameRun).mockRejectedValueOnce(new Error("backend down"));
+    await useRunsStore.getState().renameRun("a", "New name");
+    vi.mocked(runsApi.renameRun).mockResolvedValue({ uuid: "a", name: "New name" });
+    await useRunsStore.getState().renameRun("a", "New name");
+    expect(useRunsStore.getState().renameError, "a rename that worked leaves none").toBeNull();
+  });
+
+  it("sends one request for a run that is already being renamed", async () => {
+    await listed(run("a"));
+    let answer: (value: { uuid: string; name: string }) => void = () => {};
+    vi.mocked(runsApi.renameRun).mockReturnValue(new Promise((resolve) => (answer = resolve)));
+
+    const first = useRunsStore.getState().renameRun("a", "First");
+    expect(useRunsStore.getState().renamingRunIds).toEqual({ a: true });
+    const second = await useRunsStore.getState().renameRun("a", "Second");
+    answer({ uuid: "a", name: "First" });
+
+    expect(second, "the second rename says it did not save").toBe(false);
+    expect(await first).toBe(true);
+    expect(runsApi.renameRun).toHaveBeenCalledTimes(1);
+    expect(useRunsStore.getState().runs[0].name).toBe("First");
+  });
+
+  it("renames two runs at once", async () => {
+    await listed(run("a"), run("b"));
+    vi.mocked(runsApi.renameRun).mockImplementation(async (uuid, name) => ({ uuid, name }));
+
+    await Promise.all([
+      useRunsStore.getState().renameRun("a", "First"),
+      useRunsStore.getState().renameRun("b", "Second"),
+    ]);
+
+    expect(useRunsStore.getState().runs.map((item) => item.name)).toEqual(["First", "Second"]);
+  });
+
+  it("keeps the new name when a list read that started before the rename answers after it", async () => {
+    await listed(named("a", "Old name"), run("b"));
+    let answerList: (value: ListRunsResponse) => void = () => {};
+    vi.mocked(runsApi.listRuns).mockReturnValue(new Promise((resolve) => (answerList = resolve)));
+    const refresh = useRunsStore.getState().refresh();
+    vi.mocked(runsApi.renameRun).mockResolvedValue({ uuid: "a", name: "New name" });
+    await useRunsStore.getState().renameRun("a", "New name");
+
+    answerList(page([named("a", "Old name"), named("b", "Named elsewhere")]));
+    await refresh;
+
+    expect(
+      useRunsStore.getState().runs.map((item) => item.name),
+      "the read's old name of the renamed run is dropped, its news of another run is kept",
+    ).toEqual(["New name", "Named elsewhere"]);
+  });
+
+  it("keeps the new name when a read of the run page that started before the rename answers after it", async () => {
+    await listed(named("a", "Old name"));
+    await opened(named("a", "Old name"));
+    let answerRun: (value: GetRunResponse) => void = () => {};
+    vi.mocked(runsApi.getRun).mockReturnValue(new Promise((resolve) => (answerRun = resolve)));
+    const refresh = useRunsStore.getState().refreshRunDetails("a");
+    vi.mocked(runsApi.renameRun).mockResolvedValue({ uuid: "a", name: "New name" });
+    await useRunsStore.getState().renameRun("a", "New name");
+
+    answerRun(named("a", "Old name"));
+    await refresh;
+
+    expect(useRunsStore.getState().expandedRuns.a.detail?.name).toBe("New name");
+  });
+
+  it("keeps the new name when a lookup that started before the rename answers after it", async () => {
+    let answerLookup: (value: GetRunResponse) => void = () => {};
+    vi.mocked(runsApi.getProjectRun).mockReturnValue(
+      new Promise((resolve) => (answerLookup = resolve)),
+    );
+    const lookup = useRunsStore.getState().lookUpRun("a");
+    vi.mocked(runsApi.renameRun).mockResolvedValue({ uuid: "a", name: "New name" });
+    await useRunsStore.getState().renameRun("a", "New name");
+
+    answerLookup(named("a", "Old name"));
+    await lookup;
+
+    expect(useRunsStore.getState().lookedUpRun?.run?.name).toBe("New name");
+  });
+
+  it("takes the name of a read that started after the rename, as another tab may have renamed the run again", async () => {
+    await listed(run("a"));
+    vi.mocked(runsApi.renameRun).mockResolvedValue({ uuid: "a", name: "New name" });
+    await useRunsStore.getState().renameRun("a", "New name");
+    vi.mocked(runsApi.listRuns).mockResolvedValue(page([named("a", "Newer name")]));
+
+    await useRunsStore.getState().refresh();
+
+    expect(useRunsStore.getState().runs[0].name).toBe("Newer name");
   });
 });
 

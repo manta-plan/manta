@@ -806,6 +806,30 @@ def test_list_runs_searches_by_part_of_a_run_uuid(
     assert [run.uuid for run in result.items] == [dispatch_run.uuid]
 
 
+@pytest.mark.parametrize("search", ["windy", "  WINDY WIN "], ids=["part", "any_case"])
+def test_list_runs_searches_by_the_name_a_run_was_given(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class, search: str
+) -> None:
+    # Given two runs, of which only the dispatch run was renamed
+    service, _, dispatch_run = _searched_runs(monkeypatch, mock_db_class)
+    dispatch_run.name = "Windy winter"
+
+    # When
+    result = service.list_runs(
+        project_uuid=_existing_project().uuid,
+        limit=10,
+        offset=0,
+        status_filters=None,
+        search=search,
+        user=_existing_user(),
+    )
+
+    # Then
+    assert [(run.uuid, run.name) for run in result.items] == [
+        (dispatch_run.uuid, "Windy winter")
+    ], "a search finds a run by its name, and not the run that has none"
+
+
 def test_list_runs_counts_and_filters_timed_out_runs_apart_from_failed_ones(
     monkeypatch: pytest.MonkeyPatch, mock_db_class
 ) -> None:
@@ -1926,6 +1950,7 @@ def test_list_user_runs_returns_the_users_runs_with_their_project_and_status(
         "uuid",
         "project_uuid",
         "project_name",
+        "name",
         "playbook",
         "status",
         "created_at",
@@ -2438,6 +2463,121 @@ def test_cancel_run_with_unknown_run_raises_404(mock_db_class) -> None:
     with pytest.raises(HTTPException) as exc_info:
         RunService(db=db, user_service=UserService(db)).cancel_run(uuid4(), _existing_user())
     assert exc_info.value.status_code == 404
+
+
+def test_rename_run_stores_the_name_and_every_read_returns_it(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class, caplog: pytest.LogCaptureFixture
+) -> None:
+    # Given a run that was never renamed
+    project = _existing_project()
+    user = _existing_user()
+    run = _existing_run(project)
+    flow_runs = {run.prefect_flow_run_id: _fake_flow_run("COMPLETED")}
+    monkeypatch.setattr(run_service_module, "_read_flow_runs", MagicMock(return_value=flow_runs))
+    one = mock_db_class(query_results={Run: run, Project: project})
+    listed = mock_db_class(query_results={Run: [run], Project: project})
+    across_projects = mock_db_class(query_results={Run: [run], Project: [project]})
+    before = RunService(db=one, user_service=UserService(one)).get_run(run.uuid, user=user)
+
+    # When
+    with caplog.at_level("INFO", logger=run_service_module.__name__):
+        result = RunService(db=one, user_service=UserService(one)).rename_run(
+            run.uuid, name="Windy winter", user=user
+        )
+
+    # Then
+    assert before.name is None, "a run that was never renamed has no name"
+    assert (result.uuid, result.name) == (run.uuid, "Windy winter")
+    one.commit.assert_called_once()
+    assert str(run.uuid) in caplog.text, "the log tells which run was renamed"
+    assert "Windy winter" not in caplog.text, "the log leaves out the user's own text"
+    names = [
+        RunService(db=one, user_service=UserService(one)).get_run(run.uuid, user=user).name,
+        *[
+            item.name
+            for item in RunService(db=listed, user_service=UserService(listed))
+            .list_runs(
+                project_uuid=project.uuid, limit=10, offset=0, status_filters=None, user=user
+            )
+            .items
+        ],
+        *[
+            item.name
+            for item in RunService(db=across_projects, user_service=UserService(across_projects))
+            .list_user_runs(user=user, limit=5)
+            .items
+        ],
+    ]
+    assert names == ["Windy winter"] * 3, (
+        "get_run, list_runs and list_user_runs all return the new name"
+    )
+
+
+def test_rename_run_replaces_the_name_a_run_already_had(mock_db_class) -> None:
+    # Given
+    project = _existing_project()
+    run = _existing_run(project)
+    run.name = "Windy winter"
+    db = mock_db_class(query_results={Run: run, Project: project})
+
+    # When
+    result = RunService(db=db, user_service=UserService(db)).rename_run(
+        run.uuid, name="Calm summer", user=_existing_user()
+    )
+
+    # Then
+    assert (result.name, run.name) == ("Calm summer", "Calm summer")
+
+
+def test_rename_run_renames_a_snapshot_run_without_prefect(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class
+) -> None:
+    # Given
+    project = _existing_project()
+    user = _existing_user()
+    run = _snapshot_run(project)
+    db = mock_db_class(query_results={Run: run, Project: project})
+    _forbid_get_client(monkeypatch)
+    service = _snapshot_service(db)
+
+    # When
+    result = service.rename_run(run.uuid, name="Example, renamed", user=user)
+
+    # Then
+    assert result.name == "Example, renamed"
+    db.commit.assert_called_once()
+    assert service.get_run(run.uuid, user=user).name == "Example, renamed", (
+        "a snapshot run reads back with its new name"
+    )
+
+
+def test_rename_run_rejects_non_owner(monkeypatch: pytest.MonkeyPatch, mock_db_class) -> None:
+    # Given a run in a project owned by someone other than the requesting user
+    project = _existing_project(owner_id=1)
+    run = _existing_run(project)
+    db = mock_db_class(query_results={Run: run, Project: project})
+    _forbid_get_client(monkeypatch)
+
+    # When/Then
+    with pytest.raises(AuthorizationError):
+        RunService(db=db, user_service=UserService(db)).rename_run(
+            run.uuid, name="Mine now", user=_existing_user(user_id=2, username="mallory")
+        )
+    assert run.name is None, "a run someone else owns keeps the name it had"
+    db.commit.assert_not_called()
+
+
+def test_rename_run_with_unknown_run_raises_404(mock_db_class) -> None:
+    # Given
+    db = mock_db_class(query_results={Run: None})
+
+    # When/Then
+    with pytest.raises(HTTPException) as exc_info:
+        RunService(db=db, user_service=UserService(db)).rename_run(
+            uuid4(), name="Windy winter", user=_existing_user()
+        )
+    assert exc_info.value.status_code == 404
+    db.commit.assert_not_called()
 
 
 _DISPATCH_PLAYBOOK = "capacity-expansion-plus-dispatch"

@@ -7,7 +7,12 @@ from uuid import UUID, uuid4
 import pytest
 from pydantic import ValidationError
 
-from manta.routes.v1.requests.run_request import CreateRunRequest, GetRunLogsRequest
+from manta.routes.v1.requests.run_request import (
+    MAX_RUN_NAME_LENGTH,
+    CreateRunRequest,
+    GetRunLogsRequest,
+    UpdateRunRequest,
+)
 
 _PLAYBOOK = {"id": "capacity-expansion"}
 _DATA_RECORD = {
@@ -109,6 +114,60 @@ def test_create_run_request_accepts_inputs_and_settings_by_step_path() -> None:
     # Then
     assert request.playbook.inputs == inputs
     assert request.playbook.settings == settings
+
+
+def test_create_run_request_takes_no_name() -> None:
+    # When/Then
+    assert "name" not in CreateRunRequest.model_fields, "a run is named by renaming it"
+
+
+@pytest.mark.parametrize(
+    ("sent", "stored"),
+    [
+        ("Windy winter", "Windy winter"),
+        ("  Windy winter\t\n", "Windy winter"),
+        ("x", "x"),
+        ("x" * MAX_RUN_NAME_LENGTH, "x" * MAX_RUN_NAME_LENGTH),
+        (f" {'x' * MAX_RUN_NAME_LENGTH} ", "x" * MAX_RUN_NAME_LENGTH),
+    ],
+    ids=["as_sent", "trimmed", "shortest", "longest", "longest_once_trimmed"],
+)
+def test_update_run_request_trims_the_name(sent: str, stored: str) -> None:
+    # When
+    request = UpdateRunRequest(name=sent)
+
+    # Then
+    assert request.name == stored, "a name loses the whitespace around it, and nothing else"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {},
+        {"name": None},
+        {"name": ""},
+        {"name": "   "},
+        {"name": "x" * (MAX_RUN_NAME_LENGTH + 1)},
+        {"name": "Windy\x00winter"},
+        {"name": 7},
+    ],
+    ids=["missing", "null", "empty", "blank", "too_long", "nul_character", "not_a_string"],
+)
+def test_update_run_request_refuses_a_name_it_cannot_store(body: dict) -> None:
+    # When/Then
+    with pytest.raises(ValidationError):
+        UpdateRunRequest.model_validate(body)
+
+
+def test_update_run_request_schema_requires_a_name_that_is_not_null() -> None:
+    # When
+    schema = UpdateRunRequest.model_json_schema()
+
+    # Then
+    assert schema["required"] == ["name"], "a rename without a name is refused, so it is required"
+    assert schema["properties"]["name"]["type"] == "string", (
+        "a null name is refused, so the schema does not offer one"
+    )
 
 
 def test_get_run_logs_request_defaults_to_the_playbooks_own_log_from_its_start() -> None:

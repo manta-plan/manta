@@ -16,4 +16,4 @@ class ListRunsRequest(BaseModel):
     """Only the runs that started from the scenario of this name, oldest first by their
     `number`, instead of newest first."""
     search: str | None = Field(default=None, max_length=200)
-    """Search for runs by keywords in the playbook, scenario, data record, or UUID."""
+    """Search for runs by keywords in the name, playbook, scenario, data record, or UUID."""
