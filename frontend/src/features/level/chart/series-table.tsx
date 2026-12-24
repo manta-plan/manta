@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useState } from "react";
-import { useChartHeight } from "./use-chart-height";
+import { useTableHeight } from "./use-chart-height";
 import { formatNumber, timeLabel } from "./spec";
 
 // The picked series as a table: one row per snapshot of the window ("Time"),
@@ -11,6 +11,7 @@ import { formatNumber, timeLabel } from "./spec";
 // of hours is 8,760 of them.
 
 const ROW = 24;
+/** The table's height where the drawer's body gives no space to fit (it doesn't scroll, or isn't measured yet). */
 const HEIGHT = 260;
 const OVERSCAN = 10;
 
@@ -22,27 +23,39 @@ export interface SeriesColumn {
   values: (number | null)[];
 }
 
+/**
+ * The table in its own scrolling box, the only thing that scrolls. In a
+ * column that has a height (the drawer's body) the box takes what the rows
+ * above it leave (`flex-auto`), down to a header and three rows (`min-h-24`);
+ * elsewhere it keeps the height `useTableHeight` gives. The table is as wide
+ * as its columns and sits at the left.
+ */
 export function SeriesTable({ times, columns }: { times: number[]; columns: SeriesColumn[] }) {
   const [scrollTop, setScrollTop] = useState(0);
-  const height = useChartHeight(HEIGHT);
+  const height = useTableHeight(HEIGHT);
   const first = Math.max(0, Math.floor(scrollTop / ROW) - OVERSCAN);
   const last = Math.min(times.length, Math.ceil((scrollTop + height) / ROW) + OVERSCAN);
   const cell = "border-b border-surface-700/60 px-3 whitespace-nowrap";
   return (
     <div
-      className="border-surface-700 mx-3 my-2 overflow-auto border"
+      className="border-surface-700 mx-3 my-2 min-h-24 flex-auto overflow-auto border"
       style={{ height }}
       onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}
     >
-      <table className="w-full border-collapse text-[11px]">
+      <table className="border-collapse text-[11px]">
+        <caption className="sr-only">Values of the picked series at each time</caption>
         <thead className="bg-surface-800 text-surface-400 sticky top-0 z-10 text-left">
           <tr>
-            <th className="border-surface-600 bg-surface-800 sticky left-0 z-10 border-b px-3 py-1.5 font-medium">
+            <th
+              scope="col"
+              className="border-surface-600 bg-surface-800 sticky left-0 z-10 border-b px-3 py-1.5 font-medium"
+            >
               Time
             </th>
             {columns.map((column, index) => (
               <th
                 key={index}
+                scope="col"
                 className="border-surface-600 border-b px-3 py-1.5 text-right font-medium"
               >
                 <span className="inline-flex items-center gap-1.5">

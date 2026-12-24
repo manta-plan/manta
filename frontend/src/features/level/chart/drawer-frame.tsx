@@ -27,12 +27,15 @@ export function DrawerFrame({
   statisticsOn,
   controls,
   actions,
+  fill = false,
   children,
 }: {
   mode: ChartDrawerMode;
   statisticsOn: boolean;
   controls: ReactNode;
   actions?: ReactNode;
+  /** The body is a column, so a child that grows (the series table) takes the height the others leave and the body itself doesn't scroll. */
+  fill?: boolean;
   children: ReactNode;
 }) {
   const inDialog = useInFullscreen();
@@ -90,12 +93,16 @@ export function DrawerFrame({
       </div>
       {open && (
         <>
-          <div ref={body} className="min-h-0 flex-1 overflow-y-auto max-[860px]:overflow-visible">
+          <div
+            ref={body}
+            className={`min-h-0 flex-1 overflow-y-auto max-[860px]:overflow-visible ${fill ? "flex flex-col" : ""}`}
+          >
             <ChartSpaceContext.Provider value={space}>{children}</ChartSpaceContext.Provider>
           </div>
           <div className="text-surface-500 flex shrink-0 items-center gap-1.5 px-3 pt-1 text-[11px]">
             <LuMousePointerClick size={12} className="shrink-0" />
-            Or click time series cells in the table to pick individual series of one attribute.
+            Or click time series cells in the table to pick individual series of one attribute, then
+            choose Table above to read their values.
           </div>
         </>
       )}
