@@ -6,12 +6,13 @@ import { Checkbox } from "@base-ui/react/checkbox";
 import type { SubmitEvent } from "react";
 import { useState } from "react";
 import useSWR from "swr";
-import { FiAlertCircle, FiCheck, FiRefreshCw, FiUser } from "react-icons/fi";
+import { FiAlertCircle, FiCheck, FiClock, FiRefreshCw, FiUser } from "react-icons/fi";
 import { Link } from "wouter";
 import { getAuthConfig, login, loginAsGuest } from "../features/auth/api";
 import { AuthButton } from "../features/auth/components/auth-button";
 import { AuthTextField } from "../features/auth/components/auth-text-field";
 import { MantaLogo } from "../features/auth/components/manta-logo";
+import { isSessionExpired } from "../features/auth/session";
 import { getGuestSignInErrorMessage, getSignInErrorMessage } from "../features/auth/sign-in-errors";
 
 // The photo's average color, so the page never flashes from the app
@@ -136,6 +137,14 @@ export function LoginPage() {
             >
               <FiAlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
               {signInError}
+            </p>
+          ) : isSessionExpired() ? (
+            <p
+              className="flex items-start gap-2 rounded border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-800"
+              role="status"
+            >
+              <FiClock className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+              Your session expired. Log in again to continue.
             </p>
           ) : null}
 
