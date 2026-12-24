@@ -510,7 +510,9 @@ jobs:
   notify:
     name: Notify Discord
     needs: [preflight, deploy]
-    if: ${{ always() && !inputs.dry_run }}
+    # A push, through deploy-staging.yml, deploys staging too often to post each
+    # time, so it posts only a failure. A run started by hand always posts.
+    if: ${{ always() && !inputs.dry_run && (github.event_name == 'workflow_dispatch' || failure()) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
