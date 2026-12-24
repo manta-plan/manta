@@ -65,6 +65,7 @@ const TITLES = [
   "Lock",
   "Compare with",
   "Freeze",
+  "Dashboard elements",
   "Tabs",
 ];
 
@@ -147,6 +148,14 @@ describe("Analyse tour", () => {
     const afterOpen = open(analyseSteps[5], 5);
     projectStore.setState({ selectedDashboardId: BUILT_IN_DASHBOARDS[0].id });
     expect(afterOpen).toHaveBeenCalledOnce();
+  });
+
+  it("points at the first element with data, not at a filter or a note", () => {
+    const { element, popover } = steps()[10];
+
+    expect(element).toBe('[data-item-id]:has(button[aria-label^="Show data for"])');
+    for (const label of ["How it’s built", "Show data", "Save to My elements"])
+      expect(popover?.description, "the button's label").toContain(`<strong>${label}</strong>`);
   });
 
   it("points at the lock of the dashboard's result", () => {

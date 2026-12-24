@@ -15,6 +15,7 @@ vi.mock("../../../tours/tour-runner", async (importOriginal) => ({
   startTour,
 }));
 
+import { CENTRED_POPOVER_CLASS } from "../../../tours/tour-runner";
 import { startHomeTour } from "../tours";
 
 function stubExampleProject(isListed: boolean) {
@@ -46,6 +47,15 @@ describe("Home tour", () => {
       ['[data-tour="home-rai"]', "Rai, the AI assistant"],
       ['[data-tour="example-project"]', "Projects"],
     ]);
+  });
+
+  it("opens in the centre of the window, then points at each part", () => {
+    stubExampleProject(true);
+
+    const [first, ...others] = homeSteps().map((step) => step.popover?.popoverClass);
+
+    expect(first, "the first message is centred").toContain(CENTRED_POPOVER_CLASS);
+    expect(others.every((popoverClass) => popoverClass === undefined)).toBe(true);
   });
 
   it("ends at Projects in the navigation when there is no example project", () => {
