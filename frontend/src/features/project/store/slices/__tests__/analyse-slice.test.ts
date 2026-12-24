@@ -301,7 +301,7 @@ describe("importing an element", () => {
       query: {
         table: "supply",
         aggregate: "sum",
-        groupBy: ["bus"],
+        groupBy: ["location"],
         where: [],
         orderBy: null,
         limit: null,

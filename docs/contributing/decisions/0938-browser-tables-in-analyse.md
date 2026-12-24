@@ -141,7 +141,7 @@ Those are the filters that a dashboard opens with, because a reload drops what a
 1. If the query has hourly series and names no place, the browser looks up the columns it needs in `series`, under the filters on carriers and sectors.
    It then adds up these columns in `steps`, under the filters on time and period.
 2. If the query is a total over the year, the browser filters and adds up the rows of `energy`, `costs`, `sales`, or `co2`.
-   These tables have locations, so the bus and country filters work too.
+   These tables have locations, so the location and country filters work too.
 3. Otherwise the query runs in the session.
    It sends a chart over time as one list of values per series, which makes prices at 148 locations 10 MB instead of 56 MB.
 
@@ -162,7 +162,7 @@ For power and energies, the session reads these lists from its small tables of l
 Other lists come from the browser's tables if it has them or is loading them, and from the session if not, because a list alone does not justify loading a table.
 
 The SQL that Analyse shows for a chart stays the query that runs in the session, so a user can reproduce the numbers without the browser's tables.
-The electricity shares follow the bus and country filters, so a country's share is of the electricity generated there, without imports.
+The electricity shares follow the location and country filters, so a country's share is of the electricity generated there, without imports.
 Which carriers count as storage is still read from the whole system.
 This rule counts plants with a port on the CO2 bus as storage, which [#939](https://github.com/manta-plan/manta/issues/939) tracks.
 

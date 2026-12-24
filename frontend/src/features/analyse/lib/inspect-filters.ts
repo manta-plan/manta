@@ -4,14 +4,14 @@
 
 import { createContext, useContext } from "react";
 
-// The filters a tab's filter elements apply: one set of period, bus, country
+// The filters a tab's filter elements apply: one set of period, location, country
 // and carrier filters for the elements of the tab. An element's query follows the
-// ones it has a placeholder for ({{period}}, {{buses}}, {{carriers}}); a
-// country filter narrows the buses.
+// ones it has a placeholder for ({{period}}, {{locations}}, {{carriers}}); a
+// country filter narrows the locations.
 
 export type FilterDimension =
   | "period"
-  | "bus"
+  | "location"
   | "country"
   | "carrier"
   | "bus_carrier"
@@ -27,13 +27,13 @@ export const FILTER_DIMENSIONS: FilterDimension[] = [
   "carrier",
   "bus_carrier",
   "country",
-  "bus",
+  "location",
 ];
 
 /** A bus property or a dimension of the results, for the label placeholder. */
 export const FILTER_DIMENSION_DESCRIPTIONS: Record<FilterDimension, string> = {
   period: "period",
-  bus: "bus",
+  location: "location",
   country: "bus country",
   carrier: "carrier",
   bus_carrier: "sector",
@@ -44,7 +44,7 @@ export const FILTER_DIMENSION_DESCRIPTIONS: Record<FilterDimension, string> = {
 
 export const FILTER_DIMENSION_PLURALS: Record<FilterDimension, string> = {
   period: "periods",
-  bus: "buses",
+  location: "locations",
   country: "countries",
   carrier: "carriers",
   bus_carrier: "sectors",
@@ -56,7 +56,7 @@ export const FILTER_DIMENSION_PLURALS: Record<FilterDimension, string> = {
 export interface InspectFilters {
   /** One investment period (`'2030'`), or null for all of them. */
   period: string | null;
-  buses: string[];
+  locations: string[];
   countries: string[];
   carriers: string[];
   /** The carriers of the buses (AC, H2, heat, …): the sectors. */
@@ -71,7 +71,7 @@ export interface InspectFilters {
 
 export const EMPTY_FILTERS: InspectFilters = {
   period: null,
-  buses: [],
+  locations: [],
   countries: [],
   carriers: [],
   busCarriers: [],
@@ -212,8 +212,8 @@ export function combineFilters(filters: DimensionFilter[]): InspectFilters {
           period: combined.period === null || combined.period === period ? period : NO_MATCH,
         };
       }
-      case "bus":
-        return { ...combined, buses: addList(combined.buses, selection) };
+      case "location":
+        return { ...combined, locations: addList(combined.locations, selection) };
       case "country":
         return { ...combined, countries: addList(combined.countries, selection) };
       case "carrier":
@@ -243,7 +243,7 @@ export function combineFilters(filters: DimensionFilter[]): InspectFilters {
 export function activeDimensions(filters: InspectFilters): FilterDimension[] {
   return [
     ...(filters.period !== null ? ["period" as const] : []),
-    ...(filters.buses.length > 0 ? ["bus" as const] : []),
+    ...(filters.locations.length > 0 ? ["location" as const] : []),
     ...(filters.countries.length > 0 ? ["country" as const] : []),
     ...(filters.carriers.length > 0 ? ["carrier" as const] : []),
     ...(filters.busCarriers.length > 0 ? ["bus_carrier" as const] : []),
@@ -344,13 +344,13 @@ export function carrierAllowed(filters: InspectFilters, label: string) {
 
 export interface InspectFilterContextValue {
   filters: InspectFilters;
-  /** Every bus filters can pick from, for bus shares. */
-  allBuses: string[];
+  /** Every location filters can pick from, for location shares. */
+  allLocations: string[];
 }
 
 export const InspectFilterContext = createContext<InspectFilterContextValue>({
   filters: EMPTY_FILTERS,
-  allBuses: [],
+  allLocations: [],
 });
 
 export function useInspectFilters() {

@@ -137,8 +137,8 @@ function followedFilters(request: QueryRequest): Partial<InspectFilters> {
     request.query.where.filter(isPlaceholderCondition).map((condition) => condition.placeholder),
   );
   return {
-    ...(placeholders.has("buses")
-      ? { buses: request.filters.buses, countries: request.filters.countries }
+    ...(placeholders.has("locations")
+      ? { locations: request.filters.locations, countries: request.filters.countries }
       : placeholders.has("countries")
         ? { countries: request.filters.countries }
         : {}),

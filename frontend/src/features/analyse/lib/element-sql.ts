@@ -79,7 +79,7 @@ const SESSION_LOOKUPS: RecordLookups = {
   latestPeriod: "(SELECT max(@period_text(snapshot)) FROM dimensions.snapshot)",
   periodCount: "(SELECT count(DISTINCT @period_text(snapshot)) FROM dimensions.snapshot)",
   isInCountries: (countries) =>
-    `bus IN (SELECT bl.location FROM manta.bus_location bl JOIN properties.bus b ON b.bus = bl.bus WHERE b.country IN (${sqlStrings(countries)}))`,
+    `location IN (SELECT bl.location FROM manta.bus_location bl JOIN properties.bus b ON b.bus = bl.bus WHERE b.country IN (${sqlStrings(countries)}))`,
 };
 
 /** The lookups in the columns that each of BROWSER_TABLES has for them. */
@@ -87,7 +87,7 @@ const tableLookups = (table: string): RecordLookups => ({
   latestPeriod: `(SELECT any_value(latest_period) FROM ${table})`,
   periodCount: `(SELECT any_value(period_count) FROM ${table})`,
   isInCountries: (countries) =>
-    `bus IN (SELECT bus FROM ${table} WHERE list_has_any(countries, [${sqlStrings(countries)}]))`,
+    `location IN (SELECT location FROM ${table} WHERE list_has_any(countries, [${sqlStrings(countries)}]))`,
 });
 
 /** The lookups in TIME_STEPS, which has the periods without a result too. A query about places does not read it. */
@@ -99,13 +99,13 @@ export const TIME_STEP_LOOKUPS: RecordLookups = {
   },
 };
 
-/** What the bus and country filters keep: both hold when both are set. */
-export function busConditions(
-  filters: Pick<InspectFilters, "buses" | "countries">,
+/** What the location and country filters keep: both hold when both are set. */
+export function locationConditions(
+  filters: Pick<InspectFilters, "locations" | "countries">,
   lookups: RecordLookups = SESSION_LOOKUPS,
 ): string[] {
   return [
-    ...(filters.buses.length > 0 ? [`bus IN (${sqlStrings(filters.buses)})`] : []),
+    ...(filters.locations.length > 0 ? [`location IN (${sqlStrings(filters.locations)})`] : []),
     ...(filters.countries.length > 0 ? [lookups.isInCountries(filters.countries)] : []),
   ];
 }
@@ -134,7 +134,7 @@ export function conditions(
         : [
             `CAST(${column(condition.column)} AS VARCHAR) IN (${condition.values.map(literalSql).join(", ")})`,
           ];
-    if (condition.placeholder === "buses") return busConditions(filters, lookups);
+    if (condition.placeholder === "locations") return locationConditions(filters, lookups);
     if (condition.placeholder === "bus_carriers")
       return filters.busCarriers.length > 0
         ? [`${column(condition.column)} IN (${filters.busCarriers.map(sqlString).join(", ")})`]
@@ -236,13 +236,13 @@ ${atPlaces(total.sql, request, lookups)}
 ${selectSql(source, request, lookups)}`;
 }
 
-const followsBuses = (condition: QueryCondition) =>
-  isPlaceholderCondition(condition) && condition.placeholder === "buses";
+const followsLocations = (condition: QueryCondition) =>
+  isPlaceholderCondition(condition) && condition.placeholder === "locations";
 
-/** A query's `sql` with its place filter written out, for a request that follows the buses. */
+/** A query's `sql` with its place filter written out, for a request that follows the locations. */
 function atPlaces(sql: string, request: QueryRequest, lookups: RecordLookups): string {
-  const isFollowing = request.query.where.some(followsBuses);
-  return withPlaceFilter(sql, isFollowing ? busConditions(request.filters, lookups) : []);
+  const isFollowing = request.query.where.some(followsLocations);
+  return withPlaceFilter(sql, isFollowing ? locationConditions(request.filters, lookups) : []);
 }
 
 /** What turns a sum over several periods into an average period's (a year's): how many periods it is divided by. */
@@ -281,7 +281,10 @@ function selectSql(source: ResultQuery, request: QueryRequest, lookups: RecordLo
   // A sum over time of a rate or a price isn't a quantity: they average instead (see effectiveAggregate).
   const aggregate = effectiveAggregate(source.kind, query.aggregate);
   const outside = followsPlacesInside(source)
-    ? { ...request, query: { ...query, where: query.where.filter((one) => !followsBuses(one)) } }
+    ? {
+        ...request,
+        query: { ...query, where: query.where.filter((one) => !followsLocations(one)) },
+      }
     : request;
   const where = conditions(outside, lookups);
   const from = `${source.name}${where.length > 0 ? ` WHERE ${where.join(" AND ")}` : ""}`;
