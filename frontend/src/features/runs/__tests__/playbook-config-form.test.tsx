@@ -5,7 +5,11 @@
 import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { PlaybookConfigFormProps } from "../../../utils/playbookFormTypes";
-import type { BlockConfigSchema, JsonSchemaProperty } from "../../../utils/playbookTypes";
+import type {
+  BlockConfigSchema,
+  JsonSchemaProperty,
+  StepSelection,
+} from "../../../utils/playbookTypes";
 import { RunNodeConfigForm } from "../components/run-node-config-form";
 import { PlaybookConfigForm } from "../components/playbook-config-form";
 import { issue, playbook, runDraft } from "../../playbook-config/__fixtures__/playbook";
@@ -102,7 +106,7 @@ describe("PlaybookConfigForm", () => {
         expressions: typeof active === "string" ? { active: ["active"] } : {},
       });
       expect(form).toMatch(/<fieldset[^>]*>.*id="step.cost".*value="12".*<\/fieldset>/s);
-      expect(form.includes('disabled=""')).toBe(disabled);
+      expect(/<fieldset[^>]*disabled=""/.test(form)).toBe(disabled);
     },
   );
 
@@ -206,6 +210,22 @@ describe("PlaybookConfigForm", () => {
     },
   );
 
+  it("cannot change a list while a setting that excludes it is set", () => {
+    const form = renderForm({
+      schema: {
+        allOf: [{ oneOf: [{ required: ["hours"] }, { required: ["years"] }] }],
+        properties: {
+          hours: { type: "integer" },
+          years: { type: "array", items: { type: "integer" }, default: [2030, 2040] },
+        },
+      },
+      value: { hours: 3 },
+    });
+
+    expect(form.match(/aria-label="Years \d"[^>]*disabled=""/g)).toHaveLength(2);
+    expect(form.match(/<button[^>]*disabled=""/g)).toHaveLength(3);
+  });
+
   it.each([undefined, null, 12])(
     "uses the resolved blocker value %s without offering an impossible reset",
     (segments) => {
@@ -252,8 +272,8 @@ describe("PlaybookConfigForm", () => {
       /aria-labelledby="step\.optimize_config\.transmission_losses\.segments"[^>]*>5</,
     );
     expect(losses).toContain("The playbook sets this value, so a run cannot change it.");
-    expect(losses, "its description stays behind an (i) icon").toContain(
-      'aria-label="About Segments"',
+    expect(losses, "a lock, then an (i) icon with its description").toMatch(
+      /aria-label="Why Segments is locked".*aria-label="About Segments"/,
     );
     expect(losses, "no input edits it").not.toMatch(
       /<input[^>]*id="step\.optimize_config\.transmission_losses\.segments"/,
@@ -269,6 +289,47 @@ describe("PlaybookConfigForm", () => {
     expect(html.slice(html.indexOf('aria-labelledby="step.horizon"'))).toContain(shown);
   });
 
+  it.each<[string, JsonSchemaProperty, unknown[], string[]]>([
+    ["picked items", { type: "string", enum: ["a", "b"] }, ["a", "b"], ["a", "b"]],
+    ["typed items", { type: "integer" }, [2030, 2040], ["2030", "2040"]],
+    ["objects", { type: "object" }, [{ bus: "a" }], ["{&quot;bus&quot;:&quot;a&quot;}"]],
+    ["no items", { type: "integer" }, [], []],
+  ])("shows a list of %s that the playbook sets as pills", (_case, items, value, pills) => {
+    const form = renderForm({
+      schema: { properties: { modes: { type: "array", items } } },
+      written: { modes: value },
+    });
+    const field = form.match(/<span aria-labelledby="step.modes"[^>]*>(.*?)<\/div>/s)?.[1] ?? "";
+
+    expect([...field.matchAll(/<span[^>]*>([^<]+)<\/span>/g)].map((pill) => pill[1])).toEqual(
+      pills,
+    );
+  });
+
+  it("disables a list of options while the switch it needs is off", () => {
+    const modes: JsonSchemaProperty = {
+      type: "array",
+      items: { type: "string", enum: ["a", "b"] },
+      "x-enabled-by": "active",
+    };
+    const isDisabled = (active: boolean) =>
+      renderForm({
+        schema: { properties: { active: { type: "boolean" }, modes } },
+        value: { active, modes: ["a"] },
+      }).includes('data-disabled=""');
+
+    expect([isDisabled(false), isDisabled(true)]).toEqual([true, false]);
+  });
+
+  it("shows a switch that the playbook sets as a checkbox that cannot be changed", () => {
+    const form = renderForm({
+      schema: { properties: { solve: { type: "boolean" } } },
+      written: { solve: true },
+    });
+
+    expect(form).toMatch(/<input[^>]*aria-labelledby="step.solve"[^>]*disabled=""[^>]*checked=""/);
+  });
+
   it("shows an issue with a setting that the playbook sets, under its read-only value", () => {
     const form = renderForm({
       errors: [{ path: "horizon", message: "is too long" }],
@@ -277,7 +338,9 @@ describe("PlaybookConfigForm", () => {
       written: { horizon: "${{ inputs.hours }}" },
     });
 
-    expect(form).toMatch(/>9000<.*The input hours sets this value.*Is too long/);
+    expect(form).toMatch(
+      /Why Horizon is locked.*The input hours sets this value.*>9000<.*Is too long/,
+    );
   });
 
   it("shows the issues inside a group that the playbook sets through one expression", () => {
@@ -288,6 +351,68 @@ describe("PlaybookConfigForm", () => {
     });
 
     expect(form).toMatch(/1 issue.*The input config sets this value.*Unknown bus/);
+  });
+
+  describe("a setting that names part of the data record", () => {
+    const names = (kind: "property" | "coordinate", dim: string): JsonSchemaProperty => ({
+      type: "string",
+      "x-record": { kind, dim },
+    });
+    const bus = { anyOf: [names("property", "bus"), { type: "null" as const }], default: null };
+    const render = (property: JsonSchemaProperty, value: unknown, available = {}) =>
+      renderForm({
+        schema: { properties: { given: property } },
+        value: { given: value },
+        available: { bus: ["country", "zone"], ...available },
+      });
+    const optionsOf = (form: string) =>
+      [...form.matchAll(/<option value="([^"]+)"/g)].map((match) => match[1]);
+
+    it.each([
+      ["its properties", "zone", ["country", "zone"]],
+      ["a value that is none of them as well", "gone", ["gone", "country", "zone"]],
+    ])("offers %s in a dropdown", (_case, value, options) => {
+      const form = render(bus, value);
+
+      expect(optionsOf(form)).toEqual(options);
+      expect(form).toContain(`<option value="${value}" selected="">`);
+    });
+
+    it("stays a text field while no check gave the properties", () => {
+      const form = render(bus, "zone", { bus: undefined });
+
+      expect(optionsOf(form)).toEqual([]);
+      expect(form).toMatch(/<input[^>]*id="step\.given"[^>]*value="zone"/);
+    });
+
+    it("offers labels in a combobox", () => {
+      const form = render(names("coordinate", "carrier"), "H2");
+
+      const input = form.match(/<input[^>]*id="step\.given"[^>]*>/)?.[0];
+
+      expect(input).toContain('role="combobox"');
+      expect(input).toContain('value="H2"');
+    });
+
+    it.each([
+      ["one label", names("coordinate", "bus")],
+      ["a list of labels", { type: "array", items: names("coordinate", "bus") } as const],
+    ])("cannot set %s of a dimension that the step selects", (_case, given) => {
+      const of = (selection: StepSelection) =>
+        renderForm({ schema: { properties: { given } }, selection });
+
+      expect(of({ bus: "north" })).toContain(
+        "Unavailable because this step runs on bus north only.",
+      );
+      expect(of({ period: 2030 })).not.toContain("Unavailable");
+    });
+
+    it.each(["property", "coordinate"] as const)("picks the items of a list by %s", (kind) => {
+      const form = render({ type: "array", items: names(kind, "bus") }, ["zone"]);
+
+      expect(form).toContain('aria-label="Remove zone from Given"');
+      expect(form).toContain('role="combobox"');
+    });
   });
 });
 
@@ -357,6 +482,21 @@ describe("RunNodeConfigForm", () => {
     expect(form).toMatch(/<fieldset[^>]*disabled/);
     expect(form).toMatch(/id="dispatch.horizon"[^>]*value="336"/);
     expect(form).toContain("read-only");
+  });
+
+  it("disables a list of options of a started run", () => {
+    const configSchema: BlockConfigSchema = {
+      properties: { modes: { type: "array", items: { type: "string", enum: ["a", "b"] } } },
+    };
+    const form = renderToString(
+      <RunNodeConfigForm
+        step={{ ...step, configSchema }}
+        draft={null}
+        runSettings={{ dispatch: { modes: ["a"] } }}
+      />,
+    );
+
+    expect(form).toContain('data-disabled=""');
   });
 
   it("names the block and the run's read-only state above the settings", () => {

@@ -4,6 +4,7 @@
 
 import pytest
 from fastapi import HTTPException
+from library_record import LIBRARY_RECORD
 from playbook.playbooks import parse_doc
 from playbook.playbooks.inputs import check_inputs
 
@@ -227,7 +228,10 @@ def test_a_condition_that_is_not_one_comparison_is_returned_as_written(
     # When
     result = service.get_playbook("conditional")
     validation = service.validate_playbook_config(
-        "conditional", inputs={}, settings={"cluster": {"name": "seg_10", "segments": 10}}
+        "conditional",
+        inputs={},
+        settings={"cluster": {"name": "seg_10", "segments": 10}},
+        record=LIBRARY_RECORD,
     )
 
     # Then the document has the condition as written, and the check evaluates it
@@ -249,7 +253,10 @@ def test_a_step_called_inputs_takes_settings_like_any_other_step() -> None:
     # When
     result = service.get_playbook("named")
     validation = service.validate_playbook_config(
-        "named", inputs={}, settings={"inputs": {"name": "seg_10", "segments": 10}}
+        "named",
+        inputs={},
+        settings={"inputs": {"name": "seg_10", "segments": 10}},
+        record=LIBRARY_RECORD,
     )
 
     # Then
@@ -261,57 +268,34 @@ def test_a_step_called_inputs_takes_settings_like_any_other_step() -> None:
         skipped_inputs=[],
         resolved_select={},
         resolved_settings={"inputs": {"name": "seg_10", "segments": 10}},
+        available_properties={"inputs": {}},
     )
 
 
-@pytest.mark.parametrize(
-    ("spec", "fix"),
-    [
-        ({"type": "list", "items": {"type": "number"}}, "Give the input a `default`"),
-        (
-            {"type": "dict", "properties": {"bus": {"type": "string", "required": True}}},
-            "Give each entry under `properties` a `default`",
-        ),
-        (
-            {"type": "dict", "properties": {"period": {"type": "coordinate", "dim": "period"}}},
-            "Give each entry under `properties` a `default`",
-        ),
-    ],
-)
-@pytest.mark.parametrize(
-    "request_playbook",
-    [
-        lambda service: service.get_playbook("structured"),
-        lambda service: service.validate_playbook_config("structured", {}, {}),
-        lambda service: service.run_playbook("structured", {}, {}),
-    ],
-    ids=["detail", "validate", "check-before-run"],
-)
-@pytest.mark.parametrize("inherited", [False, True], ids=["own", "inherited"])
-def test_an_input_the_web_app_cannot_enter_without_a_default_is_refused_with_a_501(
-    spec, fix, request_playbook, inherited
-) -> None:
-    # Given a playbook with a list or dict input that has no default
-    declaring = {
-        "name": "declaring",
-        "inputs": {"value": spec},
-        "steps": [{"id": "cluster", "block": "time_partition"}],
+def test_a_list_and_a_dict_input_without_a_default_reach_the_web_app() -> None:
+    # Given
+    required = {"type": "string", "required": True}
+    inputs = {
+        "years": {"type": "list", "items": {"type": "number"}},
+        "aggregate": {"type": "dict", "properties": {"bus": required}},
     }
-    nested = {"id": "nested", "playbook": declaring, "inputs": "inherit"}
-    raw = {"name": "structured", "steps": [nested]} if inherited else declaring
-    service = _service_of({**raw, "name": "structured"})
+    service = _service_of(
+        {
+            "name": "structured",
+            "inputs": inputs,
+            "steps": [{"id": "cluster", "block": "time_partition"}],
+        }
+    )
 
-    # When/Then
-    with pytest.raises(HTTPException) as exc_info:
-        request_playbook(service)
-    assert exc_info.value.status_code == 501
-    assert exc_info.value.detail == {
-        "code": "playbook.input_unsupported",
-        "message": (
-            f"Playbook 'structured', input 'value': the web app cannot enter a value for a "
-            f"{spec['type']} input. {fix}."
-        ),
-    }
+    # When
+    detail = service.get_playbook("structured")
+    issues = service.validate_playbook_config("structured", {}, {}, LIBRARY_RECORD).issues
+
+    # Then
+    assert [spec.default for spec in detail.inputs.values()] == [None, {"bus": None}]
+    assert [(issue.code, issue.input_path) for issue in issues if issue.kind == "inputs"] == [
+        ("inputs.required", ["aggregate", "bus"])
+    ]
 
 
 def test_a_coordinate_input_without_a_default_is_left_to_the_web_apps_picker() -> None:
@@ -328,7 +312,9 @@ def test_a_coordinate_input_without_a_default_is_left_to_the_web_apps_picker() -
 
     # When the web app shows it, and checks the member picked for it
     detail = service.get_playbook("picked")
-    validation = service.validate_playbook_config("picked", {"period": 2030}, settings)
+    validation = service.validate_playbook_config(
+        "picked", {"period": 2030}, settings, LIBRARY_RECORD
+    )
 
     # Then
     assert detail.inputs["period"].default is None
@@ -469,6 +455,7 @@ _NESTING = {
                     {
                         "id": "expansion",
                         "block": "overnight_capacity_expansion",
+                        "select": {"period": 2050},
                         "with": {
                             "optimize_config": {"solver_name": "${{ inputs.solver_name }}"},
                             "aggregation": {"snapshot": "seg_10"},
@@ -490,7 +477,7 @@ def test_run_playbook_merges_settings_by_step_path_into_with() -> None:
     }
 
     # When
-    playbook = service.run_playbook("nesting", {}, settings)
+    playbook = service.run_playbook("nesting", {}, settings, LIBRARY_RECORD)
 
     # Then
     cluster, plan = playbook.steps
@@ -511,7 +498,7 @@ def test_run_playbook_adds_the_solver_threads_of_the_cpu_limit_to_the_settings_o
     asked = {"optimize_config": {"solver_options": {"solver": "ipx"}}}
 
     # When
-    playbook = service.run_playbook("nesting", {}, {"plan/expansion": asked})
+    playbook = service.run_playbook("nesting", {}, {"plan/expansion": asked}, LIBRARY_RECORD)
 
     # Then
     cluster, plan = playbook.steps
@@ -534,7 +521,7 @@ def test_run_playbook_refuses_a_setting_that_the_instance_fixes(
 
     # When/Then
     with pytest.raises(InvalidRequestError) as exc_info:
-        service.run_playbook("nesting", {}, {"plan/expansion": asked})
+        service.run_playbook("nesting", {}, {"plan/expansion": asked}, LIBRARY_RECORD)
     [issue] = exc_info.value.detail["issues"]
     assert issue["code"] == "settings.fixed_by_instance"
     assert issue["setting_path"] == ["optimize_config", "solver_options", "threads"]
@@ -549,7 +536,7 @@ def test_run_playbook_leaves_the_solver_threads_to_a_run_without_a_cpu_limit(
     asked = {"optimize_config": {"solver_options": {"threads": 8}}}
 
     # When
-    playbook = service.run_playbook("nesting", {}, {"plan/expansion": asked})
+    playbook = service.run_playbook("nesting", {}, {"plan/expansion": asked}, LIBRARY_RECORD)
 
     # Then
     solver_options = playbook.steps[1].playbook.steps[0].with_["optimize_config"]["solver_options"]
@@ -562,7 +549,7 @@ def test_settings_that_replace_an_expression_in_with_are_an_issue_naming_the_inp
     settings = {"plan/expansion": {"optimize_config": {"solver_name": "glpk"}}}
 
     # When
-    issues = service.validate_playbook_config("nesting", {}, settings).issues
+    issues = service.validate_playbook_config("nesting", {}, settings, LIBRARY_RECORD).issues
 
     # Then
     [issue] = [each for each in issues if each.code == "settings.set_by_expression"]
@@ -591,7 +578,7 @@ def test_a_step_that_selects_a_member_reaches_the_run_as_written() -> None:
     service = _service_of(raw)
 
     # When
-    playbook = service.run_playbook("selecting", {"p": 2030}, {})
+    playbook = service.run_playbook("selecting", {"p": 2030}, {}, LIBRARY_RECORD)
 
     # Then
     written = playbook.to_doc().model_dump(mode="json", by_alias=True, exclude_unset=True)
@@ -604,7 +591,7 @@ def test_every_library_playbook_loads_validates_and_runs_with_its_defaults(playb
     service = _library_service()
 
     # When
-    playbook = service.run_playbook(playbook_id, {}, {})
+    playbook = service.run_playbook(playbook_id, {}, {}, LIBRARY_RECORD)
 
     # Then
     assert playbook.name == block_playbooks()[playbook_id].name
@@ -632,7 +619,9 @@ def test_validate_points_each_issue_at_the_exact_setting() -> None:
     }
 
     # When
-    issues = service.validate_playbook_config(_LIBRARY_PLAYBOOK, {}, settings).issues
+    issues = service.validate_playbook_config(
+        _LIBRARY_PLAYBOOK, {}, settings, LIBRARY_RECORD
+    ).issues
 
     # Then each is reported on its own, with the path to that setting from the top of
     # the settings of its step, so a form can mark that one field
@@ -662,7 +651,7 @@ def test_run_playbook_refuses_with_422_listing_every_issue() -> None:
 
     # When/Then
     with pytest.raises(HTTPException) as exc_info:
-        service.run_playbook(_LIBRARY_PLAYBOOK, {}, {"not_a_step": {}})
+        service.run_playbook(_LIBRARY_PLAYBOOK, {}, {"not_a_step": {}}, LIBRARY_RECORD)
     assert exc_info.value.status_code == 422
     assert exc_info.value.detail == {
         "code": "run.has_issues",
@@ -691,7 +680,9 @@ def test_validate_playbook_config_without_inputs_or_settings_checks_the_defaults
     service = _library_service()
 
     # When
-    result = service.validate_playbook_config(_LIBRARY_PLAYBOOK, inputs={}, settings={})
+    result = service.validate_playbook_config(
+        _LIBRARY_PLAYBOOK, inputs={}, settings={}, record=LIBRARY_RECORD
+    )
 
     # Then the default of `expansion_mode` leaves out the two other branches
     assert result == ValidatePlaybookConfigResult(
@@ -705,6 +696,14 @@ def test_validate_playbook_config_without_inputs_or_settings_checks_the_defaults
             "expansion_overnight": {
                 "aggregation": _SEG_730_AGGREGATION,
                 "optimize_config": {"solver_options": _HIPO},
+            },
+        },
+        available_properties={
+            "cluster": {},
+            "expansion_overnight": {
+                "bus": ["country"],
+                "entity": ["technology_group"],
+                "snapshot": ["seg", "seg_730"],
             },
         },
     )
@@ -762,7 +761,9 @@ def test_validate_playbook_config_plans_the_steps_of_a_nested_playbook(
     )
 
     # When
-    result = service.validate_playbook_config("outer", inputs=inputs, settings={})
+    result = service.validate_playbook_config(
+        "outer", inputs=inputs, settings={}, record=LIBRARY_RECORD
+    )
 
     # Then
     assert result.valid is True
@@ -794,7 +795,9 @@ def test_validate_playbook_config_answers_with_every_issue_instead_of_refusing(
     service = _library_service()
 
     # When
-    result = service.validate_playbook_config(_LIBRARY_PLAYBOOK, inputs=inputs, settings={})
+    result = service.validate_playbook_config(
+        _LIBRARY_PLAYBOOK, inputs=inputs, settings={}, record=LIBRARY_RECORD
+    )
 
     # Then
     assert result.valid is False
@@ -810,7 +813,10 @@ def test_validate_answers_an_input_issue_and_a_settings_issue_together() -> None
 
     # When
     result = _library_service().validate_playbook_config(
-        _LIBRARY_PLAYBOOK, inputs={"time_segments": 0}, settings={"cluster": {"n_hours": 3}}
+        _LIBRARY_PLAYBOOK,
+        inputs={"time_segments": 0},
+        settings={"cluster": {"n_hours": 3}},
+        record=LIBRARY_RECORD,
     )
 
     # Then
@@ -834,6 +840,7 @@ def test_validate_checks_the_other_settings_of_a_run_next_to_one_it_cannot_apply
         "capacity-expansion-plus-dispatch",
         inputs={"time_segments": 10},
         settings={"dispatch": {"optimize_config": optimize_config}},
+        record=LIBRARY_RECORD,
     )
 
     # Then each setting at fault has its issue...
@@ -859,7 +866,7 @@ def test_validate_checks_the_other_settings_of_a_run_next_to_one_it_cannot_apply
 def test_validate_lists_the_inputs_that_an_if_skips() -> None:
     # When
     result = _library_service().validate_playbook_config(
-        _LIBRARY_PLAYBOOK, inputs={"expansion_mode": "myopic"}, settings={}
+        _LIBRARY_PLAYBOOK, inputs={"expansion_mode": "myopic"}, settings={}, record=LIBRARY_RECORD
     )
 
     # Then

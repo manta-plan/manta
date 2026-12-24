@@ -2,6 +2,8 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+from uuid import uuid4
+
 import pytest
 from fastapi import FastAPI, HTTPException
 from starlette.testclient import TestClient
@@ -15,7 +17,6 @@ from manta.services.errors import (
     InvalidRequestError,
     MantaError,
     NotFoundError,
-    NotSupportedError,
     TooManyRequestsError,
 )
 
@@ -44,7 +45,6 @@ def _raising(error: Exception) -> TestClient:
         (ConflictError, 409),
         (InvalidRequestError, 422),
         (TooManyRequestsError, 429),
-        (NotSupportedError, 501),
     ],
 )
 def test_a_manta_error_answers_its_status_with_its_code_and_message(
@@ -124,8 +124,14 @@ def test_an_unknown_failure_answers_500_without_a_traceback() -> None:
     ids=["unknown-key", "wrong-type"],
 )
 def test_a_request_that_does_not_fit_lists_each_key_at_fault(body: dict, issue: dict) -> None:
+    # Given
+    data_record = {"store_url": "s3://manta/project/store", "revision_uuid": str(uuid4())}
+    record = {"project_uuid": str(uuid4()), "data_record": data_record}
+
     # When
-    response = _client(FastAPI()).post("/playbooks/capacity-expansion/validate", json=body)
+    response = _client(FastAPI()).post(
+        "/playbooks/capacity-expansion/validate", json={**record, **body}
+    )
 
     # Then
     assert response.status_code == 422

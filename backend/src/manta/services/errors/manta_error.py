@@ -58,9 +58,3 @@ class TooManyRequestsError(MantaError):
     """The user has gone beyond one of their limits (429)."""
 
     status = status.HTTP_429_TOO_MANY_REQUESTS
-
-
-class NotSupportedError(MantaError):
-    """The request needs something that Manta does not currently support (501)."""
-
-    status = status.HTTP_501_NOT_IMPLEMENTED

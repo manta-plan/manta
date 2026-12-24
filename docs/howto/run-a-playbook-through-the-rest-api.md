@@ -66,6 +66,8 @@ You need three terminals: one for the Docker stack, one for the backend, and one
    Under a [CPU limit on the block containers](../design/platform/orchestration.md#how-much-memory-and-cpu-a-block-may-use), these are the solver threads.
 
 5. Check the inputs and settings of a run before you start it.
+   The request names the project and the revision that the run would start from, because the backend also checks that the revision has the periods and the properties that the run refers to.
+   This one is the `base` revision of the `HRV-SVN-aggregated` store in manta-admin's example project (`33b9abe3-2f25-4824-89e2-5a3d93671b6c`, see [Example data](../contributing/backend.md#example-data)).
    The answer lists every issue with a `code`, such as `inputs.invalid_value`, and a `message`.
    Each issue names its step by path, such as `plan/expansion_myopic`, and, where there is one, the input or the setting at fault.
    This request sets `expansion_mode` to `monthly`, which is not one of the playbook's expansion modes, and sets a solver that the playbook writes out:
@@ -74,14 +76,15 @@ You need three terminals: one for the Docker stack, one for the backend, and one
    curl -s -X POST http://localhost:8000/v1/playbooks/capacity-expansion/validate \
      -H "Authorization: Bearer $TOKEN" \
      -H "Content-Type: application/json" \
-     -d '{"inputs": {"expansion_mode": "monthly"}, "settings": {"expansion_overnight": {"optimize_config": {"solver_options": {"solver": "ipx"}}}}}'
+     -d '{"project_uuid": "33b9abe3-2f25-4824-89e2-5a3d93671b6c", "data_record": {"store_url": "s3://manta/33b9abe3-2f25-4824-89e2-5a3d93671b6c/HRV-SVN-aggregated", "revision_uuid": "73b66d48-cdda-4822-b2e8-94da05279654"}, "inputs": {"expansion_mode": "monthly"}, "settings": {"expansion_overnight": {"optimize_config": {"solver_options": {"solver": "ipx"}}}}}'
    ```
 
    The answer has `"valid": false` and two issues.
    The `settings.written_out` issue is on the setting `optimize_config.solver_options.solver` of `expansion_overnight`, because a run cannot change a value that the playbook writes out.
    The `inputs.invalid_value` issue is on `expansion_mode` and lists the modes it accepts.
 
-   Sending `{}` instead checks the playbook with the default of each input, which has no issues.
+   Leaving out `inputs` and `settings` checks the playbook with the default of each input, which has no issues.
+   A period that the revision does not have, such as `"inputs": {"period": 2045}`, is a `dims.member_missing` issue on the input.
    The answer also has the plan of the run:
 
    - `skipped_steps` lists the path of each step that the inputs leave out.
@@ -90,14 +93,16 @@ You need three terminals: one for the Docker stack, one for the backend, and one
    - `resolved_select` lists the dimension members selected for each step by path, including selections inherited from a parent step.
      Steps without a selection have no entry.
    - `resolved_settings` has the settings that each remaining block step receives.
+   - `available_properties` lists, for each remaining block step, the names that its settings can use for a property of the data record, by dimension.
+     They include the properties that earlier steps create.
 
-   An issue with a setting leaves the plan in the answer.
+   An issue with a setting or with a label of the data record leaves the plan in the answer.
    `resolved_settings` leaves out a setting that a run cannot apply, such as one that the playbook writes out, but keeps the other settings of the run.
-   An issue with an input value, a reference, or the structure of the playbook leaves `skipped_steps`, `resolved_select`, and `resolved_settings` as `null`, and an issue that prevents the check of the inputs, such as a reference to an unknown input, leaves `skipped_inputs` as `null` too.
+   An issue with an input value, a reference, or the structure of the playbook leaves `skipped_steps`, `resolved_select`, `resolved_settings`, and `available_properties` as `null`, and an issue that prevents the check of the inputs, such as a reference to an unknown input, leaves `skipped_inputs` as `null` too.
    Do not send `resolved_settings` back as the `settings` of a run.
    It includes the values that the playbook sets, and the backend refuses a run that sets one of those.
 
-6. Create a run in manta-admin's example project (`33b9abe3-2f25-4824-89e2-5a3d93671b6c`, see [Example data](../contributing/backend.md#example-data)), from the `base` revision of its `HRV-SVN-aggregated` store.
+6. Create a run from the same revision.
    By default, `capacity-expansion` aggregates the time series into 730 segments in each investment period and merges the buses by `country` and the assets by `technology_group`, so it needs a store with those properties.
    `HRV-SVN-aggregated` has them and is already aggregated that way, so the run solves a small model.
    Each step writes its output as a new revision into that same store.

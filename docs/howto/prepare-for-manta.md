@@ -173,7 +173,8 @@ To check a block, [run it on its own](https://github.com/manta-plan/manta/blob/m
 
 Each block has configuration, in which every setting is defined alongside its type and default value.
 Before any block runs, Manta checks a playbook's configuration against these and lists every problem it finds.
-This covers common pitfalls in specifying the playbook, but not checks that need the data, which a block makes when it runs.
+This covers common pitfalls in specifying the playbook and names of properties or labels that the data record does not have.
+A block makes any other check that needs the data when it runs.
 
 To prepare, write one configuration for each block as [pydantic](https://docs.pydantic.dev) models:
 
@@ -187,6 +188,8 @@ To prepare, write one configuration for each block as [pydantic](https://docs.py
   `TimePartitionConfig` in the block above states there, as a `oneOf`, that exactly one of `segments` and `n_hours` is set.
   To compare two numbers, use `x-less-than` or `x-at-most`: `{"x-less-than": {"overlap_hours": "horizon_hours"}}`.
   Manta refuses a model with a pydantic validator, because a validator cannot be serialised to JSON.
+- If a setting names a part of the data, such as the property to merge nodes by, mark it as a reference to that dimension, as [Settings that name part of the data record](https://github.com/manta-plan/manta/blob/main/playbook/README.md#settings-that-name-part-of-the-data-record) shows.
+  Manta then offers the names that the data record has and refuses any other.
 - If a step reads a value from an environment variable, make it a setting.
 
 ## State the dimensions each block requires

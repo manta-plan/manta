@@ -51,7 +51,11 @@ export type SettingsComparisons = {
   "x-at-most"?: Record<string, string>;
 };
 
+/** What of the data record a setting names: an existing property or label, or a new property. */
+export type RecordMarker = { kind: "property" | "coordinate" | "creates"; dim: string };
+
 export type JsonSchemaProperty = SettingsComparisons & {
+  "x-record"?: RecordMarker;
   "x-enabled-by"?: string;
   /** Rules between settings, each with the message of a broken rule as `description`. */
   allOf?: SettingsRule[];
@@ -96,18 +100,26 @@ type InputBase = {
   required: boolean;
 };
 
-/** One input of a playbook: what a run may set, and what it gets when the run leaves it out. */
-export type InputSpec =
+type NumberLimits = {
+  /** An integer takes only whole numbers, its bounds included. */
+  type: "number" | "integer";
+  /** The least value a run may give, inclusive; null for no bound. */
+  minimum: number | null;
+  /** The greatest value a run may give, inclusive; null for no bound. */
+  maximum: number | null;
+};
+
+/** What each entry of a list input is. */
+export type ItemSpec =
+  | { type: "string" | "boolean" }
+  | NumberLimits
+  | { type: "choice"; options: (string | number)[] }
+  | { type: "coordinate"; dim: string };
+
+/** An input of one value or a list of them, which a dict input can have as an entry. */
+export type EntrySpec =
   | (InputBase & { type: "string"; default: string | null })
-  | (InputBase & {
-      /** An integer input takes only whole numbers, its bounds included. */
-      type: "number" | "integer";
-      /** The least value a run may give, inclusive; null for no bound. */
-      minimum: number | null;
-      /** The greatest value a run may give, inclusive; null for no bound. */
-      maximum: number | null;
-      default: number | null;
-    })
+  | (InputBase & NumberLimits & { default: number | null })
   | (InputBase & { type: "boolean"; default: boolean | null })
   | (InputBase & {
       type: "choice";
@@ -119,6 +131,17 @@ export type InputSpec =
       type: "coordinate";
       dim: string;
       default: string | number | null;
+    })
+  | (InputBase & { type: "list"; items: ItemSpec; default: unknown[] | null });
+
+/** One input of a playbook: what a run may set, and what it gets when the run leaves it out. */
+export type InputSpec =
+  | EntrySpec
+  | (InputBase & {
+      /** Named entries, each with its own default: null in `default` for an entry without one. */
+      type: "dict";
+      properties: Record<string, EntrySpec>;
+      default: Record<string, unknown>;
     });
 
 /** The settings of one step: setting name -> value, as its block's schema declares them. */
@@ -194,6 +217,9 @@ export type RunInputs = Record<string, unknown>;
 export type RunSettings = Record<string, StepSettings>;
 
 export type ValidatePlaybookConfigRequest = {
+  project_uuid: string;
+  /** The revision that the inputs and settings are checked against. */
+  data_record: { store_url: string; revision_uuid: string };
   inputs: RunInputs;
   settings: RunSettings;
 };
@@ -214,6 +240,9 @@ export type PlaybookIssue = {
 export type StepSelection = Record<string, string | number>;
 export type StepSelections = Record<string, StepSelection>;
 
+/** The property names a step can use, by dimension. */
+export type AvailableProperties = Record<string, string[]>;
+
 export type ValidatePlaybookConfigResponse = {
   valid: boolean;
   issues: PlaybookIssue[];
@@ -223,6 +252,8 @@ export type ValidatePlaybookConfigResponse = {
   skipped_inputs: string[] | null;
   /** The settings each block step that runs receives. null when `skipped_steps` is null. */
   resolved_settings: RunSettings | null;
+  /** What the settings that name a property can take, by step path. null like `resolved_settings`. */
+  available_properties: Record<string, AvailableProperties> | null;
   /** The selection each step runs on. null when `skipped_steps` is null. */
   resolved_select: StepSelections | null;
 };

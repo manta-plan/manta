@@ -235,7 +235,6 @@ def test_capacity_expansion_skips_the_period_unless_the_expansion_is_overnight(
     ("step", "settings", "setting_path"),
     [
         pytest.param("cluster", {"n_hours": 3}, (), id="both-ways-to-cluster"),
-        pytest.param("cluster", {"name": "period"}, ("name",), id="reserved-name"),
         pytest.param(
             "expansion_overnight",
             {"aggregation": {"ungrouped": "drop", "entity": None}},

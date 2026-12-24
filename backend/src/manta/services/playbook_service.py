@@ -5,7 +5,8 @@
 from collections.abc import Mapping
 
 from fastapi import Depends
-from playbook.blocks import Catalogue, Selection
+from playbook.blocks import Catalogue, RecordContents, Selection
+from playbook.blocks.record_refs import referenced_dims
 from playbook.playbooks import (
     BlockStep,
     BlockStepDoc,
@@ -20,16 +21,17 @@ from playbook.playbooks import (
     StepDoc,
     apply_settings,
     check_playbook,
+    coordinate_dims,
     effective_inputs,
     expression_inputs,
     playbook_from_doc,
+    records_by_step,
     walk_planned,
 )
-from playbook.playbooks.syntax import CoordinateInput, DictInput, InputSpec, ListInput
 
 from manta.config.block_library_config import block_catalogue, block_playbooks
 from manta.config.block_limit_config import solver_threads
-from manta.services.errors import InvalidRequestError, NotFoundError, NotSupportedError
+from manta.services.errors import InvalidRequestError, NotFoundError
 from manta.services.results.playbook_result import (
     GetPlaybookResult,
     ListPlaybooksResult,
@@ -85,35 +87,6 @@ def _blocks_of(playbook: Playbook) -> dict[str, PlaybookBlockResult]:
             case PlaybookStep():
                 blocks.update(_blocks_of(step.playbook))
     return blocks
-
-
-def _lacks_default(spec: InputSpec) -> bool:
-    """Whether a run from the web app has no value for `spec`.
-
-    The web app cannot enter a list or a dict, so a run takes the default. It picks a
-    member for a coordinate input, but not for a coordinate entry of a dict.
-    """
-    if isinstance(spec, DictInput):
-        return any(
-            sub.required or (isinstance(sub, CoordinateInput | ListInput) and sub.default is None)
-            for sub in spec.properties.values()
-        )
-    return isinstance(spec, ListInput) and spec.default is None
-
-
-def _check_input(playbook_id: str, name: str, spec: InputSpec) -> None:
-    if not _lacks_default(spec):
-        return
-    fix = (
-        "Give each entry under `properties` a `default`"
-        if isinstance(spec, DictInput)
-        else "Give the input a `default`"
-    )
-    raise NotSupportedError(
-        "playbook.input_unsupported",
-        f"Playbook {playbook_id!r}, input {name!r}: the web app cannot enter a value "
-        f"for a {spec.type} input. {fix}.",
-    )
 
 
 def _fixed_by_instance() -> dict[tuple[str, ...], object]:
@@ -185,6 +158,21 @@ def _resolved_settings(planned: PlannedGroup) -> dict[str, dict]:
     }
 
 
+def _available_properties(
+    planned: PlannedGroup, record: RecordContents
+) -> dict[str, dict[str, list[str]]]:
+    """Return the property names that the settings of each block step can take, by dimension."""
+    records = records_by_step(planned, record)
+    return {
+        "/".join(step.path): {
+            dim: sorted(records[step.path].options("property", dim))
+            for dim in sorted(referenced_dims(step.block.config_schema, "property"))
+        }
+        for step in walk_planned(planned)
+        if isinstance(step, PlannedBlock)
+    }
+
+
 class PlaybookService:
     def __init__(
         self,
@@ -218,21 +206,33 @@ class PlaybookService:
             expression_inputs=expression_inputs(playbook),
         )
 
+    def coordinate_dims(self, playbook_id: str) -> frozenset[str]:
+        """Return the dimensions whose labels a check of `playbook_id` compares with the record.
+
+        Pass them to `DatarecordStoreService.record_contents`.
+        """
+        return coordinate_dims(self._get_library_playbook(playbook_id))
+
     def run_playbook(
-        self, playbook_id: str, inputs: dict, settings: Mapping[str, dict]
+        self,
+        playbook_id: str,
+        inputs: dict,
+        settings: Mapping[str, dict],
+        record: RecordContents,
     ) -> Playbook:
         """Return the playbook `playbook_id` with `settings` applied, as a run uses it.
 
         The blocks are known here only from the catalogue, so their settings are
         checked against its JSON schemas: wrong types, missing and unknown settings, and
-        broken rules between settings are caught. What a block checks in the data still
-        fails when that block runs.
+        broken rules between settings are caught. The names and labels that the inputs,
+        the selections and the settings refer to are checked against `record`. What a
+        block checks in the data itself still fails when that block runs.
 
         Raises:
             InvalidRequestError: A 422 `run.has_issues` that lists every reason the
-                playbook cannot run with `inputs` and `settings`.
+                playbook cannot run on `record` with `inputs` and `settings`.
         """
-        playbook, _, issues = self._check(playbook_id, inputs, settings)
+        playbook, _, issues = self._check(playbook_id, inputs, settings, record)
         if issues:
             raise InvalidRequestError(
                 "run.has_issues",
@@ -243,7 +243,11 @@ class PlaybookService:
         return playbook
 
     def _check(
-        self, playbook_id: str, inputs: dict, settings: Mapping[str, dict]
+        self,
+        playbook_id: str,
+        inputs: dict,
+        settings: Mapping[str, dict],
+        record: RecordContents,
     ) -> tuple[Playbook, PlannedGroup | None, list[PlaybookIssue]]:
         """Return the playbook that a run uses, its plan, and every reason that it cannot run.
 
@@ -252,7 +256,7 @@ class PlaybookService:
         is reported at once.
         """
         playbook, issues = self._apply(playbook_id, settings)
-        planned, found = check_playbook(playbook, inputs)
+        planned, found = check_playbook(playbook, inputs, record)
         return playbook, planned, [*issues, *found]
 
     def _apply(
@@ -262,22 +266,26 @@ class PlaybookService:
         return apply_settings(playbook, settings, _fixed_by_instance())
 
     def validate_playbook_config(
-        self, playbook_id: str, inputs: dict, settings: Mapping[str, dict]
+        self,
+        playbook_id: str,
+        inputs: dict,
+        settings: Mapping[str, dict],
+        record: RecordContents,
     ) -> ValidatePlaybookConfigResult:
-        """Check whether `playbook_id` can run with `inputs` and `settings`, and plan the run.
+        """Check whether `playbook_id` can run on `record` with `inputs` and `settings`.
 
         A run goes through the same check (see `RunService.create_run`), but here the
         issues are returned rather than raised. An editor can therefore show each
         problem next to the form as the user edits.
 
-        The plan has the inputs and the steps that are left out, and the selection and
-        the settings of each remaining step, so an editor does not have to evaluate an
-        `if` or a `with` itself. If an issue with the structure or a
-        reference prevents the inputs from being checked, there is no plan. If there is
-        an issue with an input value, the plan has only the inputs that are left out. An
-        issue with a dimension or a setting leaves the plan complete.
+        The plan has the inputs and the steps that are left out, and the selection, the
+        settings and the available properties of each remaining step, so an editor does
+        not have to evaluate an `if` or a `with` itself. If an issue with the structure
+        or a reference prevents the inputs from being checked, there is no plan. If
+        there is an issue with an input value, the plan has only the inputs that are
+        left out. An issue with a dimension or a setting leaves the plan complete.
         """
-        playbook, planned, issues = self._check(playbook_id, inputs, settings)
+        playbook, planned, issues = self._check(playbook_id, inputs, settings, record)
         shown = None if {issue.kind for issue in issues} & _UNPLANNED else planned
         return ValidatePlaybookConfigResult(
             valid=not issues,
@@ -286,6 +294,7 @@ class PlaybookService:
             skipped_inputs=None if planned is None else list(planned.skipped_inputs),
             resolved_select=None if shown is None else _resolved_select(shown),
             resolved_settings=None if shown is None else _resolved_settings(shown),
+            available_properties=None if shown is None else _available_properties(shown, record),
         )
 
     def _get_library_playbook(self, playbook_id: str) -> Playbook:
@@ -296,7 +305,4 @@ class PlaybookService:
                 "playbook.not_found",
                 f"There is no playbook {playbook_id!r}. Use one of {listed}",
             )
-        playbook = playbook_from_doc(doc, catalogue=self.catalogue)
-        for name, spec in effective_inputs(playbook).items():
-            _check_input(playbook_id, name, spec)
-        return playbook
+        return playbook_from_doc(doc, catalogue=self.catalogue)

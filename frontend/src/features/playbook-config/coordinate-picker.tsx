@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { Combobox } from "@base-ui/react/combobox";
-import { useEffect } from "react";
+import { useContext, useEffect } from "react";
 import useSWR from "swr";
 import type { RecordHandle } from "../project/lib/record-server/handle";
 import {
@@ -12,9 +12,9 @@ import {
   type CoordinateLabels,
   type Label,
 } from "./coordinate-labels";
-
-const itemClassName =
-  "text-surface-200 data-[highlighted]:bg-surface-700 data-[selected]:text-surface-50 flex h-8 cursor-default items-center rounded px-2 text-[12px] outline-none";
+import { DisabledContext } from "./disabled-context";
+import { MultiPicker, type MultiPickerProps } from "./multi-picker";
+import { PickerPopup } from "./picker-popup";
 
 type CoordinatePickerProps = {
   id: string;
@@ -27,86 +27,145 @@ type CoordinatePickerProps = {
   onChange: (value: unknown) => void;
   placeholder: string;
   className: string;
+  disabled?: boolean;
 };
 
-function useLabels(record: RecordHandle | null, dim: string) {
-  return useSWR(
+/** Why a field has no labels to offer, if it has none. */
+function LabelNotes({
+  dim,
+  loaded,
+  error,
+}: {
+  dim: string;
+  loaded?: CoordinateLabels;
+  error: unknown;
+}) {
+  if (error !== undefined) {
+    return (
+      <p className="text-[11px] text-red-300" role="alert">
+        The labels of {dim} could not be read:{" "}
+        {error instanceof Error ? error.message : String(error)}
+      </p>
+    );
+  }
+
+  return loaded?.labels.length === 0 ? (
+    <p className="text-surface-500 text-[11px]">
+      {loaded.unpickableType === null
+        ? `The data record has no ${dim} labels.`
+        : `Labels of type ${loaded.unpickableType} cannot be picked yet.`}
+    </p>
+  ) : null;
+}
+
+type MatchedLabelsOptions = Pick<CoordinatePickerProps, "dim" | "record" | "disabled"> & {
+  values: unknown[];
+  /** Whether `values` are a default, which shows in the field but is not stored as its value. */
+  isDefault?: boolean;
+  onChange: (values: unknown[]) => void;
+};
+
+/**
+ * The labels of `dim`, and `values` as those labels. A value stored as the text of a label becomes
+ * that label once the labels are read, unless the field is disabled or shows its default.
+ */
+function useMatchedLabels({
+  dim,
+  record,
+  disabled = false,
+  values,
+  isDefault = false,
+  onChange,
+}: MatchedLabelsOptions) {
+  const { data: loaded, error } = useSWR(
     record === null
       ? null
       : ["coordinate-labels", record.project, record.store, record.revision, dim],
     () => loadCoordinateLabels(record!, dim),
   );
-}
+  const isInDisabled = useContext(DisabledContext);
+  const isDisabled = isInDisabled || disabled || loaded === undefined;
+  const labels = loaded?.labels ?? [];
+  const matched = values.map((value) => matchLabel(value, labels));
+  const isOutdated =
+    !isDisabled && !isDefault && matched.some((label, index) => label !== values[index]);
 
-function noLabelsMessage(loaded: CoordinateLabels | undefined, dim: string) {
-  if (loaded === undefined || loaded.labels.length > 0) return null;
-  return loaded.unpickableType === null
-    ? `The data record has no ${dim} labels.`
-    : `Labels of type ${loaded.unpickableType} cannot be picked yet.`;
+  useEffect(() => {
+    if (isOutdated) onChange(matched);
+  });
+
+  return {
+    labels,
+    matched,
+    isDisabled,
+    notes: <LabelNotes dim={dim} error={error} loaded={loaded} />,
+  };
 }
 
 /**
  * A field that offers the labels of `dim` in the data record, filtered by what is typed, and
- * gives the picked label as the record holds it: 2030, not "2030". A value stored as the text of
- * a label becomes that label once the labels are read.
+ * gives the picked label as the record holds it: 2030, not "2030".
  */
 export function CoordinatePicker({
   id,
-  dim,
-  record,
   value,
   onChange,
   placeholder,
   className,
+  ...source
 }: CoordinatePickerProps) {
-  const { data: loaded, error } = useLabels(record, dim);
-  const labels = loaded?.labels;
-  const matched = labels === undefined ? value : matchLabel(value, labels);
-
-  useEffect(() => {
-    if (matched !== value) onChange(matched);
-  }, [matched, value, onChange]);
-
-  const message = noLabelsMessage(loaded, dim);
+  const { labels, matched, isDisabled, notes } = useMatchedLabels({
+    ...source,
+    values: [value],
+    onChange: ([label]) => onChange(label),
+  });
+  const [label] = matched;
 
   return (
     <>
       <Combobox.Root<Label>
-        disabled={labels === undefined}
+        disabled={isDisabled}
         itemToStringLabel={String}
-        items={labels ?? []}
+        items={labels}
         onValueChange={(next) => onChange(next ?? undefined)}
-        value={typeof matched === "string" || typeof matched === "number" ? matched : null}
+        value={typeof label === "string" || typeof label === "number" ? label : null}
       >
         <Combobox.Input
           className={`${className} disabled:cursor-not-allowed disabled:opacity-50`}
           id={id}
           placeholder={placeholder}
         />
-        <Combobox.Portal>
-          <Combobox.Positioner align="start" className="z-50" side="bottom" sideOffset={4}>
-            <Combobox.Popup className="border-surface-600 bg-surface-800 max-h-64 w-[var(--anchor-width)] overflow-y-auto rounded border p-1 shadow-xl outline-none">
-              <Combobox.Empty className="text-surface-500 px-2 py-1.5 text-[12px] empty:hidden">
-                No label matches.
-              </Combobox.Empty>
-              <Combobox.List>
-                {(label: Label) => (
-                  <Combobox.Item className={itemClassName} key={String(label)} value={label}>
-                    {String(label)}
-                  </Combobox.Item>
-                )}
-              </Combobox.List>
-            </Combobox.Popup>
-          </Combobox.Positioner>
-        </Combobox.Portal>
+        <PickerPopup />
       </Combobox.Root>
-      {message === null ? null : <p className="text-surface-500 text-[11px]">{message}</p>}
-      {error === undefined ? null : (
-        <p className="text-[11px] text-red-300" role="alert">
-          The labels of {dim} could not be read:{" "}
-          {error instanceof Error ? error.message : String(error)}
-        </p>
-      )}
+      {notes}
+    </>
+  );
+}
+
+type CoordinateMultiPickerProps = Omit<MultiPickerProps, "options" | "onChange"> &
+  Pick<CoordinatePickerProps, "dim" | "record"> &
+  Pick<MatchedLabelsOptions, "isDefault" | "onChange">;
+
+/** A field that offers the labels of `dim` in the data record, of which any number can be picked. */
+export function CoordinateMultiPicker({
+  dim,
+  record,
+  isDefault,
+  ...field
+}: CoordinateMultiPickerProps) {
+  const { labels, matched, isDisabled, notes } = useMatchedLabels({
+    dim,
+    record,
+    isDefault,
+    disabled: field.disabled,
+    values: field.value,
+    onChange: field.onChange,
+  });
+
+  return (
+    <>
+      <MultiPicker {...field} disabled={isDisabled} options={labels} value={matched} />
+      {notes}
     </>
   );
 }

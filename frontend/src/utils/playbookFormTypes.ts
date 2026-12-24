@@ -3,13 +3,16 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { FieldError } from "../features/playbook-config/issues";
+import type { RecordHandle } from "../features/project/lib/record-server/handle";
 import type { ResolvedSchema, SchemaGroup } from "./jsonSchema";
 import type {
+  AvailableProperties,
   BlockConfigSchema,
   Defs,
   ExpressionInputs,
   JsonSchemaProperty,
   SettingsComparisons,
+  StepSelection,
 } from "./playbookTypes";
 
 export type JsonObject = Record<string, unknown>;
@@ -17,6 +20,7 @@ export type JsonObject = Record<string, unknown>;
 /** What every field needs to know about the step it belongs to. */
 export type FormContext = {
   defs: Defs;
+  /** Keeps element ids unique between steps. */
   idPrefix: string;
   errors: FieldError[];
   /** The `with` of the step, as written: a value may be an expression. */
@@ -30,19 +34,20 @@ export type FormContext = {
   resolved: JsonObject | undefined;
   /** The settings the step receives: the form's value merged into `written`. */
   settings: JsonObject;
+  /** The names a setting that names a property can take; undefined while no check gave them. */
+  available: AvailableProperties | undefined;
+  /** The revision whose labels a setting that names a label offers; null while it is not known. */
+  record: RecordHandle | null;
+  /** The label of each dimension that the step runs on alone, so its data has no such dimension. */
+  selection: StepSelection;
 };
 
 export type PlaybookConfigFormProps = {
   schema: BlockConfigSchema;
   value: JsonObject;
   onChange: (value: JsonObject) => void;
-  /** Keeps element ids unique between steps. */
-  idPrefix: string;
-  errors?: FieldError[];
-  written?: JsonObject;
-  expressions?: ExpressionInputs;
-  resolved?: JsonObject;
-};
+} & Pick<FormContext, "idPrefix"> &
+  Partial<Omit<FormContext, "defs" | "idPrefix" | "settings">>;
 
 export type ObjectFieldsProps = {
   context: FormContext;
@@ -60,9 +65,10 @@ export type ObjectFieldsProps = {
 export type ReadOnlyFieldProps = {
   id: string;
   label: string;
-  value: string;
+  value: unknown;
   title?: string;
-  note?: string;
+  /** Why the value cannot be edited, shown in a tooltip on a lock beside the label. */
+  lockedBy?: string;
   errors?: string[];
   /** Help text for the setting, shown in a tooltip beside the label. */
   description?: string | null;
@@ -79,16 +85,7 @@ export type FieldProps = {
   isRequired: boolean;
   resolved: ResolvedSchema;
   value: unknown;
-  /** Another setting it excludes is set: reset that one first. */
-  isBlocked?: boolean;
   /** undefined removes the setting, so the block's default applies. */
-  onChange: (value: unknown) => void;
-};
-
-export type ArrayFieldProps = {
-  id: string;
-  item: ResolvedSchema;
-  value: unknown[];
   onChange: (value: unknown) => void;
 };
 

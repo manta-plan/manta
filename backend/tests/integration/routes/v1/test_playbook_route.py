@@ -2,7 +2,10 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+from collections.abc import Callable
+
 import httpx2
+import pytest
 from integration.stack import TEST_BLOCK_LIBRARY, TEST_BLOCK_LIBRARY_PATH
 from keycloak.openid_connection import KeycloakOpenID
 from playbook.blocks import Catalogue
@@ -18,6 +21,23 @@ def _auth_headers(app_server: str, kc_oidc_client: KeycloakOpenID) -> dict[str, 
     )
     assert response.status_code == 200
     return {"Authorization": f"Bearer {response.json()['access_token']}"}
+
+
+@pytest.fixture
+def record(
+    app_server: str,
+    kc_oidc_client: KeycloakOpenID,
+    example_store: Callable[[str], dict[str, dict[str, str]]],
+) -> dict[str, object]:
+    """The part of a validation request that names a project and a revision in it."""
+    response = httpx2.post(
+        f"{app_server}/v1/projects",
+        json={"name": "Validate Project", "description": "Integration test project"},
+        headers=_auth_headers(app_server, kc_oidc_client),
+    )
+    assert response.status_code == 201, response.text
+    project_uuid = response.json()["uuid"]
+    return {"project_uuid": project_uuid, **example_store(project_uuid)}
 
 
 def test_list_playbooks(app_server: str, kc_oidc_client: KeycloakOpenID) -> None:
@@ -116,14 +136,14 @@ def test_get_playbook_with_unknown_name_returns_404(
 
 
 def test_validate_playbook_config_without_inputs_or_settings_checks_the_defaults(
-    app_server: str, kc_oidc_client: KeycloakOpenID
+    app_server: str, kc_oidc_client: KeycloakOpenID, record: dict[str, object]
 ) -> None:
     # Given
     headers = _auth_headers(app_server, kc_oidc_client)
 
     # When
     response = httpx2.post(
-        f"{app_server}/v1/playbooks/{_PLAYBOOK}/validate", json={}, headers=headers
+        f"{app_server}/v1/playbooks/{_PLAYBOOK}/validate", json=record, headers=headers
     )
 
     # Then the playbook can run with its own defaults as they are, and the answer
@@ -136,16 +156,18 @@ def test_validate_playbook_config_without_inputs_or_settings_checks_the_defaults
         "skipped_inputs": [],
         "resolved_select": {"main": {"period": 2050}},
         "resolved_settings": {"prepare": {"label": "prepared-main"}, "main": {"label": "main"}},
+        "available_properties": {"prepare": {}, "main": {}},
     }
 
 
 def test_validate_playbook_config_lists_every_issue_with_a_200(
-    app_server: str, kc_oidc_client: KeycloakOpenID
+    app_server: str, kc_oidc_client: KeycloakOpenID, record: dict[str, object]
 ) -> None:
     # Given the playbook switched to its alternative branch, with a setting of the
     # wrong type and a misspelt one
     headers = _auth_headers(app_server, kc_oidc_client)
     body = {
+        **record,
         "inputs": {"mode": "alternative"},
         "settings": {
             "prepare": {"wait_seconds": "long"},
@@ -177,15 +199,37 @@ def test_validate_playbook_config_lists_every_issue_with_a_200(
     ]
 
 
-def test_validate_playbook_config_with_unknown_name_returns_404(
-    app_server: str, kc_oidc_client: KeycloakOpenID
+def test_validate_playbook_config_refuses_a_period_the_revision_does_not_have(
+    app_server: str, kc_oidc_client: KeycloakOpenID, record: dict[str, object]
 ) -> None:
     # Given
     headers = _auth_headers(app_server, kc_oidc_client)
 
     # When
     response = httpx2.post(
-        f"{app_server}/v1/playbooks/does-not-exist/validate", json={}, headers=headers
+        f"{app_server}/v1/playbooks/{_PLAYBOOK}/validate",
+        json={**record, "inputs": {"period": 1900}},
+        headers=headers,
+    )
+
+    # Then the issue points at the input, and the plan of the run is still in the answer
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert [(issue["code"], issue["input_path"]) for issue in body["issues"]] == [
+        ("dims.member_missing", ["period"])
+    ]
+    assert body["resolved_select"] == {"main": {"period": 1900}}
+
+
+def test_validate_playbook_config_with_unknown_name_returns_404(
+    app_server: str, kc_oidc_client: KeycloakOpenID, record: dict[str, object]
+) -> None:
+    # Given
+    headers = _auth_headers(app_server, kc_oidc_client)
+
+    # When
+    response = httpx2.post(
+        f"{app_server}/v1/playbooks/does-not-exist/validate", json=record, headers=headers
     )
 
     # Then
