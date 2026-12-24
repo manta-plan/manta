@@ -9,11 +9,18 @@ import type { State } from "swr";
 import { describe, expect, it, vi } from "vitest";
 import { Router } from "wouter";
 import { limitProjectName, projectNameError, type ProjectResponse } from "../api";
-import { projectReadyKey, projectsKey, projectStoresKey, useProjectsCache } from "../lib/home-data";
+import {
+  previewRows,
+  projectReadyKey,
+  projectsKey,
+  projectStoresKey,
+  useProjectsCache,
+} from "../lib/home-data";
 import type { ProjectStores } from "../lib/home-data";
 import { DEFAULT_STORE } from "../../project/lib/default-store";
 import { ProjectStoresList } from "../components/project-info-dialog";
 import { DataCatalogSection } from "../sections/data-catalog-section";
+import { RecordHandle } from "../../project/lib/record-server/handle";
 import { ProjectsSection } from "../sections/projects-section";
 
 vi.mock("../../auth/session", () => ({
@@ -172,6 +179,15 @@ describe("DataCatalogSection", () => {
     expect(html, "the stores are still loading").toContain('aria-label="Loading data stores"');
   });
 
+  it("quotes the selected table in a bounded preview of its own revision", async () => {
+    const handle = new RecordHandle("uuid-a", "example", "revision", new Map());
+    const read = vi.spyOn(handle, "serverQuery").mockResolvedValue([{ value: 0 }]);
+    expect(await previewRows(handle, "attributes", 'Rated "capacity"')).toEqual([{ value: 0 }]);
+    expect(read).toHaveBeenCalledWith(
+      `SELECT * FROM ${handle.prefix}."attributes"."Rated ""capacity""" LIMIT 100`,
+    );
+  });
+
   it("shows the cached stores at once, under their project's name", () => {
     const html = render(<DataCatalogSection />, [
       [projectsKey("user-a"), [project]],
@@ -179,6 +195,7 @@ describe("DataCatalogSection", () => {
     ]);
 
     expect(html).toContain("Example store");
+    expect(html).toContain("View data in Example store for My project");
     expect(html).toContain("My project");
     expect(html, "no skeleton when the stores are cached").not.toContain("Loading data stores");
   });
