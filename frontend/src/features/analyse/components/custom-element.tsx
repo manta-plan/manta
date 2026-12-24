@@ -60,16 +60,15 @@ import { useRegionFeatures } from "../lib/record-geo";
 import { NO_REGIONS, useHasMapRegions } from "../lib/map-availability";
 import { BAR_COLOR, useChartColors } from "../../project/lib/use-element-chart";
 import { categoryData, type ElementData } from "../lib/element-data";
-import { formatAmount, signedAmount } from "../lib/format-amount";
+import { formatAmount, signedAmount, tooltipAmount } from "../lib/format-amount";
 import { escapeHtml } from "../lib/escape-html";
 import { edgesOf, sankeyGraph } from "../lib/sankey-graph";
 import {
   alignedPair,
+  comparisonData,
+  deltaColor,
   deltaOf,
-  HIGHER_COLOR,
-  LOWER_COLOR,
   seriesTotal,
-  unionLabels,
   unionSeriesNames,
   valueAt,
 } from "../lib/run-difference";
@@ -360,10 +359,7 @@ function useChartOption(
         backgroundColor: colors.tooltipBackground,
         borderColor: colors.axisLine,
         textStyle: { color: colors.strongText, fontSize: 11 },
-        valueFormatter: (value) =>
-          value === null || value === undefined
-            ? "—"
-            : `${formatAmount(Number(value))} ${table.unit}`,
+        valueFormatter: (value) => tooltipAmount(value, table.unit),
       },
       xAxis: {
         type: "category",
@@ -463,12 +459,7 @@ function useChartOption(
                             show: delta !== null,
                             position: "top" as const,
                             formatter: delta === null ? "" : signedAmount(delta),
-                            color:
-                              delta === null || delta === 0
-                                ? colors.text
-                                : delta > 0
-                                  ? HIGHER_COLOR
-                                  : LOWER_COLOR,
+                            color: deltaColor(delta) ?? colors.text,
                             fontSize: 10,
                           },
                         };
@@ -548,7 +539,7 @@ function ComparisonLegend({
                 {delta !== null && (
                   <span
                     style={{
-                      color: delta === 0 ? undefined : delta > 0 ? HIGHER_COLOR : LOWER_COLOR,
+                      color: deltaColor(delta),
                     }}
                   >
                     {signedAmount(delta)}
@@ -680,6 +671,7 @@ function ResultDurationPanel({ result, decor }: { result: QueryResult; decor: Ch
         backgroundColor: colors.tooltipBackground,
         borderColor: colors.axisLine,
         textStyle: { color: colors.strongText, fontSize: 11 },
+        valueFormatter: (value) => tooltipAmount(value, table.unit),
       },
       xAxis: {
         type: "value",
@@ -831,10 +823,7 @@ function NumberPanel({
         <span className="text-surface-400 ml-1.5 text-[16px] font-medium">{result.table.unit}</span>
       </div>
       {delta !== null ? (
-        <div
-          className="text-[12px] tabular-nums"
-          style={{ color: delta === 0 ? undefined : delta > 0 ? HIGHER_COLOR : LOWER_COLOR }}
-        >
+        <div className="text-[12px] tabular-nums" style={{ color: deltaColor(delta) }}>
           {signedAmount(delta)} vs {comparisonName}
         </div>
       ) : (
@@ -1243,36 +1232,6 @@ function ResultView({
       }
     />
   );
-}
-
-// With a comparison: the selected and compared result, then the difference.
-function comparisonData(
-  result: QueryResult,
-  comparison: QueryResult,
-  selectedRun: ResultRef,
-  comparisonRun: ResultRef,
-): ElementData {
-  const unit = result.table.unit;
-  const columns = [
-    result.xColumn ?? "Value",
-    ...(result.seriesColumn ? [result.seriesColumn] : []),
-    `${selectedRun.label} [${unit}]`,
-    `${comparisonRun.label} [${unit}]`,
-    `Difference [${unit}]`,
-  ];
-  const labels = unionLabels(result, comparison);
-  const rows = unionSeriesNames(result, comparison).flatMap((name) =>
-    labels.map((label) => {
-      const value = valueAt(result, name, label);
-      const comparedValue = valueAt(comparison, name, label);
-      const difference =
-        value !== null && comparedValue !== null
-          ? Math.round((value - comparedValue) * 1000) / 1000
-          : null;
-      return [label, ...(result.seriesColumn ? [name] : []), value, comparedValue, difference];
-    }),
-  );
-  return { columns, rows };
 }
 
 /** The answers of the second queries a chart's options ask for; a query still loading, or failed, leaves its marks out. */

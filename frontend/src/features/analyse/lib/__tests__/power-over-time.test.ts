@@ -238,7 +238,13 @@ describe("a query over time read from the browser's hourly series", () => {
       return valuesOf(await recordResultSource.runQuery(gaps, request), true);
     };
 
-    expect(await shed(["L1", "L2"])).toEqual(await shed([]));
+    const [picked, all] = [await shed(["L1", "L2"]), await shed([])];
+    expect(Object.keys(picked).sort()).toEqual(Object.keys(all).sort());
+    for (const [label, value] of Object.entries(all))
+      expect(
+        picked[label],
+        `${label} is the same, to the float32 of the hourly series`,
+      ).toBeCloseTo(value, 6);
   });
 
   it("fills again only what depends on a carrier role that changed", async () => {
