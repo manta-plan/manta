@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { useEffect, useRef } from "react";
+import { type RefObject, useEffect, useRef } from "react";
 import * as echarts from "echarts";
 import type { EChartsOption } from "echarts";
 
@@ -20,14 +20,17 @@ export function EChart({
   className,
   group,
   onCanvasClick,
+  instanceRef,
 }: {
   option: EChartsOption;
+  instanceRef?: RefObject<echarts.ECharts | null>;
   className?: string;
   group?: string;
   onCanvasClick?: (chart: echarts.ECharts, point: [number, number]) => void;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const chartRef = useRef<echarts.ECharts | null>(null);
+  const localRef = useRef<echarts.ECharts | null>(null);
+  const chartRef = instanceRef ?? localRef;
   const onCanvasClickRef = useRef(onCanvasClick);
   useEffect(() => {
     onCanvasClickRef.current = onCanvasClick;
@@ -48,7 +51,7 @@ export function EChart({
       chart.dispose();
       chartRef.current = null;
     };
-  }, []);
+  }, [chartRef]);
 
   useEffect(() => {
     const chart = chartRef.current;
@@ -58,13 +61,13 @@ export function EChart({
     return () => {
       chart.group = "";
     };
-  }, [group]);
+  }, [chartRef, group]);
 
   useEffect(() => {
     const chart = chartRef.current;
     if (!chart) return;
     chart.setOption(option, true);
-  }, [option]);
+  }, [chartRef, option]);
 
   return <div ref={containerRef} className={className ?? "h-full w-full"} />;
 }

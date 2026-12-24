@@ -74,25 +74,60 @@ export const ZOOM_HANDLE_HEIGHT = 40;
 const ZOOM_SLIDER_HEIGHT = 32;
 const ZOOM_SLIDER_BOTTOM = 6;
 
+function minimumSpan(count: number) {
+  return Math.min(100, 300 / (count - 1));
+}
+
+export function timeWindow(
+  start: number,
+  end: number,
+  action: "in" | "out" | "reset",
+  times: number[],
+) {
+  if (action === "reset" || times.length <= 4) return { start: 0, end: 100 };
+  const span = end - start;
+  const minSpan = minimumSpan(times.length);
+  const width = action === "in" ? Math.max(minSpan, span / 2) : Math.min(100, span * 2);
+  let center = (start + end) / 2;
+  if (action === "in") {
+    if (span <= minSpan + Number.EPSILON * 100) return { start, end };
+    const duration = times[times.length - 1] - times[0];
+    const middle = times[0] + (center / 100) * duration;
+    const nearest = times.reduce((a, b) => (Math.abs(b - middle) < Math.abs(a - middle) ? b : a));
+    const position = ((nearest - times[0]) / duration) * 100;
+    if (Math.abs(position - center) > width / 3) center = position;
+  }
+  const left = Math.max(0, Math.min(100 - width, center - width / 2));
+  return { start: left, end: left + width };
+}
+
 /**
  * A time series' zoom: a slider under the chart, and dragging the plot to
  * pan. The wheel zooms only with Ctrl/Cmd held, so it still scrolls the page.
- * Only for series longer than two days of hourly snapshots; `gridBottom` is
- * the room the slider needs under the plot.
  */
 export function timeZoom(
   colors: ChartColors,
   count: number,
 ): { dataZoom?: EChartsOption["dataZoom"]; gridBottom: number } {
-  if (count <= 48) return { gridBottom: 8 };
+  if (count <= 4) return { gridBottom: 8 };
+  const minSpan = minimumSpan(count);
+  const inside = {
+    type: "inside",
+    zoomOnMouseWheel: "ctrl",
+    moveOnMouseWheel: false,
+    moveOnMouseMove: true,
+    minSpan,
+  } as const;
+  if (count <= 48) return { gridBottom: 8, dataZoom: [{ ...inside, filterMode: "none" }] };
   return {
     // The handles stand out past the slider by half their extra height; keep
     // the plot 12px clear of them.
     gridBottom: ZOOM_SLIDER_BOTTOM + (ZOOM_SLIDER_HEIGHT + ZOOM_HANDLE_HEIGHT) / 2 + 12,
     dataZoom: [
-      { type: "inside", zoomOnMouseWheel: "ctrl", moveOnMouseWheel: false, moveOnMouseMove: true },
+      inside,
       {
         type: "slider",
+        minSpan,
         height: ZOOM_SLIDER_HEIGHT,
         bottom: ZOOM_SLIDER_BOTTOM,
         borderColor: colors.axisLine,
