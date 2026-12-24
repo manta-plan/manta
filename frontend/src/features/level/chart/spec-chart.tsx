@@ -60,7 +60,6 @@ export function SpecChart({
         formatter: (value: number) => formatNumber(value),
       },
       splitLine: { lineStyle: { color: colors.splitLine } },
-      scale: spec.kind !== "bar",
     };
     const showLegend =
       spec.series.length > 1 &&
