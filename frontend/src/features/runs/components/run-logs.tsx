@@ -8,7 +8,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { FiRefreshCw } from "react-icons/fi";
 import { Segmented } from "../../../components/segmented";
 import { getRunLogStepNames, getStepLogLines } from "../run-draft";
-import { isRunFinished } from "../status";
+import { formatRunStatus, isRunFailed, isRunFinished, normalizeRunStatus } from "../status";
 import type { ExpandedRunState } from "../types";
 import { RunStatusBadge } from "./run-status-badge";
 import { RunStepLogDetails, RunStepsWarning } from "./run-steps";
@@ -41,11 +41,26 @@ function canRefresh(status: string | undefined, error: string | null) {
   return status === undefined || !isRunFinished(status) || error !== null;
 }
 
-type RunLogContentProps = Pick<RunLogsSectionProps, "state" | "layout"> & {
+function emptyLogMessage(status: string | undefined, stepStatus: string | undefined) {
+  if (status !== undefined && stepStatus === "NOT_STARTED") {
+    if (isRunFailed(status)) {
+      return `This step did not run because the run ${formatRunStatus(status).toLowerCase()}.`;
+    }
+    if (normalizeRunStatus(status) === "CANCELLED") {
+      return "This step did not run because the run was cancelled.";
+    }
+  }
+  return (status !== undefined && isRunFinished(status)) ||
+    (stepStatus !== undefined && isRunFinished(stepStatus))
+    ? "No logs were recorded."
+    : "No logs are available yet.";
+}
+
+type RunLogContentProps = Pick<RunLogsSectionProps, "state" | "layout" | "status"> & {
   selectedStep: string | null;
 };
 
-export function RunLogContent({ state, layout, selectedStep }: RunLogContentProps) {
+export function RunLogContent({ state, layout, selectedStep, status }: RunLogContentProps) {
   const step = state.steps?.find((item) => item.name === selectedStep);
   const lines =
     selectedStep === null
@@ -79,7 +94,9 @@ export function RunLogContent({ state, layout, selectedStep }: RunLogContentProp
           {lines.join("\n")}
         </pre>
       ) : state.error === null ? (
-        <p className="text-surface-400 mt-2 text-[12px]">No logs are available yet.</p>
+        <p className="text-surface-400 mt-2 text-[12px]">
+          {emptyLogMessage(status, state.stepsError === null ? step?.status : undefined)}
+        </p>
       ) : null}
     </>
   );
@@ -150,7 +167,9 @@ export function RunLogsSection({
       </span>
     </Button>
   ) : null;
-  const log = <RunLogContent state={state} layout={layout} selectedStep={selectedStep} />;
+  const log = (
+    <RunLogContent state={state} layout={layout} selectedStep={selectedStep} status={status} />
+  );
 
   if (layout === "drawer") {
     const logSteps = new Set(stepNames);

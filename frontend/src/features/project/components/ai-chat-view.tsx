@@ -525,6 +525,7 @@ export function AiChatView({ run, question }: { run?: ChatRun; question?: string
   if (!session) throw new Error("AiChatView requires a ChatProvider");
   const { chat, run: runContext } = useStore(session.store);
   const [draft, setDraft] = useState(question ?? "");
+  const pendingQuestion = useRef(question);
 
   useEffect(() => {
     if (run === undefined && question === undefined) return;
@@ -533,6 +534,23 @@ export function AiChatView({ run, question }: { run?: ChatRun; question?: string
       if (session.store.getState().chat.messages.length === 0) session.reset();
     };
   }, [session, run, question]);
+
+  useEffect(() => {
+    const text = pendingQuestion.current;
+    if (!text || (!status && !hasFailed)) return;
+    let active = true;
+    queueMicrotask(() => {
+      if (!active) return;
+      pendingQuestion.current = undefined;
+      if (!status?.enabled || questionsLeft(status) === 0 || draft !== text) return;
+      const limit = Math.min(status.max_message_chars, status.max_history_chars);
+      if (limit > 0 && text.length > limit) return;
+      if (session.send(text, status, refresh)) setDraft("");
+    });
+    return () => {
+      active = false;
+    };
+  }, [session, status, hasFailed, refresh, draft]);
 
   const availability: ChatAvailability =
     status === undefined
