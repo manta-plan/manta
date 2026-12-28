@@ -9,7 +9,7 @@ import { projectRunHref } from "../../project/lib/project-route";
 import { copyRun, type RunCopyAction } from "../copy-run";
 import { useRunScenarioText } from "../run-scenario";
 import { isRunFinished, isRunRerunnable } from "../status";
-import { useRunsStore } from "../store/runs-store";
+import { getRunStartingReason, useRunsStore } from "../store/runs-store";
 
 // How long a failed copy stays on screen.
 const copyErrorVisibilityMs = 10_000;
@@ -50,6 +50,7 @@ export function RerunButton({
   const scenarioText = useRunScenarioText();
   const [action, setAction] = useState<RunCopyAction | null>(null);
   const isCopying = useRunsStore((s) => s.copyingRunIds[runId] === true);
+  const startingReason = useRunsStore(getRunStartingReason);
   const isPlaybookMissing = useRunsStore((s) => s.missingPlaybooks[playbook] === true);
 
   if (!isRunFinished(status)) {
@@ -59,6 +60,8 @@ export function RerunButton({
   const blockedReason = isPlaybookMissing
     ? `The library no longer has the playbook ${playbook}, so this run cannot be run again.`
     : null;
+  const isRerunnable = isRunRerunnable(status);
+  const rerunBlockedReason = blockedReason ?? (isRerunnable ? startingReason : null);
   const isDisabled = blockedReason !== null || isCopying || action !== null;
   const busyLabel = isCopying ? "Copying..." : "Starting...";
 
@@ -78,15 +81,15 @@ export function RerunButton({
 
   return (
     <span className={`inline-flex shrink-0 items-center gap-2 ${className}`}>
-      {isRunRerunnable(status) ? (
+      {isRerunnable ? (
         <button
-          aria-describedby={blockedReason === null ? undefined : reasonId}
+          aria-describedby={rerunBlockedReason === null ? undefined : reasonId}
           aria-label={`Re-run ${runName}`}
           className={rerunClassName}
-          disabled={isDisabled}
+          disabled={isDisabled || rerunBlockedReason !== null}
           onClick={() => void handleCopy("rerun")}
           title={
-            blockedReason ??
+            rerunBlockedReason ??
             (scenario === null
               ? "Starts a new run with the same playbook, inputs and settings, on the revision this run started from."
               : "Starts a new run with the same playbook, inputs and settings. It runs on the scenario as it is now, not as it was when this run started.")
@@ -120,9 +123,9 @@ export function RerunButton({
         )}
         {action === "duplicate" ? "Copying..." : "Duplicate"}
       </button>
-      {blockedReason === null ? null : (
+      {rerunBlockedReason === null ? null : (
         <span className="sr-only" id={reasonId}>
-          {blockedReason}
+          {rerunBlockedReason}
         </span>
       )}
     </span>

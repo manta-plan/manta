@@ -14,6 +14,7 @@ import {
   getRunsPanelEmptyMessage,
   getSkippedRunStepIds,
   getStepErrors,
+  hasPlaybookEdits,
   toMessage,
   toSkippedStepIds,
 } from "../run-draft";
@@ -274,5 +275,43 @@ describe("getRunsPanelEmptyMessage", () => {
     expect(getRunsPanelEmptyMessage({ hasRows: false, isFiltered: true })).toBe(
       "No runs match the current filters.",
     );
+  });
+});
+
+describe("hasPlaybookEdits", () => {
+  const unedited: RunDraft = {
+    id: "draft-1",
+    projectId: "p1",
+    playbook: playbook.id,
+    dataRecord: { name: "rec", revision_uuid: "rev" },
+    scenarioId: null,
+    scenarioLabel: null,
+    inputs: { solver_name: "highs", expansion_mode: "overnight" },
+    settings: { dispatch: {}, cluster: {}, expansion_myopic: {}, expansion_overnight: {} },
+    createdAt: "2026-11-01T10:00:00Z",
+  };
+
+  it("finds none in the playbook's defaults, whatever the order of their keys", () => {
+    expect(hasPlaybookEdits(unedited, playbook)).toBe(false);
+  });
+
+  it("finds a changed, an added and a cleared value", () => {
+    const { solver_name: _cleared, ...inputs } = unedited.inputs;
+
+    expect(hasPlaybookEdits({ ...unedited, inputs }, playbook)).toBe(true);
+    expect(
+      hasPlaybookEdits(
+        { ...unedited, settings: { ...unedited.settings, cluster: { segments: 12 } } },
+        playbook,
+      ),
+    ).toBe(true);
+    expect(
+      hasPlaybookEdits({ ...unedited, settings: { ...unedited.settings, x: {} } }, playbook),
+    ).toBe(true);
+  });
+
+  it("counts any value when the playbook is not known", () => {
+    expect(hasPlaybookEdits(unedited, undefined)).toBe(true);
+    expect(hasPlaybookEdits({ ...unedited, inputs: {}, settings: {} }, undefined)).toBe(false);
   });
 });

@@ -129,6 +129,21 @@ describe("saving from the store", () => {
     expect(loadDrafts()).toEqual([]);
   });
 
+  it("saves another scenario", () => {
+    useRunsStore.setState({ drafts: [draft("a")] });
+
+    useRunsStore.getState().setDraftScenario("a", {
+      scenarioId: "high-cost",
+      scenarioLabel: "High cost",
+      dataRecord: { name: "rec", revision_uuid: "rev-2" },
+    });
+
+    expect(loadDrafts()[0]).toMatchObject({
+      scenarioId: "high-cost",
+      dataRecord: { revision_uuid: "rev-2" },
+    });
+  });
+
   it("drops a saved draft whose playbook is gone once the playbooks load", async () => {
     useRunsStore.setState({ drafts: [draft("keep", "project-1", "here"), draft("gone")] });
     vi.mocked(playbooksApi.listPlaybooks).mockResolvedValue({

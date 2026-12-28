@@ -182,6 +182,133 @@ describe("RerunButton", () => {
   });
 });
 
+describe("RerunButton while a run is starting", () => {
+  const reason = "A run is starting. You can start another one once it has started.";
+
+  it.each([
+    ["another re-run is under way", { rerun: { draftId: null } }],
+    ["a draft is starting", { startingDraftId: "draft-1" }],
+  ])("is off, and says why, while %s", (_label, state) => {
+    renderWith(state);
+
+    const html = button("FAILED");
+    const [rerunTag, duplicateTag] = html.match(/<button[^>]*>/g) ?? [];
+    const reasonId = /<span class="sr-only" id="([^"]+)">/.exec(html)?.[1];
+
+    expect(rerunTag).toContain(' disabled=""');
+    expect(rerunTag).toContain(`title="${reason}"`);
+    expect(rerunTag).toContain(`aria-describedby="${reasonId}"`);
+    expect(html).toContain(`>${reason}</span>`);
+    expect(duplicateTag, "a duplicate starts nothing").not.toContain(' disabled=""');
+    expect(duplicateTag, "the reason is not about Duplicate").not.toContain("aria-describedby");
+  });
+
+  it("gives a completed run no reason for the Re-run it does not have", () => {
+    renderWith({ rerun: { draftId: null } });
+
+    expect(button("COMPLETED")).not.toContain(reason);
+  });
+});
+
+describe("copyRun, one run at a time", () => {
+  const created = { uuid: "run-2", project_uuid: project, created_at: "2026-11-02T10:00:00Z" };
+
+  beforeEach(() => {
+    vi.mocked(playbooksApi.validatePlaybookConfig).mockResolvedValue(validPlan);
+    vi.mocked(runsApi.createRun).mockResolvedValue(created);
+  });
+
+  it("refuses a second re-run from the click on, and makes no draft for it", async () => {
+    const first = copyRun("a", null, "rerun");
+
+    expect(await copyRun("b", null, "rerun")).toBeNull();
+    expect(await first).toBe("run-2");
+
+    expect(runsApi.createRun).toHaveBeenCalledTimes(1);
+    expect(useRunsStore.getState().drafts, "the refused re-run leaves nothing").toEqual([]);
+    expect(await copyRun("b", null, "rerun"), "the next one is free to start").toBe("run-2");
+  });
+
+  it("refuses a re-run while a draft is starting", async () => {
+    useRunsStore.setState({ startingDraftId: "draft-1" });
+
+    expect(await copyRun("a", null, "rerun")).toBeNull();
+
+    expect(runsApi.getRun).not.toHaveBeenCalled();
+    expect(useRunsStore.getState().drafts).toEqual([]);
+  });
+
+  it("duplicates a run during a re-run", async () => {
+    useRunsStore.setState({ rerun: { draftId: null } });
+
+    expect(await copyRun("a", null, "duplicate")).toMatch(/^draft-/);
+    expect(useRunsStore.getState().rerun, "the re-run is still under way").not.toBeNull();
+  });
+
+  it.each([
+    ["the run started", () => {}],
+    ["the copy failed", () => vi.mocked(runsApi.getRun).mockRejectedValue(new Error("down"))],
+    [
+      "the check refused the draft",
+      () =>
+        vi
+          .mocked(playbooksApi.validatePlaybookConfig)
+          .mockResolvedValue({ ...validPlan, valid: false }),
+    ],
+    [
+      "the backend refused the run",
+      () => vi.mocked(runsApi.createRun).mockRejectedValue(new Error("limit")),
+    ],
+    [
+      "the project changed",
+      () =>
+        vi.mocked(runsApi.getRun).mockImplementation(async () => {
+          await Promise.resolve();
+          useRunsStore.getState().openProject("project-2");
+          return failedRun;
+        }),
+    ],
+  ])("can re-run again once %s", async (_label, arrange) => {
+    arrange();
+
+    const pending = copyRun("a", null, "rerun");
+    expect(useRunsStore.getState().rerun, "it is under way from the click").not.toBeNull();
+    await pending;
+
+    expect(useRunsStore.getState().rerun).toBeNull();
+    expect(useRunsStore.getState().startingDraftId).toBeNull();
+  });
+});
+
+describe("copyRun when the project changes", () => {
+  it.each([
+    ["leaving", ["project-2"]],
+    ["leaving and returning", ["project-2", project]],
+  ])("starts nothing after %s while the draft is planned", async (_label, opened) => {
+    let answer: (value: ValidatePlaybookConfigResponse) => void = () => {};
+    vi.mocked(playbooksApi.validatePlaybookConfig).mockReturnValueOnce(
+      new Promise((resolve) => (answer = resolve)),
+    );
+
+    const rerun = copyRun("a", null, "rerun");
+    await vi.waitFor(() => expect(playbooksApi.validatePlaybookConfig).toHaveBeenCalled());
+    for (const id of opened) useRunsStore.getState().openProject(id);
+    const later = { draftId: "draft-later" };
+    useRunsStore.setState({ rerun: later });
+    answer(validPlan);
+
+    expect(await rerun).toBeNull();
+    expect(
+      playbooksApi.validatePlaybookConfig,
+      "only the plan was asked for, not the check of a start",
+    ).toHaveBeenCalledTimes(1);
+    expect(runsApi.createRun).not.toHaveBeenCalled();
+    const state = useRunsStore.getState();
+    expect(state.drafts.map((draft) => draft.projectId)).toEqual([project]);
+    expect(state.rerun, "the re-run left behind does not release a later one").toBe(later);
+  });
+});
+
 describe("copyRun", () => {
   it("re-runs on the scenario as it is now, and opens the new run", async () => {
     vi.mocked(playbooksApi.validatePlaybookConfig).mockResolvedValue(validPlan);

@@ -2,8 +2,10 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import { getInitialInputs } from "../playbook-config/inputs";
 import { getInitialSettings, getPlaybookSteps, type PlaybookStep } from "../playbook-config/steps";
 import { validateStep, type FieldError } from "../playbook-config/validation";
+import { isSameJson } from "../../utils/jsonObject";
 import { humanize } from "../../utils/jsonSchema";
 import type { PlaybookDetail, PlaybookIssue, RunSettings } from "../../utils/playbookTypes";
 import type { GetRunResponse, RunDraft, RunStep } from "./types";
@@ -153,6 +155,18 @@ export function draftInputFromRun(
     inputs: structuredClone(run.inputs),
     settings: structuredClone({ ...getInitialSettings(detail), ...run.settings }),
   };
+}
+
+/**
+ * Whether the inputs or settings of `draft` differ from the defaults of its playbook, so another
+ * playbook would lose them. Without `detail`, when the playbook has not loaded or is gone, any
+ * input or setting counts.
+ */
+export function hasPlaybookEdits(draft: RunDraft, detail: PlaybookDetail | undefined): boolean {
+  return (
+    !isSameJson(draft.inputs, detail === undefined ? {} : getInitialInputs(detail)) ||
+    !isSameJson(draft.settings, detail === undefined ? {} : getInitialSettings(detail))
+  );
 }
 
 /** Why the Runs panel has no rows, or null when it has some. */
