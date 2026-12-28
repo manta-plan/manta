@@ -32,13 +32,14 @@ import { getRunStatusHint, isRunFailed, isStepSkipped, normalizeRunStatus } from
 import { draftIdPrefix, getDraftStartError, useRunsStore } from "../store/runs-store";
 import type { RunDraft, RunStep } from "../types";
 import { useSelectedRun } from "../use-selected-run";
-import { formatRunStartedAt } from "../utils";
+import { formatRunStartedAt, runDisplayName } from "../utils";
 import { PlaybookInputsForm } from "./playbook-inputs-form";
 import { RecordHandle } from "../../project/lib/record-server/handle";
 import { RunFlowSnapshot } from "./run-flow-snapshot";
 import { InspectRunButton, RunId } from "./run-id";
 import type { RunFlowNodeStatus } from "./run-flow-node";
 import { RunLogsSection, runDetailsRefreshMs } from "./run-logs";
+import { RunNameEditor } from "./run-name-editor";
 import { RunNodeConfigForm } from "./run-node-config-form";
 import { RunStatusBadge } from "./run-status-badge";
 import { StopRunButton, StopRunError } from "./stop-run-button";
@@ -50,6 +51,7 @@ const whyFailedQuestion = "Why did this run fail?";
 // A text field changes with every key: an edited draft is planned once the typing pauses.
 const planDelayMs = 300;
 
+const titleClassName = "text-surface-50 min-w-0 truncate text-[13px] font-semibold";
 const cardLabelClassName = "text-surface-400 text-[11px] font-semibold tracking-wide uppercase";
 
 function InputRow({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
@@ -239,6 +241,10 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
     playbookId === null ? false : s.missingPlaybooks[playbookId] === true,
   );
   const shownPlaybook = playbook?.name ?? playbookId ?? "";
+  const runName =
+    selected?.kind === "run"
+      ? runDisplayName(selected.detail ?? selected.run, shownPlaybook)
+      : shownPlaybook;
   const isStartingThisDraft = startingDraftId === runId;
 
   // Another run's block settings do not belong next to this one.
@@ -420,14 +426,27 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
 
   return (
     <div className="bg-surface-900 relative flex h-full w-full flex-col overflow-clip">
-      <div className="border-surface-600 flex h-10 shrink-0 items-center gap-3 border-b px-3">
+      <div className="border-surface-600 flex min-h-10 shrink-0 items-center gap-3 border-b px-3">
         <BackLink projectId={projectId} />
         <span className="text-surface-600" aria-hidden="true">
           /
         </span>
-        <h1 className="text-surface-50 mr-auto min-w-0 truncate text-[13px] font-semibold">
-          {shownPlaybook}
-        </h1>
+        {selected.kind === "run" ? (
+          <RunNameEditor
+            className="mr-auto"
+            fallback={shownPlaybook}
+            // Another run starts with its own title, not the name typed for the last one.
+            key={selected.run.id}
+            name={(selected.detail ?? selected.run).name}
+            runId={selected.run.id}
+          >
+            <h1 className={titleClassName} title={runName}>
+              {runName}
+            </h1>
+          </RunNameEditor>
+        ) : (
+          <h1 className={`${titleClassName} mr-auto`}>{runName}</h1>
+        )}
         {selected.kind === "run" && (
           <InspectRunButton key={runId} projectId={projectId} run={selected.run} />
         )}
@@ -436,7 +455,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
             className="border-surface-600 text-surface-200 hover:bg-surface-700 focus-visible:outline-accent-400 ml-auto inline-flex h-7 shrink-0 items-center gap-1.5 rounded border px-2 text-[12px] font-medium focus-visible:outline-2 focus-visible:outline-offset-2"
             onClick={() =>
               openAiChat({
-                run: { id: selected.run.id, name: shownPlaybook },
+                run: { id: selected.run.id, name: runName },
                 question: whyFailedQuestion,
               })
             }
@@ -450,7 +469,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
           <StopRunButton
             className="ml-auto"
             runId={selected.run.id}
-            runName={shownPlaybook}
+            runName={runName}
             status={runStatus}
           />
         ) : null}

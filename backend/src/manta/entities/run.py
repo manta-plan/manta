@@ -37,6 +37,9 @@ class Run(Base):
     """The name of the scenario reference of the store the run was created from, which its
     revision came from. None for a run created without one, and for one that has a
     snapshot."""
+    name: Mapped[str | None]
+    """The name its user gave the run (see RunService.rename_run). None for a run that
+    was never renamed."""
     snapshot: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
     """A finished run this deployment's Prefect never had, served as recorded: its store,
     the revision it started from, status, steps and logs (see example_run_snapshot).

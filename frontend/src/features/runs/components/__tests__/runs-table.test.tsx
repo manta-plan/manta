@@ -55,6 +55,7 @@ const run: RunListItem = {
   owner: "someone",
 };
 
+/** The table's markup with `item` as its only row and the `hidden` columns left out. */
 function renderTable(item: RunListItem, hidden: string[] = []) {
   return renderToStaticMarkup(
     <Router ssrPath="/project/p1/run">
@@ -70,6 +71,12 @@ function renderTable(item: RunListItem, hidden: string[] = []) {
       </Route>
     </Router>,
   );
+}
+
+/** The text of the link that opens the run of the table's only row. */
+function linkText(markup: string) {
+  const link = new RegExp(`<a[^>]*href="/project/p1/run/${run.id}"[^>]*>([^<]*)</a>`);
+  return link.exec(markup)?.[1];
 }
 
 function headings(hidden: string[] = []) {
@@ -121,7 +128,7 @@ describe("RunsTable", () => {
     const hidden = ["Playbook", "Scenario", "Owner", "Status", "Started", "Duration", "Trigger"];
     expect(headings(hidden)).toEqual(["Run", "Details"]);
     const html = renderTable(run, hidden);
-    expect(html).toContain('aria-label="Open run 11223344"');
+    expect(html).toContain('aria-label="Open run Base run (11223344)"');
     expect(html).toContain('aria-label="Inspect results for run 11223344"');
   });
 
@@ -155,5 +162,25 @@ describe("RunsTable", () => {
       "Owner",
       "Details",
     ]);
+  });
+
+  it("names a run by the name the user gave it, with a pencil to rename it", () => {
+    const markup = renderTable(run);
+
+    expect(linkText(markup)).toBe("Base run");
+    expect(markup).toContain('aria-label="Rename Base run"');
+    expect(markup, "the row's other controls name the run the same way").toContain(
+      'aria-label="Expand details for Base run"',
+    );
+    expect(markup, "the Playbook column names the playbook, not the run").toContain(
+      ">Rolling dispatch<",
+    );
+  });
+
+  it("names a run that was never renamed by its playbook, as before runs had names", () => {
+    const markup = renderTable({ ...run, name: null });
+
+    expect(linkText(markup)).toBe("Rolling dispatch");
+    expect(markup).toContain('aria-label="Rename Rolling dispatch"');
   });
 });
