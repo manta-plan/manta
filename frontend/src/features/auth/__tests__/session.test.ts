@@ -153,7 +153,7 @@ describe("clearSession", () => {
 });
 
 describe("refreshAccessToken", () => {
-  it("announces a reset when Keycloak's new keys end the session at another instance", async () => {
+  it("announces a reset when Keycloak's new keys refuse the session at another instance", async () => {
     forgetInstance();
     resetDeploymentNotice();
     checkInstance(new Response(null, { headers: { "X-Manta-Instance-Id": "instance-1" } }));
@@ -169,9 +169,9 @@ describe("refreshAccessToken", () => {
       ),
     );
 
-    await expect(refreshAccessToken("access")).resolves.toBeNull();
+    await expect(refreshAccessToken("access")).rejects.toThrow("Manta was reset");
 
     expect(getDeploymentNotice()).toBe("instance-reset");
-    expect(getSignedInAccessToken()).toBeNull();
+    expect(getSignedInAccessToken(), "the page stays until the user clicks Refresh").toBe("access");
   });
 });

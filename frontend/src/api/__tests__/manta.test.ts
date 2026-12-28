@@ -3,7 +3,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { clearSession, getValidAccessToken, refreshAccessToken } from "../../features/auth/session";
+import {
+  clearSession,
+  getValidAccessToken,
+  keepSessionAfterReset,
+  refreshAccessToken,
+} from "../../features/auth/session";
 import { forgetInstance } from "../../features/deployment/instance";
 import { getDeploymentNotice, resetDeploymentNotice } from "../../features/deployment/notice";
 import { ApiError, getJson, postNdjson, postStream, putNdjson } from "../manta";
@@ -11,6 +16,7 @@ import { ApiError, getJson, postNdjson, postStream, putNdjson } from "../manta";
 vi.mock("../../features/auth/session", () => ({
   clearSession: vi.fn(),
   getValidAccessToken: vi.fn(),
+  keepSessionAfterReset: vi.fn(),
   refreshAccessToken: vi.fn(),
 }));
 
@@ -99,7 +105,7 @@ describe("postStream", () => {
     });
 
     expect(getDeploymentNotice()).toBe("instance-reset");
-    expect(clearSession).toHaveBeenCalledTimes(1);
+    expect(keepSessionAfterReset).toHaveBeenCalledWith("token-2");
   });
 
   it("announces nothing when a refused request comes from the instance that answered first", async () => {
