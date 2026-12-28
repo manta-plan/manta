@@ -56,14 +56,8 @@ class _SnapshotAxis:
         return None
 
 
-RESERVED = frozenset({"period", "timestep"})
-"""The fields of a snapshot, so `snapshot.<name>` would name both a field and a time aggregation."""
-
 ONE_WAY_TO_CLUSTER = (
     "Set exactly one of `n_hours` and `segments`; leave the other empty or set to null."
-)
-NAME_IS_RESERVED = (
-    "`period` and `timestep` are the parts of a snapshot. Give the time aggregation another `name`."
 )
 
 
@@ -92,15 +86,13 @@ def add_time_aggregation(rev: Revision, name: str, starts: DuckDBPyRelation) -> 
     and at the first snapshot of each investment period. Each snapshot maps to the first
     of its cluster. The child declares the property in its schema, and restates the
     `snapshot` axis in the order of `rev`. A name that the store declares, but this
-    revision leaves unset, can be set again. Raises `ValueError` if `name` is reserved or
-    already set.
+    revision leaves unset, can be set again. Raises `ValueError` if `name` is already set,
+    or is one that `datarecord` does not allow (e.g., `timestep`).
     """
     base = rev.record
     own = time_relation(base, PYPSA_TIME)
-    if name in RESERVED or (
-        name in own.columns and own.filter(col(name).isnotnull()).limit(1).fetchall()
-    ):
-        raise ValueError(f"snapshot.{name} is reserved or already declared")
+    if name in own.columns and own.filter(col(name).isnotnull()).limit(1).fetchall():
+        raise ValueError(f"snapshot.{name} is already declared")
     snapshots = _snapshot_positions(base)
     marked = starts.select(col("_position").alias("_start")).set_alias("t")
     joined = snapshots.join(marked, col("_position") == col("_start"), how="left")
@@ -282,16 +274,12 @@ class TimePartitionConfig(ConfigSchema):
                     "description": ONE_WAY_TO_CLUSTER,
                     "oneOf": [is_set("n_hours"), is_set("segments")],
                 },
-                {
-                    "description": NAME_IS_RESERVED,
-                    "properties": {"name": {"not": {"enum": sorted(RESERVED)}}},
-                },
             ]
         },
     )
 
     name: Annotated[str, CreatesProperty("snapshot")]
-    """Name later steps use to solve by this time aggregation. Not `period` or `timestep`."""
+    """New name that later steps use to solve by this time aggregation."""
 
     n_hours: int | None = Field(default=None, ge=1, le=8784, title="Hours per Block")
     """Group the time series into even blocks of this many hours."""

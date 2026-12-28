@@ -3,13 +3,20 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import type { BlockConfigSchema, PlaybookIssue } from "../../../utils/playbookTypes";
-import { issue, playbook } from "../__fixtures__/playbook";
+import type { BlockConfigSchema, InputSpec, PlaybookIssue } from "../../../utils/playbookTypes";
+import { inputBase, issue, playbook } from "../__fixtures__/playbook";
 import { splitDraftIssues, splitStepIssues } from "../issues";
 
+const text: InputSpec = { ...inputBase, type: "string" };
+const inputs: Record<string, InputSpec> = {
+  period: { ...inputBase, type: "coordinate", dim: "period" },
+  mode: text,
+  periods: { ...inputBase, type: "list", items: { type: "coordinate", dim: "period" } },
+  aggregate: { ...inputBase, type: "dict", properties: { bus: text }, default: { bus: null } },
+};
+
 describe("splitDraftIssues", () => {
-  const split = (issues: PlaybookIssue[]) =>
-    splitDraftIssues(issues, ["period", "mode"], ["cluster", "plan"]);
+  const split = (issues: PlaybookIssue[]) => splitDraftIssues(issues, inputs, ["cluster", "plan"]);
 
   it("files an issue under the input or the step it is about", () => {
     const ofInput = issue({ kind: "inputs", input_path: ["period"], message: "is required" });
@@ -17,7 +24,7 @@ describe("splitDraftIssues", () => {
     const ofStep = issue({ kind: "dims", step_path: "cluster" });
 
     expect(split([ofInput, ofSetting, ofStep])).toEqual({
-      byInput: new Map([["period", "is required"]]),
+      byInput: new Map([["period", ["is required"]]]),
       byStep: new Map([["cluster", [ofSetting, ofStep]]]),
       other: [],
     });
@@ -25,7 +32,6 @@ describe("splitDraftIssues", () => {
 
   it.each<[string, Partial<PlaybookIssue>]>([
     ["an input without a field", { kind: "inputs", input_path: ["region"] }],
-    ["an entry of an input", { kind: "inputs", input_path: ["period", "from"] }],
     ["an input of a nested playbook", { kind: "inputs", step_path: "a/b", input_path: ["mode"] }],
     ["a step of a nested playbook", { step_path: "plan/cluster", setting_path: ["segments"] }],
     ["the whole playbook", { kind: "structure" }],
@@ -35,20 +41,32 @@ describe("splitDraftIssues", () => {
     expect(split([found])).toEqual({ byInput: new Map(), byStep: new Map(), other: [found] });
   });
 
+  it.each([
+    ["a label under its input", ["period"], "period", "is wrong"],
+    ["an entry of a dict under that entry", ["aggregate", "bus"], "aggregate.bus", "is wrong"],
+    ["an unknown entry of a dict under it", ["aggregate", "x"], "aggregate", "x: is wrong"],
+  ])("files an issue with %s", (_case, input_path, field, message) => {
+    const found = split([issue({ kind: "inputs", input_path, message: "is wrong" })]);
+
+    expect(found.byInput).toEqual(new Map([[field, [message]]]));
+  });
+
   it("files issues under names that every object has", () => {
     const ofInput = issue({ kind: "inputs", input_path: ["constructor"] });
     const ofStep = issue({ step_path: "constructor" });
-    const found = splitDraftIssues([ofInput, ofStep], ["constructor"], ["constructor"]);
+    const found = splitDraftIssues([ofInput, ofStep], { constructor: text }, ["constructor"]);
 
-    expect(found.byInput.get("constructor")).toBe(ofInput.message);
+    expect(found.byInput.get("constructor")).toEqual([ofInput.message]);
     expect(found.byStep.get("constructor")).toEqual([ofStep]);
   });
 
-  it("keeps a second issue with the same input", () => {
-    const ofInput = issue({ kind: "inputs", input_path: ["period"] });
-    const second = { ...ofInput, message: "is too large" };
+  it("files every issue with an item of a list under the list, by its number", () => {
+    const ofItem = (index: string) =>
+      issue({ kind: "dims", input_path: ["periods", index], message: "is wrong" });
+    const found = split([ofItem("0"), ofItem("1")]);
 
-    expect(split([ofInput, second]).other).toEqual([second]);
+    expect(found.byInput.get("periods")).toEqual(["Item 1: is wrong", "Item 2: is wrong"]);
+    expect(found.other).toEqual([]);
   });
 });
 

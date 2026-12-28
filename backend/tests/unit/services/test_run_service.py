@@ -10,9 +10,9 @@ from unittest.mock import MagicMock
 from uuid import UUID, uuid4
 
 import pytest
-from botocore.exceptions import ClientError
 from fastapi import HTTPException
-from playbook.blocks import RevisionRef
+from library_record import LIBRARY_RECORD
+from playbook.blocks import RecordContents, RevisionRef
 from prefect.client.schemas.filters import FlowRunFilter, TaskRunFilter
 from prefect.states import (
     Cancelled,
@@ -37,7 +37,7 @@ from manta.config.example_data_config import EXAMPLE_RUNS, example_run_snapshot
 from manta.entities import Project, Run
 from manta.services import run_service as run_service_module
 from manta.services.datarecord_store_file_service import StoreFile, StoreReference
-from manta.services.errors import AuthorizationError, NotFoundError
+from manta.services.errors import AuthorizationError, InvalidRequestError
 from manta.services.playbook_service import PlaybookService
 from manta.services.results.authenticated_user_result import AuthenticatedUserResult
 from manta.services.results.run_result import CachedFromResult, DataRecordResult, GetRunResult
@@ -101,7 +101,7 @@ _UNOFFERED_INPUTS = {"expansion_mode": "greenfield"}
 def _dispatched(inputs: dict | None = None, name: str = _LIBRARY_PLAYBOOK) -> dict:
     """The playbook and inputs a run of the library playbook `name` with `inputs` is
     dispatched with (see RunService.create_run)."""
-    playbook = _library_playbook_service().run_playbook(name, {}, {})
+    playbook = _library_playbook_service().run_playbook(name, {}, {}, LIBRARY_RECORD)
     return {
         "playbook": playbook.to_doc().model_dump(mode="json", by_alias=True, exclude_unset=True),
         "inputs": inputs or {},
@@ -142,11 +142,11 @@ def _store_url(project: Project) -> str:
     return f"s3://{_BUCKET}/{project.uuid}/store"
 
 
-def _dispatching_service(db, mock_s3_client) -> RunService:
-    """A RunService that gets as far as dispatching a run: the record's revision exists."""
+def _dispatching_service(db) -> RunService:
+    """A RunService that gets as far as dispatching a run."""
     return RunService(
         db=db,
-        storage=S3FileStorageService(client=mock_s3_client, bucket=_BUCKET),
+        storage=_FakeStorage(),
         playbook_service=_library_playbook_service(),
         user_service=UserService(db),
     )
@@ -167,7 +167,7 @@ def _existing_run(project: Project) -> Run:
 
 
 def test_create_run_persists_a_run_and_returns_its_dto(
-    monkeypatch: pytest.MonkeyPatch, mock_db_class, mock_s3_client
+    monkeypatch: pytest.MonkeyPatch, mock_db_class
 ) -> None:
     # Given
     project = _existing_project()
@@ -179,7 +179,7 @@ def test_create_run_persists_a_run_and_returns_its_dto(
     # `AsyncMock`, mirrors that real call shape.
     dispatch = MagicMock(return_value=SimpleNamespace(id=flow_run_id))
     monkeypatch.setattr(run_service_module, "run_deployment", dispatch)
-    service = _dispatching_service(db, mock_s3_client)
+    service = _dispatching_service(db)
 
     # When
     result = service.create_run(
@@ -190,6 +190,7 @@ def test_create_run_persists_a_run_and_returns_its_dto(
         store_url=_store_url(project),
         revision_uuid=_REVISION_UUID,
         user=user,
+        stores=_FakeStoreService(),
     )
 
     # Then: the run is persisted against the deployment's flow run...
@@ -221,14 +222,14 @@ def test_create_run_persists_a_run_and_returns_its_dto(
 
 
 def test_create_run_dispatches_and_persists_the_given_inputs_and_settings(
-    monkeypatch: pytest.MonkeyPatch, mock_db_class, mock_s3_client
+    monkeypatch: pytest.MonkeyPatch, mock_db_class
 ) -> None:
     # Given
     project = _existing_project()
     db = mock_db_class(query_results={Project: project})
     dispatch = MagicMock(return_value=SimpleNamespace(id=uuid4()))
     monkeypatch.setattr(run_service_module, "run_deployment", dispatch)
-    service = _dispatching_service(db, mock_s3_client)
+    service = _dispatching_service(db)
     inputs = {"expansion_mode": "overnight"}
     settings = {"expansion_overnight": {"aggregation": {"ungrouped": "drop"}}}
 
@@ -241,6 +242,7 @@ def test_create_run_dispatches_and_persists_the_given_inputs_and_settings(
         store_url=_store_url(project),
         revision_uuid=_REVISION_UUID,
         user=_existing_user(),
+        stores=_FakeStoreService(),
     )
 
     # Then the settings reach Prefect merged into the `with` of their step, the
@@ -256,7 +258,7 @@ def test_create_run_dispatches_and_persists_the_given_inputs_and_settings(
 
 
 def test_create_run_merges_the_settings_into_with(
-    monkeypatch: pytest.MonkeyPatch, mock_db_class, mock_s3_client
+    monkeypatch: pytest.MonkeyPatch, mock_db_class
 ) -> None:
     # Given settings that set the dispatch windows and add a solver option to those
     # that a step writes out, next to an input that clusters by segments
@@ -264,7 +266,7 @@ def test_create_run_merges_the_settings_into_with(
     db = mock_db_class(query_results={Project: project})
     dispatch = MagicMock(return_value=SimpleNamespace(id=uuid4()))
     monkeypatch.setattr(run_service_module, "run_deployment", dispatch)
-    service = _dispatching_service(db, mock_s3_client)
+    service = _dispatching_service(db)
     windows = {"horizon_hours": 48, "overlap_hours": 24}
     settings = {
         "expansion_overnight": {"optimize_config": {"solver_options": {"run_crossover": "on"}}},
@@ -280,6 +282,7 @@ def test_create_run_merges_the_settings_into_with(
         store_url=_store_url(project),
         revision_uuid=_REVISION_UUID,
         user=_existing_user(),
+        stores=_FakeStoreService(),
     )
 
     # Then each step gets its `with` as written, with the settings of the run merged in
@@ -320,7 +323,6 @@ def test_create_run_merges_the_settings_into_with(
 def test_create_run_logs_orphaned_flow_run_when_commit_fails(
     monkeypatch: pytest.MonkeyPatch,
     mock_db_class,
-    mock_s3_client,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     # Given
@@ -334,7 +336,7 @@ def test_create_run_logs_orphaned_flow_run_when_commit_fails(
         "run_deployment",
         MagicMock(return_value=SimpleNamespace(id=flow_run_id)),
     )
-    service = _dispatching_service(db, mock_s3_client)
+    service = _dispatching_service(db)
 
     # When/Then
     with caplog.at_level("ERROR"), pytest.raises(RuntimeError):
@@ -346,6 +348,7 @@ def test_create_run_logs_orphaned_flow_run_when_commit_fails(
             store_url=_store_url(project),
             revision_uuid=_REVISION_UUID,
             user=user,
+            stores=_FakeStoreService(),
         )
     assert str(flow_run_id) in caplog.text
     assert str(project.uuid) in caplog.text
@@ -369,6 +372,7 @@ def test_create_run_with_unknown_project_raises_404(
             store_url=_STORE_URL,
             revision_uuid=_REVISION_UUID,
             user=_existing_user(),
+            stores=_FakeStoreService(),
         )
     assert exc_info.value.status_code == 404
 
@@ -395,6 +399,7 @@ def test_create_run_with_unknown_playbook_raises_404(
             store_url=_STORE_URL,
             revision_uuid=_REVISION_UUID,
             user=_existing_user(),
+            stores=_FakeStoreService(),
         )
     assert exc_info.value.status_code == 404
     # And no run was ever dispatched for a playbook that doesn't exist.
@@ -425,6 +430,7 @@ def test_create_run_refuses_inputs_with_issues_before_minting_or_dispatching_a_r
             store_url=_STORE_URL,
             revision_uuid=_REVISION_UUID,
             user=_existing_user(),
+            stores=_FakeStoreService(),
         )
 
     # Then it is refused with every issue...
@@ -439,86 +445,31 @@ def test_create_run_refuses_inputs_with_issues_before_minting_or_dispatching_a_r
     db.commit.assert_not_called()
 
 
-@pytest.mark.parametrize(
-    "store_url",
-    [
-        f"s3://{_BUCKET}/{uuid4()}/store",
-        "s3://other-bucket/{project_uuid}/store",
-        "file:///{project_uuid}/store",
-        f"s3://{_BUCKET}/{{project_uuid}}/../{uuid4()}/store",
-        f"s3://{_BUCKET}/{{project_uuid}}/../example-data/store",
-        f"s3://{_BUCKET}/{{project_uuid}}/./../{uuid4()}/store",
-        f"s3://{_BUCKET}/{{project_uuid}}/%2e%2e/{uuid4()}/store",
-        f"s3://{_BUCKET}/{{project_uuid}}/store/../../{uuid4()}/store",
-        f"s3://{_BUCKET}/{{project_uuid}}/nested/store",
-        f"s3://{_BUCKET}/{{project_uuid}}/store?versionId=1",
-        f"s3://{_BUCKET}/{{project_uuid}}/",
-    ],
-    ids=[
-        "other_project",
-        "other_bucket",
-        "not_s3",
-        "dot_dot_to_other_project",
-        "dot_dot_to_example_data",
-        "dot_then_dot_dot",
-        "encoded_dot_dot",
-        "dot_dot_after_the_store",
-        "nested_folder",
-        "query_string",
-        "no_store",
-    ],
-)
-def test_create_run_rejects_a_store_outside_the_projects_storage(
-    monkeypatch: pytest.MonkeyPatch, mock_db_class, mock_s3_client, store_url: str
+def test_create_run_refuses_a_label_the_revision_does_not_have(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class
 ) -> None:
-    # Given
+    # Given a period that the revision the run starts from has no data for
     project = _existing_project()
     dispatch = MagicMock()
     monkeypatch.setattr(run_service_module, "run_deployment", dispatch)
-    service = _dispatching_service(mock_db_class(query_results={Project: project}), mock_s3_client)
+    service = _dispatching_service(mock_db_class(query_results={Project: project}))
 
-    # When/Then
-    with pytest.raises(AuthorizationError):
+    # When
+    with pytest.raises(InvalidRequestError) as exc_info:
         service.create_run(
             project_uuid=project.uuid,
             playbook=_LIBRARY_PLAYBOOK,
-            inputs={},
-            settings={},
-            store_url=store_url.format(project_uuid=project.uuid),
-            revision_uuid=_REVISION_UUID,
-            user=_existing_user(),
-        )
-    mock_s3_client.head_object.assert_not_called()
-    dispatch.assert_not_called()
-
-
-def test_create_run_with_unknown_revision_raises_404(
-    monkeypatch: pytest.MonkeyPatch, mock_db_class, mock_s3_client
-) -> None:
-    # Given a store in the project's storage that has no such revision
-    project = _existing_project()
-    dispatch = MagicMock()
-    monkeypatch.setattr(run_service_module, "run_deployment", dispatch)
-    mock_s3_client.head_object.side_effect = ClientError(
-        {"Error": {"Code": "404"}, "ResponseMetadata": {"HTTPStatusCode": 404}}, "HeadObject"
-    )
-    service = _dispatching_service(mock_db_class(query_results={Project: project}), mock_s3_client)
-
-    # When/Then
-    with pytest.raises(NotFoundError) as exc_info:
-        service.create_run(
-            project_uuid=project.uuid,
-            playbook=_LIBRARY_PLAYBOOK,
-            inputs={},
+            inputs={"period": 2045},
             settings={},
             store_url=_store_url(project),
             revision_uuid=_REVISION_UUID,
             user=_existing_user(),
+            stores=_FakeStoreService(),
         )
-    assert (exc_info.value.status_code, exc_info.value.code) == (404, "record.revision_missing")
-    mock_s3_client.head_object.assert_called_once_with(
-        Bucket=_BUCKET, Key=f"{project.uuid}/store/layers/{_REVISION_UUID}/manifest.json"
-    )
+
+    # Then
+    [issue] = exc_info.value.detail["issues"]
+    assert (issue["code"], issue["input_path"]) == ("dims.member_missing", ["period"])
     dispatch.assert_not_called()
 
 
@@ -1571,6 +1522,7 @@ def test_create_run_rejects_non_owner(monkeypatch: pytest.MonkeyPatch, mock_db_c
             store_url=_STORE_URL,
             revision_uuid=_REVISION_UUID,
             user=other_user,
+            stores=_FakeStoreService(),
         )
 
 
@@ -2076,7 +2028,7 @@ def test_list_user_runs_with_stores_places_a_snapshot_run_without_prefect(
     db = mock_db_class(query_results={Project: [project], Run: [run]})
     _forbid_get_client(monkeypatch)
     service = RunService(db=db, storage=_FakeStorage(), user_service=UserService(db))
-    stores = _FakeStoreService(None, {})
+    stores = _FakeStoreService()
 
     # When
     result = service.list_user_runs(user=_existing_user(), limit=5, stores=stores)
@@ -2459,12 +2411,22 @@ class _FakeStoreService:
     """The one store `store`, with `file` as its `store.json` and `meta_kinds` as the
     `manta.kind` of its revisions."""
 
-    def __init__(self, file: dict | None, meta_kinds: dict[str, str]) -> None:
+    def __init__(self, file: dict | None = None, meta_kinds: dict[str, str] | None = None) -> None:
         self.file = None if file is None else StoreFile.model_validate(file)
-        self.meta_kinds = meta_kinds
+        self.meta_kinds = meta_kinds or {}
 
     def store_file(self, project_uuid: UUID, store: str) -> StoreFile | None:
         return self.file
+
+    def record_contents(
+        self,
+        project_uuid: UUID,
+        store_url: str,
+        revision_uuid: UUID,
+        coordinate_dims: frozenset[str],
+        user: AuthenticatedUserResult,
+    ) -> RecordContents:
+        return LIBRARY_RECORD
 
     def list_revisions(self, project_uuid: UUID, store: str, user):
         return SimpleNamespace(
@@ -3007,7 +2969,7 @@ def _placing_service(monkeypatch, mock_db_class, project, runs, flow_runs, store
     db = mock_db_class(query_results={Project: project, Run: runs})
     monkeypatch.setattr(run_service_module, "_read_flow_runs", MagicMock(return_value=flow_runs))
     return RunService(db=db, storage=_FakeStorage(), user_service=UserService(db)), (
-        _FakeStoreService(store_file, {})
+        _FakeStoreService(store_file)
     )
 
 
@@ -3023,7 +2985,7 @@ def _list(service, project, stores, **kwargs):
     )
 
 
-def _create_from_scenario(monkeypatch, mock_db_class, mock_s3_client, store, **kwargs):
+def _create_from_scenario(monkeypatch, mock_db_class, store, **kwargs):
     project = _existing_project()
     db = mock_db_class(query_results={Project: project})
     monkeypatch.setattr(
@@ -3031,7 +2993,7 @@ def _create_from_scenario(monkeypatch, mock_db_class, mock_s3_client, store, **k
         "run_deployment",
         MagicMock(return_value=SimpleNamespace(id=uuid4())),
     )
-    service = _dispatching_service(db, mock_s3_client)
+    service = _dispatching_service(db)
     service.create_run(
         project_uuid=project.uuid,
         playbook=_LIBRARY_PLAYBOOK,
@@ -3039,21 +3001,20 @@ def _create_from_scenario(monkeypatch, mock_db_class, mock_s3_client, store, **k
         settings={},
         store_url=_store_url(project),
         user=_existing_user(),
-        stores=_FakeStoreService(store, {}),
+        stores=_FakeStoreService(store),
         **kwargs,
     )
     return db
 
 
 def test_create_run_keeps_the_scenario_it_was_created_from(
-    monkeypatch: pytest.MonkeyPatch, mock_db_class, mock_s3_client
+    monkeypatch: pytest.MonkeyPatch, mock_db_class
 ) -> None:
     # Given a scenario that points to the revision the run starts from
     # When
     db = _create_from_scenario(
         monkeypatch,
         mock_db_class,
-        mock_s3_client,
         _store_json(_OTHER_REVISION),
         revision_uuid=_OTHER_REVISION,
         scenario="base/other",
@@ -3072,7 +3033,7 @@ def test_create_run_keeps_the_scenario_it_was_created_from(
     ],
 )
 def test_create_run_refuses_a_scenario_it_did_not_start_from(
-    monkeypatch: pytest.MonkeyPatch, mock_db_class, mock_s3_client, scenario, revision
+    monkeypatch: pytest.MonkeyPatch, mock_db_class, scenario, revision
 ) -> None:
     # Given a scenario the store has no such reference for, one that moved on, or a result
     # When / Then
@@ -3080,7 +3041,6 @@ def test_create_run_refuses_a_scenario_it_did_not_start_from(
         _create_from_scenario(
             monkeypatch,
             mock_db_class,
-            mock_s3_client,
             _store_json(
                 _OTHER_REVISION,
                 **{

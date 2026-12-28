@@ -11,6 +11,7 @@ import {
   runDraft,
   validAnswer,
 } from "../../../playbook-config/__fixtures__/playbook";
+import { RecordHandle } from "../../../project/lib/record-server/handle";
 import { useProjectStore } from "../../../project/store/project-store";
 import { newRunCheckKey, useRunsStore, type RunsState } from "../../store/runs-store";
 import type { DraftCheck, RunListItem } from "../../types";
@@ -56,7 +57,14 @@ describe("NewRunDrawer", () => {
     ["when the check failed", { state: "failed", error: "No", answer: null }, true],
   ])("offers Create Run only for checked inputs: %s", (_case, check, isOffered) => {
     Object.assign(useProjectStore.getInitialState(), {
-      record: { info: { id: "ac-dc-meshed", revisions: [], defaultScenario: "base" } },
+      record: {
+        info: {
+          id: "ac-dc-meshed",
+          revisions: [{ id: "rev-1", name: "base", label: "Base case", kind: "scenario" }],
+          defaultScenario: "base",
+        },
+        handle: new RecordHandle("p1", "ac-dc-meshed", "rev-1", new Map()),
+      },
     });
     setInitialRunsState({
       selectedPlaybook: playbook.id,

@@ -4,6 +4,7 @@
 
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { LuChevronDown, LuChevronRight } from "react-icons/lu";
+import { InfoTooltip } from "../../../components/info-tooltip";
 import { plainText, withInlineCode } from "../../../components/inline-code";
 import {
   applySettings,
@@ -12,8 +13,17 @@ import {
   isSetByExpression,
   writtenAt,
 } from "../../playbook-config/overrides";
-import { FieldErrors, inputClassName, LabelWithHelp, TextOrNumberInput } from "./field-parts";
+import { CoordinatePicker } from "../../playbook-config/coordinate-picker";
+import { chipClassName } from "../../playbook-config/multi-picker";
+import {
+  FieldErrors,
+  Fieldset,
+  inputClassName,
+  LabelWithHelp,
+  TextOrNumberInput,
+} from "./field-parts";
 import { IssueCount } from "./issue-count";
+import { ListInput } from "./list-field";
 import { getIn, isObject, setIn, withKey } from "../../../utils/jsonObject";
 import {
   blockedSettings,
@@ -30,7 +40,6 @@ import {
 } from "../../../utils/jsonSchema";
 import { joinParagraphs } from "../../../utils/text";
 import type {
-  ArrayFieldProps,
   FieldProps,
   FormContext,
   GroupSectionProps,
@@ -39,9 +48,10 @@ import type {
   PlaybookConfigFormProps,
   ReadOnlyFieldProps,
 } from "../../../utils/playbookFormTypes";
+import type { ItemSpec, JsonSchemaProperty, RecordMarker } from "../../../utils/playbookTypes";
 
 const readOnlyClassName =
-  "border-surface-700 bg-surface-800 text-surface-300 flex min-h-8 items-center rounded border px-2 py-1 text-[13px] break-all";
+  "border-surface-700 bg-surface-800 text-surface-300 flex min-h-8 flex-wrap items-center gap-1 rounded border px-2 py-1 text-[13px] break-all";
 const labelClassName = "text-surface-100 text-[12px] font-semibold";
 const noteClassName = "text-surface-400 text-[11px] leading-4";
 export const fieldGridClassName =
@@ -63,6 +73,9 @@ export function PlaybookConfigForm({
   written = {},
   expressions = {},
   resolved,
+  available,
+  record = null,
+  selection = {},
 }: PlaybookConfigFormProps) {
   const context: FormContext = {
     defs: schema.$defs ?? {},
@@ -72,6 +85,9 @@ export function PlaybookConfigForm({
     expressions,
     resolved,
     settings: applySettings(written, value),
+    available,
+    record,
+    selection,
   };
   const groups = collectGroups(schema.properties ?? {}, context.defs);
   const properties = schema.properties ?? {};
@@ -133,9 +149,9 @@ function ConditionalSetting({
 
   return (
     <div className="grid gap-1">
-      <fieldset className="min-w-0 disabled:opacity-50" disabled={!enabled}>
+      <Fieldset className="min-w-0 disabled:opacity-50" disabled={!enabled}>
         {children}
-      </fieldset>
+      </Fieldset>
       {enabled ? null : (
         <p className={noteClassName}>Available when {withInlineCode(label)} is on.</p>
       )}
@@ -188,7 +204,7 @@ function ObjectFields({
               id={id}
               key={key}
               label={resolved.label}
-              note={describeOverride(context.expressions, fieldPath)}
+              lockedBy={describeOverride(context.expressions, fieldPath)}
               title={formatValue(written)}
               value={fixedValue(context, fieldPath, written)}
             />
@@ -202,7 +218,7 @@ function ObjectFields({
               id={id}
               key={key}
               label={resolved.label}
-              value={formatValue(property.const)}
+              value={property.const}
             />
           );
         }
@@ -216,7 +232,6 @@ function ObjectFields({
             <Field
               context={context}
               id={id}
-              isBlocked={blocked.has(key)}
               isRequired={required.includes(key)}
               name={key}
               onChange={(next) => onChange(withKey(value, key, next))}
@@ -235,40 +250,72 @@ function ObjectFields({
 function errorsAt(context: FormContext, path: string[]): string[] {
   const at = path.join("/");
 
-  return context.errors.filter((error) => error.path === at).map((error) => error.message);
+  const messages = context.errors
+    .filter((error) => error.path === at)
+    .map((error) => error.message);
+
+  return [...new Set(messages)];
 }
 
-/** A value shown under its label that cannot be edited, with an optional note below it. */
+/**
+ * A value shown with its label that cannot be edited, with a lock that gives the reason. A list
+ * without items is an empty field.
+ */
 export function ReadOnlyField({
   id,
   label,
   value,
   title,
-  note,
+  lockedBy,
   errors = [],
   description = null,
 }: ReadOnlyFieldProps) {
+  const isBoolean = typeof value === "boolean";
+
   return (
     <div className="grid gap-1.5">
-      <LabelWithHelp help={description} name={label}>
-        <span className={labelClassName} id={id}>
-          {withInlineCode(label)}
+      <div className="flex items-center gap-x-1.5">
+        {isBoolean ? (
+          <input
+            aria-labelledby={id}
+            checked={value}
+            className="accent-primary mr-1.5 size-3.5 shrink-0 cursor-not-allowed"
+            disabled
+            readOnly
+            title={title}
+            type="checkbox"
+          />
+        ) : null}
+        <LabelWithHelp help={description} name={label}>
+          <span className={labelClassName} id={id}>
+            {withInlineCode(label)}
+          </span>
+          {lockedBy === undefined ? null : <InfoTooltip icon="lock" name={label} text={lockedBy} />}
+        </LabelWithHelp>
+      </div>
+      {isBoolean ? null : (
+        <span aria-labelledby={id} className={readOnlyClassName} title={title}>
+          {Array.isArray(value)
+            ? value.map((item, index) => (
+                <span className={chipClassName} key={index}>
+                  {formatValue(item)}
+                </span>
+              ))
+            : value === null
+              ? "None"
+              : formatValue(value)}
         </span>
-      </LabelWithHelp>
-      <span aria-labelledby={id} className={readOnlyClassName} title={title}>
-        {value}
-      </span>
-      {note === undefined ? null : <p className={noteClassName}>{note}</p>}
+      )}
       <FieldErrors messages={errors} />
     </div>
   );
 }
 
 /** What an expression that sets a setting evaluates to, or `written` while no check gave it. */
-function fixedValue({ resolved }: FormContext, path: string[], written: unknown): string {
+function fixedValue({ resolved }: FormContext, path: string[], written: unknown): unknown {
   const value = getIn(resolved, path);
 
-  return formatValue(value === undefined ? written : value);
+  return value === undefined ? written : value;
 }
 
 function blockedReason(context: FieldProps["context"], name: string, label: string) {
@@ -283,17 +330,44 @@ function blockedReason(context: FieldProps["context"], name: string, label: stri
     : `Unavailable while ${other} is set.`;
 }
 
-function Field({
-  context,
-  id,
-  name,
-  path,
-  isRequired,
-  isBlocked = false,
-  resolved,
-  value,
-  onChange,
-}: FieldProps) {
+/**
+ * The properties that a setting marked with `marker` can name; undefined if it names no property,
+ * or while no check gave them.
+ */
+function propertyNames(
+  { available }: FormContext,
+  marker: RecordMarker | undefined,
+): string[] | undefined {
+  return marker?.kind === "property" ? available?.[marker.dim] : undefined;
+}
+
+/** What each item of a list setting is: names in the data record are picked, others typed. */
+function itemSpec(context: FormContext, items: JsonSchemaProperty): ItemSpec {
+  const marker = items["x-record"];
+
+  if (marker?.kind === "coordinate") {
+    return { type: "coordinate", dim: marker.dim };
+  }
+
+  const options = propertyNames(context, marker) ?? items.enum;
+  const { type, minimum = null, maximum = null } = items;
+
+  return (
+    options === undefined ? { type, minimum, maximum } : { type: "choice", options }
+  ) as ItemSpec;
+}
+
+/** Why a setting that refers to `marker` has nothing to name on a step with a selection. */
+function selectedReason(
+  { selection }: FormContext,
+  marker: RecordMarker | undefined,
+): string | null {
+  return marker !== undefined && Object.hasOwn(selection, marker.dim)
+    ? `Unavailable because this step runs on ${marker.dim} ${selection[marker.dim]} only.`
+    : null;
+}
+
+function Field({ context, id, name, path, isRequired, resolved, value, onChange }: FieldProps) {
   const { kind, schema, nullable, label, description } = resolved;
   const defaultText = !resolved.hasDefault
     ? ""
@@ -308,7 +382,11 @@ function Field({
   const help = nullable
     ? joinParagraphs(description, `None sets the value to null. ${resetHelp}`)
     : description;
-  const reason = blockedReason(context, name, label);
+  const marker = schema["x-record"];
+  const reason =
+    blockedReason(context, name, label) ??
+    selectedReason(context, marker ?? schema.items?.["x-record"]);
+  const isBlocked = reason !== null;
   const isNull = value === null;
 
   const heading = (
@@ -385,9 +463,25 @@ function Field({
 
   let control: ReactNode;
 
-  if (kind === "enum") {
-    const options = schema.enum ?? [];
+  const names = propertyNames(context, marker);
+  const isUnknownName = typeof value === "string" && names?.includes(value) === false;
+  const options =
+    kind === "enum" ? (schema.enum ?? []) : isUnknownName ? [value, ...(names ?? [])] : names;
 
+  if (marker?.kind === "coordinate") {
+    control = (
+      <CoordinatePicker
+        className={inputClassName}
+        dim={marker.dim}
+        disabled={isBlocked}
+        id={id}
+        onChange={onChange}
+        placeholder={placeholder}
+        record={context.record}
+        value={value}
+      />
+    );
+  } else if (options !== undefined) {
     control = (
       <div className="relative">
         <select
@@ -436,13 +530,15 @@ function Field({
     );
   } else if (kind === "array") {
     control = (
-      <ArrayField
+      <ListInput
+        disabled={isBlocked}
         id={id}
-        item={resolveSchema(name, schema.items ?? {}, context.defs)}
+        items={itemSpec(context, schema.items ?? {})}
+        label={label}
         onChange={onChange}
-        value={
-          Array.isArray(value) ? value : ((resolved.defaultValue as unknown[] | undefined) ?? [])
-        }
+        record={context.record}
+        defaultValue={resolved.defaultValue as unknown[] | null | undefined}
+        value={value}
       />
     );
   } else {
@@ -454,61 +550,6 @@ function Field({
       {heading}
       {isNull ? null : control}
       {footer}
-    </div>
-  );
-}
-
-// A list of plain values: one input per item, with add and remove.
-function ArrayField({ id, item, value, onChange }: ArrayFieldProps) {
-  const isNumber = item.kind === "integer" || item.kind === "number";
-  const empty = item.kind === "boolean" ? false : isNumber ? 0 : "";
-
-  return (
-    <div className="grid gap-2">
-      {value.map((entry, index) => (
-        <div className="flex items-center gap-2" key={index}>
-          {item.kind === "boolean" ? (
-            <input
-              aria-label={`${plainText(item.label)} ${index + 1}`}
-              checked={entry === true}
-              id={index === 0 ? id : undefined}
-              onChange={(event) =>
-                onChange(value.map((current, i) => (i === index ? event.target.checked : current)))
-              }
-              type="checkbox"
-            />
-          ) : (
-            <input
-              aria-label={`${plainText(item.label)} ${index + 1}`}
-              className={inputClassName}
-              id={index === 0 ? id : undefined}
-              onChange={(event) => {
-                const raw = event.target.value;
-                const next = isNumber ? Number(raw) : raw;
-                onChange(value.map((current, i) => (i === index ? next : current)));
-              }}
-              step={item.kind === "integer" ? 1 : "any"}
-              type={isNumber ? "number" : "text"}
-              value={String(entry ?? "")}
-            />
-          )}
-          <button
-            aria-label={`Remove ${plainText(item.label)} ${index + 1}`}
-            className="text-surface-400 hover:text-surface-50 shrink-0 text-[12px]"
-            onClick={() => onChange(value.filter((_, i) => i !== index))}
-            type="button"
-          >
-            Remove
-          </button>
-        </div>
-      ))}
-      <button
-        className="text-accent-400 hover:text-accent-300 w-fit text-[12px] font-semibold"
-        onClick={() => onChange([...value, empty])}
-        type="button"
-      >
-        Add {withInlineCode(item.label)}
-      </button>
     </div>
   );
 }
@@ -552,7 +593,7 @@ function GroupSection({ context, group, root, onChange }: GroupSectionProps) {
             errors={errors}
             id={id}
             label={label}
-            note={describeOverride(context.expressions, path)}
+            lockedBy={describeOverride(context.expressions, path)}
             title={formatValue(written)}
             value={fixedValue(context, path, written)}
           />

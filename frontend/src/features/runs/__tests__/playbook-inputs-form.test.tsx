@@ -6,6 +6,7 @@ import type { ComponentProps } from "react";
 import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { InputSpec } from "../../../utils/playbookTypes";
+import { inputBase } from "../../playbook-config/__fixtures__/playbook";
 import { PlaybookInputsForm } from "../components/playbook-inputs-form";
 
 const segments: InputSpec = {
@@ -24,6 +25,8 @@ const period: InputSpec = {
   required: true,
   default: null,
 };
+
+const list = { ...inputBase, type: "list" } as const;
 
 function render(props: Partial<ComponentProps<typeof PlaybookInputsForm>> = {}): string {
   return renderToString(
@@ -59,7 +62,7 @@ describe("PlaybookInputsForm", () => {
 
   it("shows the issue of an input under its field", () => {
     const value = { segments: 1001 };
-    const issues = new Map([["segments", "is above the maximum"]]);
+    const issues = new Map([["segments", ["is above the maximum"]]]);
 
     expect(alerts(render({ value, issues }))).toEqual(["Is above the maximum"]);
     expect(alerts(render({ value })), "only the backend checks a value").toEqual([]);
@@ -102,5 +105,46 @@ describe("PlaybookInputsForm", () => {
 
     expect(html).toContain('id="run.segments"');
     expect(html).not.toContain('id="run.period"');
+  });
+
+  it.each<[string, InputSpec, unknown]>([
+    ["labels", { ...list, items: { type: "coordinate", dim: "period" } }, [2030, 2050]],
+    ["options", { ...list, items: { type: "choice", options: ["a", "b"] } }, ["a", "gone"]],
+    ["its default", { ...list, items: { type: "string" }, default: ["x", "y"] }, undefined],
+  ])("shows every item of a list of %s, each with a way to remove it", (_case, given, value) => {
+    const html = render({ specs: { given }, value: { given: value } });
+    const items = (value ?? given.default) as unknown[];
+
+    expect(html.match(/aria-label="Remove /g)).toHaveLength(items.length);
+    expect(items.every((item) => html.includes(String(item)))).toBe(true);
+  });
+
+  it("gives each item of a list of numbers a field within the bounds", () => {
+    const items = { type: "integer", minimum: 2020, maximum: 2060 } as const;
+    const html = render({ specs: { years: { ...list, items } }, value: { years: [2030, 2050] } });
+
+    expect(html.match(/<input[^>]*max="2060"[^>]*min="2020"/g)).toHaveLength(2);
+    expect(html).toMatch(/Add (<!-- -->)?Years/);
+  });
+
+  it("gives each entry of a dict a field of its own, with its value and its issue", () => {
+    const text = { ...inputBase, type: "string" } as const;
+    const html = render({
+      specs: {
+        aggregate: {
+          ...inputBase,
+          type: "dict",
+          properties: { bus: { ...text, default: "country" }, period },
+          default: { bus: "country", period: null },
+        },
+      },
+      value: { aggregate: { period: 2045 } },
+      issues: new Map([["aggregate.period", ["is not a period"]]]),
+    });
+
+    expect(html).toMatch(/<legend.*Aggregate.*<\/legend>/);
+    expect(html).toMatch(/<input[^>]*id="run\.aggregate\.bus"[^>]*placeholder="country"/);
+    expect(html).toMatch(/id="run\.aggregate\.period"[^>]*value="2045"/);
+    expect(alerts(html)).toEqual(["Is not a period"]);
   });
 });

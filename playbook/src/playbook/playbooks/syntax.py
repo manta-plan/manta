@@ -338,10 +338,10 @@ StepDoc = Annotated[
 class InitialDataDoc(Strict):
     """What the data already looks like before the playbook starts.
 
-    The author of the playbook states these dimensions. We aim to drop this key once
-    the backend can read the data record itself. The dimensions check needs to know
-    whether a dimension is populated, and the manifest of the record shows only that
-    the dimension is recorded.
+    The author of the playbook states these dimensions. A check that does not read the
+    data record starts from them, such as the check at the start of `Playbook.run`. A
+    check that gets the contents of the record starts from the dimensions that the record
+    has data for instead. We aim to drop this key once every check reads the record.
     """
 
     dims: list[str] = Field(default_factory=list)

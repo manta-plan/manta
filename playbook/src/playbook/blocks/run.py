@@ -18,10 +18,9 @@ reads the revision with each selected dimension removed, and everything it commi
 written back at the selected labels.
 """
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 from contextlib import closing
 from dataclasses import dataclass
-from datetime import datetime
 from functools import cached_property
 from typing import Any
 from uuid import UUID
@@ -29,8 +28,9 @@ from uuid import UUID
 from datarecord import RecordLike, Revision, Schema, Selection, Store, WorkingRecord, Workspace
 from duckdb import DuckDBPyRelation
 
-from playbook.blocks.core import Block, ConfigSchema, DataRecordError, Label, RevisionRef
+from playbook.blocks.core import Block, ConfigSchema, DataRecordError, RevisionRef
 from playbook.blocks.core import Selection as Members
+from playbook.blocks.record_refs import LABEL_TYPES
 
 
 def open_revision(workspace: Workspace, ref: RevisionRef) -> Revision:
@@ -203,27 +203,6 @@ class NarrowedRevision:
         return self.revision.ancestry()
 
 
-def _exactly(kind: type) -> Callable[[Label], Label]:
-    """Read a member that is a label of type `kind` already, refusing any other."""
-
-    def read(member: Label) -> Label:
-        if type(member) is not kind:
-            raise ValueError(f"{member!r} is not of type {kind.__name__}")
-        return member
-
-    return read
-
-
-_TYPED: dict[str, Callable[[Label], Any]] = {
-    "bigint": _exactly(int),
-    "double": float,
-    "timestamp": datetime.fromisoformat,
-    "varchar": _exactly(str),
-    "enum": _exactly(str),
-}
-"""How a member is read as a label of an axis of each type: a date from ISO 8601 text."""
-
-
 def _typed_labels(revision: Revision, selection: Members) -> dict[str, Any]:
     """Each member of `selection` as a label of its dimension's axis in `revision`.
 
@@ -237,12 +216,12 @@ def _typed_labels(revision: Revision, selection: Members) -> dict[str, Any]:
         if dim not in schema.dimensions:
             raise DataRecordError(f"The revision has no dimension {dim!r} to select {member!r} of")
         dtype = schema.duck_type(schema.dimensions[dim])
-        if dtype.id not in _TYPED:
+        if dtype.id not in LABEL_TYPES:
             raise DataRecordError(
                 f"Dimension {dim!r} has labels of type {dtype}, which a select cannot name"
             )
         try:
-            labels[dim] = _TYPED[dtype.id](member)
+            labels[dim] = LABEL_TYPES[dtype.id].read(member)
         except (TypeError, ValueError) as exc:
             raise DataRecordError(
                 f"{member!r} is no label of dimension {dim!r}, whose labels are of type {dtype}"

@@ -4,14 +4,19 @@
 
 import { useId } from "react";
 import { Tooltip } from "@base-ui/react/tooltip";
-import { LuInfo } from "react-icons/lu";
+import { LuInfo, LuLock } from "react-icons/lu";
 import { plainText, withInlineCode, withLinks } from "./inline-code";
 
 interface InfoTooltipProps {
-  /** What the text is about, read out as "About {name}"; backticks are dropped. */
+  /**
+   * What the text is about, read out as "About {name}", or as "Why {name} is locked" for a lock;
+   * backticks are dropped.
+   */
   name: string;
   /** Paragraphs split by a blank line; text between backticks shows as code. */
   text: string;
+  /** A lock is for the reason why something cannot be edited. */
+  icon?: "info" | "lock";
 }
 
 function Paragraphs({ text }: { text: string }) {
@@ -21,13 +26,15 @@ function Paragraphs({ text }: { text: string }) {
 }
 
 /**
- * An (i) icon that shows `text` on hover and on keyboard focus. A click on it does
+ * An (i) icon, or a lock, that shows `text` on hover and on keyboard focus. A click on it does
  * nothing, so it can sit inside a `<summary>` without toggling its `<details>`.
  * An http(s) URL in `text` is a link, which the pointer can reach because the
  * popup stays open while hovered.
  */
-export function InfoTooltip({ name, text }: InfoTooltipProps) {
+export function InfoTooltip({ name, text, icon = "info" }: InfoTooltipProps) {
   const descriptionId = useId();
+  const Icon = icon === "lock" ? LuLock : LuInfo;
+  const subject = plainText(name);
 
   return (
     <Tooltip.Root>
@@ -38,7 +45,7 @@ export function InfoTooltip({ name, text }: InfoTooltipProps) {
           // disabled button shows no tooltip.
           <span
             aria-describedby={descriptionId}
-            aria-label={`About ${plainText(name)}`}
+            aria-label={icon === "lock" ? `Why ${subject} is locked` : `About ${subject}`}
             className="text-surface-400 hover:text-surface-100 focus-visible:ring-accent-500 inline-flex shrink-0 cursor-help rounded-full align-middle outline-none focus-visible:ring-1"
             onClick={(event) => event.preventDefault()}
             role="button"
@@ -46,7 +53,7 @@ export function InfoTooltip({ name, text }: InfoTooltipProps) {
           />
         }
       >
-        <LuInfo aria-hidden size={13} />
+        <Icon aria-hidden size={13} />
         <span className="sr-only" id={descriptionId}>
           {withInlineCode(text)}
         </span>

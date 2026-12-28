@@ -11,7 +11,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from datarecord import AttributeSpec, Dimension, Revision, Schema, Store, Workspace
-from duckdb import DuckDBPyConnection
+from duckdb import DuckDBPyConnection, DuckDBPyRelation
 
 from manta.services.results.datarecord_store_result import (
     DatarecordReferenceResult,
@@ -22,18 +22,23 @@ from manta.services.results.datarecord_store_result import (
 pytest_plugins = ["integration.stack"]
 
 _SCHEMA = Schema(
-    dimensions={"entity": Dimension(dtype="str")},
+    dimensions={"entity": Dimension(dtype="str"), "period": Dimension(dtype="int")},
     attributes={"p_nom": AttributeSpec(dtype="float", dims={"entity"}, default=0.0)},
 )
 
 
 @dataclass(frozen=True)
-class _Empty:
+class _Periods:
+    """A layer with two periods and nothing else."""
+
     schema: Schema
     con: DuckDBPyConnection
-    dimensions: dict = field(default_factory=dict)
     properties: dict = field(default_factory=dict)
     attributes: dict = field(default_factory=dict)
+
+    @property
+    def dimensions(self) -> dict[str, DuckDBPyRelation]:
+        return {"period": self.con.sql("SELECT unnest([2030, 2050]) AS period")}
 
     def flags(self, **_categories: Any) -> dict:
         return {}
@@ -46,7 +51,7 @@ def _commit(
     store: Store, parent: Revision | None, meta: dict[str, str]
 ) -> tuple[Revision, datetime]:
     claim = store.claim(parent=parent, meta=meta)
-    return claim.commit(_Empty(_SCHEMA, store.workspace.con)), claim.created
+    return claim.commit(_Periods(_SCHEMA, store.workspace.con)), claim.created
 
 
 def _expected_revision(

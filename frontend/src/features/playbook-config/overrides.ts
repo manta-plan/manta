@@ -81,8 +81,8 @@ export function formatValue(value: unknown): string {
 }
 
 /**
- * The note under the field of the setting at `path`, which the playbook sets: what sets it, and
- * how the user can change it.
+ * The reason why the setting at `path`, which the playbook sets, is locked: what sets it, and how
+ * the user can change it.
  */
 export function describeOverride(expressions: ExpressionInputs, path: string[]): string {
   const inputs = [...new Set(expressionsAt(expressions, path).flat())].sort();

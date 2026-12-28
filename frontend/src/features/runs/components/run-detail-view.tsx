@@ -6,13 +6,16 @@ import { useEffect, useState, type ReactNode } from "react";
 import { FiRefreshCw } from "react-icons/fi";
 import { LuArrowLeft, LuChevronDown, LuChevronUp, LuCirclePlay, LuX } from "react-icons/lu";
 import { Link, useLocation } from "wouter";
-import { loadPeriods } from "../../level/periods";
 import { splitDraftIssues } from "../../playbook-config/issues";
 import { RaiMascot } from "../../project/components/rai-mascot";
 import { projectRunHref } from "../../project/lib/project-route";
-import { useRecordData } from "../../project/lib/record-data";
 import { useProjectStore } from "../../project/store/project-store";
-import { describeDraftIssues, getActiveSteps, getSkippedRunStepIds } from "../run-draft";
+import {
+  describeDraftIssues,
+  draftRecord,
+  getActiveSteps,
+  getSkippedRunStepIds,
+} from "../run-draft";
 import { useRunScenarioText } from "../run-scenario";
 import {
   draftStatus,
@@ -28,7 +31,6 @@ import { formatRunStartedAt } from "../utils";
 import { DraftStatus, StatusRow } from "./draft-status";
 import { IssueList } from "./issue-list";
 import { PlaybookInputsForm } from "./playbook-inputs-form";
-import { RecordHandle } from "../../project/lib/record-server/handle";
 import { RunFlowSnapshot } from "./run-flow-snapshot";
 import { InspectRunButton, RunId } from "./run-id";
 import type { RunFlowNodeStatus } from "./run-flow-node";
@@ -73,37 +75,6 @@ export function ScenarioRow({ scenario }: { scenario: string | null }) {
     />
   ) : (
     <TopBarText label="Scenario" value={scenario} />
-  );
-}
-
-function DraftPeriodWarning({ draft, periods }: { draft: RunDraft; periods: string[] }) {
-  const record = useProjectStore((s) => s.record);
-  const handle =
-    record?.handle.project === draft.projectId && record.handle.store === draft.dataRecord.name
-      ? record.handle.withRevision(draft.dataRecord.revision_uuid)
-      : null;
-  const { data, error } = useRecordData("draft-periods", handle, [], (model) =>
-    loadPeriods(model, "build"),
-  );
-  const missing = data && periods.some((period) => !data.some((item) => item.period === period));
-  if (!error && !missing) return null;
-
-  return (
-    <p role="status" className="mt-2 text-xs text-red-300">
-      {error
-        ? "Could not load the model’s investment periods"
-        : "Selected period is not in this model"}
-    </p>
-  );
-}
-
-/** The revision of the data record a draft runs on. */
-function draftRecord(draft: RunDraft): RecordHandle {
-  return new RecordHandle(
-    draft.projectId,
-    draft.dataRecord.name,
-    draft.dataRecord.revision_uuid,
-    new Map(),
   );
 }
 
@@ -285,11 +256,6 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
   const plan = answer === null || answer.skipped_steps === null ? null : answer;
   const selections = plan?.resolved_select;
   const resolvedSettings = draft === null ? resolvedRunSettings : plan?.resolved_settings;
-  const selectedPeriods = selections
-    ? Object.values(selections).flatMap((step) =>
-        step.period === undefined ? [] : [String(step.period)],
-      )
-    : [];
   const runSteps = expanded?.steps ?? null;
   const skippedStepIds =
     draft !== null ? (plan?.skipped_steps ?? null) : getSkippedRunStepIds(runSteps);
@@ -316,7 +282,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
     draft !== null && playbook !== undefined
       ? splitDraftIssues(
           answer?.issues ?? [],
-          Object.keys(playbook.inputs),
+          playbook.inputs,
           steps.map((step) => step.id),
         )
       : null;
@@ -492,9 +458,6 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
                       />
                     </div>
                   )}
-                  {selectedPeriods.length > 0 ? (
-                    <DraftPeriodWarning draft={draft} periods={selectedPeriods} />
-                  ) : null}
                   <IssueList className="mt-3" issues={issues.other} />
                 </>
               ) : null}
@@ -603,6 +566,8 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
             draft={draft}
             runSettings={selected.kind === "run" ? (selected.detail?.settings ?? null) : null}
             resolved={resolvedSettings?.[selectedStep.id]}
+            available={plan?.available_properties?.[selectedStep.id]}
+            selection={selections?.[selectedStep.id]}
             issues={issues?.byStep.get(selectedStep.id)}
           />
         </section>

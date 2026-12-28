@@ -4,7 +4,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 import { RecordHandle } from "../../project/lib/record-server/handle";
-import { loadCoordinateLabels, matchLabel, toLabel } from "../coordinate-labels";
+import { inOptionOrder, loadCoordinateLabels, matchLabel, toLabel } from "../coordinate-labels";
 
 const api = vi.hoisted(() => ({
   putRegistration: vi.fn(),
@@ -80,6 +80,12 @@ describe("toLabel", () => {
 
   it.each([null, true, 0.5, 2030n, { period: 2030 }])("refuses %s", (value) => {
     expect(() => toLabel(value)).toThrow("neither a whole number nor text");
+  });
+});
+
+describe("inOptionOrder", () => {
+  it("orders what is picked as the options are, after what is none of them", () => {
+    expect(inOptionOrder([2050, 1999, 2030], [2030, 2040, 2050])).toEqual([1999, 2030, 2050]);
   });
 });
 

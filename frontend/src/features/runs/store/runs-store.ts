@@ -26,6 +26,7 @@ import {
   listRuns,
 } from "../api";
 import { loadDrafts, saveDrafts } from "../draft-storage";
+import { toRecordRequest } from "../record-request";
 import { currentDataRecord } from "../run-revision";
 import { toMessage } from "../../../utils/text";
 import { appendLogLines, getStepLogLines } from "../run-draft";
@@ -34,6 +35,7 @@ import { normalizeRunStatus } from "../status";
 import { splitStatusFilter } from "../status-groups";
 import { runDurationSeconds } from "../utils";
 import type {
+  DataRecordChoice,
   DraftCheck,
   ExpandedRunState,
   GetRunResponse,
@@ -159,7 +161,12 @@ export type RunsState = {
   /** Asks the backend to check a draft now, in place of any check of it under way. */
   checkDraft: (id: string) => Promise<void>;
   /** Checks the inputs of the New Run panel once they have not changed for `checkDelayMs`. */
-  checkNewRun: (playbook: string, inputs: RunInputs) => void;
+  checkNewRun: (
+    projectId: string,
+    dataRecord: DataRecordChoice,
+    playbook: string,
+    inputs: RunInputs,
+  ) => void;
   /** Drops the answer about the New Run panel, which is of one playbook. */
   dropNewRunCheck: () => void;
   /** Asks the backend what each block step of a loaded run received; see `resolvedSettings`. */
@@ -319,7 +326,11 @@ export const useRunsStore = create<RunsState>((set, get) => {
       ? null
       : {
           playbook: draft.playbook,
-          config: { inputs: draft.inputs, settings: buildSettings(detail, draft.settings) },
+          config: {
+            ...toRecordRequest(draft.projectId, draft.dataRecord),
+            inputs: draft.inputs,
+            settings: buildSettings(detail, draft.settings),
+          },
         };
   }
 
@@ -361,6 +372,18 @@ export const useRunsStore = create<RunsState>((set, get) => {
       startError: null,
     }));
     scheduleCheck(id, draftRequest(id));
+  }
+
+  /** Moves `draft` to the revision it starts from now, so its next check reads that one too. */
+  function moveDraft(draft: RunDraft, dataRecord: DataRecordChoice): RunDraft {
+    if (draft.dataRecord.revision_uuid === dataRecord.revision_uuid) {
+      return draft;
+    }
+
+    const moved = { ...draft, dataRecord };
+    set((state) => ({ drafts: state.drafts.map((item) => (item === draft ? moved : item)) }));
+
+    return moved;
   }
 
   function dropCheck(id: string) {
@@ -741,8 +764,11 @@ export const useRunsStore = create<RunsState>((set, get) => {
       editDraft(id, ({ settings }) => ({ settings: { ...settings, [stepId]: value } })),
 
     checkDraft: (id) => runCheck(id, draftRequest(id), replaceCheck(id).signal),
-    checkNewRun: (playbook, inputs) =>
-      scheduleCheck(newRunCheckKey, { playbook, config: { inputs, settings: {} } }),
+    checkNewRun: (projectId, dataRecord, playbook, inputs) =>
+      scheduleCheck(newRunCheckKey, {
+        playbook,
+        config: { ...toRecordRequest(projectId, dataRecord), inputs, settings: {} },
+      }),
     dropNewRunCheck: () => dropCheck(newRunCheckKey),
 
     resolveRunSettings: async (runId) => {
@@ -754,6 +780,8 @@ export const useRunsStore = create<RunsState>((set, get) => {
 
       try {
         const result = await validatePlaybookConfig(detail.playbook, {
+          project_uuid: detail.project_uuid,
+          data_record: detail.data_record,
           inputs: detail.inputs,
           settings: detail.settings,
         });
@@ -769,7 +797,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
     deleteDraft: removeDraft,
 
     startDraft: async (id) => {
-      const draft = get().drafts.find((item) => item.id === id);
+      let draft = get().drafts.find((item) => item.id === id);
       const detail = draft && get().playbookDetails[draft.playbook];
       const answer = get().draftChecks[id]?.answer;
 
@@ -793,6 +821,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
             draft.dataRecord.name,
             draft.scenarioId,
           );
+          draft = moveDraft(draft, dataRecord);
 
           created = await createRun(draft.projectId, {
             playbook: draft.playbook,

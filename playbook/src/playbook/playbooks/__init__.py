@@ -28,6 +28,7 @@ from playbook.playbooks.settings import apply_settings
 from playbook.playbooks.syntax import BlockStepDoc, InputSpec, PlaybookDoc, PlaybookStepDoc, StepDoc
 from playbook.playbooks.validation import (
     check_playbook,
+    coordinate_dims,
     find_playbook_issues,
     raise_for_playbook_issues,
     records_by_step,
@@ -72,6 +73,7 @@ __all__ = [
     "execute_playbook",
     "expression_inputs",
     "check_playbook",
+    "coordinate_dims",
     "find_playbook_issues",
     "known_playbooks",
     "library_playbooks",

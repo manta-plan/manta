@@ -13,6 +13,9 @@ import detail from "./playbook-detail.json";
 
 export const playbook = detail as unknown as PlaybookDetail;
 
+/** What every optional input without a description or a default has. */
+export const inputBase = { description: null, required: false, default: null };
+
 export const validSettings: RunSettings = {
   cluster: { name: "seg_730", segments: 730 },
   expansion_overnight: { aggregation: { snapshot: "seg_730" } },
@@ -30,6 +33,7 @@ export const validAnswer: ValidatePlaybookConfigResponse = {
   skipped_inputs: [],
   resolved_settings: {},
   resolved_select: {},
+  available_properties: {},
 };
 
 export const checked: DraftCheck = { state: "checked", error: null, answer: validAnswer };

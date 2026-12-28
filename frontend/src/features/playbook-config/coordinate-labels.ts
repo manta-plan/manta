@@ -43,6 +43,14 @@ export function matchLabel(value: unknown, labels: Label[]): unknown {
   return labels.find((label) => String(label) === value) ?? value;
 }
 
+/** `picked` in the order of `options`, after the values that are none of them. */
+export function inOptionOrder(picked: Label[], options: Label[]): Label[] {
+  return [
+    ...picked.filter((item) => !options.includes(item)),
+    ...options.filter((option) => picked.includes(option)),
+  ];
+}
+
 /** The labels of `dim` in the revision `handle` reads, in order. */
 export async function loadCoordinateLabels(
   handle: RecordHandle,

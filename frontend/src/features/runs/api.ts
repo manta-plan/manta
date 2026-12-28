@@ -4,6 +4,7 @@
 
 import { ApiError, getJson, postJson } from "../../api/manta";
 import type { RunInputs, RunSettings } from "../../utils/playbookTypes";
+import { toRecordRequest } from "./record-request";
 import type {
   CreateRunResponse,
   DataRecordChoice,
@@ -24,10 +25,6 @@ type CreateRunOptions = {
   /** The scenario the run starts from, which the backend keeps as the run's own. */
   scenario: string | null;
 };
-
-// The bucket the backend stores projects in (S3_BUCKET in its env). Set VITE_S3_BUCKET
-// when the backend uses another one.
-const storageBucket: string = import.meta.env.VITE_S3_BUCKET ?? "manta";
 
 const missingRevisionPattern = /^Revision (\S+) not found in '(.+)'$/;
 
@@ -54,15 +51,13 @@ export function toFriendlyRunError(error: unknown): unknown {
 }
 
 export async function createRun(projectUuid: string, options: CreateRunOptions) {
+  const record = toRecordRequest(projectUuid, options.dataRecord);
+
   try {
     return await postJson<CreateRunResponse>("/v1/runs", {
-      project_uuid: projectUuid,
+      ...record,
       playbook: { id: options.playbook, inputs: options.inputs, settings: options.settings },
-      data_record: {
-        store_url: `s3://${storageBucket}/${projectUuid}/${options.dataRecord.name}`,
-        revision_uuid: options.dataRecord.revision_uuid,
-        scenario: options.scenario,
-      },
+      data_record: { ...record.data_record, scenario: options.scenario },
     });
   } catch (error) {
     throw toFriendlyRunError(error);

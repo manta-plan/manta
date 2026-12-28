@@ -55,7 +55,7 @@ from manta.services.datarecord_store_file_service import (
     StoreFile,
     StoreReference,
 )
-from manta.services.datarecord_store_service import STORE_NAME
+from manta.services.datarecord_store_service import project_store_name
 from manta.services.errors import (
     AuthorizationError,
     BackendError,
@@ -663,21 +663,24 @@ class RunService:
         store_url: str,
         revision_uuid: UUID,
         user: AuthenticatedUserResult,
+        stores: DatarecordStoreService,
         scenario: str | None = None,
-        stores: DatarecordStoreService | None = None,
     ) -> CreateRunResult:
         """Starts a run of `playbook` from `revision_uuid` of the store at `store_url`.
 
         `scenario` is the scenario of that store the revision is the current one of, which
-        the run keeps as its own. It is checked against the store, which is passed in, not
-        injected."""
+        the run keeps as its own. It is checked against the store, and the playbook against
+        the revision. Both are read with `stores`, which is passed in, not injected."""
         project = self.user_service.get_owned_project(project_uuid, user)
 
         # Before a run is minted or anything is dispatched, so inputs and settings that
         # cannot work are refused here with every reason, rather than failing minutes
         # later inside a block's container.
-        run_playbook = self.playbook_service.run_playbook(playbook, inputs, settings)
-        self._raise_for_record_issues(project, store_url, revision_uuid)
+        coordinate_dims = self.playbook_service.coordinate_dims(playbook)
+        record = stores.record_contents(
+            project.uuid, store_url, revision_uuid, coordinate_dims, user
+        )
+        run_playbook = self.playbook_service.run_playbook(playbook, inputs, settings, record)
         if scenario is not None:
             self._raise_for_scenario_issues(
                 project, store_url, revision_uuid, scenario, user, stores
@@ -732,19 +735,6 @@ class RunService:
             created_at=run.created_at,
         )
 
-    def _raise_for_record_issues(
-        self, project: Project, store_url: str, revision_uuid: UUID
-    ) -> None:
-        store = self._project_store_name(project, store_url)
-        if not self.storage.file_exists(
-            project.uuid, f"{store}/layers/{revision_uuid}/manifest.json"
-        ):
-            raise NotFoundError(
-                "record.revision_missing",
-                f"Store {store_url!r} has no revision {revision_uuid}. "
-                f"Start the run from a revision of the store",
-            )
-
     def _raise_for_scenario_issues(
         self,
         project: Project,
@@ -752,7 +742,7 @@ class RunService:
         revision_uuid: UUID,
         scenario: str,
         user: AuthenticatedUserResult,
-        stores: DatarecordStoreService | None,
+        stores: DatarecordStoreService,
     ) -> None:
         """Raises a 422 unless `scenario` is a scenario reference of the store, other than
         a result, that points to `revision_uuid`: the run would be named after a scenario
@@ -777,15 +767,7 @@ class RunService:
             )
 
     def _project_store_name(self, project: Project, store_url: str) -> str:
-        """The name of the store at `store_url`. A run writes its revisions into it, so it
-        must be one of the project's own: a folder directly under the project's, with a
-        name a store may have. That refuses a URL that starts in the project's folder and
-        leaves it again with `..`, because the object store resolves such a path."""
-        project_root = f"s3://{self.storage.bucket}/{project.uuid}/"
-        store = store_url.removeprefix(project_root).rstrip("/")
-        if not store_url.startswith(project_root) or not STORE_NAME.fullmatch(store):
-            raise AuthorizationError(detail="data record store is not in the project's storage")
-        return store
+        return project_store_name(f"s3://{self.storage.bucket}", project.uuid, store_url)
 
     def _raise_if_at_run_limit(self, user: AuthenticatedUserResult) -> None:
         """Raises a 429 while the user has as many active runs as

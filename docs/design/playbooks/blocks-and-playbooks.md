@@ -61,16 +61,16 @@ The revisions of one store are the history of a run.
 ## Dimensions
 
 Each block declares the dimensions it requires, adds, removes, and excludes, such as `snapshot` or `period`.
-To check a playbook, `playbook` starts from the dimensions the playbook lists in `initial_data`.
+To check a playbook, `playbook` starts from the dimensions that the data record has data for, or from those the playbook lists in `initial_data` when the process that checks it does not read the record.
 It then applies the declarations of each step that runs with the given input values, in order, to work out which dimensions the data has before each step.
 If a step needs a dimension that the data does not have at that point, `playbook` reports the problem, with the step's path, before anything runs.
 A block excludes a dimension that it cannot run on, so a step that runs the block selects one member of that dimension with [`select`](../../reference/playbook/syntax.md#select).
 
 Because this check uses only the declarations, it works for blocks that the checking process cannot import.
-A playbook has to list its starting dimensions, because `playbook` works out the dimensions without reading the data record.
-The data record declares its dimensions in its schema, but a record is only a pointer to it.
-If the playbook lists a dimension that the data record does not populate, the problem shows only when a block that needs the dimension runs.
-We aim to drop `initial_data` once the backend can read the data record itself, as the [playbook syntax](../../reference/playbook/syntax.md) states under `initial_data`.
+The backend reads the data record, so it finds a dimension without data before a run starts.
+A playbook still has to list its starting dimensions, because the `run-playbook` flow run checks it again without reading the record.
+In a check without the record, a dimension that the playbook lists but the record does not populate shows only when a block that needs it runs.
+We aim to drop `initial_data`, as the [playbook syntax](../../reference/playbook/syntax.md#initial_data) states.
 
 ## Block names
 
@@ -217,7 +217,9 @@ This check catches wrong types, missing or unknown settings, and broken rules be
 For example, `rolling_horizon_dispatch` needs `overlap_hours` to be smaller than `horizon_hours`.
 A block states such a rule once, in its JSON schema, so a process without PyPSA can check it too.
 Standard JSON Schema cannot compare two settings, so `playbook` adds its own keywords for that, `x-less-than` and `x-at-most`.
-Only a check that needs the data, such as whether `horizon_hours` is a whole number of snapshots, waits until the block runs.
+A setting can also name a part of the data record, such as the property of `bus` to merge the buses by.
+`playbook` checks such a name against the record, or against the properties that an earlier step creates, when it gets the contents of the record.
+Any other check that needs the data, such as whether `horizon_hours` is a whole number of snapshots, waits until the block runs.
 [Run lifecycle](../platform/run-lifecycle.md#where-a-playbook-is-checked) lists where each check runs.
 
 ## What this design costs
@@ -226,7 +228,7 @@ The design gives up three things for checking before a run:
 
 - A condition cannot look at the data.
 - A playbook cannot pass one step's result into another step's settings.
-- A playbook lists the dimensions of its starting data in `initial_data`, because the dimension check does not read the data record.
+- A playbook lists the dimensions of its starting data in `initial_data`, because a check in a process that does not read the data record needs them.
 
 With these limits in view, you can judge whether a new block fits the model as it is or needs a change to `playbook`.
 A block that needs only settings, the record of the step above it, and declared dimensions fits.

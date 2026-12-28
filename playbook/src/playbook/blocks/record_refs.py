@@ -6,18 +6,26 @@
 
 E.g., `Annotated[str, RecordProperty("bus")]` names a bus property (`zone`) and
 `Annotated[str, RecordDimCoord("carrier")]` names a carrier (`H2`).
-These are checked against a record when it is passed as validation context:
-`context={"record": RecordContents(...)}`.
+Each such setting has a marker in the JSON schema of the block. Given the contents of a
+record, `find_playbook_issues` checks the settings against `record_schema`, which replaces
+the markers with the names that the record allows. The block itself accepts any name.
 """
 
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Sequence, Set
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, ClassVar, Literal
+from datetime import date, datetime
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, NamedTuple
 
 from annotated_types import GroupedMetadata
 from jsonschema import Draft202012Validator
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationInfo
-from pydantic.fields import FieldInfo
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictFloat,
+    StrictInt,
+    StrictStr,
+)
 
 if TYPE_CHECKING:
     from datarecord import Revision
@@ -32,6 +40,50 @@ RecordRefKind = Literal["property", "coordinate", "creates"]
 """What a record reference names: an existing property, a coordinate, or a new property."""
 
 
+RecordLabel = StrictStr | StrictInt | StrictFloat
+"""A label of a dimension of a record: a number, or text. A date is ISO 8601 text."""
+
+
+def _exactly(kind: type) -> Callable[[object], Any]:
+    """Read a member that is a label of type `kind` already, refusing any other."""
+
+    def read(member: object) -> object:
+        if type(member) is not kind:
+            raise ValueError(f"{member!r} is not of type {kind.__name__}")
+        return member
+
+    return read
+
+
+class LabelType(NamedTuple):
+    """The labels of a dimension of one type, and how a playbook names one of them."""
+
+    read: Callable[[Any], Any]
+    """Turns a member as a playbook names it into the label. Raises `TypeError` or
+    `ValueError` if the member is no label of this type."""
+
+    description: str
+    """What the labels are, for a message."""
+
+
+LABEL_TYPES = {
+    "bigint": LabelType(_exactly(int), "whole numbers, such as 2030 without quotes"),
+    "double": LabelType(float, "numbers, such as 1 or '0.5'"),
+    "timestamp": LabelType(
+        datetime.fromisoformat, "dates written as text, such as '2030-01-31T18:00:00'"
+    ),
+    "varchar": LabelType(_exactly(str), "text"),
+    "enum": LabelType(_exactly(str), "text"),
+}
+"""The type of the labels of a dimension, by the name DuckDB has for it. A dimension that
+combines others has type `struct`, which is missing here because no member names its labels."""
+
+
+def record_label(label: Any) -> RecordLabel:
+    """Return `label` as `RecordContents` has it, a date as ISO 8601 text."""
+    return label.isoformat() if isinstance(label, date) else label
+
+
 class RecordContents(BaseModel):
     """Names in a record that settings can refer to, per dimension.
 
@@ -41,8 +93,13 @@ class RecordContents(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
-    coordinates: dict[str, frozenset[str]] = {}
-    """Coordinates of each dimension, e.g. `{"carrier": {"AC", "H2"}}`.
+    dims: dict[str, str] = {}
+    """Type of the coordinates of each dimension that the record has data for, as DuckDB
+    names it, e.g. `{"period": "bigint", "snapshot": "struct"}`.
+    """
+
+    coordinates: dict[str, frozenset[RecordLabel]] = {}
+    """Coordinates of each dimension, e.g. `{"carrier": {"AC", "H2"}, "period": {2030}}`.
     A dimension missing here has no coordinates, so any setting naming one is refused.
     """
 
@@ -51,7 +108,12 @@ class RecordContents(BaseModel):
     A dimension missing here has no properties, so any setting naming one is refused.
     """
 
-    def options(self, kind: RecordRefKind, dim: str) -> frozenset[str]:
+    struct_fields: dict[str, dict[str, str]] = {}
+    """Fields of each dimension that combines others, each with the dimension it draws on,
+    e.g. `{"snapshot": {"period": "period", "timestep": "timestep"}}`.
+    """
+
+    def options(self, kind: RecordRefKind, dim: str) -> frozenset[RecordLabel]:
         """Get the names a setting of `kind` may take for dimension `dim`.
 
         Args:
@@ -60,10 +122,25 @@ class RecordContents(BaseModel):
             dim (str): dimension the setting refers to (e.g., `bus`).
 
         Returns:
-            frozenset[str]: allowed names. Empty if the record does not describe `dim`.
+            frozenset[RecordLabel]: allowed names. Empty if the record does not describe `dim`.
         """
         names = self.coordinates if kind == "coordinate" else self.properties
         return names.get(dim, frozenset())
+
+    def multi_dimension_problem(self, dim: str) -> str | None:
+        """Return why nothing can name a coordinate of `dim`, if it combines other dimensions.
+
+        A coordinate of `snapshot` is a period and a timestep, so a setting, an input or a
+        `select` names a coordinate of `period` or `timestep` instead. The properties of
+        `snapshot` can be named and created like those of any other dimension.
+        """
+        if dim not in self.struct_fields:
+            return None
+        single = sorted(self.dims.keys() & self.struct_fields[dim].values())
+        return (
+            f"The labels of {dim!r} cannot be named, because {dim!r} combines other dimensions. "
+            f"Name a label of one of {some_of(single)}"
+        )
 
     def with_property(self, dim: str, name: str) -> "RecordContents":
         """Add a property to a copy of these contents.
@@ -81,54 +158,33 @@ class RecordContents(BaseModel):
         properties = {**self.properties, dim: self.options("property", dim) | {name}}
         return self.model_copy(update={"properties": properties})
 
-    def without_dim(self, dim: str) -> "RecordContents":
-        """Remove a dimension's coordinates and properties from a copy of these contents.
+    def without_dims(self, dims: Set[str]) -> "RecordContents":
+        """Remove dimensions, and everything that belongs to them, from a copy of these contents.
 
-        Used when a playbook step removes the dimension from the data.
-
-        Args:
-            dim (str): dimension to remove (e.g., `bus`).
-
-        Returns:
-            RecordContents: copy without `dim`.
+        Used when a playbook step selects on the dimensions or removes them from the data.
         """
-        coordinates = {d: c for d, c in self.coordinates.items() if d != dim}
-        properties = {d: p for d, p in self.properties.items() if d != dim}
-        return self.model_copy(update={"coordinates": coordinates, "properties": properties})
+        kept = {
+            field: {dim: value for dim, value in by_dim.items() if dim not in dims}
+            for field, by_dim in self
+        }
+        return self.model_copy(update=kept)
 
 
 @dataclass(frozen=True)
 class _RecordRef(GroupedMetadata):
-    """Shared record check and schema marker of the record reference types."""
+    """Shared schema marker of the record reference types."""
 
     dim: str
     KIND: ClassVar[RecordRefKind]
 
     def __iter__(self) -> Iterator[object]:
-        """Yield the validator and schema marker for pydantic to apply to the setting."""
-        yield AfterValidator(self._check)
-        yield self._marker()
-
-    def _marker(self) -> FieldInfo:
-        """Get the JSON schema marker naming this reference's kind and dimension."""
-        return Field(json_schema_extra={RECORD_MARKER: {"kind": self.KIND, "dim": self.dim}})
-
-    def _check(self, value: str, info: ValidationInfo) -> str:
-        """Check `value` against the record in the validation context, if there is one."""
-        if not info.context or "record" not in info.context:
-            return value
-        options = info.context["record"].options(self.KIND, self.dim)
-        if value not in options:
-            raise ValueError(
-                f"{value!r} is not a {self.KIND} of {self.dim!r} in the record; "
-                f"choose from {_some(options)}"
-            )
-        return value
+        """Yield the JSON schema marker that has the kind and the dimension of this reference."""
+        yield Field(json_schema_extra={RECORD_MARKER: {"kind": self.KIND, "dim": self.dim}})
 
 
-def _some(options: frozenset[str]) -> str:
+def some_of(options: Sequence[object]) -> str:
     """List up to `SHOWN_OPTIONS` of `options`, and say how many more there are."""
-    shown = sorted(options)[:SHOWN_OPTIONS]
+    shown = options[:SHOWN_OPTIONS]
     rest = len(options) - len(shown)
     return f"{shown}" + (f" and {rest} more" if rest else "")
 
@@ -137,7 +193,6 @@ class RecordProperty(_RecordRef):
     """Mark a setting as naming a property of dimension `dim` (e.g., `zone` of `bus`).
 
     Use as `Annotated[str, RecordProperty("bus")]`.
-    Without a record in the validation context, any string is accepted.
     """
 
     KIND = "property"
@@ -147,7 +202,8 @@ class RecordDimCoord(_RecordRef):
     """Mark a setting as naming a coordinate of dimension `dim` (e.g., `H2` of `carrier`).
 
     Use as `Annotated[str, RecordDimCoord("carrier")]`; in a list, each item is checked.
-    Without a record in the validation context, any string is accepted.
+    `dim` cannot combine other dimensions, as `snapshot` does: name one of those instead
+    (e.g., `period`).
     """
 
     KIND = "coordinate"
@@ -158,22 +214,22 @@ class CreatesProperty(_RecordRef):
 
     E.g., a time partition block's `name: seg_730` adds the snapshot property `seg_730`,
     which later playbook steps can then refer to with `RecordProperty("snapshot")`.
-    The setting itself is not checked against the record, since the name is new.
+    `record_schema` refuses the name of `dim` itself, of a dimension that `dim` combines
+    (e.g., `timestep` for `snapshot`), and of a property that `dim` already has. The name of
+    any other dimension is accepted, since `bus` can have a property `carrier`.
     """
 
     KIND = "creates"
-
-    def __iter__(self) -> Iterator[object]:
-        """Yield only the schema marker, since a new name has nothing to be checked against."""
-        yield self._marker()
 
 
 def record_schema(schema: dict, contents: RecordContents) -> dict:
     """Replace record references in a block's settings schema with the values a record allows.
 
-    Each `RecordProperty` / `RecordDimCoord` setting becomes `{"type": "string", "enum": [...]}`
-    (on `items` for a list), so a form can offer the values without knowing about record markers.
-    `CreatesProperty` settings stay free text.
+    Each `RecordProperty` / `RecordDimCoord` setting gains an `enum` of the allowed values (on
+    `items` for a list), so a form can offer them without knowing about record markers.
+    A setting that refers to a dimension that `contents` does not have refuses any value.
+    A `CreatesProperty` setting stays free text, but refuses the names that its dimension
+    already uses.
 
     Args:
         schema (dict): block settings JSON schema, as described in a catalogue. Not modified.
@@ -196,9 +252,44 @@ def _with_options(node: object, contents: RecordContents) -> object:
     marker = node[RECORD_MARKER]
     plain = {key: value for key, value in node.items() if key != RECORD_MARKER}
     if marker["kind"] == "creates":
-        return plain
-    options = sorted(contents.options(marker["kind"], marker["dim"]))
-    return {**plain, "type": "string", "enum": options}
+        return {**plain, "allOf": [*plain.get("allOf", []), *_taken_names(marker["dim"], contents)]}
+    options = contents.options(marker["kind"], marker["dim"])
+    problem = _nothing_to_name(marker["kind"], marker["dim"], contents)
+    if not options and problem is not None:
+        return {**plain, "allOf": [{"description": problem, "not": {}}]}
+    return {**plain, "enum": sorted(options)}
+
+
+def _nothing_to_name(kind: RecordRefKind, dim: str, contents: RecordContents) -> str | None:
+    """Return why `contents` can have nothing of `kind` for `dim`, if there is a reason."""
+    if dim not in contents.dims:
+        return (
+            f"This step receives no {dim!r} dimension, for example because it runs on a "
+            f"selection of {dim!r}. Remove the value of this setting"
+        )
+    return contents.multi_dimension_problem(dim) if kind == "coordinate" else None
+
+
+def _taken_names(dim: str, contents: RecordContents) -> list[dict]:
+    """Return a rule for each kind of name that a new property of `dim` cannot have.
+
+    The `description` of a rule is the message for a name that breaks it (see
+    `playbook.blocks.settings_rules`).
+    """
+    own = sorted({dim, *contents.struct_fields.get(dim, {})})
+    properties = sorted(contents.options("property", dim))
+    taken = [
+        (f"{dim!r} already uses the names {some_of(own)} itself", own),
+        (f"{dim!r} already has properties with the names {some_of(properties)}", properties),
+    ]
+    return [
+        {
+            "description": f"{reason}. Give the new property another name",
+            "not": {"enum": names},
+        }
+        for reason, names in taken
+        if names
+    ]
 
 
 def referenced_dims(schema: object, kind: RecordRefKind) -> frozenset[str]:
@@ -270,35 +361,34 @@ def record_contents(rev: "Revision", coordinate_dims: Iterable[str]) -> RecordCo
 
     Property names come from the record schema alone (i.e., the revision manifest).
     Coordinates are read from the record data, so only those of `coordinate_dims` are read.
+    Of any other dimension, one row is read, to find out whether the record has data for it.
+    A dimension that `rev` does not have, or that combines other dimensions (e.g.,
+    `snapshot`), gets no coordinates.
 
     Args:
         rev (Revision): revision to read.
         coordinate_dims (Iterable[str]):
             dimensions whose coordinates to read (e.g., `carrier`).
-            Use `playbook.blocks.record_refs.referenced_dims` to find those a block needs.
+            Use `playbook.playbooks.coordinate_dims` to find those a playbook needs.
 
     Returns:
-        RecordContents: property names of every dimension and coordinates of `coordinate_dims`,
-            each coordinate written with `str` (e.g., the period `2030` as `"2030"`).
-
-    Raises:
-        TypeError: If a dimension of `coordinate_dims` has multi-part coordinates
-            (e.g., `snapshot`), since a setting cannot name them yet.
+        RecordContents: dimensions with data, property names of every dimension, and
+            coordinates of `coordinate_dims`, each with the type it has in the record. A date
+            is ISO 8601 text.
     """
-    base = rev.record
+    schema = rev.record.schema
+    readable = (schema.dimensions.keys() - set(schema.multi_dimensions)) & set(coordinate_dims)
     return RecordContents(
-        coordinates={dim: _coordinate_texts(rev, dim) for dim in coordinate_dims},
-        properties={dim: frozenset(names) for dim, names in base.schema.properties.items()},
+        dims={
+            dim: schema.duck_type(spec).id
+            for dim, spec in schema.dimensions.items()
+            if rev.record.dimensions[dim].limit(1).fetchall()
+        },
+        coordinates={dim: _coordinates(rev, dim) for dim in readable},
+        properties={dim: frozenset(names) for dim, names in schema.properties.items()},
+        struct_fields={dim: schema.over(dim) for dim in schema.multi_dimensions},
     )
 
 
-def _coordinate_texts(rev: "Revision", dim: str) -> frozenset[str]:
-    """Read the coordinates of `dim` as text, which a multi-part coordinate has no form for yet."""
-    coords = [coord for (coord,) in rev.record.dimensions[dim].fetchall()]
-    multi = next((coord for coord in coords if isinstance(coord, dict)), None)
-    if multi is not None:
-        raise TypeError(
-            f"settings cannot name multi-part coordinates yet, but {dim!r} has coordinates "
-            f"like {multi!r}"
-        )
-    return frozenset(str(coord) for coord in coords)
+def _coordinates(rev: "Revision", dim: str) -> frozenset[RecordLabel]:
+    return frozenset(record_label(label) for (label,) in rev.record.dimensions[dim].fetchall())

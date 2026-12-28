@@ -10,7 +10,6 @@ from manta.services.errors.manta_error import (
     InvalidRequestError,
     MantaError,
     NotFoundError,
-    NotSupportedError,
     TooManyRequestsError,
 )
 from manta.services.errors.store_not_found_error import StoreNotFoundError
@@ -24,7 +23,6 @@ __all__ = [
     "InvalidRequestError",
     "MantaError",
     "NotFoundError",
-    "NotSupportedError",
     "StoreNotFoundError",
     "TooManyRequestsError",
     "UnreadableSessionAnswerError",

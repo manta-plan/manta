@@ -42,7 +42,7 @@ class PlaybookRequest(BaseModel):
     """
 
 
-class DataRecordRequest(BaseModel):
+class RevisionRequest(BaseModel):
     store_url: str
     """The datarecord store the run starts from and writes its revisions into, e.g.
     s3://<bucket>/<project uuid>/<store>. Must be within the project's own storage."""
@@ -50,6 +50,8 @@ class DataRecordRequest(BaseModel):
     revision_uuid: UUID
     """The revision of that store the run starts from. Must exist."""
 
+
+class DataRecordRequest(RevisionRequest):
     scenario: str | None = None
     """The name of the scenario reference of that store the revision is the current one
     of, which the run records as its scenario. Omitted for a run that starts from a

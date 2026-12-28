@@ -35,7 +35,8 @@ It assumes you have a Manta account and have prepared the scenario you want to r
 1. To change the settings of a step, select the step on the canvas, then edit its settings below the canvas.
    A setting that the playbook sets for the step in advance is greyed out, because a run cannot change it.
    Our default playbooks have several pre-set settings to limit load on our servers.
-   When a playbook _input_ sets a greyed-out setting, the note under the setting names that input, so you can change the input instead.
+   To see what sets it, point at the lock next to its name.
+   When that is a playbook _input_, you can change the input instead.
 1. Select **start run** to queue a run.
    Manta starts the run and adds it to the **Recent runs** table.
 

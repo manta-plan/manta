@@ -278,10 +278,18 @@ def test_a_network_written_over_a_widened_record_keeps_its_properties(
     assert snapshot_frame(written.record)["agg_3h"].equals(snapshot_frame(widened.record)["agg_3h"])
 
 
-@pytest.mark.parametrize("name", ["period", "timestep", "agg_3h"])
-def test_a_snapshot_property_is_declared_once_and_never_shadows_pypsa(name, single_period):
-    widened = _aggregated(single_period, "agg_3h", resample_starts, 3)
-    with pytest.raises(ValueError, match="reserved or already declared"):
+@pytest.mark.parametrize(
+    ("name", "message"),
+    [
+        ("period", "share their names with its fields"),
+        ("timestep", "share their names with its fields"),
+        ("snapshot", "already declared"),
+        ("agg_3h", "already declared"),
+    ],
+)
+def test_a_time_aggregation_cannot_take_a_name_a_snapshot_uses(name, message, multi_period):
+    widened = _aggregated(multi_period, "agg_3h", resample_starts, 3)
+    with pytest.raises(ValueError, match=message):
         _aggregated(widened, name, resample_starts, 3)
 
 
