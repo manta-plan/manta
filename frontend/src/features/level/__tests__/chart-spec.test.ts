@@ -2,7 +2,14 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ECharts } from "echarts";
+import * as chart from "../../project/components/echart";
+import * as controls from "../chart/controls";
+import * as height from "../chart/use-chart-height";
+import { SpecChart } from "../chart/spec-chart";
 import {
   distributionOf,
   durationCurve,
@@ -13,6 +20,51 @@ import {
   timeIso,
   timeLabel,
 } from "../chart/spec";
+
+describe("SpecChart time controls", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  function renderChart(times: number[]) {
+    vi.spyOn(height, "useChartHeight").mockReturnValue(240);
+    return renderToStaticMarkup(
+      createElement(SpecChart, {
+        spec: { kind: "time", times, unit: "MW", series: [] },
+        height: 240,
+      }),
+    );
+  }
+
+  it.each([{ times: [1, 2, 3, 4] }, { times: [1, 1, 1, 1, 1] }])(
+    "hides zoom for $times",
+    ({ times }) => {
+      expect(renderChart(times)).not.toContain("<button");
+    },
+  );
+
+  it("uses the current slider range for each zoom action", () => {
+    const dispatchAction = vi.fn();
+    const instance: Pick<ECharts, "getOption" | "dispatchAction"> = {
+      getOption: () => ({ dataZoom: [{ start: 20, end: 60 }] }),
+      dispatchAction,
+    };
+    vi.spyOn(chart, "EChart").mockImplementation(({ instanceRef }) => {
+      instanceRef!.current = instance as ECharts;
+      return createElement("div");
+    });
+    const buttons = vi.spyOn(controls, "IconButton");
+    const html = renderChart(Array.from({ length: 101 }, (_, i) => i));
+    for (const [label, start, end] of [
+      ["Zoom in on time series", 30, 50],
+      ["Zoom out on time series", 0, 80],
+      ["Reset time series zoom", 0, 100],
+    ] as const) {
+      expect(html).toContain(`aria-label="${label}"`);
+      const button = buttons.mock.calls.find(([props]) => props.label === label);
+      button![0].onClick();
+      expect(dispatchAction).toHaveBeenLastCalledWith({ type: "dataZoom", start, end });
+    }
+  });
+});
 
 describe("chart spec helpers", () => {
   it("reads MW and MWh sums in GW and GWh, other units as they are", () => {
