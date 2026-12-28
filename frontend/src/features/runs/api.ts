@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { ApiError, getJson, postJson } from "../../api/manta";
+import { ApiError, getJson, patchJson, postJson } from "../../api/manta";
 import type { RunInputs, RunSettings } from "../../utils/playbookTypes";
 import type {
   CreateRunResponse,
@@ -13,6 +13,7 @@ import type {
   GetRunSummaryResponse,
   ListRunsResponse,
   PublishRunResultsResponse,
+  RenameRunResponse,
   RunStatus,
 } from "./types";
 
@@ -73,7 +74,7 @@ type ListRunsParams = {
   limit: number;
   offset: number;
   statuses: RunStatus[];
-  /** Text the runs must contain, in their UUID, playbook, data record or scenario; "" for all. */
+  /** Text the runs must contain, in their UUID, name, playbook, data record or scenario; "" for all. */
   search: string;
 };
 
@@ -145,6 +146,14 @@ export function getRun(runId: string) {
  */
 export function cancelRun(runId: string) {
   return postJson<GetRunResponse>(`/v1/runs/${runId}/cancel`, {});
+}
+
+/**
+ * Gives a run the name `name`, which the backend trims and returns as it stored it. A run's
+ * name cannot be cleared, so there is no rename to nothing.
+ */
+export function renameRun(runId: string, name: string) {
+  return patchJson<RenameRunResponse>(`/v1/runs/${runId}`, { name });
 }
 
 /** Has the backend list a finished run's result steps as references of the project's store. */

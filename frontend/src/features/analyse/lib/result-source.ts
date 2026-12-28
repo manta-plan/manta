@@ -55,6 +55,8 @@ export interface QueryRequest {
 export interface ResultSource {
   /** The record's investment periods, from the handle of one of its results (every result shares them). */
   loadPeriods(handle: RecordHandle): Promise<string[]>;
+  /** The periods that one result solved, which can be fewer than the record's. */
+  loadSolvedPeriods(handle: RecordHandle): Promise<string[]>;
   /** The request's answer in a result's handle; rejects with an Error whose message the element shows. */
   runQuery(handle: RecordHandle, request: QueryRequest): Promise<QueryResult>;
 }

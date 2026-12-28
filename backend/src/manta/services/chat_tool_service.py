@@ -243,11 +243,15 @@ def _playbook_overview(playbook: GetPlaybookResult) -> dict:
     }
 
 
-def _run_name(label: str | None, run_uuid: UUID) -> str | None:
-    """A run as the web app tells it from the others of its scenario, such as "Base case
+def _run_name(name: str | None, label: str | None, run_uuid: UUID) -> str | None:
+    """A run as the web app names it: the name its user gave it, or else as the app tells
+    it from the others of its scenario, such as "Base case
     (1a2b3c4d)": the label of its scenario and the start of its uuid, which the app shows
     with every run and result. The app also names the time the run was submitted, in the
-    viewer's time zone, which the backend does not know. None for a run with no scenario."""
+    viewer's time zone, which the backend does not know. None for a run with no name and
+    no scenario."""
+    if name is not None:
+        return name
     if label is None:
         return None
     return f"{label} ({run_uuid.hex[:RUN_ID_LENGTH]})"
@@ -330,7 +334,8 @@ class ChatToolService:
                 label="Listing your runs",
                 description=(
                     "Lists the runs the user has already started, newest first: ID, "
-                    "name as the app shows it (scenario and short ID, e.g. 'Base case "
+                    "name as the app shows it (the user's own name for the run, or else "
+                    "scenario and short ID, e.g. 'Base case "
                     "(1a2b3c4d)'), project, playbook id and name, status, when it was "
                     "created and how many seconds it ran. Only for questions about the "
                     "user's own existing runs."
@@ -503,7 +508,7 @@ class ChatToolService:
                 "runs": [
                     {
                         "run_id": run.uuid,
-                        "name": _run_name(run.scenario_label, run.uuid),
+                        "name": _run_name(run.name, run.scenario_label, run.uuid),
                         "project": run.project_name,
                         "playbook": run.playbook,
                         "playbook_name": playbook_names.get(run.playbook),
@@ -527,7 +532,7 @@ class ChatToolService:
         return _ToolOutput(
             {
                 "run_id": run.uuid,
-                "name": _run_name(scenario, run.uuid),
+                "name": _run_name(run.name, scenario, run.uuid),
                 "scenario": scenario,
                 "playbook": run.playbook,
                 "playbook_name": self._playbook_names().get(run.playbook),

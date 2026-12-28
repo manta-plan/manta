@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import { sqlString } from "../../project/lib/record-server/client";
 import { injection, oneportSign } from "../../project/lib/record-server/power-sql";
 import { viewName } from "../../project/lib/record-server/view-names";
 import {
@@ -128,6 +129,8 @@ export interface BuiltInQuery extends ResultQuery {
 //   @marginal_cost_shed  its cost per MWh (period, bus, value); a NULL period is every period
 // and, in a query that adds rows of several locations up to one value without a `bus`:
 //   @place_filter        whether the bus and country filters keep the `bus` of a row it adds up
+// and what is read once per result, ahead of its queries (result-sql.ts):
+//   @solved_periods      the periods the result solved, as rows of one `period` column
 const SNAPSHOT_MARKER = /@(period_text|period_num|period_prefix|timestep)\(([^()]+)\)/g;
 
 /** `sql` with its snapshot markers written out for a snapshot with or without investment periods. */
@@ -325,10 +328,12 @@ JOIN properties.bus b ON b.bus = s.bus
 JOIN manta.bus_location bl ON bl.bus = s.bus
 JOIN manta.snapshot t ON t.snapshot = s.snapshot`;
 
+/** The periods a result solved (see readSolvedPeriods), as a query over them. Written out as a list, as a scan of `p` in each query that asks can double its time. */
+export const SOLVED_PERIODS = "@solved_periods";
+
 /**
  * `rows` of a browser table with what its filters look up: the `countries` of all buses at a
- * location, and the last period and the number of periods of the whole record, which can have more
- * periods than a result has rows for.
+ * location, and the `solved_periods` of the result.
  */
 const withLookups = (rows: string) => `
 WITH added AS (
@@ -339,9 +344,9 @@ WITH added AS (
     JOIN properties.bus b ON b.bus = bl.bus
     GROUP BY bl.location
 ), record AS (
-    SELECT max(period) AS latest_period, count(DISTINCT period) AS period_count FROM manta.snapshot
+    SELECT list(period) AS solved_periods FROM (${SOLVED_PERIODS})
 )
-SELECT added.*, places.countries, record.latest_period, record.period_count
+SELECT added.*, places.countries, record.solved_periods
 FROM added
 CROSS JOIN record
 JOIN places ON places.location = added.bus`;
@@ -701,8 +706,9 @@ JOIN a ON a.entity = s.entity AND a.period = t.period
 JOIN manta.connection_site e ON e.entity = s.entity AND e.port = 0
 GROUP BY ALL`;
 
-/** The time steps of the record, on the ids the hourly series name them by: the table the browser reads their times from. */
-export const TIME_STEPS = "SELECT id, snapshot, period, duration FROM manta.snapshot";
+/** The time steps of the record, on the ids the hourly series name them by, and whether the result `solved` their period: the table the browser reads their times from. */
+export const TIME_STEPS = `SELECT id, snapshot, period, duration, period IN (${SOLVED_PERIODS}) AS solved
+FROM manta.snapshot`;
 
 /**
  * Rows of `id`, a time step, and `value` as one list in time order per group: the values start at
@@ -2132,6 +2138,16 @@ export const followsPlacesInside = (query: ResultQuery): boolean =>
 export const withPlaceFilter = (sql: string, conditions: string[]): string =>
   sql.replaceAll(PLACE_FILTER, () => (conditions.length > 0 ? conditions.join(" AND ") : "true"));
 
+/** Whether `sql` asks which periods the result solved. */
+export const readsSolvedPeriods = (sql: string): boolean => sql.includes(SOLVED_PERIODS);
+
+/** `sql` with @solved_periods written out as the list of `periods`. */
+const resolveSolvedPeriods = (sql: string, periods: string[]): string =>
+  sql.replaceAll(
+    SOLVED_PERIODS,
+    () => `SELECT unnest([${periods.map(sqlString).join(", ")}]::VARCHAR[]) AS period`,
+  );
+
 export function builtInQuery(name: string): BuiltInQuery | undefined {
   return BUILT_IN_QUERIES.find((query) => query.name === name);
 }
@@ -2216,7 +2232,8 @@ function referencedQueries(sql: string, queries: ResultQuery[]): ResultQuery[] {
  * The SQL ready to run for one result: computed tables it reads by name
  * become CTEs before it, and every record view is qualified with the
  * result's prefix. `declared` names the attributes the result has; an optional
- * one it lacks reads no rows. (Computed tables read only the record, never each other.)
+ * one it lacks reads no rows. `solvedPeriods` are the periods the result solved, for
+ * SQL that readsSolvedPeriods. (Computed tables read only the record, never each other.)
  */
 export function compileQuerySql(
   sql: string,
@@ -2224,10 +2241,12 @@ export function compileQuerySql(
   declared: ReadonlySet<string>,
   hasPeriods = true,
   roles: CarrierRoles = DEFAULT_CARRIER_ROLES,
+  solvedPeriods: string[] = [],
 ): string {
   const resolve = (text: string) => {
     const record = resolveOptionalAttributes(withPlaceFilter(text, []), declared);
-    return resolveCarrierRoles(resolveSnapshotParts(qualify(record, prefix), hasPeriods), roles);
+    const solved = resolveSolvedPeriods(qualify(record, prefix), solvedPeriods);
+    return resolveCarrierRoles(resolveSnapshotParts(solved, hasPeriods), roles);
   };
   const body = sql.trim().replace(/;\s*$/, "");
   const used = referencedQueries(body, BUILT_IN_QUERIES);
