@@ -6,18 +6,19 @@ import { LuDatabase, LuRotateCw } from "react-icons/lu";
 import { Dialog } from "@base-ui/react/dialog";
 import { useState } from "react";
 import type { StoreSummary } from "../../project/lib/record-server/api";
+import { PREVIEW_ROWS, TablePreview } from "../../../components/table-preview";
 import { SidebarSkeletonBlock } from "../../../components/element-states";
 import { skeletonWidth } from "../../project/lib/skeleton";
 import { HomeCard, HomeSectionFrame } from "../components/home-primitives";
 import { StoreDescription } from "../components/store-description";
 import { SectionHeader } from "../components/section-header";
-import { useProjects, useProjectStores, previewLimit, useStorePreview } from "../lib/home-data";
+import { useProjects, useProjectStores, useStorePreview } from "../lib/home-data";
 import type { HomeData } from "../lib/home-data";
 import { descriptionText } from "../lib/description-links";
 
 type ProjectStore = StoreSummary & { project: string; projectId: string };
 
-function StorePreview({ store }: { store: ProjectStore }) {
+export function StorePreview({ store }: { store: ProjectStore }) {
   const [selected, setSelected] = useState("");
   const { info, record, revision, tables, active, rows } = useStorePreview(
     store.projectId,
@@ -29,7 +30,7 @@ function StorePreview({ store }: { store: ProjectStore }) {
     <>
       <Dialog.Title className="text-sm font-semibold wrap-anywhere">{store.label}</Dialog.Title>
       <Dialog.Description className="text-surface-300 text-xs">
-        {store.project} · {revision?.label} · Up to {previewLimit} rows per table
+        {store.project} · {revision?.label} · Up to {PREVIEW_ROWS} rows per table
       </Dialog.Description>
       {tables.length > 0 && (
         <select
@@ -66,28 +67,7 @@ function StorePreview({ store }: { store: ProjectStore }) {
         <p>This table has no rows.</p>
       ) : (
         <div className="min-h-0 overflow-auto">
-          <table className="w-full text-left text-xs whitespace-nowrap">
-            <thead className="bg-surface-900 sticky top-0">
-              <tr>
-                {columns.map((column) => (
-                  <th key={column} className="px-3 py-2">
-                    {column}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.data.map((row, index) => (
-                <tr key={index} className="border-surface-700 border-b">
-                  {columns.map((column) => (
-                    <td key={column} className="px-3 py-1.5">
-                      {row[column] === null ? <i>NULL</i> : String(row[column])}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <TablePreview columns={columns} rows={rows.data} nullValue={<i>NULL</i>} />
         </div>
       )}
       <Dialog.Close className="text-accent-300 self-end text-xs">Close</Dialog.Close>

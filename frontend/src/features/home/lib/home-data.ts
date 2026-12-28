@@ -4,6 +4,7 @@
 
 import { useEffect } from "react";
 import useSWR, { useSWRConfig } from "swr";
+import { PREVIEW_ROWS } from "../../../components/table-preview";
 import { useSessionUser } from "../../auth/session";
 import { sqlName } from "../../project/lib/record-server/client";
 import { RecordHandle } from "../../project/lib/record-server/handle";
@@ -152,11 +153,9 @@ export function useProjectsCache() {
   };
 }
 
-export const previewLimit = 100;
-
 export function previewRows(handle: RecordHandle, schema: string, table: string) {
   const view = handle.name(`${sqlName(schema)}.${sqlName(table)}`);
-  return handle.serverQuery<Record<string, unknown>>(`SELECT * FROM ${view} LIMIT ${previewLimit}`);
+  return handle.serverQuery<Record<string, unknown>>(`SELECT * FROM ${view} LIMIT ${PREVIEW_ROWS}`);
 }
 
 export function useStorePreview(project: string, store: StoreSummary, selected: string) {

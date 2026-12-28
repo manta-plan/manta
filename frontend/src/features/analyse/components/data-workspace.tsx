@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useEffect, useState, type ReactNode } from "react";
+import { PREVIEW_ROWS, TablePreview } from "../../../components/table-preview";
 import { LinesSkeleton, PageSkeleton, TableSkeleton } from "../../../components/element-states";
 import { Link, useLocation, useParams } from "wouter";
 import {
@@ -39,8 +40,6 @@ import { useProjectStore } from "../../project/store/project-store";
 // its assumptions, its columns, a preview for the shown result and what
 // reads it) or a raw table of the result (its columns, row counts, a preview
 // and the computed tables built on it). Everything is read-only.
-
-const PREVIEW_ROWS = 100;
 
 function Message({ title, detail, action }: { title: string; detail: string; action?: ReactNode }) {
   return (
@@ -223,25 +222,6 @@ const readTable =
     return { output, rows };
   };
 
-function formatCell(value: unknown): string {
-  if (value === null || value === undefined) return "—";
-  if (typeof value === "number")
-    return Math.abs(value) >= 1000 || Number.isInteger(value)
-      ? value.toLocaleString(undefined, { maximumFractionDigits: 2 })
-      : value.toLocaleString(undefined, { maximumSignificantDigits: 4 });
-  if (typeof value === "object") {
-    const record = value as Record<string, unknown>;
-    if ("timestep" in record) {
-      const time = new Date(Number(record.timestep)).toISOString().slice(0, 16).replace("T", " ");
-      return "period" in record ? `${String(record.period)} · ${time}` : time;
-    }
-    if ("entity" in record && "bus" in record)
-      return `${String(record.entity)} @ ${String(record.bus)}`;
-    return JSON.stringify(value);
-  }
-  return String(value);
-}
-
 function Preview({ load }: { load: Load<TableData> }) {
   if (load.status === "loading") return <TableSkeleton label="Running on the server" />;
   if (load.status === "error")
@@ -256,34 +236,7 @@ function Preview({ load }: { load: Load<TableData> }) {
   const columns = load.data.output.map((column) => column.name);
   return (
     <div className="border-surface-700 max-h-96 overflow-auto rounded border">
-      <table className="w-full text-[12px] tabular-nums">
-        <thead className="bg-surface-800 sticky top-0">
-          <tr>
-            {columns.map((column) => (
-              <th
-                key={column}
-                className="border-surface-600 text-surface-300 border-b px-2 py-1 text-left font-mono font-medium"
-              >
-                {column}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {load.data.rows.map((row, index) => (
-            <tr key={index} className="border-surface-700/60 border-b last:border-0">
-              {columns.map((column) => (
-                <td
-                  key={column}
-                  className={`px-2 py-0.5 whitespace-nowrap ${typeof row[column] === "number" ? "text-surface-100 text-right" : "text-surface-200"}`}
-                >
-                  {formatCell(row[column])}
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <TablePreview columns={columns} rows={load.data.rows} />
     </div>
   );
 }

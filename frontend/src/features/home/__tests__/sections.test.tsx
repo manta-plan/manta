@@ -19,7 +19,8 @@ import {
 import type { ProjectStores } from "../lib/home-data";
 import { DEFAULT_STORE } from "../../project/lib/default-store";
 import { ProjectStoresList } from "../components/project-info-dialog";
-import { DataCatalogSection } from "../sections/data-catalog-section";
+import { Dialog } from "@base-ui/react/dialog";
+import { DataCatalogSection, StorePreview } from "../sections/data-catalog-section";
 import { RecordHandle } from "../../project/lib/record-server/handle";
 import { ProjectsSection } from "../sections/projects-section";
 
@@ -177,6 +178,38 @@ describe("DataCatalogSection", () => {
     const html = render(<DataCatalogSection />, [[projectsKey("user-a"), [project]]]);
 
     expect(html, "the stores are still loading").toContain('aria-label="Loading data stores"');
+  });
+
+  it("shows the period, time and connection of a catalogue row", () => {
+    const key = ["store-preview", "user-a", project.uuid, "example"];
+    const store = { ...stores[0].stores[0], projectId: project.uuid, project: project.name };
+    const record = {
+      defaultScenario: "base",
+      revisions: [{ name: "base", id: "revision", label: "Base" }],
+      views: { attributes: ["p"] },
+    };
+    const row = {
+      snapshot: { period: 2030, timestep: Date.UTC(2030, 0, 1, 2) },
+      connection: { entity: "wind", bus: "AC" },
+      value: 0,
+      missing: null,
+      constant: { timestep: null },
+    };
+    const html = render(
+      <Dialog.Root open>
+        <StorePreview store={store} />
+      </Dialog.Root>,
+      [
+        [key, record],
+        [[...key, "revision", JSON.stringify(["attributes", "p"])], [row]],
+      ],
+    );
+    expect(html).toContain("2030 · 2030-01-01 02:00");
+    expect(html).toContain("wind @ AC");
+    expect(html).toContain(">0</td>");
+    expect(html).toContain("NULL");
+    expect(html).not.toContain("1970-01-01");
+    expect(html).not.toContain("[object Object]");
   });
 
   it("quotes the selected table in a bounded preview of its own revision", async () => {
