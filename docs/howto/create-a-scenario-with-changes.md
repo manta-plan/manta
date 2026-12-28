@@ -36,7 +36,7 @@ Manta keeps a draft in your browser until you save it to the project, so save it
    Older accounts may still see **Example project**.
    The **Build** tab opens with the base case of the model.
 2. In the **Scenarios** panel on the left, select the scenario that the new one starts from.
-   Here that is **Base case**, which Manta already shows: the line above the directory tree reads "Showing: Base case".
+   The directory tree already shows **Base case** as its heading.
 3. Select **New scenario**, the `+` in the header of the **Scenarios** panel.
    The dialog **New scenario** names the scenario that the draft starts from.
 4. Enter `Onshore wind cost reduction` in **Name** and, if you want one, a **Description**, then select **Create**.
@@ -91,7 +91,7 @@ The pencil in a column header adds one change for every row that the table shows
 6. Select **Add change**.
    The **Scenarios** panel lists the draft **Onshore wind cost reduction** under **Base case**, with the badge **Draft**.
    Under the draft, it lists "32 Generators chosen in the table for 2050 · capital_cost multiply by 0.7" with "32 entities".
-   Manta now shows the draft, so the line above the directory tree reads "Showing: Base case › Onshore wind cost reduction (draft)".
+   The note above the directory tree reads "Showing: Base case · Onshore wind cost reduction (draft): changes not applied until saved".
 
 Manta stores this change as the list of the names of those entities.
 The list stays as it is when you change the filters or the period afterwards.
@@ -212,7 +212,7 @@ Manta handles three kinds of draft differently:
 A new draft starts from the scenario that Manta shows, so show the saved scenario first.
 
 1. In the **Scenarios** panel, select the saved scenario.
-   The line above the directory tree reads "Showing: Onshore wind cost reduction".
+   The heading of the directory tree reads **Onshore wind cost reduction**, with **Starts from Base case** below it.
 2. Select **New scenario** in the header of the panel, enter a **Name**, and select **Create**.
    The dialog states that the draft starts from **Onshore wind cost reduction**.
    The panel lists the new draft under that scenario.
