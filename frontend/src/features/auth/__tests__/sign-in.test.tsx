@@ -2,9 +2,41 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ApiError } from "../../../api/manta";
+import { AuthTextField } from "../components/auth-text-field";
 import { getGuestSignInErrorMessage } from "../sign-in-errors";
+
+it.each([false, true])("only toggles the password field (visible: %s)", (visible) => {
+  const fields = renderToStaticMarkup(
+    <form>
+      <AuthTextField
+        label="Username"
+        name="username"
+        type="text"
+        autoComplete="username"
+        placeholder="Username"
+      />
+      <AuthTextField
+        label="Password"
+        name="password"
+        type="password"
+        visible={visible}
+        onToggle={() => {}}
+        autoComplete="current-password"
+        placeholder="Password"
+      />
+    </form>,
+  );
+  expect(fields.match(/<button\b/g)).toHaveLength(1);
+  expect(fields).toContain('type="button"');
+  expect(fields).toContain(`aria-label="${visible ? "Hide" : "Show"} password"`);
+  const input = fields.match(/<input[^>]*name="password"[^>]*>/)?.[0];
+  expect(input).toContain(`type="${visible ? "text" : "password"}"`);
+  expect(input).toContain('autoComplete="current-password"');
+  expect(input).toContain(`id="${fields.match(/aria-controls="([^"]+)"/)?.[1]}"`);
+});
 
 describe("getGuestSignInErrorMessage", () => {
   it.each([

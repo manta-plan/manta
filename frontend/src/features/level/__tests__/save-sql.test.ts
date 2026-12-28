@@ -5,7 +5,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { DraftAttributeChange } from "../../project/lib/draft-scenarios";
 import { RecordHandle } from "../../project/lib/record-server/handle";
-import { loadDraftBase } from "../scenarios/save-sql";
+import { loadDraftBase, SERIES_READ_ENTITIES } from "../scenarios/save-sql";
 
 const filter: DraftAttributeChange = {
   id: "c1",
@@ -125,6 +125,35 @@ describe("reading a draft's parent for a save", () => {
     );
     expect(sqls[2]).toContain("a.snapshot.period");
     expect(sqls[2]).toContain("a.snapshot.timestep");
+  });
+
+  it("reads the series of many entities in reads of at most SERIES_READ_ENTITIES, and keeps every series", async () => {
+    const names = Array.from({ length: SERIES_READ_ENTITIES * 2 + 3 }, (_, index) => `w${index}`);
+    const { handle, sqls } = handleAnswering((sql) => {
+      if (sql.includes("AS id, e.entity")) return names.map((entity) => ({ id: "c1", entity }));
+      if (sql.includes("attribute_summary"))
+        return names.map((entity) => ({
+          entity,
+          attribute: "p_max_pu",
+          constant: null,
+          isSeries: true,
+        }));
+      return [...sql.matchAll(/'(w\d+)'/g)].map(([, entity]) => ({
+        entity,
+        period: 2030,
+        timestep: "2030-01-01T00:00:00",
+        value: 1,
+      }));
+    });
+
+    const base = await loadDraftBase(handle, [filter], ["2030"], "2030");
+
+    const reads = sqls.filter((sql) => sql.includes("a.snapshot.timestep"));
+    expect(
+      reads.map((sql) => (sql.match(/'w\d+'/g) ?? []).length),
+      "each read names no more than the limit",
+    ).toEqual([SERIES_READ_ENTITIES, SERIES_READ_ENTITIES, 3]);
+    expect(Object.keys(base.stored), "every entity's series is kept").toHaveLength(names.length);
   });
 
   it("reads the timestep of a snapshot without period", async () => {

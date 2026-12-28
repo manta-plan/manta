@@ -48,7 +48,22 @@ export function bodySpace(height: number, overflowY: string): number | null {
 /** The space a full-size chart may take on the level page, from the drawer's body; none off the page. */
 export const ChartSpaceContext = createContext<number | null>(null);
 
-export function useChartHeight(height: number): number {
+/** The series table's `my-2`. */
+const TABLE_MARGIN = 16;
+
+/**
+ * The height a table starts from in `space`: the space less its margin, not
+ * scaled as a chart is, never below `MIN_PLOT`; `fallback` without space. It
+ * never exceeds a space that holds `MIN_PLOT`, so the table fits the drawer's
+ * body and only the table scrolls.
+ */
+export function tableHeight(space: number | null, fallback: number): number {
+  if (space === null || space <= 0) return fallback;
+  return Math.max(MIN_PLOT, space - TABLE_MARGIN);
+}
+
+/** The space a full-size chart may take: the dialog's in full screen, else the drawer body's; none before it is measured or when it doesn't scroll. */
+function useChartSpace(): number | null {
   const inDialog = useInFullscreen();
   const pageSpace = useContext(ChartSpaceContext);
   const [space, setSpace] = useState(dialogSpace);
@@ -58,5 +73,13 @@ export function useChartHeight(height: number): number {
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
   }, [inDialog]);
-  return fittedHeight(height, inDialog ? space : pageSpace);
+  return inDialog ? space : pageSpace;
+}
+
+export function useChartHeight(height: number): number {
+  return fittedHeight(height, useChartSpace());
+}
+
+export function useTableHeight(fallback: number): number {
+  return tableHeight(useChartSpace(), fallback);
 }
