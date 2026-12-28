@@ -35,6 +35,9 @@ function withElementsOpen(step: DriveStep): DriveStep {
   };
 }
 
+/** The first element of the open tab that shows data, as filters and notes have no "Show data" button. */
+const FIRST_DATA_ELEMENT = '[data-item-id]:has(button[aria-label^="Show data for"])';
+
 /**
  * The Analyse tour: the user builds a small dashboard of their own, then explores the built-in
  * Energy system dashboard. Steps that ask the user to act wait for it.
@@ -105,6 +108,14 @@ export function startAnalyseWorkspaceTour(onStarted?: () => void) {
         "Freeze",
         "Freeze saves a copy of the dashboard for the run that you are viewing. The copy never updates, so you can go back to specific comparisons and dashboard versions that you looked at in the past.",
       ),
+      {
+        element: FIRST_DATA_ELEMENT,
+        popover: {
+          title: "Dashboard elements",
+          description:
+            "Point at a chart to read its values. The buttons at the top of each element do more:<br>• <strong>How it’s built</strong> shows the settings behind it.<br>• <strong>Show data</strong> opens its values as a table.<br>• <strong>Save to My elements</strong> keeps it for your own dashboards.",
+        },
+      },
       tourStep(
         "dashboard-tabs",
         "Tabs",
