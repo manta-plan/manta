@@ -33,6 +33,7 @@ import { isRunResult, writeScenarioToUrl } from "../features/project/lib/record-
 import { startProjectTabTour } from "../features/project/lib/project-tab-tours";
 import { useProjectStore } from "../features/project/store/project-store";
 import { RunsView } from "../features/runs/components/runs-view";
+import { useRunsStore } from "../features/runs/store/runs-store";
 import { useBetaLimitsDue } from "../features/beta/beta-limits-seen";
 import { markTourSeen, nextProjectFirstUseTour, useTourUserId } from "../features/tours/first-use";
 import { enterTourPage, isTourRunning, leaveTourPage } from "../features/tours/tour-runner";
@@ -48,6 +49,8 @@ export function ProjectPage() {
   const user = useSessionUser();
   const syncProject = useAppStore((state) => state.syncProject);
   const clearRecord = useProjectStore((state) => state.clearRecord);
+  const openRunsProject = useRunsStore((state) => state.openProject);
+  useLayoutEffect(() => openRunsProject(projectId), [openRunsProject, projectId]);
   const changingProject = useProjectStore(
     (state) => state.recordRequest != null && !state.recordRequest.startsWith(`${projectId}\n`),
   );

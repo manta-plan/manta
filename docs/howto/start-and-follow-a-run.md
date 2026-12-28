@@ -18,7 +18,6 @@ It assumes you have a Manta account and have prepared the scenario you want to r
 
     Currently, a run starts from a saved [scenario](../user-guide/concepts.md#scenario) (the model plus a set of changes), or from the base case if you pick none.
     To run a draft scenario, save it to the project first.
-    We plan to let you run a finished run again, as the [table of stages](../roadmap/index.md#what-the-web-app-supports-today) shows.
 
 ## Start a run
 
@@ -107,6 +106,25 @@ A cancelling run still counts toward your limit, so wait for **Cancelled** befor
 
 If the run finished before Manta could stop it, Manta shows a message that says so.
 The run keeps its result.
+
+## Run a finished run again
+
+You can use a finished run as the starting point of a new one, from the **Details** column of the **Recent runs** table or from the run page.
+
+- To start the same run again, select **Re-run**.
+  Manta offers it for a run that failed, crashed, timed out, or was cancelled.
+  The new run has the same playbook, inputs, and settings, but it uses the scenario as it is now.
+  If Manta cannot start the run, it opens a draft that says why, so you can fix the problem and select **Start run**.
+- To change something first, select **Duplicate**.
+  The copy opens as a draft, which starts only when you select **Start run**.
+
+Manta starts one run at a time, so **Re-run** and **Start run** are off while another run is starting.
+
+To run a draft on another scenario or with another playbook, pick it in **Scenario** or **Playbook** under **Input** on the draft's page.
+
+- A new scenario keeps the draft's playbook, inputs, and settings.
+- A new playbook starts from its own default inputs and settings.
+  If you had changed those of the old playbook, Manta asks you to confirm before it replaces them.
 
 ## Read the log of a run
 

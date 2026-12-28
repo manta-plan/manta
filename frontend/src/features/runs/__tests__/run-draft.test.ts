@@ -9,15 +9,17 @@ import {
   describeStepErrors,
   getActiveSteps,
   getRunLogStepNames,
+  draftInputFromRun,
   draftMatchesSearch,
   getRunsPanelEmptyMessage,
   getSkippedRunStepIds,
   getStepErrors,
   getUnusedInputReasons,
+  hasPlaybookEdits,
   toMessage,
   toSkippedStepIds,
 } from "../run-draft";
-import type { RunDraft, RunStep } from "../types";
+import type { GetRunResponse, RunDraft, RunStep } from "../types";
 
 const playbook = fixture as unknown as PlaybookDetail;
 const settings: RunSettings = {
@@ -161,6 +163,104 @@ describe("draftMatchesSearch", () => {
   });
 });
 
+describe("draftInputFromRun", () => {
+  const run: GetRunResponse = {
+    uuid: "run-1",
+    project_uuid: "project-1",
+    name: null,
+    playbook: playbook.id,
+    status: "FAILED",
+    created_at: "2026-11-01T10:00:00Z",
+    start_time: "2026-11-01T10:00:05Z",
+    end_time: "2026-11-01T10:02:10Z",
+    data_record: { store_url: "s3://manta/project-1/ac-dc-meshed", revision_uuid: "rev-1" },
+    scenario: "high-demand",
+    number: 3,
+    result_revision_uuid: null,
+    inputs: { expansion_mode: "myopic", years: [2030, 2040] },
+    settings: { cluster: { segments: 730 } },
+  };
+
+  it("copies what a run with a scenario was started with", () => {
+    expect(draftInputFromRun(run, playbook, "High demand")).toEqual({
+      projectId: "project-1",
+      playbook: playbook.id,
+      dataRecord: { name: "ac-dc-meshed", revision_uuid: "rev-1" },
+      scenarioId: "high-demand",
+      scenarioLabel: "High demand",
+      inputs: { expansion_mode: "myopic", years: [2030, 2040] },
+      settings: {
+        cluster: { segments: 730 },
+        expansion_overnight: {},
+        expansion_myopic: {},
+        dispatch: {},
+      },
+    });
+  });
+
+  it("names the scenario by its id when it has no label", () => {
+    expect(draftInputFromRun(run, playbook, null).scenarioLabel).toBe("high-demand");
+  });
+
+  it("copies a run without a scenario as a draft without one", () => {
+    const input = draftInputFromRun({ ...run, scenario: null }, playbook, "High demand");
+
+    expect(input.scenarioId).toBeNull();
+    expect(input.scenarioLabel, "a label alone would name a scenario the draft does not have").toBe(
+      null,
+    );
+    expect(input.dataRecord.revision_uuid, "it starts from the revision the run did").toBe("rev-1");
+  });
+
+  it("keeps the settings of a nested step path next to the top-level steps", () => {
+    const nested = { aggregation: { snapshot: "seg_730" } };
+    const input = draftInputFromRun(
+      { ...run, settings: { "plan/expansion_myopic": nested, dispatch: { preparation: {} } } },
+      playbook,
+      null,
+    );
+
+    expect(input.settings).toEqual({
+      cluster: {},
+      expansion_overnight: {},
+      expansion_myopic: {},
+      dispatch: { preparation: {} },
+      "plan/expansion_myopic": nested,
+    });
+  });
+
+  it("gives every block step an entry when the run was started with no settings", () => {
+    expect(draftInputFromRun({ ...run, settings: {} }, playbook, null).settings).toEqual({
+      cluster: {},
+      expansion_overnight: {},
+      expansion_myopic: {},
+      dispatch: {},
+    });
+  });
+
+  it.each([
+    ["s3://manta/project-1/ac-dc-meshed/", "ac-dc-meshed", "a trailing slash"],
+    ["ac-dc-meshed", "ac-dc-meshed", "a bare name"],
+    ["", "", "an empty URL"],
+  ])("reads the store name of %j: %s", (store_url, name) => {
+    const input = draftInputFromRun(
+      { ...run, data_record: { ...run.data_record, store_url } },
+      playbook,
+      null,
+    );
+
+    expect(input.dataRecord.name).toBe(name);
+  });
+
+  it("shares no inputs or settings with the run", () => {
+    const input = draftInputFromRun(run, playbook, null);
+
+    expect(input.inputs, "an edit of the draft must not reach the run").not.toBe(run.inputs);
+    expect(input.inputs.years).not.toBe(run.inputs.years);
+    expect(input.settings.cluster).not.toBe(run.settings.cluster);
+  });
+});
+
 describe("getRunsPanelEmptyMessage", () => {
   it("is null when there are rows", () => {
     expect(getRunsPanelEmptyMessage({ hasRows: true, isFiltered: true })).toBeNull();
@@ -265,5 +365,43 @@ describe("getUnusedInputReasons", () => {
       },
     } as unknown as PlaybookDetail;
     expect(getUnusedInputReasons(nested, ["expansion_overnight"])).toEqual({});
+  });
+});
+
+describe("hasPlaybookEdits", () => {
+  const unedited: RunDraft = {
+    id: "draft-1",
+    projectId: "p1",
+    playbook: playbook.id,
+    dataRecord: { name: "rec", revision_uuid: "rev" },
+    scenarioId: null,
+    scenarioLabel: null,
+    inputs: { solver_name: "highs", expansion_mode: "overnight" },
+    settings: { dispatch: {}, cluster: {}, expansion_myopic: {}, expansion_overnight: {} },
+    createdAt: "2026-11-01T10:00:00Z",
+  };
+
+  it("finds none in the playbook's defaults, whatever the order of their keys", () => {
+    expect(hasPlaybookEdits(unedited, playbook)).toBe(false);
+  });
+
+  it("finds a changed, an added and a cleared value", () => {
+    const { solver_name: _cleared, ...inputs } = unedited.inputs;
+
+    expect(hasPlaybookEdits({ ...unedited, inputs }, playbook)).toBe(true);
+    expect(
+      hasPlaybookEdits(
+        { ...unedited, settings: { ...unedited.settings, cluster: { segments: 12 } } },
+        playbook,
+      ),
+    ).toBe(true);
+    expect(
+      hasPlaybookEdits({ ...unedited, settings: { ...unedited.settings, x: {} } }, playbook),
+    ).toBe(true);
+  });
+
+  it("counts any value when the playbook is not known", () => {
+    expect(hasPlaybookEdits(unedited, undefined)).toBe(true);
+    expect(hasPlaybookEdits({ ...unedited, inputs: {}, settings: {} }, undefined)).toBe(false);
   });
 });
