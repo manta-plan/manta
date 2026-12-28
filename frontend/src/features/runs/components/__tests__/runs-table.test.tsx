@@ -164,6 +164,19 @@ describe("RunsTable", () => {
     ]);
   });
 
+  it("offers to duplicate a completed run, and to re-run one that failed", () => {
+    expect(renderTable(run)).toContain('aria-label="Duplicate Base run"');
+    expect(renderTable(run), "a completed run has a result").not.toContain("Re-run");
+    expect(renderTable({ ...run, status: "FAILED" })).toContain('aria-label="Re-run Base run"');
+  });
+
+  it("offers no copy of a run that has not finished", () => {
+    const markup = renderTable({ ...run, status: "RUNNING" });
+
+    expect(markup).toContain('aria-label="Cancel Base run"');
+    expect(markup, "a running run is cancelled, not run again").not.toMatch(/Re-run|Duplicate/);
+  });
+
   it("names a run by the name the user gave it, with a pencil to rename it", () => {
     const markup = renderTable(run);
 
