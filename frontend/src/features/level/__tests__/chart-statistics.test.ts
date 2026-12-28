@@ -8,6 +8,7 @@ import { carrierSeries, statisticsFor } from "../chart/statistics";
 import {
   aggregationsFor,
   attributeOptions,
+  busResultSeries,
   pickInfos,
   RESULT_ATTRIBUTES,
 } from "../chart/attributes";
@@ -135,6 +136,7 @@ describe("attribute options", () => {
     attributes: {
       p_max_pu: { unit: "per unit", dims: ["entity"] },
       p: { unit: "MW", dims: ["connection"] },
+      p_shed: { unit: "MW", dims: ["bus"] },
       marginal_price: { unit: "EUR/MWh", dims: ["bus"] },
     },
   } as unknown as Manifest;
@@ -150,6 +152,25 @@ describe("attribute options", () => {
     expect(options.map((o) => o.id)).toEqual(["Generator · p_max_pu", "Generator · p"]);
     expect(options[1]).toMatchObject({ result: true, available: false, n: 0, dim: "connection" });
     expect(attributeOptions([], ["Generator"], false, manifest, true)[0].available).toBe(false);
+  });
+
+  it("picks only stored bus results and reads both series for the selected bus", () => {
+    const rows = [
+      { ctype: "Bus", attribute: "marginal_price", n: 1 },
+      { ctype: "Bus", attribute: "v_ang", n: 1 },
+      { ctype: "Generator", attribute: "p_shed", n: 1 },
+    ];
+    const bus = "BE0 AC";
+    const picks = () => busResultSeries(bus, rows, manifest);
+    expect(picks().map((pick) => pick.attribute)).toEqual(["marginal_price"]);
+    rows.push({ ctype: "Bus", attribute: "p_shed", n: 1 });
+    const infos = pickInfos(picks(), manifest);
+    expect(infos.map((info) => info.unit)).toEqual(["EUR/MWh", "MW"]);
+    expect(infos.map((info) => info.query)).toEqual([
+      { attribute: "marginal_price", dim: "bus", subject: bus, bus: null },
+      { attribute: "p_shed", dim: "bus", subject: bus, bus: null },
+    ]);
+    expect(busResultSeries(bus, [], manifest)).toEqual([]);
   });
 
   it("adds a bus price at location levels", () => {

@@ -249,6 +249,25 @@ export interface PickInfo {
   color: string;
 }
 
+export function busResultSeries(
+  bus: string,
+  options: AttributeOptionRow[],
+  manifest: Manifest,
+): PickedSeries[] {
+  return options
+    .filter(
+      ({ ctype, attribute }) =>
+        ctype === "Bus" && (attribute === "marginal_price" || attribute === "p_shed"),
+    )
+    .map(({ attribute }) => ({
+      entity: bus,
+      ctype: "Bus",
+      attribute,
+      bus,
+      unit: manifest.attributes[attribute]?.unit ?? null,
+    }));
+}
+
 export function pickInfos(picks: PickedSeries[], manifest: Manifest | undefined): PickInfo[] {
   return picks.map((pick, index) => {
     const spec = manifest?.attributes[pick.attribute];

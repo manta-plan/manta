@@ -16,6 +16,7 @@ import {
   type OpenAttributeChange,
 } from "../scenarios/use-attribute-change";
 import { AttributesTable } from "./attributes-table";
+import { busResultSeries } from "../chart/attributes";
 import { loadAttributeOptions } from "../chart/chart-sql";
 import { SeriesChip } from "./cells";
 import { useCarrierInfo } from "./format";
@@ -214,26 +215,13 @@ function BusResults({
         Loading bus results…
       </p>
     );
-  const results = data.data.options.filter(
-    ({ ctype, attribute }) =>
-      ctype === "Bus" && (attribute === "marginal_price" || attribute === "p_shed"),
-  );
+  const results = busResultSeries(bus, data.data.options, ctx.manifest);
   if (!results.length) return null;
   return (
     <div className="border-surface-700 flex flex-wrap items-center gap-2 border-b px-3 py-2 text-xs">
       Bus results
-      {results.map(({ attribute }) => (
-        <SeriesChip
-          key={attribute}
-          hours={ctx.hours}
-          series={{
-            entity: bus,
-            ctype: "Bus",
-            attribute,
-            bus,
-            unit: ctx.manifest.attributes[attribute]?.unit ?? null,
-          }}
-        />
+      {results.map((series) => (
+        <SeriesChip key={series.attribute} hours={ctx.hours} series={series} />
       ))}
     </div>
   );
