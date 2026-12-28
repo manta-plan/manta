@@ -25,7 +25,7 @@ SPDX-License-Identifier = "CC0-1.0"
 
 [[annotations]]
 path = [
-    "frontend/src/features/analyse/components/dashboard-grid.test.tsx",
+    "frontend/src/features/analyse/components/__tests__/dashboard-grid.test.tsx",
     "frontend/package.json",
     "frontend/src/pages/__tests__/project.test.tsx",
     "backend/src/manta/config/example_runs.json",

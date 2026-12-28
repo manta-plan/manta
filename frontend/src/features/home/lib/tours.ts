@@ -2,16 +2,18 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { startTour, tourStep } from "../../tours/tour-runner";
+import { centred, startTour, tourStep } from "../../tours/tour-runner";
 
 export function startHomeTour(onStarted?: () => void) {
   startTour(
     "home",
     [
-      tourStep(
-        "home-main",
-        "Your home screen",
-        "Here you find all your projects and their details, and create new projects.<br>During the beta you cannot create your own model, so we have turned this off for you.",
+      centred(
+        tourStep(
+          "home-main",
+          "Your home screen",
+          "Here you find all your projects and their details, and create new projects.<br>During the beta you cannot create your own model, so we have turned this off for you.",
+        ),
       ),
       tourStep(
         "home-nav",

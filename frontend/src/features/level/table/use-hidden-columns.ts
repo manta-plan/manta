@@ -57,16 +57,23 @@ export function columnVisibility<R>(
   return { hidden, preferences };
 }
 
+export function useStoredHeaders(key: string) {
+  const [headers, setHeaders] = useState(() => readHeaders(key));
+  function save(next: string[]) {
+    setHeaders(next);
+    writeHeaders(key, next);
+  }
+  return [headers, save] as const;
+}
+
 export function useHiddenColumns<R>(columns: TableColumn<R>[]) {
-  const [saved, setSaved] = useState(() => readHeaders(STORAGE_KEY));
-  const [visibleInputs, setVisibleInputs] = useState(() => readHeaders(INPUTS_KEY));
+  const [saved, setSaved] = useStoredHeaders(STORAGE_KEY);
+  const [visibleInputs, setVisibleInputs] = useStoredHeaders(INPUTS_KEY);
   const { hidden, preferences } = columnVisibility(columns, saved, visibleInputs);
   function setHidden(next: string[]) {
     const updated = preferences(next);
     setSaved(updated.saved);
     setVisibleInputs(updated.visibleInputs);
-    writeHeaders(STORAGE_KEY, updated.saved);
-    writeHeaders(INPUTS_KEY, updated.visibleInputs);
   }
   return { hidden, setHidden };
 }

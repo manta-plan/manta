@@ -3,7 +3,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { resultLabel, runResultGroups } from "../record-scenarios";
+import {
+  activeScenarioLabel,
+  resultLabel,
+  runResultGroups,
+  shownScenarioLabel,
+} from "../record-scenarios";
 import type { RecordInfo, Revision } from "../record-server/types";
 
 const revision = (name: string, extra: Partial<Revision> = {}): Revision => ({
@@ -59,6 +64,37 @@ const INFO = {
     ...SHIPPED,
   ],
 } as RecordInfo;
+
+describe("activeScenarioLabel", () => {
+  it("distinguishes no record, no selection and a missing source", () => {
+    expect(shownScenarioLabel(null)).toBe("Record");
+    expect(shownScenarioLabel({ info: INFO, scenario: null })).toBe("No scenario selected");
+    expect(shownScenarioLabel({ info: INFO, scenario: ORPHAN.name })).toBe(
+      "Source scenario unavailable",
+    );
+    expect(shownScenarioLabel({ info: INFO, scenario: DISPATCH.name })).toBe("Base case");
+  });
+
+  it("uses the scenario title for both its inputs and its results", () => {
+    expect(activeScenarioLabel(INFO, "low-wind")).toBe("Low wind");
+    expect(activeScenarioLabel(INFO, SHIPPED[0].name)).toBe("Low wind");
+    expect(activeScenarioLabel(INFO, DISPATCH.name)).toBe("Base case");
+  });
+
+  it("does not credit the new parent when a nested source scenario is deleted", () => {
+    const wind = revision("base/wind", { parent: "base", label: "Wind" });
+    const result = { ...DISPATCH, name: "base/wind/dispatch-1a2b3c4d", parent: wind.name };
+    const original = { ...INFO, revisions: [...INFO.revisions, wind, result] };
+    expect(activeScenarioLabel(original, result.name)).toBe("Wind");
+    const rebased = { ...INFO, revisions: [...INFO.revisions, { ...result, parent: "base" }] };
+    expect(activeScenarioLabel(rebased, result.name)).toBeUndefined();
+  });
+
+  it("does not attribute an orphan result to another scenario", () => {
+    expect(activeScenarioLabel(INFO, ORPHAN.name)).toBeUndefined();
+    expect(activeScenarioLabel(INFO, null)).toBeUndefined();
+  });
+});
 
 describe("resultLabel", () => {
   it.each([

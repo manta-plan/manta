@@ -8,10 +8,10 @@ import {
   ElementDataDrawerContext,
   ElementItemContext,
   type ElementDataDrawerValue,
-} from "../lib/element-set-context";
+} from "../../lib/element-set-context";
 import { LuSlidersHorizontal } from "react-icons/lu";
-import { ElementCard } from "./element-card";
-import { ElementIconButton } from "./element-icon-button";
+import { ElementCard } from "../element-card";
+import { ElementIconButton } from "../element-icon-button";
 
 const RESULT = "Energy system base case with high renewables and storage #12";
 const COMPARISON = "Energy system reference scenario without new interconnectors #3";
