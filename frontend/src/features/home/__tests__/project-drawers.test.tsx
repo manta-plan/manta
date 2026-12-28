@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Router } from "wouter";
+import { handleFeedbackShortcut } from "../lib/feedback-draft";
 import { NewProjectDrawer } from "../components/new-project-drawer";
 import { RenameProjectDrawer } from "../components/rename-project-drawer";
 import { useAppStore } from "../store";
@@ -34,6 +35,31 @@ function asideTag(drawer: ReactNode) {
   if (!tag) throw new Error(`no <aside> in the drawer's markup: ${markup}`);
   return tag;
 }
+
+describe("feedback shortcut", () => {
+  const shortcut = { key: "Enter", ctrlKey: true, isComposing: false, repeat: false };
+
+  it("submits once when Ctrl+Enter is held and leaves an unavailable form alone", () => {
+    const form = { requestSubmit: vi.fn() };
+    const event = { ...shortcut, preventDefault: vi.fn() };
+    handleFeedbackShortcut(event, form);
+    handleFeedbackShortcut({ ...event, repeat: true }, form);
+    handleFeedbackShortcut(event, null);
+    expect(form.requestSubmit).toHaveBeenCalledTimes(1);
+    expect(event.preventDefault).toHaveBeenCalledTimes(3);
+  });
+
+  it.each([{ ctrlKey: false }, { isComposing: true }, { key: "a" }])(
+    "preserves ordinary typing with %o",
+    (keys) => {
+      const form = { requestSubmit: vi.fn() };
+      const event = { ...shortcut, ...keys, preventDefault: vi.fn() };
+      handleFeedbackShortcut(event, form);
+      expect(form.requestSubmit).not.toHaveBeenCalled();
+      expect(event.preventDefault).not.toHaveBeenCalled();
+    },
+  );
+});
 
 const drawers = [
   {

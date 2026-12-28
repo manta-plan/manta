@@ -20,7 +20,7 @@ import { captureRegion, type Rect } from "../lib/capture-region";
 import { RegionSelector } from "./region-selector";
 import { ScreenshotEditor } from "./screenshot-editor";
 import { ApiError } from "../../../api/manta";
-import { useFeedbackDraft } from "../lib/feedback-draft";
+import { handleFeedbackShortcut, useFeedbackDraft } from "../lib/feedback-draft";
 import { useZoomPan } from "../../../utils/useZoomPan";
 
 /** The backend's limit on a message. */
@@ -224,13 +224,12 @@ export function FeedbackDialog({
                 <span className="text-surface-400 text-[11px] font-medium">Message</span>
                 <textarea
                   value={message}
-                  onKeyDown={(event) => {
-                    if (event.key !== "Enter" || !event.ctrlKey || event.nativeEvent.isComposing)
-                      return;
-                    event.preventDefault();
-                    if (canSend && !overlayActive && !event.repeat)
-                      event.currentTarget.form?.requestSubmit();
-                  }}
+                  onKeyDown={(event) =>
+                    handleFeedbackShortcut(
+                      event.nativeEvent,
+                      canSend && !overlayActive ? event.currentTarget.form : null,
+                    )
+                  }
                   onChange={(event) => update({ message: event.target.value })}
                   placeholder={activeCategory.placeholder}
                   maxLength={MAX_MESSAGE_LENGTH}
