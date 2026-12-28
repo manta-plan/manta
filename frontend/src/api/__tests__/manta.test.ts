@@ -81,7 +81,21 @@ describe("postStream", () => {
     await expect(postStream("/v1/chat/x", {})).rejects.toMatchObject({
       status: 401,
     });
-    expect(expireSession).toHaveBeenCalledTimes(1);
+    expect(
+      expireSession,
+      "the refreshed token is the one refused last",
+    ).toHaveBeenCalledExactlyOnceWith("token-2");
+  });
+
+  it("names the token it sent when the refresh yields none", async () => {
+    fetchMock.mockImplementation(async () => new Response(null, { status: 401 }));
+    mockedRefreshAccessToken.mockResolvedValue(null);
+
+    await expect(postStream("/v1/chat/x", {})).rejects.toMatchObject({
+      status: 401,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(expireSession).toHaveBeenCalledExactlyOnceWith("token-1");
   });
 
   it("announces a reset when a refused request comes from another instance than the first answer", async () => {

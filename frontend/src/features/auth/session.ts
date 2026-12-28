@@ -159,8 +159,14 @@ export function clearSession() {
   endSession(false);
 }
 
-/** Ends a session the user did not end themselves, so the sign-in page can say why they are there. */
-export function expireSession() {
+/**
+ * Ends the session the backend refused, so the sign-in page can say why the
+ * user is there. Does nothing unless `refusedAccessToken` is still the stored
+ * one: a refusal that arrives after the user signed out, or signed in again,
+ * is about a session that is already gone.
+ */
+export function expireSession(refusedAccessToken: string) {
+  if (readStoredSession()?.session.accessToken !== refusedAccessToken) return;
   endSession(true);
 }
 
@@ -216,7 +222,7 @@ async function runRefresh(staleAccessToken: string): Promise<string | null> {
   }
 
   if (isRefreshTokenExpired(stored.session)) {
-    expireSession();
+    endSession(true);
     return null;
   }
 
@@ -234,7 +240,7 @@ async function runRefresh(staleAccessToken: string): Promise<string | null> {
     // if it's still the one we tried: the user may have signed in again in
     // another tab while this request was in flight.
     if (readStoredSession()?.session.refreshToken === stored.session.refreshToken) {
-      expireSession();
+      endSession(true);
     }
     return null;
   }

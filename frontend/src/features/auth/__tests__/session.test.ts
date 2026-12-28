@@ -9,6 +9,7 @@ import { getDeploymentNotice, resetDeploymentNotice } from "../../deployment/not
 import { login, loginAsGuest, requestLogout } from "../api";
 import {
   clearSession,
+  expireSession,
   getSignedInAccessToken,
   isGuestSession,
   isSessionExpired,
@@ -199,6 +200,36 @@ describe("refreshAccessToken", () => {
 
     expect(getSignedInAccessToken()).toBe("access");
     expect(isSessionExpired(), "an outage is not an expiry").toBe(false);
+  });
+});
+
+describe("expireSession", () => {
+  it("ends the session whose access token was refused", () => {
+    startSession(tokens, true, "password");
+
+    expireSession("access");
+
+    expect(getSignedInAccessToken()).toBeNull();
+    expect(isSessionExpired()).toBe(true);
+  });
+
+  it("reports no expiry when the refusal arrives after the user signed out", () => {
+    startSession(tokens, true, "password");
+    clearSession();
+
+    expireSession("access");
+
+    expect(isSessionExpired(), "a late 401 does not turn a logout into an expiry").toBe(false);
+  });
+
+  it("keeps the session the user signed in to since the refused request left", () => {
+    startSession(tokens, true, "password");
+    startSession({ ...tokens, access_token: "newer" }, true, "password");
+
+    expireSession("access");
+
+    expect(getSignedInAccessToken(), "a late 401 belongs to the old session").toBe("newer");
+    expect(isSessionExpired()).toBe(false);
   });
 });
 
