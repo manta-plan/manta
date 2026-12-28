@@ -18,7 +18,7 @@ import { ConfirmDialog } from "../../../components/confirm-dialog";
 
 function GroupLabel({ children }: { children: string }) {
   return (
-    <div className="text-surface-500 px-3 pt-2.5 pb-1 text-[10px] font-medium tracking-wide uppercase">
+    <div className="text-surface-400 px-3 pt-2.5 pb-1 text-[10px] font-medium tracking-wide uppercase">
       {children}
     </div>
   );
@@ -70,7 +70,7 @@ function DashboardRow({
           {dashboard.name}
         </span>
         <span
-          className={`text-surface-400 text-[11px] ${dashboard.frozen ? "shrink-0" : "max-w-[45%] min-w-0 truncate"}`}
+          className={`${isSelected ? "text-surface-200" : "text-surface-400"} text-[11px] ${dashboard.frozen ? "shrink-0" : "max-w-[45%] min-w-0 truncate"}`}
           title={runLabel ?? undefined}
         >
           {runLabel}

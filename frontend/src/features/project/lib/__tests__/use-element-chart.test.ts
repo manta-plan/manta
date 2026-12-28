@@ -5,6 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { graphic } from "echarts";
 import {
+  chartColors,
   ZOOM_HANDLE_HEIGHT,
   ZOOM_HANDLE_ICON,
   formatValue,
@@ -12,13 +13,7 @@ import {
   timeZoom,
 } from "../use-element-chart";
 
-const colors = {
-  text: "#a0b6ca",
-  axisLine: "#2c4763",
-  splitLine: "#16253a",
-  tooltipBackground: "#0b1522",
-  strongText: "#e6eef6",
-};
+const colors = chartColors("dark");
 
 describe("formatValue", () => {
   it("rounds to one decimal and groups thousands", () => {

@@ -232,7 +232,7 @@ export function PickedView({
                 <span className="font-medium">{info.pick.attribute}</span> ·{" "}
                 <span className="font-mono">{info.pick.entity}</span>
               </span>
-              <span className="text-surface-500 shrink-0">{info.unit}</span>
+              <span className="text-surface-400 shrink-0">{info.unit}</span>
               <button
                 type="button"
                 aria-label={`Remove ${info.label}`}

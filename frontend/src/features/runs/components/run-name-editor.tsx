@@ -91,7 +91,7 @@ export function RunNameForm({
         </button>
       </div>
       {error === null ? null : (
-        <p className="text-[12px] font-normal text-red-300" id={errorId} role="alert">
+        <p className="text-danger-400 text-[12px] font-normal" id={errorId} role="alert">
           {error}
         </p>
       )}

@@ -97,7 +97,7 @@ const NONE = "__none__";
 
 const NO_MAP = "this record has no bus regions to draw";
 const inputClassName =
-  "h-8 w-full rounded border border-surface-600 bg-surface-900 px-2 text-[13px] text-surface-50 outline-none placeholder:text-surface-500 focus-visible:border-accent-500";
+  "h-8 w-full rounded border border-surface-600 bg-surface-900 px-2 text-[13px] text-surface-50 outline-none placeholder:text-surface-400 focus-visible:border-accent-500";
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -170,7 +170,7 @@ function ValuesMenu({
     <Menu.Root>
       <Menu.Trigger className="border-surface-600 bg-surface-900 text-surface-100 focus-visible:border-accent-500 flex h-8 min-w-0 flex-1 items-center gap-1 rounded border px-2 text-left text-[12px] outline-none">
         <span
-          className={`min-w-0 flex-1 truncate ${values.length === 0 ? "text-surface-500" : ""}`}
+          className={`min-w-0 flex-1 truncate ${values.length === 0 ? "text-surface-400" : ""}`}
         >
           {summary}
         </span>
@@ -339,7 +339,7 @@ function Builder({
           }))}
           ariaLabel="Data"
         />
-        <div className="text-surface-500 text-[11px] leading-4">
+        <div className="text-surface-400 text-[11px] leading-4">
           {table.description}{" "}
           <span className="text-surface-400">
             Computed table <code className="font-mono">{table.name}</code>; its SQL is in the Table
@@ -377,7 +377,7 @@ function Builder({
           ariaLabel="Aggregate"
         />
         {table.kind === "power" && (
-          <div className="text-surface-500 text-[11px] leading-4">
+          <div className="text-surface-400 text-[11px] leading-4">
             Power adds up over places at each snapshot, then averages over time.
           </div>
         )}
@@ -431,7 +431,7 @@ function Builder({
                   className="accent-accent-500"
                 />
                 {PLACEHOLDER_LABELS[placeholder]}
-                <code className="text-surface-500 ml-auto font-mono text-[10px]">{`{{${placeholder}}}`}</code>
+                <code className="text-surface-400 ml-auto font-mono text-[10px]">{`{{${placeholder}}}`}</code>
               </label>
             ))}
           </div>
@@ -606,12 +606,12 @@ function SqlEditor({
         <button
           type="button"
           onClick={run}
-          className={`flex h-7 items-center gap-1.5 rounded px-2.5 text-[12px] font-medium outline-none ${isChanged ? "bg-accent-600 hover:bg-accent-500 text-white" : "border-surface-600 text-surface-200 hover:bg-surface-700 border"}`}
+          className={`flex h-7 items-center gap-1.5 rounded px-2.5 text-[12px] font-medium outline-none ${isChanged ? "bg-accent-600 hover:bg-accent-700 text-white" : "border-surface-600 text-surface-200 hover:bg-surface-700 border"}`}
         >
           <LuPlay size={12} />
           Run
         </button>
-        <span className="text-surface-500 text-[11px]">⌘↵</span>
+        <span className="text-surface-400 text-[11px]">⌘↵</span>
         {isChanged && <span className="text-surface-400 ml-auto text-[11px]">Not run yet</span>}
       </div>
       {error && (
@@ -633,7 +633,7 @@ function SqlEditor({
             </button>
           ))}
         </div>
-        <div className="text-surface-500 text-[11px] leading-4">
+        <div className="text-surface-400 text-[11px] leading-4">
           <code className="font-mono">bus IN {"{{buses}}"}</code> keeps the page's buses, or all of
           them with no bus filter.
         </div>
@@ -652,15 +652,15 @@ function SqlEditor({
               >
                 {table.name}
               </button>
-              <span className="text-surface-500"> · {table.unit}</span>
-              <div className="text-surface-500 font-mono text-[10px]">
+              <span className="text-surface-400"> · {table.unit}</span>
+              <div className="text-surface-400 font-mono text-[10px]">
                 {[...table.columns, "value"].join(", ")}
               </div>
             </div>
           ))}
         </div>
       </details>
-      <div className="text-surface-500 text-[11px] leading-4">
+      <div className="text-surface-400 text-[11px] leading-4">
         One aggregate of value from a computed table, grouped by up to two columns. It runs on the
         datarecord session against the result shown.
       </div>

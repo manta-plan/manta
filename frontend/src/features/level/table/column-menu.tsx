@@ -39,7 +39,7 @@ export function ColumnMenu<R>({
         title={active ? "Filtered" : "Filter"}
         onClick={(event) => event.stopPropagation()}
         className={`focus-visible:ring-accent-500 data-[popup-open]:bg-surface-700 flex h-5 w-5 shrink-0 items-center justify-center rounded outline-none focus-visible:ring-1 ${
-          active ? "text-accent-400" : "text-surface-500 hover:text-surface-100"
+          active ? "text-accent-400" : "text-surface-400 hover:text-surface-100"
         }`}
       >
         <LuFilter size={11} fill={active ? "currentColor" : "none"} />
@@ -91,7 +91,7 @@ function MenuBody<R>({
       onClick={() => setSort(direction === value ? null : { column: column.key, direction: value })}
       className={`focus-visible:ring-accent-500 flex h-6 items-center gap-1 rounded border px-2 text-[11px] outline-none focus-visible:ring-1 ${
         direction === value
-          ? "border-accent-500 bg-accent-600/20 text-accent-100"
+          ? "border-accent-500 bg-accent-600/20 text-accent-200"
           : "border-surface-600 text-surface-200 hover:border-surface-500"
       }`}
     >
@@ -136,7 +136,7 @@ function MenuBody<R>({
               event.target.value ? { kind: "contains", text: event.target.value } : null,
             )
           }
-          className="border-surface-600 bg-surface-950 placeholder:text-surface-500 focus:border-accent-500 h-7 rounded border px-2 text-[12px] outline-none"
+          className="border-surface-600 bg-surface-950 placeholder:text-surface-400 focus:border-accent-500 h-7 rounded border px-2 text-[12px] outline-none"
         />
       )}
       <div className="flex justify-end">
@@ -182,7 +182,7 @@ function RangeFilter<R>({
     onChange(lo === null && hi === null ? null : { kind: "range", min: lo, max: hi });
   };
   const input =
-    "h-7 min-w-0 flex-1 rounded border border-surface-600 bg-surface-950 px-2 text-[12px] tabular-nums outline-none placeholder:text-surface-500 focus:border-accent-500";
+    "h-7 min-w-0 flex-1 rounded border border-surface-600 bg-surface-950 px-2 text-[12px] tabular-nums outline-none placeholder:text-surface-400 focus:border-accent-500";
   return (
     <>
       <div className="flex items-center gap-1.5">

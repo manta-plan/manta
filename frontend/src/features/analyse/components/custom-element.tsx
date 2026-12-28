@@ -65,7 +65,7 @@ import { edgesOf, sankeyGraph } from "../lib/sankey-graph";
 import {
   alignedPair,
   comparisonData,
-  deltaColor,
+  deltaTextColor,
   deltaOf,
   seriesTotal,
   unionSeriesNames,
@@ -269,7 +269,6 @@ function useChartOption(
             },
           ]
         : [];
-    const marking = { text: colors.text, strongText: colors.strongText };
     const unit = table.unit;
     const options = comparison ? null : decor?.options;
     const marks =
@@ -379,7 +378,7 @@ function useChartOption(
                 areaStyle: chart === "area" ? { color, opacity: 0.9 } : undefined,
                 itemStyle: { color },
                 ...(index === 0 && marks.length > 0
-                  ? extremeMarking(marks, unit, formatAmount, marking)
+                  ? extremeMarking(marks, unit, formatAmount, colors)
                   : {}),
               }
             : {
@@ -416,7 +415,7 @@ function useChartOption(
                             show: delta !== null,
                             position: "top" as const,
                             formatter: delta === null ? "" : signedAmount(delta),
-                            color: deltaColor(delta) ?? colors.text,
+                            color: deltaTextColor(delta, colors) ?? colors.text,
                             fontSize: 10,
                           },
                         };
@@ -432,7 +431,7 @@ function useChartOption(
         ...comparedSeries,
         ...comparedTotal,
         ...(options?.total && chart === "stacked-bar"
-          ? [totalSeries(result, formatAmount, marking)]
+          ? [totalSeries(result, formatAmount, colors)]
           : []),
         ...(options?.capturePriceMarkers && decor?.overlays.capturePrice
           ? [
@@ -459,6 +458,7 @@ function ComparisonLegend({
   comparison: ChartComparison;
 }) {
   const recordColors = useRecordCarrierColors();
+  const colors = useChartColors();
   const isBars = chart === "bar" || chart === "stacked-bar";
   const names = isBars && result.seriesColumn ? unionSeriesNames(result, comparison.result) : [];
   const unit = result.table.unit;
@@ -496,7 +496,7 @@ function ComparisonLegend({
                 {delta !== null && (
                   <span
                     style={{
-                      color: deltaColor(delta),
+                      color: deltaTextColor(delta, colors),
                     }}
                   >
                     {signedAmount(delta)}
@@ -675,6 +675,7 @@ function ResultDurationPanel({ result, decor }: { result: QueryResult; decor: Ch
                       ? ""
                       : `${line.label} ${formatAmount(line.value)} ${table.unit}`,
                   color: line.dotted ? colors.strongText : (color ?? BAR_COLOR),
+                  labelColor: colors.strongText,
                   dotted: line.dotted,
                 },
               ],
@@ -768,6 +769,7 @@ function NumberPanel({
   comparison: QueryResult | null;
   comparisonName: string;
 }) {
+  const colors = useChartColors();
   const value = result.series[0]?.values[0] ?? null;
   const delta = deltaOf(value, comparison?.series[0]?.values[0] ?? null);
   return (
@@ -780,7 +782,7 @@ function NumberPanel({
         <span className="text-surface-400 ml-1.5 text-[16px] font-medium">{result.table.unit}</span>
       </div>
       {delta !== null ? (
-        <div className="text-[12px] tabular-nums" style={{ color: deltaColor(delta) }}>
+        <div className="text-[12px] tabular-nums" style={{ color: deltaTextColor(delta, colors) }}>
           {signedAmount(delta)} vs {comparisonName}
         </div>
       ) : (

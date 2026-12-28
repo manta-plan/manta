@@ -190,7 +190,7 @@ export function FeedbackDialog({
               <Dialog.Description className="text-surface-400 text-[12px]">
                 It helps us decide what to fix and build next.
               </Dialog.Description>
-              <Dialog.Close className="bg-accent-600 hover:bg-accent-500 mt-3 h-8 rounded px-3 text-[12px] font-medium text-white outline-none">
+              <Dialog.Close className="bg-accent-600 hover:bg-accent-700 mt-3 h-8 rounded px-3 text-[12px] font-medium text-white outline-none">
                 Done
               </Dialog.Close>
             </div>
@@ -229,9 +229,9 @@ export function FeedbackDialog({
                   maxLength={MAX_MESSAGE_LENGTH}
                   rows={5}
                   autoFocus
-                  className="border-surface-600 bg-surface-900 text-surface-50 placeholder:text-surface-500 focus:border-accent-500 resize-none rounded border px-2 py-1.5 text-[13px] outline-none"
+                  className="border-surface-600 bg-surface-900 text-surface-50 placeholder:text-surface-400 focus:border-accent-500 resize-none rounded border px-2 py-1.5 text-[13px] outline-none"
                 />
-                <span className="text-surface-500 text-[11px]">
+                <span className="text-surface-400 text-[11px]">
                   Please don't include personal data, such as names, email addresses or passwords,
                   in your message or screenshot. See our{" "}
                   <a
@@ -312,7 +312,7 @@ export function FeedbackDialog({
                   {location !== "/" && (
                     <>
                       {" "}
-                      <span className="text-surface-500 font-mono text-[11px]">{location}</span>
+                      <span className="text-surface-400 font-mono text-[11px]">{location}</span>
                     </>
                   )}
                 </span>
@@ -335,7 +335,7 @@ export function FeedbackDialog({
                   type="submit"
                   disabled={!canSend}
                   aria-busy={isSending}
-                  className="bg-accent-600 hover:bg-accent-500 h-8 rounded px-3 text-[12px] font-medium text-white outline-none disabled:opacity-50"
+                  className="bg-accent-600 hover:bg-accent-700 h-8 rounded px-3 text-[12px] font-medium text-white outline-none disabled:opacity-50"
                 >
                   {/* Both labels share one grid cell, so the button keeps the
                       wider one's width and doesn't jump while sending. */}

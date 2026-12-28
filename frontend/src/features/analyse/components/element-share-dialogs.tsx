@@ -9,11 +9,11 @@ import { encodeElement } from "../lib/element-share";
 import type { CustomItem } from "../lib/element-sets";
 
 const fieldClassName =
-  "border-surface-600 bg-surface-950 text-surface-50 placeholder:text-surface-500 focus-visible:border-accent-500 mt-1 w-full resize-none rounded border px-2 py-1.5 font-mono text-[11px] leading-4 break-all outline-none";
+  "border-surface-600 bg-surface-950 text-surface-50 placeholder:text-surface-400 focus-visible:border-accent-500 mt-1 w-full resize-none rounded border px-2 py-1.5 font-mono text-[11px] leading-4 break-all outline-none";
 const ghostButtonClassName =
   "text-surface-300 hover:bg-surface-700 hover:text-surface-50 h-8 rounded px-3 text-[12px] font-medium outline-none";
 const primaryButtonClassName =
-  "bg-accent-600 hover:bg-accent-500 h-8 rounded px-3 text-[12px] font-medium text-white outline-none";
+  "bg-accent-600 hover:bg-accent-700 h-8 rounded px-3 text-[12px] font-medium text-white outline-none";
 
 function DialogFrame({
   open,

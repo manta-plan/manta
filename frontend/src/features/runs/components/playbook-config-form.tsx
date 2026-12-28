@@ -346,7 +346,7 @@ function Field({
       {reason !== null ? (
         <p className="text-surface-200 text-[11px] leading-4">{withInlineCode(reason)}</p>
       ) : null}
-      {error === null ? null : <p className="text-[11px] leading-4 text-red-300">{error}</p>}
+      {error === null ? null : <p className="text-danger-400 text-[11px] leading-4">{error}</p>}
     </>
   );
 
@@ -687,7 +687,7 @@ function JsonField({ id, value, cleared, onChange }: JsonFieldProps) {
         type="text"
         value={text}
       />
-      {isInvalid ? <p className="text-[11px] text-red-300">Not valid JSON yet.</p> : null}
+      {isInvalid ? <p className="text-danger-400 text-[11px]">Not valid JSON yet.</p> : null}
     </div>
   );
 }

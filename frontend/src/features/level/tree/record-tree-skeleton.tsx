@@ -37,7 +37,7 @@ export function TreePlaceholderRow({
   return (
     <div
       style={{ ...style, paddingLeft: paddingLeft + 15 }}
-      className="text-surface-500 flex h-full items-center text-[11px]"
+      className="text-surface-400 flex h-full items-center text-[11px]"
     >
       {node.name}
     </div>

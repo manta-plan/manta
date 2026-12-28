@@ -38,7 +38,7 @@ export function RecordSearchBox({
           placeholder={placeholder}
           aria-label={placeholder}
           autoFocus={autoFocus}
-          className="text-surface-50 placeholder:text-surface-500 min-w-0 flex-1 bg-transparent text-[12px] outline-none [&::-webkit-search-cancel-button]:hidden"
+          className="text-surface-50 placeholder:text-surface-400 min-w-0 flex-1 bg-transparent text-[12px] outline-none [&::-webkit-search-cancel-button]:hidden"
         />
         {term && (
           <button
@@ -66,7 +66,7 @@ function Group({
 }) {
   return (
     <section>
-      <h3 className="text-surface-500 px-3 pt-2 pb-1 text-[10px] font-semibold tracking-wide uppercase">
+      <h3 className="text-surface-400 px-3 pt-2 pb-1 text-[10px] font-semibold tracking-wide uppercase">
         {title}
         <span className="ml-1 font-normal tabular-nums">{count}</span>
       </h3>
@@ -112,7 +112,9 @@ function ResultRow({
       )}
       <span className="min-w-0 flex-1 truncate">{name}</span>
       {detail && (
-        <span className="text-surface-500 ml-auto shrink-0 truncate text-[10px] tabular-nums">
+        <span
+          className={`ml-auto shrink-0 truncate text-[10px] tabular-nums ${isOpen ? "text-surface-200" : "text-surface-400"}`}
+        >
           {detail}
         </span>
       )}
@@ -271,7 +273,7 @@ export function RecordSearchResults({ term, period }: { term: string; period: st
         </Group>
       )}
       {entities.length > SEARCH_ENTITIES && (
-        <div className="text-surface-500 px-3 pt-2 text-[11px]">
+        <div className="text-surface-400 px-3 pt-2 text-[11px]">
           Type more to narrow the entities down.
         </div>
       )}

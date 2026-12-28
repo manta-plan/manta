@@ -57,7 +57,7 @@ export function NoteElement({
     >
       <div className="flex items-start gap-3">
         <div className="-ml-1 flex shrink-0 items-center gap-1">
-          <LuStickyNote size={14} className="text-surface-500 shrink-0" />
+          <LuStickyNote size={14} className="text-surface-400 shrink-0" />
         </div>
         <div className="min-w-0 flex-1">
           {isEditing ? (
@@ -80,9 +80,9 @@ export function NoteElement({
                   "Write a note in Markdown: ## headings, **bold**, - lists, [links](https://…)"
                 }
                 aria-label="Note text"
-                className="border-surface-600 bg-surface-950 text-surface-100 placeholder:text-surface-500 focus-visible:border-accent-500 min-h-24 w-full resize-none overflow-hidden rounded border p-2 font-mono text-[12px] leading-5 outline-none"
+                className="border-surface-600 bg-surface-950 text-surface-100 placeholder:text-surface-400 focus-visible:border-accent-500 min-h-24 w-full resize-none overflow-hidden rounded border p-2 font-mono text-[12px] leading-5 outline-none"
               />
-              <div className="text-surface-500 mt-1 text-[11px]">
+              <div className="text-surface-400 mt-1 text-[11px]">
                 Markdown · ⌘↵ or Esc to finish
               </div>
             </>

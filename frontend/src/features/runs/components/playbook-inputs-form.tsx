@@ -15,7 +15,7 @@ import { toSentence } from "../run-draft";
 
 const labelClassName = "text-surface-400 text-[11px] font-medium";
 const inputClassName =
-  "border-surface-600 bg-surface-900 text-surface-50 focus:border-accent-500 h-8 w-full rounded border px-2 text-[13px] outline-none";
+  "border-surface-600 bg-surface-900 text-surface-50 placeholder:text-surface-400 focus:border-accent-500 h-8 w-full rounded border px-2 text-[13px] outline-none";
 
 type PlaybookInputsFormProps = {
   /** The playbook's inputs, by name. */
@@ -86,10 +86,10 @@ function InputField({ id, name, spec, value, onChange, record, issue }: InputFie
   const footer = (
     <>
       {spec.description === null ? null : (
-        <p className="text-surface-500 text-[11px]">{spec.description}</p>
+        <p className="text-surface-400 text-[11px]">{spec.description}</p>
       )}
       {issue === null ? null : (
-        <p className="text-[11px] text-red-300" role="alert">
+        <p className="text-danger-400 text-[11px]" role="alert">
           {toSentence(issue)}
         </p>
       )}

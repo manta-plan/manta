@@ -66,7 +66,7 @@ export function RunLogContent({ state, layout, selectedStep }: RunLogContentProp
         </>
       )}
       {state.error === null ? null : (
-        <p className="mt-2 font-sans text-[12px] text-red-300" role="alert">
+        <p className="text-danger-400 mt-2 font-sans text-[12px]" role="alert">
           {state.error}
         </p>
       )}

@@ -44,7 +44,7 @@ export function ShownScenarioNote() {
   if (!switching && !shownDraft && !isRunResult(shown) && !parent) return null;
   return (
     <div
-      className="border-surface-700 text-surface-500 shrink-0 border-b px-3 py-1 text-[11px] break-words"
+      className="border-surface-700 text-surface-400 shrink-0 border-b px-3 py-1 text-[11px] break-words"
       title="What the map, tree and drawers show"
     >
       {switching ? (

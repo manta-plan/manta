@@ -54,7 +54,7 @@ export function FormSelect({
       >
         {Icon && <Icon size={14} className="text-surface-400 shrink-0" />}
         <Select.Value
-          className="data-[placeholder]:text-surface-500 min-w-0 flex-1 truncate"
+          className="data-[placeholder]:text-surface-400 min-w-0 flex-1 truncate"
           placeholder={placeholder}
         />
         <Select.Icon className="text-surface-400">

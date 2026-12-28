@@ -62,7 +62,7 @@ export function RecentRuns() {
               Search runs by name, playbook, scenario, data record or UUID
             </label>
             <input
-              className="placeholder:text-surface-500 text-surface-50 min-w-0 flex-1 bg-transparent outline-none"
+              className="placeholder:text-surface-400 text-surface-50 min-w-0 flex-1 bg-transparent outline-none"
               id="run-search"
               maxLength={runSearchMaxLength}
               onChange={(event) => setSearchText(event.target.value)}

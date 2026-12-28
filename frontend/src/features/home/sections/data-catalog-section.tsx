@@ -27,7 +27,7 @@ function StoreRow({ store }: { store: ProjectStore }) {
           {store.label}
         </span>
         {store.label !== store.name && (
-          <span className="text-surface-500 ml-6 block font-mono text-[11px]">{store.name}</span>
+          <span className="text-surface-400 ml-6 block font-mono text-[11px]">{store.name}</span>
         )}
       </td>
       <td className="text-surface-300 px-4 py-2.5">{store.project}</td>

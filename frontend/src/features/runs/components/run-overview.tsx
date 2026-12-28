@@ -157,7 +157,7 @@ export function RunOverview({ projectId }: { projectId: string }) {
             {isRefreshingRuns ? "Refreshing..." : "Refresh"}
           </Button>
           <Button
-            className="bg-accent-600 hover:bg-accent-500 focus-visible:outline-accent-300 inline-flex h-8 items-center gap-1.5 rounded px-3 text-[12px] font-medium text-white transition focus-visible:outline-2 focus-visible:outline-offset-2"
+            className="bg-accent-600 hover:bg-accent-700 focus-visible:outline-accent-300 inline-flex h-8 items-center gap-1.5 rounded px-3 text-[12px] font-medium text-white transition focus-visible:outline-2 focus-visible:outline-offset-2"
             onClick={() => openNewRun()}
           >
             <FiPlay className="size-3.5" aria-hidden="true" />
@@ -168,7 +168,7 @@ export function RunOverview({ projectId }: { projectId: string }) {
 
       {runsError ? (
         <div
-          className="border-surface-700 border-b bg-red-500/10 px-5 py-3 text-[12px] text-red-300"
+          className="border-surface-700 bg-danger-500/10 text-danger-400 border-b px-5 py-3 text-[12px]"
           role="alert"
         >
           {runsError}

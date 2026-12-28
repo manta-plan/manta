@@ -50,14 +50,14 @@ function ScenarioRow({
     return (
       <Menu.Item disabled className={itemClassName}>
         <span className="min-w-0 flex-1 truncate">{scenario.label}</span>
-        <span className="text-[11px] opacity-70">no run yet</span>
+        <span className="text-[11px] opacity-90">no run yet</span>
       </Menu.Item>
     );
   return (
     <Menu.SubmenuRoot>
       <Menu.SubmenuTrigger className={itemClassName}>
         <span className="min-w-0 flex-1 truncate">{scenario.label}</span>
-        <span className="text-[11px] opacity-70">{runShortName(latest)}</span>
+        <span className="text-[11px] opacity-90">{runShortName(latest)}</span>
         <LuChevronRight size={12} aria-hidden />
       </Menu.SubmenuTrigger>
       <Menu.Portal>
@@ -76,7 +76,7 @@ function ScenarioRow({
                 className={itemClassName}
               >
                 <span className="min-w-0 flex-1 truncate">{runShortName(run)}</span>
-                {run.running && <span className="text-[11px] opacity-70">running…</span>}
+                {run.running && <span className="text-[11px] opacity-90">running…</span>}
                 {value === run.id && <LuCheck size={12} aria-hidden />}
               </Menu.Item>
             ))}
@@ -130,7 +130,7 @@ export function RunPickerMenu({
               <>
                 <Menu.Item onClick={() => onChange(undefined)} className={itemClassName}>
                   <span className="min-w-0 flex-1 truncate">Same as {inheritsFrom}</span>
-                  <span className="text-[11px] opacity-70">{refText(runs, inherited ?? null)}</span>
+                  <span className="text-[11px] opacity-90">{refText(runs, inherited ?? null)}</span>
                   {value === undefined && <LuCheck size={12} aria-hidden />}
                 </Menu.Item>
                 <Menu.Separator className="bg-surface-600 my-1 h-px" />

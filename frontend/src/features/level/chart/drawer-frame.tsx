@@ -99,7 +99,7 @@ export function DrawerFrame({
           >
             <ChartSpaceContext.Provider value={space}>{children}</ChartSpaceContext.Provider>
           </div>
-          <div className="text-surface-500 flex shrink-0 items-center gap-1.5 px-3 pt-1 text-[11px]">
+          <div className="text-surface-400 flex shrink-0 items-center gap-1.5 px-3 pt-1 text-[11px]">
             <LuMousePointerClick size={12} className="shrink-0" />
             Or click time series cells in the table to pick individual series of one attribute, then
             choose Table above to read their values.

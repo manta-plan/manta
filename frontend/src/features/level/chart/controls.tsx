@@ -49,7 +49,7 @@ export function ChartSelect({
     >
       <Select.ItemText className="min-w-0 flex-1 truncate">{item.label}</Select.ItemText>
       {item.disabled && item.hint && (
-        <span className="text-surface-500 shrink-0 text-[10px]">{item.hint}</span>
+        <span className="text-surface-400 shrink-0 text-[10px]">{item.hint}</span>
       )}
       <Select.ItemIndicator className="text-accent-400">
         <LuCheck size={12} />
@@ -67,7 +67,7 @@ export function ChartSelect({
         className="border-surface-600 bg-surface-900 text-surface-50 hover:border-surface-500 focus-visible:border-accent-500 flex h-7 max-w-[22rem] min-w-0 items-center gap-1.5 rounded border px-2 text-left text-[12px] outline-none"
       >
         <Select.Value
-          className="data-[placeholder]:text-surface-500 min-w-0 flex-1 truncate"
+          className="data-[placeholder]:text-surface-400 min-w-0 flex-1 truncate"
           placeholder={placeholder}
         />
         <Select.Icon className="text-surface-400">
@@ -89,7 +89,7 @@ export function ChartSelect({
               {groups.map((group) =>
                 group ? (
                   <Select.Group key={group}>
-                    <Select.GroupLabel className="text-surface-500 px-2 pt-1.5 pb-0.5 text-[10px] font-medium tracking-wide uppercase">
+                    <Select.GroupLabel className="text-surface-400 px-2 pt-1.5 pb-0.5 text-[10px] font-medium tracking-wide uppercase">
                       {group}
                     </Select.GroupLabel>
                     {items.filter((item) => item.group === group).map(renderItem)}
@@ -138,7 +138,7 @@ export function IconButton({
 export function ChartEmpty({ title, detail }: { title: string; detail?: string }) {
   return (
     <div className="flex min-h-[12rem] flex-col items-center justify-center gap-1 px-4 text-center">
-      <LuChartLine size={16} className="text-surface-500" />
+      <LuChartLine size={16} className="text-surface-400" />
       <div className="text-surface-200 text-[12px] font-medium">{title}</div>
       {detail && <div className="text-surface-400 max-w-md text-[11px]">{detail}</div>}
     </div>

@@ -269,11 +269,12 @@ export function alignedTo(result: QueryResult, overlay: QueryResult | null): (nu
 export interface MarkColors {
   text: string;
   strongText: string;
+  tooltipBackground: string;
 }
 
 /** A dashed horizontal line at each value, named by its label, on a series' own scale. */
 export function markLineAt(
-  entries: { value: number; label: string; color: string; dotted?: boolean }[],
+  entries: { value: number; label: string; color: string; labelColor?: string; dotted?: boolean }[],
 ): MarkLineOption {
   return {
     silent: true,
@@ -286,7 +287,7 @@ export function markLineAt(
         show: true,
         position: "insideEndTop",
         formatter: entry.label,
-        color: entry.color,
+        color: entry.labelColor ?? entry.color,
         fontSize: 10,
       },
     })),
@@ -305,7 +306,7 @@ export function extremeMarking(
       symbol: "pin",
       symbolSize: 30,
       itemStyle: { color: colors.strongText },
-      label: { color: "#101418", fontSize: 10, fontWeight: "bold" },
+      label: { color: colors.tooltipBackground, fontSize: 10, fontWeight: "bold" },
       data: marks.map((mark) => ({
         name: mark.name,
         coord: [mark.x, mark.value],

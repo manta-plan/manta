@@ -29,7 +29,7 @@ const NO_TYPES = new Map<string, string[]>();
 function GroupLabel({ children, action }: { children: string; action?: ReactNode }) {
   return (
     <div className="flex items-center gap-2 px-3 pt-2.5 pb-1">
-      <span className="text-surface-500 text-[10px] font-medium tracking-wide uppercase">
+      <span className="text-surface-400 text-[10px] font-medium tracking-wide uppercase">
         {children}
       </span>
       {action && <span className="ml-auto">{action}</span>}
@@ -74,7 +74,11 @@ function Row({
       {detail && (
         <>
           <span aria-hidden className="bg-surface-600 h-3 w-px shrink-0" />
-          <code className="text-surface-400 min-w-0 truncate font-mono text-[11px]">{detail}</code>
+          <code
+            className={`min-w-0 truncate font-mono text-[11px] ${isSelected ? "text-surface-200" : "text-surface-400"}`}
+          >
+            {detail}
+          </code>
         </>
       )}
     </button>

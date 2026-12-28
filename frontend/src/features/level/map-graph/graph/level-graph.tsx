@@ -44,5 +44,5 @@ export function LevelGraph() {
 }
 
 function Note({ text }: { text: string }) {
-  return <p className="text-surface-500 p-4 text-[11px]">{text}</p>;
+  return <p className="text-surface-400 p-4 text-[11px]">{text}</p>;
 }

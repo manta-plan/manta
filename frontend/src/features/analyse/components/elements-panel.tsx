@@ -84,7 +84,7 @@ function Folder({
         <Chevron size={12} className="text-surface-400 shrink-0" />
         <LuFolder size={13} className="text-surface-400 shrink-0" />
         <span className="min-w-0 flex-1 truncate">{name}</span>
-        <span className="text-surface-500 text-[11px] font-normal">{count}</span>
+        <span className="text-surface-400 text-[11px] font-normal">{count}</span>
       </button>
       {isOpen && <div>{children}</div>}
     </div>
@@ -222,7 +222,7 @@ export function ElementsPanel() {
           onClick={() => add(newFilterItem())}
         />
       </div>
-      <div className="text-surface-500 flex items-center px-3 pt-1 pb-1 text-[10px] font-medium tracking-wide uppercase">
+      <div className="text-surface-400 flex items-center px-3 pt-1 pb-1 text-[10px] font-medium tracking-wide uppercase">
         <span className="flex-1">Library</span>
         <button
           type="button"

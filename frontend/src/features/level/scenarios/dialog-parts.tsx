@@ -8,9 +8,9 @@ import { Dialog } from "@base-ui/react/dialog";
 
 // Shared by the draft scenario dialogs.
 export const INPUT_CLASS =
-  "h-8 w-full rounded border border-surface-600 bg-surface-900 px-2 text-[13px] text-surface-50 outline-none placeholder:text-surface-500 focus:border-accent-500";
+  "h-8 w-full rounded border border-surface-600 bg-surface-900 px-2 text-[13px] text-surface-50 outline-none placeholder:text-surface-400 focus:border-accent-500";
 export const PRIMARY_BUTTON_CLASS =
-  "h-8 rounded bg-accent-600 px-3 text-[12px] font-medium text-white outline-none hover:bg-accent-500 disabled:opacity-50";
+  "h-8 rounded bg-accent-600 px-3 text-[12px] font-medium text-white outline-none hover:bg-accent-700 disabled:opacity-50";
 export const SECONDARY_BUTTON_CLASS =
   "h-8 rounded px-3 text-[12px] font-medium text-surface-300 outline-none hover:bg-surface-700 hover:text-surface-50";
 
@@ -100,7 +100,7 @@ export function Field({
       {hint && (
         <span
           role={error ? "alert" : undefined}
-          className={`text-[11px] leading-4 ${error ? "text-danger-400" : "text-surface-500"}`}
+          className={`text-[11px] leading-4 ${error ? "text-danger-400" : "text-surface-400"}`}
         >
           {hint}
         </span>

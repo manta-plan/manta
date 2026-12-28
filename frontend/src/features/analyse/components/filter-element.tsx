@@ -362,7 +362,7 @@ function DimensionControl({
     return <RangeControl selection={selection} onChange={onChange} label={label} />;
   if (failure)
     return (
-      <div role="alert" className="flex items-center gap-2 text-[12px] text-red-400">
+      <div role="alert" className="text-danger-400 flex items-center gap-2 text-[12px]">
         <span>
           Could not load {plural}: {failure.error}
         </span>
@@ -372,9 +372,9 @@ function DimensionControl({
       </div>
     );
   if (options === null)
-    return <div className="text-surface-500 text-[12px]">Loading {plural}…</div>;
+    return <div className="text-surface-400 text-[12px]">Loading {plural}…</div>;
   if (options.length === 0)
-    return <div className="text-surface-500 text-[12px]">This record has no {plural}.</div>;
+    return <div className="text-surface-400 text-[12px]">This record has no {plural}.</div>;
   if (control === "multi")
     return (
       <MultiSelect
@@ -479,7 +479,7 @@ function FilterSettingsForm({
             onChange={(event) => onChange({ label: event.target.value })}
             placeholder={description}
             aria-label="Label"
-            className="border-surface-600 bg-surface-900 text-surface-50 placeholder:text-surface-500 focus-visible:border-accent-500 h-8 rounded border px-2 text-[13px] outline-none"
+            className="border-surface-600 bg-surface-900 text-surface-50 placeholder:text-surface-400 focus-visible:border-accent-500 h-8 rounded border px-2 text-[13px] outline-none"
           />
         </Field>
       </div>

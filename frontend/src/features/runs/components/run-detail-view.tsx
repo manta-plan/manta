@@ -115,7 +115,7 @@ function DraftPeriodWarning({ draft, periods }: { draft: RunDraft; periods: stri
   if (!error && !missing) return null;
 
   return (
-    <p role="status" className="mt-2 text-xs text-red-300">
+    <p role="status" className="text-danger-400 mt-2 text-xs">
       {error
         ? "Could not load the model’s investment periods"
         : "Selected period is not in this model"}
@@ -340,7 +340,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
   if (selected.kind === "error") {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
-        <p className="text-[12px] text-red-300" role="alert">
+        <p className="text-danger-400 text-[12px]" role="alert">
           {selected.message}
         </p>
         <BackLink projectId={projectId} />
@@ -414,12 +414,12 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
         : "Start run");
   const startMessages =
     draft === null ? null : startError !== null ? (
-      <div className="grid gap-2 text-[12px] text-red-300" role="alert">
+      <div className="text-danger-400 grid gap-2 text-[12px]" role="alert">
         <p>{startError.message}</p>
         {startIssues.length > 0 ? <IssueList issues={startIssues} /> : null}
       </div>
     ) : blockedReason !== null ? (
-      <p className="text-[12px] text-red-300" role="alert">
+      <p className="text-danger-400 text-[12px]" role="alert">
         {blockedReason}
       </p>
     ) : null;
@@ -475,7 +475,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
         ) : null}
         {draft !== null ? (
           <button
-            className="bg-accent-600 hover:bg-accent-500 focus-visible:outline-accent-400 ml-auto inline-flex h-7 shrink-0 items-center gap-1.5 rounded px-2.5 text-[12px] font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 disabled:pointer-events-none disabled:opacity-50"
+            className="bg-accent-600 hover:bg-accent-700 focus-visible:outline-accent-400 ml-auto inline-flex h-7 shrink-0 items-center gap-1.5 rounded px-2.5 text-[12px] font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 disabled:pointer-events-none disabled:opacity-50"
             disabled={isStartDisabled}
             onClick={() => void handleStart()}
             title={startTitle}
@@ -520,7 +520,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
             {draft !== null ? (
               <div className="border-surface-600 bg-surface-800/50 text-surface-400 flex items-center gap-2 rounded-lg border border-dashed p-3 text-[12px]">
                 <LuCircleDashed
-                  className="text-surface-500 shrink-0"
+                  className="text-surface-400 shrink-0"
                   size={16}
                   aria-hidden="true"
                 />
@@ -602,7 +602,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
                       <DraftPeriodWarning draft={draft} periods={selectedPeriods} />
                     ) : null}
                     {inputIssues.other.length === 0 ? null : (
-                      <div className="mt-3 grid gap-1 text-[12px] text-red-300" role="alert">
+                      <div className="text-danger-400 mt-3 grid gap-1 text-[12px]" role="alert">
                         <IssueList issues={inputIssues.other} />
                       </div>
                     )}
@@ -632,7 +632,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
           </div>
         ) : playbookError !== undefined ? (
           <div
-            className="shrink-0 border-b border-red-500/40 bg-red-500/10 p-3 text-[12px] text-red-300"
+            className="border-danger-500/40 bg-danger-500/10 text-danger-400 shrink-0 border-b p-3 text-[12px]"
             role="alert"
           >
             {playbookError}
@@ -730,7 +730,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
             </div>
           ) : expanded.error !== null && expanded.logs === null ? (
             <div className="flex items-center justify-between gap-3">
-              <span className="text-[12px] text-red-300" role="alert">
+              <span className="text-danger-400 text-[12px]" role="alert">
                 {expanded.error}
               </span>
               <button

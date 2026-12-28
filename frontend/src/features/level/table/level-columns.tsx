@@ -183,7 +183,7 @@ function entityColumns<R extends EntityRow>(
     <span className="flex min-w-0 items-center gap-1">
       {parts.filter(Boolean).map((part, index) => (
         <span key={index} className="flex min-w-0 items-center gap-1">
-          {index > 0 && <span className="text-surface-500">{separator}</span>}
+          {index > 0 && <span className="text-surface-400">{separator}</span>}
           {part}
         </span>
       ))}
@@ -312,7 +312,7 @@ export function mixedColumns(
       const series = profileSeries(row);
       if (series) return <SeriesChip series={series} hours={ctx.hours} />;
       return row.profile_constant === null ? (
-        <span className="text-surface-500">—</span>
+        <span className="text-surface-400">—</span>
       ) : (
         formatValue(row.profile_constant, {
           dtype: ctx.manifest.attributes[row.profile ?? ""]?.dtype,
@@ -348,7 +348,7 @@ export function mixedColumns(
         return series ? (
           <SeriesChip series={series} hours={ctx.hours} />
         ) : (
-          <span className="text-surface-500">—</span>
+          <span className="text-surface-400">—</span>
         );
       },
     });
@@ -495,7 +495,7 @@ export function memberColumns(
           ? CHANGED
           : ownValue(entry, attribute)
             ? "text-surface-300"
-            : "text-surface-500 italic",
+            : "text-surface-400 italic",
       cellTitle: (entry) =>
         changedTitle(ctx, change(entry), attribute) ??
         (ownValue(entry, attribute) ? undefined : "Default: not set for this entity"),
@@ -552,7 +552,7 @@ export function memberColumns(
           return picked ? (
             <SeriesChip series={picked} hours={ctx.hours} />
           ) : (
-            <span className="text-surface-500">—</span>
+            <span className="text-surface-400">—</span>
           );
         },
       });
@@ -588,7 +588,7 @@ export function locationColumns(ctx: ColumnContext): TableColumn<LocationRow>[] 
       header: "Region",
       kind: "text",
       value: (row) => ctx.regionOf(row.location),
-      render: (row) => ctx.regionOf(row.location) ?? <span className="text-surface-500">—</span>,
+      render: (row) => ctx.regionOf(row.location) ?? <span className="text-surface-400">—</span>,
     },
     {
       key: "buses",
@@ -672,7 +672,7 @@ export function locationColumns(ctx: ColumnContext): TableColumn<LocationRow>[] 
       return series ? (
         <SeriesChip series={series} hours={ctx.hours} />
       ) : (
-        <span className="text-surface-500">—</span>
+        <span className="text-surface-400">—</span>
       );
     },
   });
@@ -730,7 +730,7 @@ function busSeriesColumn(
       return series ? (
         <SeriesChip series={series} hours={ctx.hours} />
       ) : (
-        <span className="text-surface-500">—</span>
+        <span className="text-surface-400">—</span>
       );
     },
   };

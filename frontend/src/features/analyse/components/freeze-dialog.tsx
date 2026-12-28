@@ -11,7 +11,7 @@ import { defaultFreezeName, freezeSummary } from "../lib/freeze";
 import { useRuns } from "../lib/use-runs";
 
 const fieldClassName =
-  "border-surface-600 bg-surface-950 text-surface-50 placeholder:text-surface-500 focus-visible:border-accent-500 mt-1 w-full rounded border px-2 text-[12px] outline-none";
+  "border-surface-600 bg-surface-950 text-surface-50 placeholder:text-surface-400 focus-visible:border-accent-500 mt-1 w-full rounded border px-2 text-[12px] outline-none";
 
 function FreezeForm({
   dashboard,
@@ -69,7 +69,7 @@ function FreezeForm({
         <button
           type="button"
           onClick={() => onFreeze({ name, note })}
-          className="bg-accent-600 hover:bg-accent-500 h-8 rounded px-3 text-[12px] font-medium text-white outline-none"
+          className="bg-accent-600 hover:bg-accent-700 h-8 rounded px-3 text-[12px] font-medium text-white outline-none"
         >
           Freeze
         </button>

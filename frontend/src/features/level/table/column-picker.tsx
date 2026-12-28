@@ -86,7 +86,7 @@ export function ColumnPicker({
               >
                 Show all
               </button>
-              <span className="text-surface-500 text-[11px]">
+              <span className="text-surface-400 text-[11px]">
                 {fixed.length
                   ? `${new Intl.ListFormat("en").format(fixed)} ${fixed.length === 1 ? "stays" : "stay"} visible`
                   : "Hidden columns keep their filters"}

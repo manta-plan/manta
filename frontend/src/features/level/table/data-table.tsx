@@ -363,7 +363,7 @@ function HeaderCell<R>({
                 ? "Sorted descending"
                 : "Sort"
           }
-          className={`focus-visible:ring-accent-500 flex h-5 w-5 shrink-0 items-center justify-center rounded outline-none focus-visible:ring-1 ${direction ? "text-accent-400" : "text-surface-500 hover:text-surface-100"}`}
+          className={`focus-visible:ring-accent-500 flex h-5 w-5 shrink-0 items-center justify-center rounded outline-none focus-visible:ring-1 ${direction ? "text-accent-400" : "text-surface-400 hover:text-surface-100"}`}
         >
           <SortIcon size={11} />
         </button>
@@ -416,7 +416,7 @@ function ChangeColumn<R>({
       disabled={!first}
       aria-label={label}
       title={label}
-      className="focus-visible:ring-accent-500 text-surface-500 hover:text-surface-100 disabled:hover:text-surface-500 flex h-5 w-5 shrink-0 items-center justify-center rounded outline-none focus-visible:ring-1 disabled:opacity-40"
+      className="focus-visible:ring-accent-500 text-surface-400 hover:text-surface-100 disabled:hover:text-surface-400 flex h-5 w-5 shrink-0 items-center justify-center rounded outline-none focus-visible:ring-1 disabled:opacity-40"
     >
       <LuPencil size={10} />
     </button>
@@ -457,7 +457,7 @@ function ChartAll<R>({ column, rows }: { column: TableColumn<R>; rows: readonly 
       }
       className={`focus-visible:ring-accent-500 flex h-5 shrink-0 items-center gap-1 rounded border px-1.5 text-[10.5px] font-normal outline-none focus-visible:ring-1 ${
         isOn
-          ? "border-accent-500 bg-accent-600/25 text-accent-100"
+          ? "border-accent-500 bg-accent-600/25 text-accent-200"
           : "border-surface-600 text-accent-300 hover:border-accent-500"
       }`}
     >

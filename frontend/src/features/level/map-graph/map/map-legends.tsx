@@ -30,7 +30,7 @@ export function MapLegend({ spec }: { spec: LegendSpec }) {
     <div className="border-surface-600 bg-surface-800/95 text-surface-300 pointer-events-auto flex flex-col gap-0.5 rounded border px-2 py-1.5 text-[10px] shadow-lg shadow-black/30">
       <span className="text-surface-100 font-semibold">{spec.name}</span>
       {spec.loading ? (
-        <span className="text-surface-500">Loading…</span>
+        <span className="text-surface-400">Loading…</span>
       ) : hasValues ? (
         <>
           <div className="flex items-center gap-1.5 tabular-nums">
@@ -38,10 +38,10 @@ export function MapLegend({ spec }: { spec: LegendSpec }) {
             <span className="h-2 w-20 rounded-sm" style={{ backgroundImage: RAMP_GRADIENT }} />
             <span>{formatValue(spec.max!, spec.percent)}</span>
           </div>
-          <span className="text-surface-500">{spec.unit}</span>
+          <span className="text-surface-400">{spec.unit}</span>
         </>
       ) : (
-        <span className="text-surface-500">{spec.empty}</span>
+        <span className="text-surface-400">{spec.empty}</span>
       )}
     </div>
   );

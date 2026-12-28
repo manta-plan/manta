@@ -84,7 +84,7 @@ export function RunFlowSnapshot({
         <h2 className="text-surface-400 text-[11px] font-semibold tracking-wide uppercase">
           {isPlanned ? "Planned Flow" : "Executed Flow"}
         </h2>
-        <p className="text-surface-500 text-[11px]">
+        <p className="text-surface-400 text-[11px]">
           {isPlanned
             ? "Click a block to configure its settings for this run."
             : "Click a block to view its settings for this run."}

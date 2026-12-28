@@ -106,9 +106,9 @@ export function BusSchematic({
       <p className="text-danger-400 p-4 text-[11px]">Can't read this location: {data.error}</p>
     );
   if (!members || busesData.status !== "ready")
-    return <p className="text-surface-500 p-4 text-[11px]">Loading the buses…</p>;
+    return <p className="text-surface-400 p-4 text-[11px]">Loading the buses…</p>;
   if (busesHere.length === 0)
-    return <p className="text-surface-500 p-4 text-[11px]">No buses at {location}.</p>;
+    return <p className="text-surface-400 p-4 text-[11px]">No buses at {location}.</p>;
 
   // Buses in a row.
   const n = busesHere.length;

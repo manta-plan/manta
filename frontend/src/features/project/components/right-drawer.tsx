@@ -62,9 +62,9 @@ function SharePanel() {
           <input
             type="email"
             placeholder="name@company.com"
-            className="border-surface-600 bg-surface-900 text-surface-100 placeholder:text-surface-500 focus:border-accent-500 h-8 min-w-0 flex-1 rounded border px-2 text-[12px] outline-none"
+            className="border-surface-600 bg-surface-900 text-surface-100 placeholder:text-surface-400 focus:border-accent-500 h-8 min-w-0 flex-1 rounded border px-2 text-[12px] outline-none"
           />
-          <button className="bg-accent-600 hover:bg-accent-500 flex h-8 items-center gap-1.5 rounded px-2.5 text-[12px] font-medium text-white outline-none">
+          <button className="bg-accent-600 hover:bg-accent-700 flex h-8 items-center gap-1.5 rounded px-2.5 text-[12px] font-medium text-white outline-none">
             <LuMail size={13} />
             Invite
           </button>

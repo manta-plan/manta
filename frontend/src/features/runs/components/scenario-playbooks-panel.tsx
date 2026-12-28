@@ -135,17 +135,17 @@ export function ScenarioPlaybooksPanel() {
                 aria-hidden="true"
               />
               <span className="truncate">{scenario.label}</span>
-              <span className="text-surface-500 ml-auto shrink-0 text-[11px]">
+              <span className="text-surface-400 ml-auto shrink-0 text-[11px]">
                 {playbooksStatus === "ready" ? `${playbooks.length} playbooks` : ""}
               </span>
             </div>
             {isExpanded ? (
               playbooksStatus === "loading" || playbooksStatus === "idle" ? (
-                <div className="text-surface-500 py-0.5 pr-2 pl-9 text-[11px]">
+                <div className="text-surface-400 py-0.5 pr-2 pl-9 text-[11px]">
                   Loading playbooks...
                 </div>
               ) : playbooksStatus === "error" ? (
-                <div className="py-0.5 pr-2 pl-9 text-[11px] text-red-300" role="alert">
+                <div className="text-danger-400 py-0.5 pr-2 pl-9 text-[11px]" role="alert">
                   {playbooksError}{" "}
                   <button
                     className="text-accent-400 underline outline-none"
@@ -156,7 +156,7 @@ export function ScenarioPlaybooksPanel() {
                   </button>
                 </div>
               ) : playbooks.length === 0 ? (
-                <div className="text-surface-500 py-0.5 pr-2 pl-9 text-[11px]">
+                <div className="text-surface-400 py-0.5 pr-2 pl-9 text-[11px]">
                   No compatible playbooks yet
                 </div>
               ) : (

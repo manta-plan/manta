@@ -52,7 +52,7 @@ export function ConfirmDialog({
               type="button"
               onClick={onConfirm}
               disabled={isConfirming || confirmDisabled}
-              className="bg-danger-500 hover:bg-danger-400 h-8 rounded px-3 text-[12px] font-medium text-white outline-none disabled:opacity-50"
+              className="bg-danger-600 hover:bg-danger-700 h-8 rounded px-3 text-[12px] font-medium text-white outline-none disabled:opacity-50"
             >
               {isConfirming ? confirmingLabel : confirmLabel}
             </button>
