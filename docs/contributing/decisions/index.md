@@ -66,5 +66,6 @@ This includes a decision made for the MVP and revisited after it.
 | [708](0708-call-vertex-ai-as-the-vms-service-account-for-the-chat-of-a-deployed-instance.md) | Call Vertex AI as the VM's service account, with no API key | Proposed |
 | [732](0732-identify-a-library-playbook-by-its-file-stem.md) | Identify a library playbook by its file stem, with a display name and a description | Proposed |
 | [755](0755-keep-the-scenario-a-run-was-created-from-on-the-run.md) | Keep the scenario a run was created from on the run | Accepted |
+| [757](0757-add-changes-to-a-saved-scenario.md) | Add changes to a saved scenario by committing to its own reference | Implemented |
 | [766](0766-result-aggregation.md) | Record how each solve grouped its inputs | Implemented |
 | [938](0938-browser-tables-in-analyse.md) | Answer charts from tables kept in the browser | Implemented |
