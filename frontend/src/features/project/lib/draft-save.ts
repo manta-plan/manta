@@ -10,6 +10,7 @@ import {
   listRevisions,
 } from "./record-server/api";
 import type { SetOperation, StoreReference } from "./record-server/api";
+import type { Revision } from "./record-server/types";
 import { expandChanges, type DraftBase } from "./draft-expansion";
 import type { DraftScenario } from "./draft-scenarios";
 
@@ -24,6 +25,48 @@ export const NEW_ENTITY_UNSAVABLE =
 export function hasUnsavableChange(draft: DraftScenario): boolean {
   return draft.changes.some((change) => change.kind === "new-entity");
 }
+
+/** What the backend answers when a scenario would take a name the project already uses. */
+export const nameTakenText = (name: string) =>
+  `A scenario called “${name.trim()}” already exists in this project. Pick another name.`;
+
+const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/**
+ * Why a draft cannot be called `name`, or null when it can: a scenario or run result of its store
+ * has the name, or another of its drafts does. Names compare trimmed and case-insensitive, as the
+ * backend compares them, and a draft keeps its own name.
+ */
+export function draftNameProblem(
+  name: string,
+  {
+    revisions,
+    drafts,
+    recordId,
+    draftId,
+  }: {
+    revisions: readonly Pick<Revision, "label">[];
+    drafts: readonly Pick<DraftScenario, "id" | "recordId" | "name">[];
+    recordId: string;
+    draftId?: string;
+  },
+): string | null {
+  if (name.trim() === "") return null;
+  if (revisions.some((revision) => sameName(revision.label, name))) return nameTakenText(name);
+  if (
+    drafts.some(
+      (draft) => draft.id !== draftId && draft.recordId === recordId && sameName(draft.name, name),
+    )
+  )
+    return "Another draft has this name. Pick another name.";
+  return null;
+}
+
+/** A refusal of the backend's because the project already has a scenario of that name. */
+export const isNameTaken = (error: unknown) =>
+  error instanceof ApiError &&
+  error.status === 409 &&
+  error.message.startsWith("A scenario called ");
 
 const NAME_LENGTH = 48;
 
@@ -155,8 +198,17 @@ function sentence(text: string): string {
   return /[.!?]$/.test(text) ? text : `${text}.`;
 }
 
+/** Whether the error is the session ending a read with a 502, as it does when it is killed for running out of memory. */
+export const isSessionLost = (error: unknown): boolean =>
+  /HTTP 502|Bad Gateway/i.test(describe(error));
+
+/** What a read of the parent says when the session ended it. */
+export const SESSION_LOST_WHILE_READING =
+  "The session stopped while reading the values these changes apply to, most likely because there are too many of them. Nothing was saved. Narrow the changes to fewer entities, for example one carrier or one location, and save them in separate drafts.";
+
 /** What a refusal says when the project's scenarios moved under the save: the parent changed, or the session ended. */
 function failureText(error: unknown): string {
+  if (isNameTaken(error)) return describe(error);
   if (error instanceof ApiError && error.status === 409)
     return `The project changed while saving: reload the page and save again. ${error.message}`;
   return describe(error);
@@ -261,7 +313,14 @@ async function amendScenario(
 export async function saveDraft(request: SaveRequest): Promise<SavedScenario> {
   const { project, store, draft, parent } = request;
   if (hasUnsavableChange(draft)) throw new SaveFailure(NEW_ENTITY_UNSAVABLE);
-  const { operations, leftOut } = expandChanges(draft.changes, await request.read());
+  let base: DraftBase;
+  try {
+    base = await request.read();
+  } catch (error) {
+    if (isSessionLost(error)) throw new SaveFailure(SESSION_LOST_WHILE_READING);
+    throw error;
+  }
+  const { operations, leftOut } = expandChanges(draft.changes, base);
   if (operations.length === 0)
     throw new SaveFailure(
       draft.changes.length === 0

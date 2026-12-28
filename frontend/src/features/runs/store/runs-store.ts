@@ -82,6 +82,12 @@ function clearDraftResolution(state: RunsState, id: string) {
   return { resolvedSettings, draftSelections };
 }
 
+export type NewRunSelection = {
+  scenario?: string | null;
+  playbook?: string | null;
+  focus?: "scenario" | "playbook";
+};
+
 export type RunsState = {
   /** The project the Run tab is open in; null until init. */
   projectId: string | null;
@@ -134,6 +140,7 @@ export type RunsState = {
   selectedScenario: string | null;
   selectedPlaybook: string | null;
   /** Moves on each time the panel opens, so its form starts again. */
+  newRunFocus: NewRunSelection["focus"];
   newRunSession: number;
 
   /** The runs a request to stop is in flight for, by run id. */
@@ -166,7 +173,7 @@ export type RunsState = {
   loadPlaybooks: () => Promise<void>;
   loadPlaybookDetail: (id: string) => Promise<void>;
 
-  prepareNewRun: (selection?: { scenario?: string | null; playbook?: string | null }) => void;
+  prepareNewRun: (selection?: NewRunSelection) => void;
   createDraft: (input: NewDraftInput) => RunDraft;
   setDraftInputs: (id: string, inputs: RunInputs) => void;
   setDraftStepSettings: (id: string, stepId: string, value: StepSettings) => void;
@@ -334,6 +341,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
     resolvedSettings: {},
     selectedScenario: null,
     selectedPlaybook: null,
+    newRunFocus: undefined,
     newRunSession: 0,
 
     stoppingRunIds: {},
@@ -645,6 +653,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
 
     prepareNewRun: (selection) =>
       set((state) => ({
+        newRunFocus: selection?.focus,
         selectedScenario: selection?.scenario ?? null,
         selectedPlaybook: selection?.playbook ?? null,
         newRunSession: state.newRunSession + 1,

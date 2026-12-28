@@ -20,6 +20,7 @@ import {
   type PeriodScope,
 } from "../../project/lib/draft-scenarios";
 import { seriesPeriods } from "../../project/lib/draft-expansion";
+import { draftNameProblem } from "../../project/lib/draft-save";
 import { toLoaded, useRecordData, useShownData } from "../../project/lib/record-data";
 import { getEntity } from "../../project/lib/record-server/queries";
 import { useOpenRecordPageId } from "../../project/lib/use-record-page";
@@ -429,6 +430,11 @@ export function DraftChangeDialog() {
   const noAttributes = Boolean(isGroup && matchData && attributes.length === 0);
 
   const isEditing = Boolean(seed?.change);
+  const newNameProblem = draftNameProblem(newName, {
+    revisions: record?.info.revisions ?? [],
+    drafts,
+    recordId,
+  });
   const canSave = Boolean(
     record &&
     target &&
@@ -436,7 +442,7 @@ export function DraftChangeDialog() {
     valid &&
     (target.kind === "entity" ||
       ((target.kind !== "filter" || chosenPeriods.length > 0) && matchData !== null && !noMatch)) &&
-    (draftId !== NEW_DRAFT ? true : newParent && newName.trim()),
+    (draftId !== NEW_DRAFT ? true : newParent && newName.trim() && !newNameProblem),
   );
 
   const save = () => {
@@ -515,7 +521,11 @@ export function DraftChangeDialog() {
           </Field>
         )}
         {!isEditing && draftId === NEW_DRAFT && (
-          <Field label="New scenario's name">
+          <Field
+            label="New scenario's name"
+            hint={newNameProblem ?? undefined}
+            error={newNameProblem !== null}
+          >
             <input
               value={newName}
               onChange={(event) => setNewName(event.target.value)}

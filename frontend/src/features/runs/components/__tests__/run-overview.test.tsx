@@ -39,9 +39,11 @@ function howRunsWork() {
 }
 
 describe("RunOverview", () => {
-  it("shows the concepts of a run without controls", () => {
+  it("offers shortcuts only for the two inputs of a run", () => {
     const section = howRunsWork();
-    expect(section, "the section explains, it has nothing to click").not.toMatch(/<(a|button)\b/);
+    expect(section.match(/<button\b/g)).toHaveLength(2);
+    expect(section).toContain(">Scenario</button>");
+    expect(section).toContain(">Playbook</button>");
     expect(
       section.match(/<svg\b/g),
       "only the icons of Scenario, Playbook and Run: no arrow between them that reads as a link",
