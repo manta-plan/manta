@@ -117,6 +117,12 @@ function useCatalogueResult(resultId: string | null): InspectResult | null {
   return catalogue?.results.find((item) => item.id === resultId) ?? null;
 }
 
+/** The periods a result of the catalogue solved; null while they load (or if reading them failed). */
+export function useSolvedPeriods(resultId: string | null): string[] | null {
+  const result = useCatalogueResult(resultId);
+  return useResultRead("solved-periods", result, [], resultSource.loadSolvedPeriods).data ?? null;
+}
+
 // ------------------------------------------------------------ Element queries
 
 /** How far an element's data has got; a QueryState is one. */

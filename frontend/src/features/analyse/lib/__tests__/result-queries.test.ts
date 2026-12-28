@@ -8,6 +8,7 @@ import {
   checkOutput,
   compileQuerySql,
   resolveSnapshotParts,
+  SOLVED_PERIODS,
 } from "../result-queries";
 
 describe("resolveSnapshotParts", () => {
@@ -93,6 +94,16 @@ describe("built-in queries", () => {
     const sql = compileQuerySql("SELECT * FROM capacity", "rec", new Set(), false);
     expect(sql).toContain("y.period IS NULL");
     expect(sql).toContain("SELECT DISTINCT NULL::DOUBLE AS period FROM");
+  });
+});
+
+describe("the periods a result solved", () => {
+  it("are written into a query as a list, which may be empty", () => {
+    const listed = (periods: string[]) =>
+      compileQuerySql(SOLVED_PERIODS, "rec", new Set(), true, undefined, periods);
+
+    expect(listed(["2030", "2040"])).toBe("SELECT unnest(['2030', '2040']::VARCHAR[]) AS period");
+    expect(listed([])).toBe("SELECT unnest([]::VARCHAR[]) AS period");
   });
 });
 

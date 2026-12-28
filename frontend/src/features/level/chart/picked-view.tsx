@@ -4,6 +4,7 @@
 
 import { useMemo, useState, type ReactNode } from "react";
 import { LuChartLine, LuDownload, LuTable, LuX } from "react-icons/lu";
+import { Segmented, type SegmentedOption } from "../../../components/segmented";
 import { useProjectStore } from "../../project/store/project-store";
 import { useLevelPage } from "../level-page-context";
 import { useLevelStore } from "../level-store";
@@ -18,7 +19,37 @@ import { distributionOf, downloadCsv, LINE_THRESHOLD, type ChartSpec } from "./s
 
 // The series picked in the table: a chip per series, one plot per unit
 // (beyond the line threshold, that unit's plot is a distribution and its
-// chips hide), the table toggle and a wide CSV.
+// chips hide), the Chart | Table switch and a wide CSV.
+
+export type PickedShape = "chart" | "table";
+
+const SHAPES: SegmentedOption<PickedShape>[] = [
+  { value: "chart", label: "Chart", icon: LuChartLine, title: "The picked series as lines" },
+  {
+    value: "table",
+    label: "Table",
+    icon: LuTable,
+    title: "The picked series as a table of values",
+  },
+];
+
+/** Chart | Table: how the picked series show. */
+export function ShapeSwitch({
+  shape,
+  onChange,
+}: {
+  shape: PickedShape;
+  onChange: (shape: PickedShape) => void;
+}) {
+  return (
+    <Segmented
+      ariaLabel="Show the picked series as"
+      value={shape}
+      onChange={onChange}
+      options={SHAPES}
+    />
+  );
+}
 
 export function PickedView({
   inspect,
@@ -34,7 +65,7 @@ export function PickedView({
   const picked = useLevelStore((s) => s.pickedSeries);
   const toggle = useLevelStore((s) => s.togglePickedSeries);
   const setPicked = useLevelStore((s) => s.setPickedSeries);
-  const [asTable, setAsTable] = useState(false);
+  const [shape, setShape] = useState<PickedShape>("chart");
   const infos = useMemo(() => pickInfos(picked, record?.info.manifest), [picked, record]);
   // Results aren't in a scenario's registration: in Build only inputs are read.
   const readable = useMemo(() => infos.filter((info) => inspect || !info.result), [infos, inspect]);
@@ -74,13 +105,7 @@ export function PickedView({
 
   const actions = (
     <>
-      <IconButton
-        label={asTable ? "Show as chart" : "Show as table"}
-        pressed={asTable}
-        onClick={() => setAsTable(!asTable)}
-      >
-        {asTable ? <LuChartLine size={13} /> : <LuTable size={13} />}
-      </IconButton>
+      <ShapeSwitch shape={shape} onChange={setShape} />
       <IconButton label="Download CSV" onClick={download}>
         <LuDownload size={13} />
       </IconButton>
@@ -101,7 +126,7 @@ export function PickedView({
   else if (data.status === "error")
     body = <ChartEmpty title="The series couldn't be read" detail={data.error} />;
   else if (data.status === "loading") body = <ChartLoading />;
-  else if (asTable)
+  else if (shape === "table")
     body = (
       <SeriesTable
         times={data.data.axis.times}
@@ -156,9 +181,10 @@ export function PickedView({
       statisticsOn={statisticsOn}
       controls={controls}
       actions={actions}
+      fill={shape === "table"}
     >
       {chips.length > 0 && (
-        <div className="flex flex-wrap gap-1.5 px-3 pt-2">
+        <div className="flex shrink-0 flex-wrap gap-1.5 px-3 pt-2">
           {chips.map((info) => (
             <span
               key={`${info.pick.entity}\n${info.pick.attribute}\n${info.pick.bus}`}

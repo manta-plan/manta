@@ -45,7 +45,9 @@ async function openRevision(
 function withOpen(info: RecordInfo, opened: Revision): RecordInfo {
   return {
     ...info,
-    revisions: info.revisions.map((item) => (item.name === opened.name ? opened : item)),
+    revisions: info.revisions.map((item) =>
+      item.name === opened.name ? { ...item, open: opened.open, results: opened.results } : item,
+    ),
   };
 }
 
@@ -209,12 +211,11 @@ export function createRecordSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
         });
         const shown = current.scenario;
         const { switchingScenario } = get();
-        if (
-          shown &&
-          (switchingScenario === null || switchingScenario === shown) &&
-          revisionId(info, shown) !== revisionId(record.info, shown)
-        )
-          get().showScenario(shown, { reload: true });
+        if (shown && (switchingScenario === null || switchingScenario === shown)) {
+          const updated = info.revisions.find((item) => item.name === shown);
+          if (updated && updated.id !== revisionId(record.info, shown))
+            get().showScenario(shown, { reload: true });
+        }
         return;
       }
     },
