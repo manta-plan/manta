@@ -3,8 +3,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Router } from "wouter";
+import { useProjectStore } from "../../../project/store/project-store";
+import type { LoadedRecord, ProjectState } from "../../../project/store/types";
+import { useRunsStore, type RunsState } from "../../store/runs-store";
 import type { RunDraft, RunListItem } from "../../types";
 import { useSelectedRun } from "../../use-selected-run";
 import { RunDetailView, ScenarioRow } from "../run-detail-view";
@@ -129,5 +132,141 @@ describe("the run page's title", () => {
 
     expect(heading(markup)).toBe("dispatch");
     expect(markup, "only a started run can be renamed").not.toContain("Rename");
+  });
+});
+
+describe("the draft page", () => {
+  const initialRuns = { ...useRunsStore.getInitialState() };
+  const initialProject = { ...useProjectStore.getInitialState() };
+  const library = [{ id: "dispatch", name: "Rolling dispatch", description: "", steps: [] }];
+
+  afterEach(() => {
+    Object.assign(useRunsStore.getInitialState(), initialRuns);
+    Object.assign(useProjectStore.getInitialState(), initialProject);
+  });
+
+  /** A loaded record of the project with one scenario per name of `scenarios`. */
+  function recordOf(id: string, scenarios: string[]) {
+    return {
+      handle: { project: "p1", store: id, withRevision: () => null },
+      info: {
+        id,
+        revisions: scenarios.map((name) => ({
+          name,
+          id: `rev-${name}`,
+          parent: null,
+          kind: "scenario",
+          label: `Label of ${name}`,
+        })),
+      },
+    } as unknown as LoadedRecord;
+  }
+
+  /**
+   * The markup of the page of `item`. A render on the server reads the initial state of a store,
+   * so the state to show is written into it until the test ends.
+   */
+  function draftPage(
+    item: Partial<RunDraft> = {},
+    runs: Partial<RunsState> = {},
+    projectState: Partial<ProjectState> = { record: recordOf("model", ["base"]) },
+  ) {
+    Object.assign(useRunsStore.getInitialState(), {
+      playbooks: library,
+      playbooksStatus: "ready",
+      ...runs,
+    });
+    Object.assign(useProjectStore.getInitialState(), projectState);
+    return runPage({ kind: "draft", draft: { ...draft, ...item } });
+  }
+
+  /** The opening tag of the select with this label. */
+  function select(markup: string, label: string) {
+    return new RegExp(`<button[^>]*aria-label="${label}"[^>]*>`).exec(markup)?.[0];
+  }
+
+  /** Whether the select with this label is disabled. */
+  function isOff(markup: string, label: string) {
+    return select(markup, label)?.includes(' data-disabled=""');
+  }
+
+  it("offers to change the scenario and playbook, which a started run does not", () => {
+    const page = draftPage({ scenarioId: "base", scenarioLabel: "Base" });
+
+    expect(select(page, "Scenario")).toContain('title="Label of base"');
+    expect(select(page, "Playbook")).toContain('title="Rolling dispatch"');
+    expect([isOff(page, "Scenario"), isOff(page, "Playbook")]).toEqual([false, false]);
+
+    const started = runPage({ kind: "run", run, detail: null });
+    expect(select(started, "Scenario"), "a started run cannot change").toBeUndefined();
+    expect(select(started, "Playbook")).toBeUndefined();
+  });
+
+  it("names the state of a draft without a scenario, and of one whose scenario is gone", () => {
+    expect(select(draftPage(), "Scenario")).toContain('title="None (base model)"');
+
+    const gone = draftPage({ scenarioId: "gone", scenarioLabel: "High cost" });
+    expect(select(gone, "Scenario")).toContain('title="High cost"');
+    expect(text(gone)).toContain("The data record no longer has this scenario. Pick another one.");
+  });
+
+  it("says that a scenario of another data record moves the draft there", () => {
+    const page = draftPage({ scenarioId: "base", scenarioLabel: "Old base" }, undefined, {
+      record: recordOf("new-model", ["base"]),
+    });
+
+    expect(select(page, "Scenario"), "the same name is another scenario there").toContain(
+      'title="Old base"',
+    );
+    expect(text(page)).toContain("Picking a scenario moves it to new-model.");
+  });
+
+  it.each([
+    ["loading", { record: null }, "Loading the project&#x27;s data record..."],
+    ["not loaded", { record: null, recordError: "Store unreachable" }, "Store unreachable"],
+    ["empty", { record: recordOf("model", []) }, "The data record has no scenarios to pick."],
+  ])("turns the scenario off while the data record is %s", (_label, projectState, note) => {
+    const page = draftPage({}, {}, projectState);
+
+    expect(isOff(page, "Scenario")).toBe(true);
+    expect(text(page)).toContain(note);
+  });
+
+  it("says when the playbooks are loading, failed, empty or without the draft's own", () => {
+    expect(text(draftPage({}, { playbooksStatus: "loading" }))).toContain("Loading playbooks...");
+    expect(text(draftPage({}, { playbooksStatus: "error", playbooksError: "Offline" }))).toContain(
+      "Offline Retry",
+    );
+    expect(text(draftPage({}, { playbooks: [] }))).toContain("The library has no playbooks");
+
+    const gone = draftPage({ playbook: "gone" });
+    expect(select(gone, "Playbook")).toContain('title="gone"');
+    expect(text(gone)).toContain("The library no longer has this playbook. Pick another one.");
+  });
+
+  it.each([
+    ["it is starting", { startingDraftId: "r1" }],
+    ["its re-run is under way", { rerun: { draftId: "r1" } }],
+  ])("turns both selectors off while %s", (_label, state) => {
+    const page = draftPage({}, state);
+
+    expect(isOff(page, "Scenario")).toBe(true);
+    expect(isOff(page, "Playbook")).toBe(true);
+  });
+
+  it.each([
+    ["a re-run is under way", { rerun: { draftId: null } }, "A run is starting."],
+    ["another draft is starting", { startingDraftId: "draft-9" }, "A run is starting."],
+    [
+      "its playbook is being changed",
+      { draftPlaybookPick: { draftId: "r1", playbook: "x", status: "loading" as const } },
+      "The playbook of this draft is being changed.",
+    ],
+  ])("turns Start run off, and says why, while %s", (_label, state, reason) => {
+    const page = draftPage({}, state);
+    const id = /<span class="sr-only" id="([^"]+)">/.exec(page)?.[1];
+
+    expect(page).toMatch(new RegExp(`<button aria-describedby="${id}"[^>]*disabled=""`));
+    expect(text(page)).toContain(`Start run ${reason}`);
   });
 });
