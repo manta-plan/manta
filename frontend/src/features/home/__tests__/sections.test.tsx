@@ -180,6 +180,18 @@ describe("DataCatalogSection", () => {
     expect(html, "the stores are still loading").toContain('aria-label="Loading data stores"');
   });
 
+  it("waits for the catalogue metadata before selecting a table", () => {
+    const store = { ...stores[0].stores[0], projectId: project.uuid, project: project.name };
+    const html = render(
+      <Dialog.Root open>
+        <StorePreview store={store} />
+      </Dialog.Root>,
+    );
+
+    expect(html).toContain("Loading data…");
+    expect(html).not.toContain("<table");
+  });
+
   it("shows the period, time and connection of a catalogue row", () => {
     const key = ["store-preview", "user-a", project.uuid, "example"];
     const store = { ...stores[0].stores[0], projectId: project.uuid, project: project.name };
@@ -201,7 +213,20 @@ describe("DataCatalogSection", () => {
       </Dialog.Root>,
       [
         [key, record],
-        [[...key, "revision", JSON.stringify(["attributes", "p"])], [row]],
+        [
+          [
+            "store-preview-rows",
+            {
+              user: "user-a",
+              project: project.uuid,
+              store: "example",
+              revision: "revision",
+              schema: "attributes",
+              table: "p",
+            },
+          ],
+          [row],
+        ],
       ],
     );
     expect(html).toContain("2030 · 2030-01-01 02:00");

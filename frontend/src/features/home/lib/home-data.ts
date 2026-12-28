@@ -173,13 +173,21 @@ export function useStorePreview(project: string, store: StoreSummary, selected: 
   );
   const active = selected ? tables.find((item) => item.id === selected) : tables[0];
   const rows = useSWR(
-    user && revision && active ? [...key, revision.id, active.id] : null,
-    () =>
-      previewRows(
-        new RecordHandle(project, store.name, revision!.id, new Map()),
-        active!.schema,
-        active!.table,
-      ),
+    user && revision && active
+      ? ([
+          "store-preview-rows",
+          {
+            user,
+            project,
+            store: store.name,
+            revision: revision.id,
+            schema: active.schema,
+            table: active.table,
+          },
+        ] as const)
+      : null,
+    ([, { project, store, revision, schema, table }]) =>
+      previewRows(new RecordHandle(project, store, revision, new Map()), schema, table),
     { revalidateOnFocus: false, shouldRetryOnError: false },
   );
   return { info, record, revision, tables, active, rows };
