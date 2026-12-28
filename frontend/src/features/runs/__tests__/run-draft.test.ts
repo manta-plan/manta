@@ -165,6 +165,7 @@ describe("draftInputFromRun", () => {
   const run: GetRunResponse = {
     uuid: "run-1",
     project_uuid: "project-1",
+    name: null,
     playbook: playbook.id,
     status: "FAILED",
     created_at: "2026-11-01T10:00:00Z",

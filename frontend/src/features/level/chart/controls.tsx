@@ -7,7 +7,9 @@ import type { ReactNode } from "react";
 import { Select } from "@base-ui/react/select";
 import { LuChartLine, LuCheck, LuChevronDown, LuDownload } from "react-icons/lu";
 import { SkeletonBlock } from "../../../components/element-states";
-import { downloadCsv, type ChartSpec } from "./spec";
+import { Segmented } from "../../../components/segmented";
+import { useLevelStore } from "../level-store";
+import { csvAxis, downloadCsv, type ChartSpec } from "./spec";
 
 // The chart drawer's small parts: a compact dropdown whose greyed items say
 // why, an icon button, an empty state and a loading block.
@@ -157,10 +159,43 @@ export function Caption({ children }: { children: ReactNode }) {
   return <div className="text-surface-400 truncate px-3 pt-2 text-[11px]">{children}</div>;
 }
 
-/** Downloads a time series chart wide: Time, then one column per series (a distribution: its quantiles). */
+/** Time series | Duration curve: how every chart that can be either shows. */
+export function DurationSwitch() {
+  const isDurationCurve = useLevelStore((s) => s.isDurationCurve);
+  const setDurationCurve = useLevelStore((s) => s.setDurationCurve);
+  return (
+    <Segmented
+      ariaLabel="Show the chart as"
+      value={isDurationCurve ? "duration" : "time"}
+      onChange={(shape) => setDurationCurve(shape === "duration")}
+      options={[
+        { value: "time", label: "Time series", title: "Values in the order of time" },
+        {
+          value: "duration",
+          label: "Duration curve",
+          title: "Values from highest to lowest, against the hours they last",
+        },
+      ]}
+    />
+  );
+}
+
+/** Under the caption of a duration curve with several lines: how they are sorted. */
+export function DurationNote({ spec }: { spec: ChartSpec }) {
+  if (spec.kind !== "duration" || spec.series.length < 2) return null;
+  return (
+    <div className="text-surface-400 px-3 pt-1 text-[11px]">
+      Each line is sorted by its own values, so one position on the axis is not the same hour for
+      every line.
+    </div>
+  );
+}
+
+/** Downloads the chart shown, wide: Time or Hours, then one column per series (a distribution: its quantiles). */
 export function CsvButton({ spec, name }: { spec: ChartSpec; name: string }) {
-  if (spec.kind !== "time") return null;
-  const { distribution } = spec;
+  const axis = csvAxis(spec);
+  if (!axis) return null;
+  const distribution = spec.kind === "time" ? spec.distribution : undefined;
   const columns = distribution
     ? (["min", "p25", "median", "p75", "max"] as const).map((key) => ({
         header: `${key} [${spec.unit}]`,
@@ -172,7 +207,7 @@ export function CsvButton({ spec, name }: { spec: ChartSpec; name: string }) {
       }));
   if (columns.length === 0) return null;
   return (
-    <IconButton label="Download CSV" onClick={() => downloadCsv(name, spec.times, columns)}>
+    <IconButton label="Download CSV" onClick={() => downloadCsv(name, axis, columns)}>
       <LuDownload size={13} />
     </IconButton>
   );

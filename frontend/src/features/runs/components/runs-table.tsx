@@ -9,12 +9,13 @@ import { Link, useParams } from "wouter";
 import { projectRunHref } from "../../project/lib/project-route";
 import { ColumnPicker } from "../../level/table/column-picker";
 import type { ExpandedRunState, RunListItem } from "../types";
-import { formatRunDuration, formatRunStartedAt, shortRunId } from "../utils";
+import { formatRunDuration, formatRunStartedAt, runDisplayName, shortRunId } from "../utils";
 import { useRunScenarioText } from "../run-scenario";
 import { usePlaybookName } from "../playbook-name";
 import { RerunButton } from "./rerun-button";
 import { RunDetailsPanel } from "./run-details-panel";
 import { InspectRunButton, RunId } from "./run-id";
+import { RunNameEditor } from "./run-name-editor";
 import { RunStatusBadge } from "./run-status-badge";
 import { StopRunButton } from "./stop-run-button";
 
@@ -85,13 +86,14 @@ export function RunsTable({
         <tbody className="divide-surface-700 divide-y">
           {runs.map((run) => {
             const isExpanded = expandedRunId === run.id;
-            const name = playbookName(run.playbook);
+            const playbook = playbookName(run.playbook);
+            const name = runDisplayName(run, playbook);
             const expandedRun = expandedRuns[run.id];
             const cells = {
               Playbook: (
                 <>
-                  {name}
-                  {name !== run.playbook && (
+                  {playbook}
+                  {playbook !== run.playbook && (
                     <div className="text-surface-400 mt-1 text-[11px]">{run.playbook}</div>
                   )}
                 </>
@@ -107,15 +109,25 @@ export function RunsTable({
             return (
               <Fragment key={run.id}>
                 <tr className="hover:bg-surface-800/70 transition">
-                  <td className="px-4 py-3 whitespace-nowrap">
-                    <Link
-                      aria-label={`Open run ${shortRunId(run.id)}`}
-                      className="text-surface-50 hover:text-accent-300 focus-visible:outline-accent-400 font-semibold focus-visible:outline-2"
-                      href={projectRunHref(projectId, run.id)}
-                    >
-                      Open run
-                    </Link>
-                    <InspectRunButton projectId={projectId} run={run} />
+                  <td className="px-4 py-3">
+                    <div className="flex min-w-0 items-center gap-1">
+                      <RunNameEditor
+                        className="has-[form]:flex-1"
+                        fallback={playbook}
+                        name={run.name}
+                        runId={run.id}
+                      >
+                        <Link
+                          aria-label={`Open run ${name} (${shortRunId(run.id)})`}
+                          className="text-surface-50 hover:text-accent-300 focus-visible:outline-accent-400 max-w-xs min-w-0 truncate font-semibold focus-visible:outline-2"
+                          href={projectRunHref(projectId, run.id)}
+                          title={name}
+                        >
+                          {name}
+                        </Link>
+                      </RunNameEditor>
+                      <InspectRunButton projectId={projectId} run={run} />
+                    </div>
                     <div className="text-surface-400 mt-1 flex items-center gap-2">
                       <RunId uuid={run.id} />
                     </div>

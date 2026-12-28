@@ -24,6 +24,7 @@ import {
   getRunSteps,
   getRunSummary,
   listRuns,
+  renameRun,
 } from "../api";
 import { loadDrafts, saveDrafts } from "../draft-storage";
 import { listRevisions } from "../../project/lib/record-server/api";
@@ -105,8 +106,8 @@ export type RunsState = {
   /** What the search box holds. */
   searchText: string;
   /**
-   * The search that is applied; "" for none. The backend looks for it in a run's UUID, playbook,
-   * data record and scenario, and the sidebar in a draft's (see draftMatchesSearch).
+   * The search that is applied; "" for none. The backend looks for it in a run's UUID, name,
+   * playbook, data record and scenario, and the sidebar in a draft's (see draftMatchesSearch).
    */
   activeSearch: string;
   expandedRunId: string | null;
@@ -153,6 +154,11 @@ export type RunsState = {
   /** Why the last copy of a run failed; null once it is dismissed or another is made. */
   copyError: { runId: string; message: string } | null;
 
+  /** The runs a request to rename is in flight for, by run id. */
+  renamingRunIds: Record<string, true>;
+  /** Why the last request to rename a run failed; null once it is dismissed or another is made. */
+  renameError: { runId: string; message: string } | null;
+
   startingDraftId: string | null;
   startPhase: "validating" | "submitting" | null;
   startError: { draftId: string; message: string; issues: PlaybookIssue[] } | null;
@@ -193,6 +199,12 @@ export type RunsState = {
    */
   copyRunToDraft: (runId: string, scenarioLabel: string | null) => Promise<string | null>;
   clearCopyError: () => void;
+  /**
+   * Asks the backend to name a run `name`. Resolves to whether the run now has that name:
+   * false when the backend refused it, or while another rename of the run is in flight.
+   */
+  renameRun: (runId: string, name: string) => Promise<boolean>;
+  clearRenameError: () => void;
 };
 
 type RunStepsResult = { steps: RunStep[]; error: null } | { steps: null; error: string };
@@ -214,7 +226,7 @@ export function toRunListItem(run: GetRunResponse, owner: string): RunListItem {
     id: run.uuid,
     storeUrl: run.data_record.store_url,
     resultRevision: run.result_revision_uuid,
-    name: run.playbook,
+    name: run.name,
     playbook: run.playbook,
     status: normalizeRunStatus(run.status),
     startedAt: run.created_at,
@@ -253,6 +265,49 @@ function withRunStatus(state: RunsState, runId: string, status: RunStatus): Part
   };
 }
 
+/**
+ * The parts of the state that hold the name of the run `runId`, with `name` in each. The table,
+ * the sidebar and the run page read different ones.
+ */
+function withRunName(state: RunsState, runId: string, name: string): Partial<RunsState> {
+  const expanded = state.expandedRuns[runId];
+  const lookedUp = state.lookedUpRun;
+
+  return {
+    runs: state.runs.map((run) => (run.id === runId ? { ...run, name } : run)),
+    lookedUpRun:
+      lookedUp !== null && lookedUp.id === runId && lookedUp.run !== null
+        ? { ...lookedUp, run: { ...lookedUp.run, name } }
+        : lookedUp,
+    expandedRuns:
+      expanded === undefined || expanded.detail === null
+        ? state.expandedRuns
+        : { ...state.expandedRuns, [runId]: { ...expanded, detail: { ...expanded.detail, name } } },
+  };
+}
+
+/** The renames the backend has answered since the page loaded, counted. */
+let renameCount = 0;
+/** The name the latest rename gave each run, and which rename it was, by run id. */
+const latestRenames = new Map<string, { name: string; count: number }>();
+
+/**
+ * For a read of runs that starts now: a function that gives each run it fetched the name to
+ * store. That is the name a rename answered with after the read started, which the read may
+ * have missed, and else the fetched one.
+ */
+function startNameRead(): (run: GetRunResponse) => GetRunResponse {
+  const startedAt = renameCount;
+
+  return (run) => {
+    const renamed = latestRenames.get(run.uuid);
+
+    return renamed !== undefined && renamed.count > startedAt
+      ? { ...run, name: renamed.name }
+      : run;
+  };
+}
+
 // Each list request takes a number; one that is no longer the latest is ignored, so a slow
 // response for an earlier filter or page never replaces a newer one.
 let latestListRequest = 0;
@@ -267,6 +322,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
     const search = get().activeSearch;
     const request = ++latestListRequest;
     const { serverStatuses, isDraftOnly } = splitStatusFilter(selected);
+    const withCurrentName = startNameRead();
 
     set({ isRefreshingRuns: true, runsError: null });
 
@@ -293,7 +349,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
         const owner = get().owner;
 
         set({
-          runs: fetched.items.map((run) => toRunListItem(run, owner)),
+          runs: fetched.items.map((run) => toRunListItem(withCurrentName(run), owner)),
           runsTotal: fetched.total,
           runsOffset: fetched.offset,
           runSummary: fetched.summary,
@@ -350,6 +406,9 @@ export const useRunsStore = create<RunsState>((set, get) => {
     copyingRunIds: {},
     copyError: null,
 
+    renamingRunIds: {},
+    renameError: null,
+
     startingDraftId: null,
     startPhase: null,
     startError: null,
@@ -375,6 +434,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
           lookedUpRun: null,
           stopError: null,
           copyError: null,
+          renameError: null,
         });
       } else {
         set({ owner });
@@ -456,6 +516,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
       const knownLines = previous?.logs?.logs ?? [];
       const knownStepLines =
         step === null ? [] : (getStepLogLines(previous?.stepLogs ?? {}, step) ?? []);
+      const withCurrentName = startNameRead();
 
       set((state) => ({
         expandedRuns: {
@@ -497,7 +558,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
               [runId]: {
                 isLoading: false,
                 error: null,
-                detail,
+                detail: withCurrentName(detail),
                 logs: {
                   ...newLogs,
                   logs: appendLogLines(current?.logs?.logs ?? [], knownLines.length, newLogs.logs),
@@ -559,6 +620,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
     lookUpRun: async (runId) => {
       const project = get().projectId;
       const request = ++latestLookup;
+      const withCurrentName = startNameRead();
 
       if (project === null) {
         set({ lookedUpRun: { id: runId, run: null, error: "No project to look the run up in." } });
@@ -572,7 +634,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
         set({
           lookedUpRun: {
             id: runId,
-            run: run === null ? null : toRunListItem(run, get().owner),
+            run: run === null ? null : toRunListItem(withCurrentName(run), get().owner),
             error: null,
           },
         });
@@ -958,6 +1020,38 @@ export const useRunsStore = create<RunsState>((set, get) => {
     },
 
     clearCopyError: () => set({ copyError: null }),
+
+    renameRun: async (runId, name) => {
+      if (get().renamingRunIds[runId] === true) {
+        return false;
+      }
+
+      set((state) => ({
+        renamingRunIds: { ...state.renamingRunIds, [runId]: true },
+        renameError: null,
+      }));
+
+      try {
+        const renamed = await renameRun(runId, name);
+
+        latestRenames.set(runId, { name: renamed.name, count: ++renameCount });
+        set((state) => withRunName(state, runId, renamed.name));
+
+        return true;
+      } catch (error) {
+        set({ renameError: { runId, message: toMessage(error, "Failed to rename the run.") } });
+
+        return false;
+      } finally {
+        set((state) => {
+          const { [runId]: _renamed, ...renamingRunIds } = state.renamingRunIds;
+
+          return { renamingRunIds };
+        });
+      }
+    },
+
+    clearRenameError: () => set({ renameError: null }),
   };
 });
 

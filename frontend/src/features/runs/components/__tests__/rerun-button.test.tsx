@@ -46,6 +46,7 @@ const project = "project-1";
 const failedRun: GetRunResponse = {
   uuid: "a",
   project_uuid: project,
+  name: null,
   playbook: playbook.id,
   status: "FAILED",
   created_at: "2026-11-01T10:00:00Z",

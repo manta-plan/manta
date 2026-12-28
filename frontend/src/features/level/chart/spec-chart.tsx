@@ -15,7 +15,15 @@ import {
   timeZoom,
   useChartColors,
 } from "../../project/lib/use-element-chart";
-import { ACCENT, formatNumber, gapPoints, timeGaps, timeLabel, type ChartSpec } from "./spec";
+import {
+  ACCENT,
+  formatNumber,
+  gapPoints,
+  stepPoints,
+  timeGaps,
+  timeLabel,
+  type ChartSpec,
+} from "./spec";
 
 // Paints a ChartSpec: time series on a time axis (stacked areas, or a
 // distribution band), duration curves on a value axis, bars on categories.
@@ -258,8 +266,11 @@ export function SpecChart({
         series: spec.series.map((item) => ({
           name: item.name,
           type: "line",
-          step: spec.xName === "Hours" ? "end" : undefined,
-          data: spec.x.map((x, index) => [x, item.values[index] ?? null]),
+          step: spec.xName === "Hours" ? "start" : undefined,
+          data:
+            spec.xName === "Hours"
+              ? stepPoints(spec.x, item.values)
+              : spec.x.map((x, index) => [x, item.values[index] ?? null]),
           symbol: spec.x.length <= 40 ? "circle" : "none",
           symbolSize: 4,
           lineStyle: { width: 1.5, color: item.color },
