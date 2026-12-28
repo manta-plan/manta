@@ -20,8 +20,7 @@ import { useRuns } from "../analyse/lib/use-runs";
 import { useShownData } from "../project/lib/record-data";
 import { getEntityListItem } from "../project/lib/record-server/queries";
 import type { InspectResult } from "../project/lib/record-results";
-import { isRunResult } from "../project/lib/record-scenarios";
-import { useShownScenarioLabel } from "../project/lib/use-shown-draft";
+import { isRunResult, shownScenarioLabel } from "../project/lib/record-scenarios";
 import { Segmented } from "../../components/segmented";
 import { useElementSize } from "../project/lib/use-element-size";
 import { useOpenRecordPage } from "../project/lib/use-record-page";
@@ -230,7 +229,7 @@ function useEntityPlace(level: Level) {
 function Breadcrumb() {
   const { level, openLevel } = useLevelPage();
   const carriers = useProjectStore((s) => s.record?.carriers);
-  const scenarioLabel = useShownScenarioLabel();
+  const scenarioLabel = useProjectStore((s) => shownScenarioLabel(s.record));
   const place = useEntityPlace(level);
   const crumbs: { label: string; level: Level }[] = [];
   const carrierLabel = (carrier: string) => carriers?.[carrier]?.niceName || carrier;
@@ -439,16 +438,14 @@ export function ResultRunName({ result }: { result: InspectResult }) {
 function SourceNote() {
   const { stage, result } = useLevelPage();
   const record = useProjectStore((s) => s.record);
-  const inputs = useShownScenarioLabel();
   if (!record || (stage === "inspect" && !result)) return null;
   const shown = record.info.revisions.find((revision) => revision.name === record.scenario);
-
   return (
     <span
       className={`text-surface-500 grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-1.5 text-[11px] leading-tight ${shown?.aggregation ? "flex-1" : ""}`}
     >
       <span className="whitespace-nowrap">Inputs from:</span>
-      <SourceValue value={inputs} />
+      <SourceValue value={shownScenarioLabel(record)} />
       {stage === "inspect" && result && (
         <>
           <span className="whitespace-nowrap">Results of:</span>

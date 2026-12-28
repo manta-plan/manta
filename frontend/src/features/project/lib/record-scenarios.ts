@@ -14,6 +14,12 @@ export function isRunResult(revision: Revision | undefined): boolean {
   return revision?.kind === "result";
 }
 
+export function shownScenarioLabel(record: { info: RecordInfo; scenario: string | null } | null) {
+  if (!record) return "Record";
+  if (!record.scenario) return "No scenario selected";
+  return activeScenarioLabel(record.info, record.scenario) ?? "Source scenario unavailable";
+}
+
 export function activeScenarioLabel(info: RecordInfo, name: string | null) {
   const shown = info.revisions.find((item) => item.name === name);
   if (shown?.kind === "scenario") return shown.label;

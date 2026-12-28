@@ -3,7 +3,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { activeScenarioLabel, resultLabel, runResultGroups } from "../record-scenarios";
+import {
+  activeScenarioLabel,
+  resultLabel,
+  runResultGroups,
+  shownScenarioLabel,
+} from "../record-scenarios";
 import type { RecordInfo, Revision } from "../record-server/types";
 
 const revision = (name: string, extra: Partial<Revision> = {}): Revision => ({
@@ -61,6 +66,15 @@ const INFO = {
 } as RecordInfo;
 
 describe("activeScenarioLabel", () => {
+  it("distinguishes no record, no selection and a missing source", () => {
+    expect(shownScenarioLabel(null)).toBe("Record");
+    expect(shownScenarioLabel({ info: INFO, scenario: null })).toBe("No scenario selected");
+    expect(shownScenarioLabel({ info: INFO, scenario: ORPHAN.name })).toBe(
+      "Source scenario unavailable",
+    );
+    expect(shownScenarioLabel({ info: INFO, scenario: DISPATCH.name })).toBe("Base case");
+  });
+
   it("uses the scenario title for both its inputs and its results", () => {
     expect(activeScenarioLabel(INFO, "low-wind")).toBe("Low wind");
     expect(activeScenarioLabel(INFO, SHIPPED[0].name)).toBe("Low wind");

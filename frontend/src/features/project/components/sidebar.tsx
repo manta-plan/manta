@@ -12,7 +12,7 @@ import { RunsPanel } from "../../runs/components/runs-panel";
 import { RunsPanelActions } from "../../runs/components/runs-panel-actions";
 import { ScenarioPlaybooksPanel } from "../../runs/components/scenario-playbooks-panel";
 import { getActiveProjectTab } from "../lib/project-route";
-import { useShownScenarioLabel } from "../lib/use-shown-draft";
+import { shownScenarioLabel } from "../lib/record-scenarios";
 import { useProjectStore } from "../store/project-store";
 import { SidebarPanel } from "./sidebar-panel";
 
@@ -105,7 +105,7 @@ export function Sidebar() {
   const sidebarRef = useRef<HTMLElement>(null);
   const { width, divider } = useSidebarWidth();
   const [primaryPanelHeight, setPrimaryPanelHeight] = useState<number | null>(null);
-  const scenarioLabel = useShownScenarioLabel();
+  const scenarioLabel = useProjectStore((s) => shownScenarioLabel(s.record));
   const openScenarioDialog = useProjectStore((s) => s.openScenarioDialog);
   const updatePrimaryPanelHeight = (height: number) => {
     const sidebarHeight = sidebarRef.current?.clientHeight ?? 0;

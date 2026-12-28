@@ -2,13 +2,22 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { afterEach, describe, expect, it } from "vitest";
-import { unstable_serialize } from "swr";
-import { isDropped, readShown, recordKey } from "../record-data";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import useSWR, { unstable_serialize } from "swr";
+import { isDropped, readShown, recordKey, useShownData } from "../record-data";
 import { RecordHandle } from "../record-server/handle";
+import type { RecordInfo } from "../record-server/types";
 import { useProjectStore } from "../../store/project-store";
+import * as store from "../../store/project-store";
 import type { LoadedRecord } from "../../store/types";
 import { deferred } from "../record-server/__tests__/fake-session";
+
+vi.mock("swr", async (original) => ({
+  ...(await original<typeof import("swr")>()),
+  default: vi.fn(),
+}));
 
 const handleIn = (project: string, signal?: AbortSignal) =>
   new RecordHandle(project, "pypsa-eur", "base", new Map(), signal);
@@ -29,6 +38,43 @@ describe("recordKey", () => {
     ["no args", handleIn("alpha"), null],
   ])("skips the read with %s", (_, handle, args) => {
     expect(recordKey("buses", handle, args)).toBeNull();
+  });
+});
+
+describe("useShownData", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("offers a retry when refreshing cached counts for the same revision fails", () => {
+    const handle = handleIn("alpha");
+    const info: Pick<RecordInfo, "revisions"> = { revisions: [] };
+    const record = { handle, info, scenario: "base" } as LoadedRecord;
+    const state = { ...useProjectStore.getInitialState(), record };
+    vi.spyOn(store, "useProjectStore").mockImplementation((select) => select(state));
+    const mutate = vi.fn();
+    const read = vi.mocked(useSWR).mockReturnValue({
+      data: { which: unstable_serialize(["tree-counts", "2030"]), value: 32 },
+      error: new Error("Refresh failed"),
+      isLoading: false,
+      isValidating: false,
+      mutate,
+    });
+    let retry: () => void;
+    function Counts() {
+      const state = useShownData("tree-counts", ["2030"], async () => 32, {
+        keepPreviousData: false,
+      });
+      if (state.status !== "error") return state.status;
+      retry = state.retry;
+      return state.error;
+    }
+    expect(renderToStaticMarkup(createElement(Counts))).toBe("Refresh failed");
+    expect(read).toHaveBeenCalledWith(
+      recordKey("shown-tree-counts", handle, ["2030"]),
+      expect.any(Function),
+      expect.objectContaining({ keepPreviousData: false }),
+    );
+    retry!();
+    expect(mutate).toHaveBeenCalledOnce();
   });
 });
 
