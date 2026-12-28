@@ -3,11 +3,24 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { renderToString } from "react-dom/server";
-import { Router } from "wouter";
+import { Route, Router } from "wouter";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { COMMUNITY_URL } from "../../../../components/documentation-link";
 import type { MenuAction } from "../menu-dropdown";
 import { Header } from "../header";
+
+vi.mock("../../../home/store", async (importOriginal) => {
+  const { useAppStore } = await importOriginal<typeof import("../../../home/store")>();
+  type State = ReturnType<typeof useAppStore.getState>;
+  const project = { id: "p", name: "x".repeat(128), lastModified: "2026-01-01" };
+  return {
+    useAppStore: Object.assign(
+      <T,>(select: (state: State) => T) =>
+        select({ ...useAppStore.getState(), projects: [project] }),
+      useAppStore,
+    ),
+  };
+});
 
 const menus = vi.hoisted(() => new Map<string, MenuAction[]>());
 
@@ -37,6 +50,21 @@ function helpItem(label: string): MenuAction | undefined {
 
 describe("Header", () => {
   afterEach(() => vi.unstubAllGlobals());
+
+  it("lets a full-length project name wrap and gives the stage tabs their own row on narrow screens", () => {
+    const html = renderToString(
+      <Router ssrPath="/project/p/build">
+        <Route path="/project/:projectId/build">
+          <Header />
+        </Route>
+      </Router>,
+    );
+    const name = html.match(/<span[^>]+title="x{128}"[^>]*>/)?.[0];
+    expect(name).toContain("wrap-anywhere");
+    expect(name).toContain("max-md:basis-full");
+    expect(name).not.toContain("truncate");
+    expect(html).toContain("max-xl:row-start-2");
+  });
 
   it("opens the community forum in a new tab from the Help menu", () => {
     const item = helpItem("Community Forum");

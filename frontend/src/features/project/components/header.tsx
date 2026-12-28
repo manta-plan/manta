@@ -152,10 +152,10 @@ export function Header() {
 
   return (
     <>
-      <header className="border-surface-600 bg-surface-800 relative grid min-h-11 shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 border-b px-2 py-1 max-sm:grid-cols-1 xl:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
+      <header className="border-surface-600 bg-surface-800 relative grid min-h-11 shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 border-b px-2 py-1 max-md:grid-cols-1 xl:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
         {/* Brand + Menubar */}
-        <div className="flex min-w-0 items-center gap-3">
-          <div className="flex min-w-0 items-center gap-1">
+        <div className="flex min-w-0 items-center gap-3 max-md:flex-wrap max-md:gap-y-1">
+          <div className="flex min-w-0 items-center gap-1 max-md:contents">
             <Link
               href="/"
               className="hover:bg-surface-700 focus-visible:bg-surface-700 flex h-7 items-center rounded px-2 outline-none"
@@ -172,11 +172,11 @@ export function Header() {
             </Link>
             {project && (
               <>
-                <span aria-hidden className="text-surface-500">
+                <span aria-hidden className="text-surface-500 max-md:hidden">
                   /
                 </span>
                 <span
-                  className="text-surface-50 min-w-0 px-1 text-[13px] leading-4 font-medium wrap-anywhere"
+                  className="text-surface-50 min-w-0 px-1 text-[13px] leading-4 font-medium wrap-anywhere max-md:order-last max-md:basis-full"
                   title={project.name}
                 >
                   {project.name}
