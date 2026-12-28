@@ -14,23 +14,24 @@ export function ResultBadge() {
   );
 }
 
-// Which columns show. Hidden columns are remembered by their header across
-// levels (a column hidden on Generator stays hidden on Solar), in this
-// browser only. Hiding every column shows them all.
-
 export function ColumnPicker({
   columns,
   hidden,
   onChange,
+  fixed = [],
 }: {
   columns: Pick<TableColumn<unknown>, "header" | "source">[];
   hidden: Set<string>;
   onChange: (hidden: string[]) => void;
+  fixed?: string[];
 }) {
   const headers = columns.map((column) => column.header);
-  const hiddenHere = headers.filter((header) => hidden.has(header));
+  const isHidden = (header: string) => !fixed.includes(header) && hidden.has(header);
+  const hiddenHere = headers.filter(isHidden);
   const shown =
-    hiddenHere.length === headers.length ? headers.length : headers.length - hiddenHere.length;
+    fixed.length === 0 && hiddenHere.length === headers.length
+      ? headers.length
+      : headers.length - hiddenHere.length;
   const toggle = (header: string) =>
     onChange(
       hidden.has(header) ? [...hidden].filter((item) => item !== header) : [...hidden, header],
@@ -60,10 +61,13 @@ export function ColumnPicker({
             <ul className="min-h-0 flex-1 overflow-auto py-1" aria-label="Columns">
               {columns.map(({ header, source }) => (
                 <li key={header}>
-                  <label className="hover:bg-surface-700/60 flex cursor-pointer items-center gap-2 px-3 py-1">
+                  <label
+                    className={`flex items-center gap-2 px-3 py-1 ${fixed.includes(header) ? "cursor-default" : "hover:bg-surface-700/60 cursor-pointer"}`}
+                  >
                     <input
                       type="checkbox"
-                      checked={!hidden.has(header)}
+                      disabled={fixed.includes(header)}
+                      checked={!isHidden(header)}
                       onChange={() => toggle(header)}
                       className="accent-accent-600"
                     />
@@ -83,7 +87,9 @@ export function ColumnPicker({
                 Show all
               </button>
               <span className="text-surface-500 text-[11px]">
-                Hidden columns keep their filters
+                {fixed.length
+                  ? `${new Intl.ListFormat("en").format(fixed)} ${fixed.length === 1 ? "stays" : "stay"} visible`
+                  : "Hidden columns keep their filters"}
               </span>
             </div>
           </Popover.Popup>
