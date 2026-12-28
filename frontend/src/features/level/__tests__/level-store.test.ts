@@ -26,6 +26,20 @@ describe("chart visibility", () => {
     });
   });
 
+  it("keeps the duration curve choice across statistics, levels and projects, as it keeps the statistic", () => {
+    const store = useLevelStore.getState();
+    expect(store.isDurationCurve, "charts start as time series").toBe(false);
+    store.setDurationCurve(true);
+    store.setChartStatistic("Total load");
+    store.setChartAttribute("Generator · p_max_pu");
+    store.resetForLevel("component:Load");
+    store.resetForProject();
+    expect(useLevelStore.getState()).toMatchObject({
+      isDurationCurve: true,
+      chartStatistic: "Total load",
+    });
+  });
+
   it("stays collapsed across levels until a series is added from the table", () => {
     const { setChartOpen, resetForLevel, togglePickedSeries } = useLevelStore.getState();
     setChartOpen(false);
