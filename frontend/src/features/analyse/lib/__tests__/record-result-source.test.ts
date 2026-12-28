@@ -125,6 +125,30 @@ describe("element queries", () => {
       "only the shape of the snapshot and the solved periods were asked on their own",
     ).toHaveBeenCalledTimes(2);
   });
+
+  it("return values in full precision", async () => {
+    const rows = [
+      { x: "2030", s: "wind", value: 3.0949271, o: 1 },
+      { x: "2030", s: "gas", value: 1234.5678, o: 1 },
+    ];
+    vi.spyOn(RecordHandle.prototype, "serverQuery").mockImplementation(async (sql: string) =>
+      sql.includes(" AS value") ? rows : [],
+    );
+    vi.spyOn(RecordHandle.prototype, "serverQueries").mockImplementation(async (sqls: string[]) =>
+      sqls.map(() => rows),
+    );
+
+    const result = await recordResultSource.runQuery(record.withRevision("precise"), {
+      query: { ...query, groupBy: ["period", "bus_carrier"] },
+      filters: EMPTY_FILTERS,
+      roles,
+    });
+
+    expect(
+      Object.fromEntries(result.series.map((item) => [item.name, item.values])),
+      "values reach the table and the CSV unrounded",
+    ).toEqual({ gas: [1234.5678], wind: [3.0949271] });
+  });
 });
 
 describe("the SQL of a query over snapshots", () => {

@@ -38,8 +38,11 @@ export const CARRIER_COLORS: Record<string, string> = {
   "H2 Store": "#bf13a0",
 };
 
+// Shared, not value.toLocaleString(undefined, options): that builds a formatter on every call.
+const ONE_DECIMAL = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
+
 export function formatValue(value: number) {
-  return value.toLocaleString(undefined, { maximumFractionDigits: 1 });
+  return ONE_DECIMAL.format(value);
 }
 
 export function useChartColors() {

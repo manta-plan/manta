@@ -20,6 +20,7 @@ import { ElementTooltipPopup } from "./element-icon-button";
 import {
   dataFileName,
   filterAndSortRows,
+  formatDataCell,
   pageOf,
   elementDataCsv,
   elementDataTsv,
@@ -28,7 +29,6 @@ import {
   type ElementDataCell,
 } from "../lib/element-data";
 import type { CustomQuery } from "../lib/custom-query";
-import { formatAmount } from "../lib/format-amount";
 import {
   activeDimensions,
   FILTER_DIMENSION_DESCRIPTIONS,
@@ -113,12 +113,6 @@ export function ElementDataDrawer({
       <div ref={onBodyRef} className="flex min-h-0 flex-1 flex-col" />
     </div>
   );
-}
-
-function formatCell(cell: ElementDataCell) {
-  if (cell === null) return "—";
-  if (typeof cell === "number") return formatAmount(cell);
-  return cell;
 }
 
 function download(name: string, text: string) {
@@ -269,7 +263,7 @@ function TablePanel({
                       key={columnIndex}
                       className={`border-surface-700/60 border-b px-3 py-1 whitespace-nowrap ${columnIndex === 0 ? "bg-surface-800 text-surface-100 sticky left-0 font-mono" : "text-right tabular-nums"}`}
                     >
-                      {formatCell(cell)}
+                      {formatDataCell(cell)}
                     </td>
                   ))}
                 </tr>
