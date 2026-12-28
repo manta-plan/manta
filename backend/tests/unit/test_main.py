@@ -45,17 +45,27 @@ def test_health_checks_the_database_on_every_request(monkeypatch, failure: str) 
     assert recovered.json() == {"status": "ok"}
 
 
-def test_health_does_not_wait_for_a_stalled_database(monkeypatch) -> None:
+def test_health_timeouts_do_not_start_more_checks_while_the_database_stalls(monkeypatch) -> None:
     app = FastAPI()
     app.include_router(health_route.router)
     resume = Event()
+    check = MagicMock(side_effect=lambda: resume.wait(timeout=5))
     monkeypatch.setattr(health_route, "HEALTH_TIMEOUT_SECONDS", 0.1)
-    monkeypatch.setattr(health_route, "check_database", lambda: resume.wait(timeout=2))
+    monkeypatch.setattr(health_route, "check_database", check)
     with TestClient(app) as client:
         try:
-            assert client.get("/health").status_code == 503
+            for _ in range(3):
+                response = client.get("/health")
+                assert response.status_code == 503
+                assert response.json() == {"detail": "Database unavailable"}
+            check.assert_called_once_with()
         finally:
             resume.set()
+
+        assert client.get("/health").status_code == 200
+        check.reset_mock()
+        assert client.get("/health").status_code == 200
+        check.assert_called_once_with()
 
 
 def _request_threads() -> float:

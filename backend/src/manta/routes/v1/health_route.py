@@ -4,7 +4,7 @@
 
 import asyncio
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.exc import TimeoutError as PoolTimeout
 
@@ -14,11 +14,23 @@ router = APIRouter()
 HEALTH_TIMEOUT_SECONDS = 3
 
 
-@router.get("/health", responses={503: {"description": "Database unavailable"}})
-async def get_health() -> dict[str, str]:
+async def _database_available() -> bool:
     try:
-        async with asyncio.timeout(HEALTH_TIMEOUT_SECONDS):
-            await asyncio.to_thread(check_database)
-    except (DBAPIError, PoolTimeout, TimeoutError) as exc:
-        raise HTTPException(status_code=503, detail="Database unavailable") from exc
+        await asyncio.to_thread(check_database)
+    except DBAPIError, PoolTimeout, TimeoutError:
+        return False
+    return True
+
+
+@router.get("/health", responses={503: {"description": "Database unavailable"}})
+async def get_health(request: Request) -> dict[str, str]:
+    state = request.app.state
+    check = getattr(state, "database_health_check", None)
+    if check is None or check.done():
+        check = asyncio.create_task(_database_available())
+        state.database_health_check = check
+
+    done, _ = await asyncio.wait({check}, timeout=HEALTH_TIMEOUT_SECONDS)
+    if not done or not check.result():
+        raise HTTPException(status_code=503, detail="Database unavailable")
     return {"status": "ok"}
