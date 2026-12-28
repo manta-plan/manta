@@ -3,12 +3,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { carrierRoles, type CarrierRoles } from "./carrier-roles";
+import { ApiError } from "../../../api/manta";
 import { coalescer, type Coalescer } from "../../project/lib/record-server/coalesce";
 import type { RecordHandle } from "../../project/lib/record-server/handle";
 import { hasPeriodsSql } from "../../level/level-sql";
+import { readSelectedPeriod, readSolvedPeriods } from "../../level/solved-periods";
 import {
   BUILT_IN_QUERIES,
   compileQuerySql,
+  readsSolvedPeriods,
   type OutputColumn,
   type ResultQuery,
 } from "./result-queries";
@@ -37,6 +40,39 @@ export function snapshotHasPeriods(handle: RecordHandle): Promise<boolean> {
   return shape;
 }
 
+/** Whether the backend answered that it knows no selection of a result (its run is gone, say), which asking again won't change. */
+const isUnknownSelection = (error: unknown) =>
+  error instanceof ApiError && (error.status === 404 || error.status === 409);
+
+const solvedPeriodLists = new Map<string, Promise<string[]>>();
+
+/**
+ * The periods the result solved, in order (see readSolvedPeriods); read once per result, however
+ * many ask at once. When the period its step selected can't be read, the result counts every period
+ * with dispatch rather than failing each element; the periods are read again next time, unless the
+ * backend knows no selection.
+ */
+export function solvedPeriods(handle: RecordHandle): Promise<string[]> {
+  const key = `${handle.project}\n${handle.store}\n${handle.revision}`;
+  const known = solvedPeriodLists.get(key);
+  if (known !== undefined) return known;
+  let isFinal = true;
+  const readSelected = (one: RecordHandle) =>
+    readSelectedPeriod(one).catch((error: unknown) => {
+      isFinal = isUnknownSelection(error);
+      return null;
+    });
+  const read = async () => {
+    const periods = await readSolvedPeriods(handle, await snapshotHasPeriods(handle), readSelected);
+    if (!isFinal) solvedPeriodLists.delete(key);
+    return periods;
+  };
+  const periods = read();
+  solvedPeriodLists.set(key, periods);
+  periods.catch(() => solvedPeriodLists.delete(key));
+  return periods;
+}
+
 /** `sql` ready to run on one result, its markers written out for what that result declares. */
 export async function compileResultSql(
   handle: RecordHandle,
@@ -48,7 +84,8 @@ export async function compileResultSql(
     snapshotHasPeriods(handle),
     handle.declaredAttributes(),
   ]);
-  return compileQuerySql(sql, handle.prefix, declared, hasPeriods, roles);
+  const solved = readsSolvedPeriods(sql) ? await solvedPeriods(handle) : [];
+  return compileQuerySql(sql, handle.prefix, declared, hasPeriods, roles, solved);
 }
 
 /** Rows of `sql` (plain record names; computed tables by name) for one result. */

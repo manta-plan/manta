@@ -22,6 +22,7 @@ const betaSignUpUrl =
   "https://docs.google.com/forms/d/1a3C9lAmR_fnGccWKxNfFPi3d55-S6RnhZavn2dKfPYA/viewform";
 
 export function LoginPage() {
+  const [passwordVisible, setPasswordVisible] = useState(false);
   const [isBackgroundLoaded, setIsBackgroundLoaded] = useState(false);
   // Which sign-in is in flight, so only its button shows a spinner while both
   // are disabled.
@@ -41,6 +42,7 @@ export function LoginPage() {
     event.preventDefault();
     const formData = new FormData(event.currentTarget);
 
+    setPasswordVisible(false);
     setPendingSignIn("password");
     setSignInError(null);
 
@@ -57,6 +59,7 @@ export function LoginPage() {
   }
 
   async function handleGuestSignIn() {
+    setPasswordVisible(false);
     setPendingSignIn("guest");
     setSignInError(null);
 
@@ -110,6 +113,8 @@ export function LoginPage() {
             label="Password"
             name="password"
             type="password"
+            visible={passwordVisible}
+            onToggle={() => setPasswordVisible((shown) => !shown)}
             autoComplete="current-password"
             placeholder="••••••••"
           />

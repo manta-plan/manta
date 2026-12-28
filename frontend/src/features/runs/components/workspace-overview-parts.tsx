@@ -29,14 +29,27 @@ export function OverviewStat({
   label,
   value,
   detail,
+  active,
+  onClick,
 }: {
   label: string;
   value: number;
   detail?: string;
+  active: boolean;
+  onClick: () => void;
 }) {
   return (
-    <div className="bg-surface-900 px-5 py-4">
-      <dt className="text-surface-400 text-[11px] font-medium tracking-wide uppercase">{label}</dt>
+    <div className="bg-surface-900 hover:bg-surface-800 relative px-5 py-4">
+      <dt className="text-surface-400 text-[11px] font-medium tracking-wide">
+        <button
+          type="button"
+          className="focus-visible:outline-accent-400 aria-pressed:text-accent-400 cursor-pointer uppercase underline decoration-dotted underline-offset-4 after:absolute after:inset-0"
+          aria-pressed={active}
+          onClick={onClick}
+        >
+          {label}
+        </button>
+      </dt>
       <dd className="text-surface-50 mt-1 text-[22px] font-semibold tabular-nums">{value}</dd>
       <dd className="text-surface-400 mt-0.5 h-4 text-[11px]">{detail}</dd>
     </div>

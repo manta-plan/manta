@@ -125,7 +125,7 @@ export function HomeLayout({ children }: HomeLayoutProps) {
                   data-tour={`home-nav-${item.id}`}
                   className={`flex items-center gap-2 rounded px-2.5 py-1.5 text-[13px] font-medium ${
                     isActive
-                      ? "bg-accent-600/15 text-accent-400"
+                      ? "bg-navigation-fill/15 text-navigation"
                       : "text-surface-300 hover:bg-surface-700 hover:text-surface-50"
                   }`}
                 >
@@ -142,7 +142,7 @@ export function HomeLayout({ children }: HomeLayoutProps) {
             Privacy policy
           </Link>
           <div className="border-surface-600 flex items-center gap-2.5 border-t px-4 py-3">
-            <div className="bg-accent-600 flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[12px] font-semibold text-white">
+            <div className="bg-navigation-fill flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[12px] font-semibold text-white">
               {initials(username)}
             </div>
             <div className="min-w-0">
