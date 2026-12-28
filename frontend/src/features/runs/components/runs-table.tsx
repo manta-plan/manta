@@ -12,6 +12,7 @@ import type { ExpandedRunState, RunListItem } from "../types";
 import { formatRunDuration, formatRunStartedAt, runDisplayName, shortRunId } from "../utils";
 import { useRunScenarioText } from "../run-scenario";
 import { usePlaybookName } from "../playbook-name";
+import { RerunButton } from "./rerun-button";
 import { RunDetailsPanel } from "./run-details-panel";
 import { InspectRunButton, RunId } from "./run-id";
 import { RunNameEditor } from "./run-name-editor";
@@ -141,6 +142,14 @@ export function RunsTable({
                       className="mr-2 align-middle"
                       runId={run.id}
                       runName={name}
+                      status={run.status}
+                    />
+                    <RerunButton
+                      className="mr-2 align-middle"
+                      playbook={run.playbook}
+                      runId={run.id}
+                      runName={name}
+                      scenario={run.scenario}
                       status={run.status}
                     />
                     <Button

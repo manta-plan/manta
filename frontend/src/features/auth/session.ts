@@ -19,6 +19,8 @@ const sessionStorageKey = "manta.session";
 // leave with a token that expires in flight.
 const accessTokenRefreshLeewayMs = 30_000;
 const refreshLockName = "manta.refresh";
+// Kept per tab, so the sign-in page still explains itself after a reload.
+const sessionExpiredKey = "manta.sessionExpired";
 
 export type TokenClaims = {
   sub: string;
@@ -166,8 +168,38 @@ export function onSignOut(forget: () => void) {
 }
 
 export function clearSession() {
+  endSession(false);
+}
+
+/**
+ * Ends the session the backend refused, so the sign-in page can say why the
+ * user is there. Does nothing unless `refusedAccessToken` is still the stored
+ * one: a refusal that arrives after the user signed out, or signed in again,
+ * is about a session that is already gone.
+ */
+export function expireSession(refusedAccessToken: string) {
+  if (readStoredSession()?.session.accessToken !== refusedAccessToken) return;
+  endSession(true);
+}
+
+/**
+ * Whether this tab is signed out because its session ran out, either ended by
+ * expireSession or left in storage with a refresh token past its expiry.
+ */
+export function isSessionExpired() {
+  if (window.sessionStorage.getItem(sessionExpiredKey) !== null) return true;
+  const stored = readStoredSession();
+  return stored !== null && isRefreshTokenExpired(stored.session);
+}
+
+function endSession(expired: boolean) {
   for (const storage of [window.sessionStorage, window.localStorage]) {
     storage.removeItem(sessionStorageKey);
+  }
+  if (expired) {
+    window.sessionStorage.setItem(sessionExpiredKey, "1");
+  } else {
+    window.sessionStorage.removeItem(sessionExpiredKey);
   }
   // The chat this tab keeps belongs to the user who is leaving.
   clearStoredChats();
@@ -248,7 +280,7 @@ async function runRefresh(staleAccessToken: string): Promise<string | null> {
 
   if (isRefreshTokenExpired(stored.session)) {
     keepSessionAfterReset(staleAccessToken);
-    clearSession();
+    endSession(true);
     return null;
   }
 
@@ -268,7 +300,7 @@ async function runRefresh(staleAccessToken: string): Promise<string | null> {
     // if it's still the one we tried: the user may have signed in again in
     // another tab while this request was in flight.
     if (readStoredSession()?.session.refreshToken === stored.session.refreshToken) {
-      clearSession();
+      endSession(true);
     }
     return null;
   }
