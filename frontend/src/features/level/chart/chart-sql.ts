@@ -6,9 +6,11 @@ import { LOAD_SHEDDING } from "../../analyse/lib/carrier-roles";
 import { sqlName, sqlString } from "../../project/lib/record-server/client";
 import type { RecordHandle } from "../../project/lib/record-server/handle";
 import { NEGLIGIBLE } from "../../project/lib/negligible";
+import { injection } from "../../project/lib/record-server/power-sql";
 import {
   isPlant,
   levelCtes,
+  narrowingFilters,
   spanCondition,
   type QueryContext,
   type LevelQueryScope,
@@ -380,15 +382,29 @@ function powerSql(context: QueryContext, ctypes: string[], extra = ""): string {
 const shownAs = (context: QueryContext, column: string) =>
   `CASE WHEN ${isPlant(context, "m")} THEN ${column} ELSE ${sqlString(LOAD_SHEDDING)} END`;
 
-/** Rows of (bus, snapshot, p), the p_shed of the level's buses in the window, after UNION ALL and `labels`; empty where the result declares none. */
-async function unionShed(context: QueryContext, labels: string): Promise<string> {
+/** Rows of (bus, snapshot, p), the p_shed of the level's buses (AC ones for `acOnly`) in the window, after UNION ALL and `labels`; empty where the result declares none. */
+async function unionShed(context: QueryContext, labels: string, acOnly = false): Promise<string> {
   const { handle, scope } = context;
   if (!(await handle.declaredAttributes()).has(P_SHED)) return "";
   return `
     UNION ALL
     SELECT ${labels}, s.snapshot, s.value
     FROM ${handle.name(`attributes.${sqlName(P_SHED)}`)} s
-    WHERE s.bus IN (${levelBusesSql(context, false)}) AND ${spanCondition("s.snapshot", scope.period, scope.timeWindow)}`;
+    WHERE s.bus IN (${levelBusesSql(context, acOnly)}) AND ${spanCondition("s.snapshot", scope.period, scope.timeWindow)}`;
+}
+
+/**
+ * Whether the level and its cross-tree filter leave p_shed in. It has no entity of its own, so it
+ * counts as a generator of the shedding carrier does: a type or carrier that is not that
+ * generator's, or a single entity, leaves it out.
+ */
+function keepsShed({ scope, roles }: QueryContext): boolean {
+  return narrowingFilters(scope.level, scope.locations, scope.filter ?? null, scope.lines).every(
+    (filter) =>
+      (filter.ctype === null || filter.ctype === "Generator") &&
+      (filter.carrier === null || filter.carrier === roles.shedding) &&
+      filter.entity === null,
+  );
 }
 
 /** Power per snapshot (MW), per carrier or in all: a run result's p of the level's `ctypes`, without the shedding generators for `vreOnly`. */
@@ -418,6 +434,33 @@ export async function loadSupply(
       `pw AS (SELECT carrier, snapshot, p FROM (${powerSql(context, ["Generator"])})${await unionShed(context, shed)})`,
     ],
     `SELECT carrier AS key, snapshot, sum(p) AS v FROM pw ${shedOnly ? `WHERE carrier = ${shed}` : ""} GROUP BY ALL`,
+    true,
+  );
+}
+
+/**
+ * The power that enters the level's AC buses (the bus itself on a bus level) per snapshot
+ * (MW), per carrier: every port of the level's members on one of those buses, as PyPSA counts
+ * it (a one-port as sign × p, so a load and a charging store are negative; each port of a link
+ * or line as −p), with the load shed as LOAD_SHEDDING: p_shed too, where `keepsShed`. A member
+ * without a carrier counts under its type. A branch with one end on those buses adds what it
+ * brings in; with both, its losses.
+ */
+export async function loadBalance(context: QueryContext): Promise<Map<string, (number | null)[]>> {
+  const { handle, scope } = context;
+  const shed = keepsShed(context) ? await unionShed(context, sqlString(LOAD_SHEDDING), true) : "";
+  return loadLists(
+    context,
+    [
+      `pw AS (
+        SELECT ${shownAs(context, "coalesce(nullif(m.carrier, ''), m.ctype)")} AS carrier, p.snapshot,
+               ${injection("m", "p.value")} AS p
+        FROM ${handle.name("attributes.p")} p
+        JOIN ${handle.name("properties.connection")} c ON c.connection = p.connection
+        JOIN members m ON m.entity = c.connection.entity
+        WHERE c.bus IN (${levelBusesSql(context, true)}) AND ${spanCondition("p.snapshot", scope.period, scope.timeWindow)}${shed})`,
+    ],
+    `SELECT carrier AS key, snapshot, sum(p) AS v FROM pw GROUP BY ALL`,
     true,
   );
 }

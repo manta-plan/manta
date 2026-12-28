@@ -6,9 +6,9 @@ import { normalizeRunStatus } from "./status";
 import type { GetRunSummaryResponse, RunStatus } from "./types";
 
 // The four numbers of the Run Workspace. CANCELLING, CANCELLED and PAUSED count only in the total.
-const succeededStatuses = ["COMPLETED"];
-const inProgressStatuses = ["SCHEDULED", "PENDING", "RUNNING"];
-const failedStatuses = ["FAILED", "TIMED_OUT", "CRASHED"];
+export const succeededStatuses = ["COMPLETED"];
+export const inProgressStatuses = ["SCHEDULED", "PENDING", "RUNNING"];
+export const failedStatuses = ["FAILED", "TIMED_OUT", "CRASHED"];
 
 export type RunStatusCounts = {
   total: number;

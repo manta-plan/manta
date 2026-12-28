@@ -146,9 +146,9 @@ The **Inspect** tab has the same pages as **Build**, with the results of a run a
 
 1. Select the **Inspect** tab.
    The **Scenarios** panel on the left now lists results in place of inputs.
-2. Under **Cheaper Offshore Wind (DC)**, select your run, then select **Overnight capacity expansion** below it.
-   Manta lists each run of a scenario by the date and time you started it, with its playbook and the short form of its unique ID.
-   A run lists one result for each of its blocks that wrote one.
+2. Under **Cheaper Offshore Wind (DC)**, select the date and time you started your run to expand it.
+   The playbook and short run ID below the date help you tell runs apart.
+   Select **Overnight capacity expansion** from the results under that run.
 3. Select **Generator** under **Entities** in the directory tree on the left and **2050** as the **Investment period** on the top-right of the page.
    The tiles along the top showed starting conditions on the **Build** tab; now they show the headline results of the run.
    The table also now has columns for result attributes, such as `p_nom_opt [MW]`, the optimal capacity of each generator, and **Generation in 2050 [TWh]**, the sum of its optimal dispatch over the year.

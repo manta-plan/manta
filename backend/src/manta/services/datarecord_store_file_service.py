@@ -23,6 +23,8 @@ WRITE_ATTEMPTS = 5
 
 _EDIT_ROOT_HINT = "which is not edited; create a reference on it and commit to that one"
 
+LABEL_TAKEN = "A scenario called “{label}” already exists in this project. Pick another name."
+
 
 class StoreReference(BaseModel):
     model_config = ConfigDict(extra="allow")
@@ -72,6 +74,9 @@ class DatarecordStoreFileService:
 
     The reference named `ROOT_REFERENCE` is the root scenario: it is neither created,
     renamed, deleted nor moved here, and no other reference takes its name.
+
+    A created or relabelled reference takes no label another reference of the store has,
+    compared without case and without the whitespace around it.
     """
 
     def __init__(
@@ -93,10 +98,15 @@ class DatarecordStoreFileService:
         label: str,
         description: str | None,
     ) -> StoreReferenceResult:
-        """Create reference `name` from reference `base`, which must point to `revision`."""
+        """Create reference `name` from reference `base`, which must point to `revision`.
+
+        A taken label is refused before a taken name: two saves of one scenario name ask
+        for the same reference name too, and the later one is told to pick another name.
+        """
         _refuse_root(name, store, "pick another name for the new reference")
 
         def change(file: StoreFile) -> StoreReferenceResult:
+            _refuse_taken_label(file, label)
             _refuse_taken(file, name, store)
             base_reference = file.references.get(base)
             if base_reference is None:
@@ -135,6 +145,8 @@ class DatarecordStoreFileService:
 
         def change(file: StoreFile) -> StoreReferenceResult:
             reference = _reference(file, name, store).model_copy(update=update)
+            if changes.label is not UNSET:
+                _refuse_taken_label(file, changes.label, own=name)
             if renamed:
                 _refuse_taken(file, new, store)
                 _rebase(file, name, new)
@@ -288,6 +300,20 @@ def _refuse_taken(file: StoreFile, name: str, store: str) -> None:
         raise HTTPException(
             status_code=409, detail=f"Reference {name!r} already exists in store {store!r}"
         )
+
+
+def _refuse_taken_label(file: StoreFile, label: str, own: str | None = None) -> None:
+    """Refuse `label` when a reference has it, other than reference `own`, which keeps its label."""
+    wanted = _label_key(label)
+    if any(
+        name != own and _label_key(reference.label) == wanted
+        for name, reference in file.references.items()
+    ):
+        raise HTTPException(status_code=409, detail=LABEL_TAKEN.format(label=label.strip()))
+
+
+def _label_key(label: str) -> str:
+    return label.strip().casefold()
 
 
 def _rebase(file: StoreFile, old: str, new: str | None) -> None:
