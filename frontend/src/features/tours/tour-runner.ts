@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { driver, type Driver, type DriveStep } from "driver.js";
+import { flushSync } from "react-dom";
 
 export const TOUR_PAGES = ["home", "project", "build", "run", "inspect", "analyse"] as const;
 
@@ -17,6 +18,10 @@ export type TourAction = (done: () => void) => () => void;
 
 /** How long the step after a waiting one waits for its target, which the action often renders. */
 export const ACTION_SETTLE_MS = 2000;
+
+const POPOVER_CLASS = "manta-driver-popover";
+/** On a centred step's popover: `centred` sets it, `index.css` places it. */
+export const CENTRED_POPOVER_CLASS = "manta-driver-popover-centred";
 
 let currentPage: TourPage | null = null;
 let scheduled: { page: TourPage; frame: number } | null = null;
@@ -94,8 +99,8 @@ export function startTour(
     if (currentPage !== page) return;
     const tour = driver({
       animate: true,
-      overlayColor: "#05070b",
-      overlayOpacity: 0.25,
+      overlayColor: "rgb(5 7 11 / 35%)",
+      overlayOpacity: 1,
       stagePadding: 6,
       stageRadius: 4,
       showProgress: true,
@@ -103,7 +108,7 @@ export function startTour(
       nextBtnText: "Next",
       prevBtnText: "Back",
       doneBtnText: "Done",
-      popoverClass: "manta-driver-popover",
+      popoverClass: POPOVER_CLASS,
       steps: settleAfterWaits(steps),
       onHighlightStarted: stopWaitingForAction,
       onDestroyed: () => {
@@ -124,6 +129,36 @@ export function tourStep(anchor: string | null, title: string, description: stri
   return {
     element: anchor ? `[data-tour="${anchor}"]` : undefined,
     popover: { title, description },
+  };
+}
+
+/**
+ * `step` with a wider popover in the centre of the window; its target stays highlighted. The
+ * class centres it, as driver.js itself only centres a step without a target.
+ */
+export function centred(step: DriveStep): DriveStep {
+  return {
+    ...step,
+    popover: {
+      ...step.popover,
+      popoverClass: `${POPOVER_CLASS} ${CENTRED_POPOVER_CLASS}`,
+    },
+  };
+}
+
+/**
+ * `step`, calling `prepare` as it opens, to bring its target on screen. What `prepare` changes
+ * renders at once, as driver.js then measures the target to place the popover. A step's own hook
+ * replaces the tour's, so this also stops the wait of the step before, as the tour's does.
+ */
+export function preparedBy(step: DriveStep, prepare: () => void): DriveStep {
+  return {
+    ...step,
+    onHighlightStarted: (element, active, opts) => {
+      stopWaitingForAction();
+      flushSync(prepare);
+      step.onHighlightStarted?.(element, active, opts);
+    },
   };
 }
 

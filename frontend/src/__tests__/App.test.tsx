@@ -5,16 +5,16 @@
 import { renderToString } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Router } from "wouter";
-import App from "./App";
-import type { SessionUser } from "./features/auth/session";
+import App from "../App";
+import type { SessionUser } from "../features/auth/session";
 
 const session = vi.hoisted(() => ({ user: null as SessionUser | null }));
 
-vi.mock("./features/auth/session", () => ({
+vi.mock("../features/auth/session", () => ({
   useSessionUser: () => session.user,
 }));
-vi.mock("./pages/home", () => ({ HomePage: () => "home page" }));
-vi.mock("./pages/project", () => ({ ProjectPage: () => "project page" }));
+vi.mock("../pages/home", () => ({ HomePage: () => "home page" }));
+vi.mock("../pages/project", () => ({ ProjectPage: () => "project page" }));
 
 function renderRoute(path: string) {
   const ssrContext: { redirectTo?: string } = {};

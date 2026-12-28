@@ -76,18 +76,18 @@ export function WelcomeDialog() {
     <Dialog.Root open={isOpen} onOpenChange={(open) => !open && dismiss()}>
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 z-40 bg-black/50" />
-        <Dialog.Popup className="border-surface-600 bg-surface-800 fixed top-1/2 left-1/2 z-40 w-[440px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 rounded-lg border p-5 shadow-2xl shadow-black/50 outline-none">
-          <Dialog.Title className="text-surface-50 text-[15px] font-semibold">
+        <Dialog.Popup className="border-surface-600 bg-surface-800 fixed top-1/2 left-1/2 z-40 max-h-[calc(100dvh-32px)] w-[560px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-lg border p-6 shadow-2xl shadow-black/50 outline-none">
+          <Dialog.Title className="text-surface-50 text-[20px] leading-7 font-semibold">
             Welcome to {projectName ?? "your project"}
           </Dialog.Title>
-          <Dialog.Description className="text-surface-400 mt-1.5 text-[12px] leading-5">
+          <Dialog.Description className="text-surface-300 mt-2 text-[14px] leading-6">
             A project has four workspaces, one per tab, and each has a short tour. If you ever lose
             it, the tour button{" "}
-            <FaFly aria-hidden="true" size={13} className="text-surface-200 inline align-[-2px]" />{" "}
+            <FaFly aria-hidden="true" size={15} className="text-surface-200 inline align-[-2px]" />{" "}
             in the header restarts it. Questions or ideas? Send them with the feedback button{" "}
             <LuMessageSquareText
               aria-hidden="true"
-              size={13}
+              size={15}
               className="text-surface-200 inline align-[-2px]"
             />
             , or start a discussion in our{" "}
@@ -102,37 +102,37 @@ export function WelcomeDialog() {
             .
           </Dialog.Description>
 
-          <ol className="mt-4 flex flex-col gap-3">
+          <ol className="mt-5 flex flex-col gap-4">
             {WORKSPACES.map(({ label, description, icon: Icon }, index) => (
               <li key={label} className="flex items-center gap-3">
-                <span className="border-surface-600 bg-surface-900 text-accent-400 flex h-7 w-7 shrink-0 items-center justify-center rounded border">
-                  <Icon size={14} />
+                <span className="border-surface-600 bg-surface-900 text-accent-400 flex h-9 w-9 shrink-0 items-center justify-center rounded border">
+                  <Icon size={18} />
                 </span>
                 <div className="min-w-0">
-                  <div className="text-surface-100 text-[12px] font-medium">
-                    <span className="text-surface-500">{index + 1}.</span> {label}
+                  <div className="text-surface-50 text-[15px] font-semibold">
+                    <span className="text-surface-300">{index + 1}.</span> {label}
                   </div>
-                  <div className="text-surface-400 text-[12px] leading-5">{description}</div>
+                  <div className="text-surface-300 text-[14px] leading-5">{description}</div>
                 </div>
               </li>
             ))}
           </ol>
 
-          <div className="mt-5 flex items-center justify-end gap-3">
+          <div className="mt-6 flex items-center justify-end gap-3">
             <DialogSupportActions />
             <button
               type="button"
               onClick={dismiss}
-              className="text-surface-300 hover:bg-surface-700 hover:text-surface-50 h-8 rounded px-3 text-[12px] font-medium outline-none"
+              className="text-surface-300 hover:bg-surface-700 hover:text-surface-50 focus-visible:ring-accent-500 h-10 rounded px-4 text-[14px] font-medium outline-none focus-visible:ring-2"
             >
               Close
             </button>
             <button
               type="button"
               onClick={startTour}
-              className="bg-accent-600 hover:bg-accent-500 flex h-8 items-center gap-1.5 rounded px-3 text-[12px] font-medium text-white outline-none"
+              className="bg-accent-600 hover:bg-accent-700 focus-visible:ring-accent-400 focus-visible:ring-offset-surface-800 flex h-10 items-center gap-2 rounded px-5 text-[15px] font-semibold text-white outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
             >
-              <FaFly size={13} />
+              <FaFly aria-hidden="true" size={15} />
               Start tour
             </button>
           </div>
