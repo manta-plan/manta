@@ -4,8 +4,8 @@
 
 import subprocess
 import sys
+from inspect import iscoroutinefunction
 from pathlib import Path
-from threading import Event
 from unittest.mock import MagicMock
 from uuid import uuid4
 
@@ -14,24 +14,25 @@ from anyio import to_thread
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.exc import OperationalError
-from sqlalchemy.exc import TimeoutError as PoolTimeout
+from sqlalchemy.pool import NullPool
 
 from manta import main
+from manta.config import database_config
 from manta.routes.v1 import health_route
 from manta.services import instance_service
 
 
-@pytest.mark.parametrize("failure", ["connect", "query", "pool"])
+@pytest.mark.parametrize("failure", ["connect", "query", "timeout"])
 def test_health_checks_the_database_on_every_request(monkeypatch, failure: str) -> None:
     engine = MagicMock()
-    monkeypatch.setattr(instance_service, "get_engine", lambda: engine)
+    monkeypatch.setattr(instance_service, "get_health_engine", lambda: engine)
     connection = engine.connect.return_value.__enter__.return_value
     error = OperationalError(None, None, OSError("private connection details"))
     if failure == "query":
         connection.execute.side_effect = [error, None]
     else:
         engine.connect.side_effect = [
-            PoolTimeout() if failure == "pool" else error,
+            TimeoutError() if failure == "timeout" else error,
             engine.connect.return_value,
         ]
 
@@ -45,27 +46,24 @@ def test_health_checks_the_database_on_every_request(monkeypatch, failure: str) 
     assert recovered.json() == {"status": "ok"}
 
 
-def test_health_timeouts_do_not_start_more_checks_while_the_database_stalls(monkeypatch) -> None:
-    app = FastAPI()
-    app.include_router(health_route.router)
-    resume = Event()
-    check = MagicMock(side_effect=lambda: resume.wait(timeout=5))
-    monkeypatch.setattr(health_route, "HEALTH_TIMEOUT_SECONDS", 0.1)
-    monkeypatch.setattr(health_route, "check_database", check)
-    with TestClient(app) as client:
-        try:
-            for _ in range(3):
-                response = client.get("/health")
-                assert response.status_code == 503
-                assert response.json() == {"detail": "Database unavailable"}
-            check.assert_called_once_with()
-        finally:
-            resume.set()
+def test_health_uses_a_synchronous_route() -> None:
+    assert not iscoroutinefunction(health_route.get_health)
 
-        assert client.get("/health").status_code == 200
-        check.reset_mock()
-        assert client.get("/health").status_code == 200
-        check.assert_called_once_with()
+
+def test_health_opens_a_fresh_connection_with_a_timeout(monkeypatch) -> None:
+    create = MagicMock()
+    monkeypatch.setattr(database_config, "create_engine", create)
+    monkeypatch.setattr(database_config, "database_url", lambda: "postgresql+psycopg://db")
+    database_config.get_health_engine.cache_clear()
+    try:
+        database_config.get_health_engine()
+        assert create.call_args.args == ("postgresql+psycopg://db",)
+        assert create.call_args.kwargs["poolclass"] is NullPool
+        options = create.call_args.kwargs["connect_args"]
+        assert options["connect_timeout"] == 3
+        assert options["options"] == "-c statement_timeout=3000"
+    finally:
+        database_config.get_health_engine.cache_clear()
 
 
 def _request_threads() -> float:
