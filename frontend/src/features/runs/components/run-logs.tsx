@@ -7,6 +7,7 @@ import { Tabs } from "@base-ui/react/tabs";
 import { useEffect, useId, useRef, useState } from "react";
 import { FiRefreshCw } from "react-icons/fi";
 import { Segmented } from "../../../components/segmented";
+import { startAutoRefresh } from "../auto-refresh";
 import { getRunLogStepNames, getStepLogLines } from "../run-draft";
 import { isRunFinished } from "../status";
 import type { ExpandedRunState } from "../types";
@@ -124,11 +125,10 @@ export function RunLogsSection({
   const shouldPoll = autoRefreshMs !== undefined && status !== undefined && !isRunFinished(status);
   useEffect(() => {
     if (!shouldPoll) return;
-    const timer = setInterval(() => {
+    return startAutoRefresh(() => {
       // Skip a tick while the previous refresh is still in flight.
       if (!isLoadingRef.current) refreshRef.current();
     }, autoRefreshMs);
-    return () => clearInterval(timer);
   }, [shouldPoll, autoRefreshMs]);
 
   const heading = (
