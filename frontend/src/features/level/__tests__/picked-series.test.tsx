@@ -95,7 +95,7 @@ describe("a mix of picked series in the drawer", () => {
     useLevelStore.getState().setPickedShape("table");
     const html = markup([wind, load]);
     const headers = [...html.matchAll(/<th scope="col".*?<\/th>/g)].map(([header]) =>
-      header.replace(/<[^>]*>/g, ""),
+      [...header.matchAll(/>([^<]+)/g)].map(([, text]) => text).join(""),
     );
     expect(headers, "a column per series, in pick order").toEqual([
       "Time",
