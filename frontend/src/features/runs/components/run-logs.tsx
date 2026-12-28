@@ -42,13 +42,12 @@ function canRefresh(status: string | undefined, error: string | null) {
 }
 
 function emptyLogMessage(status: string | undefined, stepStatus: string | undefined) {
-  if (status !== undefined && stepStatus === "NOT_STARTED") {
-    if (isRunFailed(status)) {
-      return `This step did not run because the run ${formatRunStatus(status).toLowerCase()}.`;
-    }
-    if (normalizeRunStatus(status) === "CANCELLED") {
-      return "This step did not run because the run was cancelled.";
-    }
+  const canExplain = stepStatus === "NOT_STARTED" && status !== undefined;
+  if (canExplain && isRunFailed(status)) {
+    return `This step did not run because the run ${formatRunStatus(status).toLowerCase()}.`;
+  }
+  if (canExplain && normalizeRunStatus(status) === "CANCELLED") {
+    return "This step did not run because the run was cancelled.";
   }
   return (status !== undefined && isRunFinished(status)) ||
     (stepStatus !== undefined && isRunFinished(stepStatus))

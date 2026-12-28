@@ -379,6 +379,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
         : describeStepErrors(stepErrors ?? new Map());
   const selectedStep = steps.find((step) => step.id === configuringRunNodeId);
   const settingsOpen = selectedStep !== undefined && playbook !== undefined;
+  const DrawerIcon = draft ? LuX : LuArrowLeft;
   const startIssues = startError?.issues ?? [];
   const isStartDisabled = startingDraftId !== null || blockedReason !== null;
 
@@ -675,18 +676,12 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
             </h2>
             <button
               type="button"
-              aria-label={draft === null ? undefined : "Close block settings"}
+              aria-label={draft ? "Close block settings" : undefined}
               onClick={closeRunNodeConfigDrawer}
               className="text-surface-300 hover:text-surface-50 hover:bg-surface-700 focus-visible:outline-accent-400 inline-flex items-center gap-1.5 rounded p-1 text-xs font-medium focus-visible:outline-2"
             >
-              {draft === null ? (
-                <>
-                  <LuArrowLeft size={14} aria-hidden="true" />
-                  Back to run overview
-                </>
-              ) : (
-                <LuX size={16} aria-hidden="true" />
-              )}
+              <DrawerIcon size={draft ? 16 : 14} aria-hidden="true" />
+              {!draft && "Back to run overview"}
             </button>
           </header>
           <RunNodeConfigForm
