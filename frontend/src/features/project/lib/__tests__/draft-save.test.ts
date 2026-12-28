@@ -19,12 +19,14 @@ vi.mock("../record-server/api", () => api);
 import {
   CONFIRM_BYTES,
   commitBatches,
+  draftNameProblem,
   hasUnsavableChange,
   MAX_COMMIT_BYTES,
   MAX_SAVE_BYTES,
   referenceName,
   saveDraft,
   SaveFailure,
+  SESSION_LOST_WHILE_READING,
   SaveMayHaveLanded,
   SaveNeedsConfirmation,
 } from "../draft-save";
@@ -181,6 +183,30 @@ describe("saving a draft as a scenario", () => {
     expect(calls).toEqual([]);
   });
 
+  it("says the session stopped when a 502 ends the read of the parent, and makes nothing", async () => {
+    const read = async () => {
+      throw new Error(
+        "IO Error: Failed to send message: HTTP Error: Request returned HTTP 502 for HTTP POST to 'http://localhost:80/quack'",
+      );
+    };
+
+    const failure = (await saveDraft(request({ read })).catch(
+      (error: unknown) => error,
+    )) as SaveFailure;
+
+    expect(failure).toBeInstanceOf(SaveFailure);
+    expect(failure.message).toBe(SESSION_LOST_WHILE_READING);
+    expect(calls, "no reference was made").toEqual([]);
+  });
+
+  it("passes on another error of the read as it is", async () => {
+    const read = async () => {
+      throw new Error("Catalog Error: no such view");
+    };
+
+    await expect(saveDraft(request({ read }))).rejects.toThrow("Catalog Error: no such view");
+  });
+
   it("deletes the reference when the commit is refused and the reference has not moved", async () => {
     refuseCommit(new ApiError(422, "operation refused"));
     api.listRevisions.mockResolvedValue(store([reference("cheaper-wind", "rev-base")]));
@@ -225,6 +251,20 @@ describe("saving a draft as a scenario", () => {
     expect(api.deleteReference, "the reference made for the save is removed").toHaveBeenCalled();
   });
 
+  it("says the backend's refusal of a name the project already uses, with no reload", async () => {
+    const detail =
+      "A scenario called “Cheaper wind” already exists in this project. Pick another name.";
+    api.createReference.mockRejectedValue(new ApiError(409, detail));
+
+    const failure = await saveDraft(request()).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(SaveFailure);
+    expect(
+      (failure as SaveFailure).message,
+      "the backend's own words, nothing about reloading",
+    ).toBe(detail);
+    expect(api.commitRevision).not.toHaveBeenCalled();
+  });
+
   it("tells the user to reload when the reference cannot be made because the project changed", async () => {
     api.createReference.mockRejectedValue(
       new ApiError(409, "Reference 'cheaper-wind' already exists"),
@@ -233,6 +273,44 @@ describe("saving a draft as a scenario", () => {
     await expect(saveDraft(request())).rejects.toThrow(/reload the page.*already exists/);
     expect(api.commitRevision).not.toHaveBeenCalled();
     expect(api.listRevisions, "there is no reference of ours to undo").not.toHaveBeenCalled();
+  });
+});
+
+describe("a draft's name", () => {
+  const revisions = [
+    { label: "Base" },
+    { label: "Cheaper offshore wind" },
+    { label: "Dear wind #1" },
+  ];
+  const drafts = [
+    { id: "d1", recordId: "store", name: "Dear solar" },
+    { id: "d2", recordId: "other", name: "Dear gas" },
+  ];
+  const problem = (name: string, draftId?: string) =>
+    draftNameProblem(name, { revisions, drafts, recordId: "store", draftId });
+
+  it("is refused when a scenario of the project has it, trimmed and in any case", () => {
+    expect(problem("  cheaper OFFSHORE wind ")).toBe(
+      "A scenario called “cheaper OFFSHORE wind” already exists in this project. Pick another name.",
+    );
+  });
+
+  it("is refused when another draft of the store has it", () => {
+    expect(problem("dear solar")).toMatch(/Another draft has this name/);
+  });
+
+  it("is refused when a run result has it, as the backend refuses any reference's label", () => {
+    expect(problem("dear wind #1")).toMatch(/already exists in this project/);
+  });
+
+  it("is allowed when it is new, or only a draft of another store has it", () => {
+    expect(problem("Cheaper solar"), "a new name").toBeNull();
+    expect(problem("Dear gas"), "drafts of another store do not count").toBeNull();
+    expect(problem("   "), "an empty name is refused elsewhere").toBeNull();
+  });
+
+  it("is allowed when a draft keeps its own name", () => {
+    expect(problem(" Dear Solar", "d1")).toBeNull();
   });
 });
 

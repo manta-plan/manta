@@ -52,8 +52,12 @@ It assumes you have a Manta account and have prepared the scenario you want to r
 
 ## Follow a run
 
-The **Recent runs** table lists each run by the name of its playbook, with its status, the time you created it, and its duration.
-Below the name, the table shows the short form of the run's unique ID, such as `1a2b3c4d`, and the run's scenario.
+In the **Recent runs** table, the **Run** column shows the run's name and its short ID, such as `1a2b3c4d`.
+A run you have not renamed shows the name of its playbook.
+By default, **Playbook** and **Scenario** have separate columns alongside **Status**, **Started**, **Duration**, **Trigger** and **Owner**.
+Select **Choose columns** to hide or show any of these columns, or **Show all** to restore them.
+Your browser remembers your choice.
+**Run** and **Details** always stay visible.
 Manta names the results of a run on the **Inspect** and **Analyse** tabs by the same scenario, time, playbook, and short ID, so you can match a result to its run.
 To copy the whole ID, select the copy button next to the short form.
 The duration counts from when the run started, not from when you created it or queued it.
@@ -78,7 +82,7 @@ In the steps of a run, a reused step is labelled **Reused**.
 The label links to the run that wrote the output, while that run still exists.
 
 - To see the latest status of every run right away, select **Refresh**.
-- To find a specific run, enter part of its playbook name, its scenario name, its data record name, or its run unique ID in the search box, and press Enter.
+- To find a specific run, enter part of its name, its playbook name, its scenario name, its data record name, or its run unique ID in the search box, and press Enter.
 
 ## Open a run's results
 

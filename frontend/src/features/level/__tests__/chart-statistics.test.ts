@@ -62,6 +62,29 @@ describe("statistics per level", () => {
     expect(statisticsFor(level, true).find((s) => s.label === "Load shedding")?.result).toBe(true);
   });
 
+  it.each<{ level: Level; label: string }>([
+    { level: { kind: "all-entities" }, label: "Electricity balance" },
+    { level: { kind: "all-locations" }, label: "Electricity balance" },
+    { level: { kind: "location", location: "BE0" }, label: "Electricity balance" },
+    { level: { kind: "bus", bus: "b", location: null }, label: "Energy balance" },
+  ])(
+    "charts the $label at $level.kind as a run result, not the generators alone",
+    ({ level, label }) => {
+      const statistics = statisticsFor(level, true);
+      expect(statistics.find((s) => s.label === label)?.result).toBe(true);
+      const shown = statistics.map((s) => s.label);
+      expect(shown, "the generator-only dispatch is replaced").not.toContain("Dispatch by carrier");
+      expect(shown, "the generator-only dispatch is replaced").not.toContain("Dispatch");
+    },
+  );
+
+  it("keeps a component level's own dispatch", () => {
+    expect(labels({ kind: "component", ctype: "Generator" }, true)).toContain("Dispatch");
+    expect(labels({ kind: "component", ctype: "Generator" }, true)).not.toContain(
+      "Electricity balance",
+    );
+  });
+
   it("keeps labels unique within a level", () => {
     const levels: Level[] = [
       { kind: "all-entities" },
