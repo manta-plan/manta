@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { clearSession, getValidAccessToken, refreshAccessToken } from "../features/auth/session";
+import { expireSession, getValidAccessToken, refreshAccessToken } from "../features/auth/session";
 import { checkInstance } from "../features/deployment/instance";
 import { noteRequestFailed } from "../features/deployment/restart";
 import { checkVersion } from "../features/deployment/version";
@@ -105,6 +105,7 @@ async function requestJson<ResponseBody>(url: string, init: RequestInit = {}) {
 // Throws an `ApiError` for any other status.
 async function authorisedFetch(url: string, init: RequestInit = {}) {
   const accessToken = await getValidAccessToken();
+  let sentAccessToken = accessToken;
   let response = await sendRequest(url, init, accessToken);
 
   // The backend rejected a token we thought was valid (e.g. revoked, or the
@@ -113,6 +114,7 @@ async function authorisedFetch(url: string, init: RequestInit = {}) {
     const refreshedAccessToken = await refreshAccessToken(accessToken);
 
     if (refreshedAccessToken !== null) {
+      sentAccessToken = refreshedAccessToken;
       response = await sendRequest(url, init, refreshedAccessToken);
     }
   }
@@ -122,10 +124,10 @@ async function authorisedFetch(url: string, init: RequestInit = {}) {
     const error = new ApiError(response.status, message, getRetryAfterSeconds(response), code);
 
     // An authenticated request was still rejected after a refresh, so the
-    // user is no longer known to the backend. Clearing the session sends them
+    // user is no longer known to the backend. Ending the session sends them
     // back to the sign-in page.
-    if (response.status === 401 && accessToken !== null) {
-      clearSession();
+    if (response.status === 401 && sentAccessToken !== null) {
+      expireSession(sentAccessToken);
     }
 
     throw error;
