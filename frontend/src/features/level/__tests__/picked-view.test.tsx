@@ -4,7 +4,8 @@
 
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { ShapeSwitch, type PickedShape } from "../chart/picked-view";
+import { ShapeSwitch } from "../chart/picked-view";
+import type { PickedShape } from "../level-store";
 
 const html = (shape: PickedShape) =>
   renderToStaticMarkup(<ShapeSwitch shape={shape} onChange={() => {}} />);
