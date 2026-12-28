@@ -763,6 +763,364 @@ describe("startDraft", () => {
   });
 });
 
+/** A promise to settle later, for an answer that is still under way. */
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: Error) => void;
+  const promise = new Promise<T>((onResolve, onReject) => {
+    resolve = onResolve;
+    reject = onReject;
+  });
+  return { promise, resolve, reject };
+}
+
+/** Lets every answer that has arrived be handled. */
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe("startDraft when the project changes", () => {
+  const created = { uuid: "run-1", project_uuid: project, created_at: "2026-11-01T10:00:00Z" };
+  const leave = () => useRunsStore.getState().openProject("project-2");
+  const leaveAndReturn = () => {
+    leave();
+    useRunsStore.getState().openProject(project);
+  };
+
+  beforeEach(() => {
+    useRunsStore.setState({ playbookDetails: { [playbook.id]: playbook } });
+    vi.mocked(playbooksApi.validatePlaybookConfig).mockResolvedValue(validPlan);
+    vi.mocked(runsApi.createRun).mockResolvedValue(created);
+    vi.mocked(runsApi.listRuns).mockResolvedValue(page([run("old-project-run")]));
+    vi.mocked(recordApi.listRevisions).mockResolvedValue(storeRevisions("scenario-a", "rev-2"));
+  });
+
+  /** Expects that the start stopped before the run was created, without a trace of it. */
+  function expectNotStarted(started: string | null, draftId: string) {
+    const state = useRunsStore.getState();
+    expect(started).toBeNull();
+    expect(runsApi.createRun, "the run was not sent yet, so it is not made").not.toHaveBeenCalled();
+    expect(state.drafts.map((item) => [item.id, item.projectId])).toEqual([[draftId, project]]);
+    expect(state.startError, "the project now open did not start it").toBeNull();
+    expect(state.startingDraftId, "the next start is not held up").toBeNull();
+  }
+
+  it.each([
+    ["leaving", leave],
+    ["leaving and returning", leaveAndReturn],
+  ])("does not create the run after %s during validation", async (_label, change) => {
+    const check = deferred<ValidatePlaybookConfigResponse>();
+    vi.mocked(playbooksApi.validatePlaybookConfig).mockReturnValue(check.promise);
+    const draft = newDraft();
+
+    const start = useRunsStore.getState().startDraft(draft.id);
+    change();
+    check.resolve(validPlan);
+
+    expectNotStarted(await start, draft.id);
+  });
+
+  it.each([
+    ["leaving", leave],
+    ["leaving and returning", leaveAndReturn],
+  ])("does not create the run after %s while the revisions are read", async (_label, change) => {
+    const revisions = deferred<StoreRevisions>();
+    vi.mocked(recordApi.listRevisions).mockReturnValue(revisions.promise);
+    const draft = newDraft();
+
+    const start = useRunsStore.getState().startDraft(draft.id);
+    await settle();
+    expect(recordApi.listRevisions).toHaveBeenCalledTimes(1);
+    change();
+    revisions.resolve(storeRevisions("scenario-a", "rev-2"));
+
+    expectNotStarted(await start, draft.id);
+  });
+
+  it.each([
+    ["leaving", leave],
+    ["leaving and returning", leaveAndReturn],
+  ])(
+    "removes the draft and leaves the list alone after %s during createRun",
+    async (_l, change) => {
+      const request = deferred<typeof created>();
+      vi.mocked(runsApi.createRun).mockReturnValue(request.promise);
+      const draft = newDraft();
+
+      const start = useRunsStore.getState().startDraft(draft.id);
+      await settle();
+      expect(runsApi.createRun).toHaveBeenCalledTimes(1);
+      change();
+      useRunsStore.setState({ searchText: "wind", activeSearch: "wind", runsOffset: 10 });
+      request.resolve(created);
+
+      expect(await start, "the page must not open a run of the project left").toBeNull();
+      const state = useRunsStore.getState();
+      expect(state.drafts, "the run exists, so its draft cannot start it again").toEqual([]);
+      expect([state.searchText, state.activeSearch, state.runsOffset]).toEqual([
+        "wind",
+        "wind",
+        10,
+      ]);
+      expect(state.runs).toEqual([]);
+      expect(runsApi.listRuns, "the old project's list is not read").not.toHaveBeenCalled();
+      expect(state.startingDraftId).toBeNull();
+    },
+  );
+
+  it("shows no late failure in the project now open", async () => {
+    const request = deferred<typeof created>();
+    vi.mocked(runsApi.createRun).mockReturnValue(request.promise);
+    const draft = newDraft();
+
+    const start = useRunsStore.getState().startDraft(draft.id);
+    await settle();
+    leave();
+    request.reject(new Error("run limit reached"));
+
+    expect(await start).toBeNull();
+    expect(useRunsStore.getState().startError).toBeNull();
+    expect(useRunsStore.getState().drafts, "no run was made, so the draft stays").toHaveLength(1);
+  });
+});
+
+describe("startDraft during a re-run", () => {
+  it("starts no other draft than the re-run's own", async () => {
+    useRunsStore.setState({ rerun: { draftId: null } });
+    const draft = newDraft();
+
+    expect(await useRunsStore.getState().startDraft(draft.id)).toBeNull();
+
+    expect(playbooksApi.validatePlaybookConfig).not.toHaveBeenCalled();
+    expect(useRunsStore.getState().startError).toBeNull();
+  });
+});
+
+describe("changing the scenario of a draft", () => {
+  const next = {
+    scenarioId: "scenario-b",
+    scenarioLabel: "Scenario B",
+    dataRecord: { name: dataRecord.name, revision_uuid: "rev-b" },
+  };
+
+  it("replaces all that names the scenario, and keeps the playbook, inputs and settings", () => {
+    const draft = newDraft(draftSettings, { expansion_mode: "myopic" });
+    useRunsStore.setState({ startError: { draftId: draft.id, message: "old", issues: [] } });
+
+    useRunsStore.getState().setDraftScenario(draft.id, next);
+
+    expect(useRunsStore.getState().drafts).toEqual([{ ...draft, ...next }]);
+    expect(useRunsStore.getState().startError, "it was about the old scenario").toBeNull();
+  });
+
+  it("gives a scenario to a draft without one", () => {
+    const draft = useRunsStore.getState().createDraft({
+      projectId: project,
+      playbook: playbook.id,
+      dataRecord,
+      scenarioId: null,
+      scenarioLabel: null,
+      inputs: {},
+      settings: {},
+    });
+
+    useRunsStore.getState().setDraftScenario(draft.id, next);
+
+    expect(useRunsStore.getState().drafts[0]).toMatchObject(next);
+  });
+
+  it("keeps a plan under way, as the check reads the playbook and inputs only", async () => {
+    const check = deferred<ValidatePlaybookConfigResponse>();
+    vi.mocked(playbooksApi.validatePlaybookConfig).mockReturnValue(check.promise);
+    const draft = newDraft();
+
+    const plan = useRunsStore.getState().planDraft(draft.id);
+    useRunsStore.getState().setDraftScenario(draft.id, next);
+    check.resolve(validPlan);
+    await plan;
+
+    expect(useRunsStore.getState().draftSkippedSteps[draft.id]).toEqual(["expansion_myopic"]);
+  });
+
+  it("does not start the draft when its scenario changed while it was checked", async () => {
+    useRunsStore.setState({ playbookDetails: { [playbook.id]: playbook } });
+    const check = deferred<ValidatePlaybookConfigResponse>();
+    vi.mocked(playbooksApi.validatePlaybookConfig).mockReturnValue(check.promise);
+    const draft = newDraft();
+
+    const start = useRunsStore.getState().startDraft(draft.id);
+    useRunsStore.getState().setDraftScenario(draft.id, next);
+    check.resolve(validPlan);
+
+    expect(await start).toBeNull();
+    expect(runsApi.createRun, "it would run on the old scenario").not.toHaveBeenCalled();
+    expect(useRunsStore.getState().drafts[0].scenarioId).toBe("scenario-b");
+  });
+});
+
+describe("changing the playbook of a draft", () => {
+  const other: PlaybookDetail = { ...playbook, id: "other-playbook", name: "Other playbook" };
+  const defaults = {
+    inputs: { expansion_mode: "overnight", solver_name: "highs" },
+    settings: { cluster: {}, expansion_overnight: {}, expansion_myopic: {}, dispatch: {} },
+  };
+  const pick = (id: string, to = other.id) => useRunsStore.getState().pickDraftPlaybook(id, to);
+
+  beforeEach(() => {
+    useRunsStore.setState({ playbookDetails: { [playbook.id]: playbook } });
+    vi.mocked(playbooksApi.getPlaybook).mockResolvedValue(other);
+  });
+
+  it("starts an unedited draft from the new playbook's defaults, and keeps the scenario", async () => {
+    const draft = newDraft(defaults.settings, defaults.inputs);
+
+    await pick(draft.id);
+
+    expect(useRunsStore.getState().drafts).toEqual([{ ...draft, playbook: other.id, ...defaults }]);
+    expect(useRunsStore.getState().draftPlaybookPick).toBeNull();
+  });
+
+  it("asks before it replaces edits, and keeps them when the user cancels", async () => {
+    const draft = newDraft();
+
+    await pick(draft.id);
+    expect(useRunsStore.getState().draftPlaybookPick?.status).toBe("confirming");
+    expect(useRunsStore.getState().drafts, "nothing changes before the answer").toEqual([draft]);
+
+    useRunsStore.getState().cancelDraftPlaybook();
+    expect(useRunsStore.getState().drafts).toEqual([draft]);
+
+    await pick(draft.id);
+    useRunsStore.getState().confirmDraftPlaybook();
+    expect(useRunsStore.getState().drafts).toEqual([{ ...draft, playbook: other.id, ...defaults }]);
+  });
+
+  it("asks also about an edit made while the new playbook loaded", async () => {
+    const detail = deferred<PlaybookDetail>();
+    vi.mocked(playbooksApi.getPlaybook).mockReturnValue(detail.promise);
+    const draft = newDraft(defaults.settings, defaults.inputs);
+
+    const change = pick(draft.id);
+    useRunsStore.getState().setDraftInputs(draft.id, { expansion_mode: "myopic" });
+    detail.resolve(other);
+    await change;
+
+    expect(useRunsStore.getState().draftPlaybookPick?.status).toBe("confirming");
+    expect(useRunsStore.getState().drafts[0].inputs).toEqual({ expansion_mode: "myopic" });
+  });
+
+  it("resets nothing when the current playbook is picked again", async () => {
+    const draft = newDraft();
+
+    await pick(draft.id, playbook.id);
+
+    expect(useRunsStore.getState().drafts[0]).toBe(draft);
+    expect(useRunsStore.getState().draftPlaybookPick).toBeNull();
+  });
+
+  it("forgets all that was worked out for the old playbook", async () => {
+    const draft = newDraft();
+    const issue = { ...noPlanIssue };
+    useRunsStore.setState({
+      draftSkippedSteps: { [draft.id]: ["cluster"], kept: ["cluster"] },
+      draftSelections: { [draft.id]: {} },
+      draftPlanIssues: { [draft.id]: [issue] },
+      resolvedSettings: { [draft.id]: { cluster: { segments: 1 } } },
+      startError: { draftId: draft.id, message: "old", issues: [issue] },
+    });
+
+    await pick(draft.id);
+    useRunsStore.getState().confirmDraftPlaybook();
+
+    const state = useRunsStore.getState();
+    expect(state.draftSkippedSteps, "another draft keeps its plan").toEqual({ kept: ["cluster"] });
+    expect(state.draftSelections).toEqual({});
+    expect(state.draftPlanIssues).toEqual({});
+    expect(state.resolvedSettings).toEqual({});
+    expect(state.startError).toBeNull();
+  });
+
+  it.each([
+    ["answer", validPlan],
+    ["failure", null],
+  ])("ignores a late plan %s for the old playbook", async (_label, answer) => {
+    const check = deferred<ValidatePlaybookConfigResponse>();
+    vi.mocked(playbooksApi.validatePlaybookConfig).mockReturnValue(check.promise);
+    const draft = newDraft(defaults.settings, defaults.inputs);
+
+    const plan = useRunsStore.getState().planDraft(draft.id);
+    await pick(draft.id);
+    const resolvedSettings = { [draft.id]: { cluster: { segments: 2 } } };
+    useRunsStore.setState({ resolvedSettings });
+    if (answer === null) check.reject(new Error("offline"));
+    else check.resolve(answer);
+    await plan;
+
+    expect(useRunsStore.getState().draftSkippedSteps).toEqual({});
+    expect(useRunsStore.getState().resolvedSettings).toBe(resolvedSettings);
+  });
+
+  it.each([
+    ["answer", { ...validPlan, valid: false, issues: [noPlanIssue] }],
+    ["failure", null],
+  ])("ignores a late validation %s for the old playbook", async (_label, answer) => {
+    const check = deferred<ValidatePlaybookConfigResponse>();
+    vi.mocked(playbooksApi.validatePlaybookConfig).mockReturnValue(check.promise);
+    const draft = newDraft();
+
+    const start = useRunsStore.getState().startDraft(draft.id);
+    await pick(draft.id);
+    useRunsStore.getState().confirmDraftPlaybook();
+    if (answer === null) check.reject(new Error("offline"));
+    else check.resolve(answer);
+
+    expect(await start).toBeNull();
+    expect(runsApi.createRun).not.toHaveBeenCalled();
+    expect(useRunsStore.getState().startError).toBeNull();
+  });
+
+  it("applies only the last playbook picked", async () => {
+    const slow = deferred<PlaybookDetail>();
+    vi.mocked(playbooksApi.getPlaybook)
+      .mockReturnValueOnce(slow.promise)
+      .mockResolvedValueOnce({ ...other, id: "third-playbook" });
+    const draft = newDraft(defaults.settings, defaults.inputs);
+
+    const first = pick(draft.id);
+    await pick(draft.id, "third-playbook");
+    slow.resolve(other);
+    await first;
+
+    expect(useRunsStore.getState().drafts[0].playbook).toBe("third-playbook");
+  });
+
+  it("waits for a playbook that is already loading", async () => {
+    const detail = deferred<PlaybookDetail>();
+    vi.mocked(playbooksApi.getPlaybook).mockReturnValue(detail.promise);
+    const draft = newDraft(defaults.settings, defaults.inputs);
+
+    void useRunsStore.getState().loadPlaybookDetail(other.id);
+    const change = pick(draft.id);
+    detail.resolve(other);
+    await change;
+
+    expect(playbooksApi.getPlaybook).toHaveBeenCalledTimes(1);
+    expect(useRunsStore.getState().drafts[0].playbook).toBe(other.id);
+  });
+
+  it("keeps the draft as it is when the new playbook could not be loaded", async () => {
+    vi.mocked(playbooksApi.getPlaybook).mockRejectedValue(new ApiError(404, "not found"));
+    const draft = newDraft();
+
+    await pick(draft.id);
+
+    expect(useRunsStore.getState().draftPlaybookPick).toEqual({
+      draftId: draft.id,
+      playbook: other.id,
+      status: "failed",
+    });
+    expect(useRunsStore.getState().drafts).toEqual([draft]);
+  });
+});
+
 describe("run details", () => {
   const steps = {
     uuid: "a",
@@ -1097,6 +1455,133 @@ describe("stopRun", () => {
     await first;
 
     expect(runsApi.cancelRun).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("copyRunToDraft", () => {
+  const failed = (): GetRunResponse => ({
+    ...run("a", "FAILED"),
+    scenario: "scenario-a",
+    inputs: { expansion_mode: "myopic" },
+    settings: { cluster: { segments: 730 } },
+  });
+
+  async function withLoadedDetail() {
+    vi.mocked(runsApi.getRun).mockResolvedValue(failed());
+    vi.mocked(runsApi.getRunLogs).mockResolvedValue({ uuid: "a", logs: [], run_status: "FAILED" });
+    vi.mocked(runsApi.getRunSteps).mockResolvedValue({
+      uuid: "a",
+      steps: [],
+      run_status: "FAILED",
+    });
+    await useRunsStore.getState().refreshRunDetails("a");
+    vi.mocked(runsApi.getRun).mockClear();
+  }
+
+  it("makes a draft from the run's loaded detail, without asking for the run again", async () => {
+    useRunsStore.setState({ playbookDetails: { [playbook.id]: playbook } });
+    await withLoadedDetail();
+
+    const draftId = await useRunsStore.getState().copyRunToDraft("a", "Scenario A");
+
+    expect(runsApi.getRun).not.toHaveBeenCalled();
+    expect(useRunsStore.getState().drafts).toHaveLength(1);
+    expect(useRunsStore.getState().drafts[0]).toMatchObject({
+      id: draftId,
+      projectId: project,
+      playbook: playbook.id,
+      dataRecord,
+      scenarioId: "scenario-a",
+      scenarioLabel: "Scenario A",
+      inputs: { expansion_mode: "myopic" },
+      settings: { cluster: { segments: 730 }, dispatch: {} },
+    });
+    expect(useRunsStore.getState().copyingRunIds).toEqual({});
+    expect(useRunsStore.getState().copyError).toBeNull();
+  });
+
+  it("asks for a run that is not loaded, and for its playbook", async () => {
+    vi.mocked(runsApi.getRun).mockResolvedValue(failed());
+    vi.mocked(playbooksApi.getPlaybook).mockResolvedValue(playbook);
+
+    const draftId = await useRunsStore.getState().copyRunToDraft("a", null);
+
+    expect(runsApi.getRun).toHaveBeenCalledWith("a");
+    expect(playbooksApi.getPlaybook).toHaveBeenCalledWith(playbook.id);
+    expect(useRunsStore.getState().drafts.map((draft) => draft.id)).toEqual([draftId]);
+  });
+
+  it("says why a run could not be read, and makes no draft", async () => {
+    vi.mocked(runsApi.getRun).mockRejectedValue(new ApiError(500, "backend down"));
+
+    expect(await useRunsStore.getState().copyRunToDraft("a", null)).toBeNull();
+
+    expect(useRunsStore.getState().copyError).toEqual({ runId: "a", message: "Backend down" });
+    expect(useRunsStore.getState().drafts).toEqual([]);
+    expect(useRunsStore.getState().copyingRunIds, "the button is offered again").toEqual({});
+
+    useRunsStore.getState().clearCopyError();
+    expect(useRunsStore.getState().copyError).toBeNull();
+  });
+
+  it("says that the library no longer has the run's playbook", async () => {
+    vi.mocked(runsApi.getRun).mockResolvedValue({ ...failed(), playbook: "gone" });
+    vi.mocked(playbooksApi.getPlaybook).mockRejectedValue(
+      new ApiError(404, "Playbook 'gone' not found"),
+    );
+
+    expect(await useRunsStore.getState().copyRunToDraft("a", null)).toBeNull();
+
+    expect(useRunsStore.getState().copyError).toEqual({
+      runId: "a",
+      message: "Playbook 'gone' not found",
+    });
+    expect(useRunsStore.getState().missingPlaybooks, "the button then says why it is off").toEqual({
+      gone: true,
+    });
+  });
+
+  it("makes no draft from an answer that arrives after the project changed", async () => {
+    useRunsStore.setState({ playbookDetails: { [playbook.id]: playbook } });
+    vi.mocked(runsApi.listRuns).mockResolvedValue(page([]));
+    let answer: (value: GetRunResponse) => void = () => {};
+    vi.mocked(runsApi.getRun).mockReturnValue(new Promise((resolve) => (answer = resolve)));
+
+    const copy = useRunsStore.getState().copyRunToDraft("a", null);
+    await useRunsStore.getState().init("project-2", "ada");
+    answer(failed());
+
+    expect(await copy).toBeNull();
+    expect(useRunsStore.getState().drafts, "the draft would be of the project left").toEqual([]);
+    expect(useRunsStore.getState().copyError).toBeNull();
+    expect(useRunsStore.getState().copyingRunIds).toEqual({});
+  });
+
+  it("reports no failure of a copy the project change overtook", async () => {
+    let fail: (reason: Error) => void = () => {};
+    vi.mocked(runsApi.listRuns).mockResolvedValue(page([]));
+    vi.mocked(runsApi.getRun).mockReturnValue(new Promise((_resolve, reject) => (fail = reject)));
+
+    const copy = useRunsStore.getState().copyRunToDraft("a", null);
+    await useRunsStore.getState().init("project-2", "ada");
+    fail(new Error("backend down"));
+
+    expect(await copy).toBeNull();
+    expect(useRunsStore.getState().copyError).toBeNull();
+  });
+
+  it("makes one draft for a run that is already being copied", async () => {
+    useRunsStore.setState({ playbookDetails: { [playbook.id]: playbook } });
+    let answer: (value: GetRunResponse) => void = () => {};
+    vi.mocked(runsApi.getRun).mockReturnValue(new Promise((resolve) => (answer = resolve)));
+
+    const first = useRunsStore.getState().copyRunToDraft("a", null);
+    expect(useRunsStore.getState().copyingRunIds).toEqual({ a: true });
+    expect(await useRunsStore.getState().copyRunToDraft("a", null)).toBeNull();
+    answer(failed());
+    await first;
+
+    expect(useRunsStore.getState().drafts).toHaveLength(1);
   });
 });
 
