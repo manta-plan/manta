@@ -11,6 +11,7 @@ import {
   canRetry,
   createChatSession,
   questionsLeft,
+  scheduleRunQuestion,
   type ChatMessage,
   type ChatState,
 } from "../../chat/conversation";
@@ -535,22 +536,13 @@ export function AiChatView({ run, question }: { run?: ChatRun; question?: string
     };
   }, [session, run, question]);
 
-  useEffect(() => {
-    const text = pendingQuestion.current;
-    if (!text || (!status && !hasFailed)) return;
-    let active = true;
-    queueMicrotask(() => {
-      if (!active) return;
-      pendingQuestion.current = undefined;
-      if (!status?.enabled || questionsLeft(status) === 0 || draft !== text) return;
-      const limit = Math.min(status.max_message_chars, status.max_history_chars);
-      if (limit > 0 && text.length > limit) return;
-      if (session.send(text, status, refresh)) setDraft("");
-    });
-    return () => {
-      active = false;
-    };
-  }, [session, status, hasFailed, refresh, draft]);
+  useEffect(
+    () =>
+      scheduleRunQuestion(pendingQuestion, draft, status, hasFailed, (text, ready) => {
+        if (session.send(text, ready, refresh)) setDraft("");
+      }),
+    [session, status, hasFailed, refresh, draft],
+  );
 
   const availability: ChatAvailability =
     status === undefined

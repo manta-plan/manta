@@ -11,6 +11,7 @@ import {
   initialChatState,
   questionsLeft,
   runChatTurn,
+  scheduleRunQuestion,
   type ChatAction,
   type ChatMessage,
   type ChatState,
@@ -512,4 +513,46 @@ describe("runChatTurn", () => {
     await expect(turn.done).resolves.toBeUndefined();
     expect(turn.state().messages.at(-1)?.status).toBe("complete");
   });
+});
+
+describe("run failure question", () => {
+  const question = "Why did this run fail?";
+
+  it("waits for Rai and sends once across effect cleanup, restart and status refresh", async () => {
+    const pending = { current: question };
+    const send = vi.fn();
+    scheduleRunQuestion(pending, question, undefined, false, send);
+    await Promise.resolve();
+    expect(send).not.toHaveBeenCalled();
+
+    const cancel = scheduleRunQuestion(pending, question, status, false, send);
+    cancel?.();
+    await Promise.resolve();
+    expect(send).not.toHaveBeenCalled();
+
+    scheduleRunQuestion(pending, question, status, false, send);
+    await Promise.resolve();
+    scheduleRunQuestion(pending, question, status, false, send);
+    await Promise.resolve();
+    expect(send).toHaveBeenCalledExactlyOnceWith(question, status);
+  });
+
+  it.each([
+    { draft: "Edited question", ready: status },
+    { draft: question, ready: { ...status, enabled: false } },
+    { draft: question, ready: { ...status, messages_used_today: status.daily_message_limit } },
+    { draft: question, ready: { ...status, max_history_chars: 5 } },
+    { draft: question, ready: undefined },
+  ])(
+    "leaves the draft for the user when sending is blocked ($draft, $ready)",
+    async ({ draft, ready }) => {
+      const pending = { current: question };
+      const send = vi.fn();
+      scheduleRunQuestion(pending, draft, ready, ready === undefined, send);
+      await Promise.resolve();
+      scheduleRunQuestion(pending, question, status, false, send);
+      await Promise.resolve();
+      expect(send).not.toHaveBeenCalled();
+    },
+  );
 });
