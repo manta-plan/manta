@@ -60,12 +60,12 @@ export const AGGREGATE_LABELS: Record<Aggregate, string> = {
 };
 
 /**
- * The value of a period condition that names the record's last investment period, whichever
+ * The value of a period condition that names the last investment period a result solved, whichever
  * year that is: a record without periods has the one empty period, which it then names too.
  */
 export const LATEST_PERIOD = "latest period";
 
-/** The period a period condition's value names, `periods` being the record's, in order. */
+/** The period a period condition's value names, `periods` being those the result solved, in order. */
 export function resolvePeriod(value: string, periods: string[]): string {
   return value === LATEST_PERIOD ? (periods[periods.length - 1] ?? "") : value;
 }

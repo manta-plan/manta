@@ -3,10 +3,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "../../../../api/manta";
 import { RecordHandle } from "../../../project/lib/record-server/handle";
 import { viewRegistrationName } from "../../../project/lib/record-server/registrations";
 import { BUILT_IN_ELEMENT_SPECS, follow } from "../built-in-element-specs";
-import { BUILT_IN_QUERIES } from "../result-queries";
+import { BUILT_IN_QUERIES, SOLVED_PERIODS } from "../result-queries";
 import { conditions, elementSql } from "../element-sql";
 import { queryWeight, recordResultSource, reproducingSql } from "../record-result-source";
 import { runResultSql } from "../result-sql";
@@ -15,16 +16,17 @@ import { EMPTY_FILTERS } from "../inspect-filters";
 const api = vi.hoisted(() => ({
   putRegistration: vi.fn(),
   onSessionOpened: vi.fn(() => () => {}),
+  getResultSelection: vi.fn(),
 }));
 vi.mock("../../../project/lib/record-server/api", () => api);
 
 const record = new RecordHandle("project", "store", "base", new Map());
 
-const registration = (name: string, attributes: string[] = []) => ({
+const registration = (name: string, attributes: string[] = ["p"]) => ({
   name,
   prefix: name,
   kind: "view",
-  views: {},
+  views: { attributes },
   manifest: { schema: { attributes: Object.fromEntries(attributes.map((name) => [name, {}])) } },
 });
 
@@ -32,6 +34,7 @@ beforeEach(() => {
   api.putRegistration.mockImplementation(async (_project: string, name: string) =>
     registration(name),
   );
+  api.getResultSelection.mockReset().mockResolvedValue({ selection: null });
 });
 
 describe("result reads", () => {
@@ -117,7 +120,10 @@ describe("element queries", () => {
 
     expect(shared, "the three element queries went in one request").toHaveBeenCalledTimes(1);
     expect(shared.mock.calls[0][0]).toHaveLength(3);
-    expect(single, "only the shape of the snapshot was asked on its own").toHaveBeenCalledTimes(1);
+    expect(
+      single,
+      "only the shape of the snapshot and the solved periods were asked on their own",
+    ).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -226,10 +232,10 @@ describe("the week and country conditions", () => {
 describe("the latest period condition", () => {
   const query = BUILT_IN_ELEMENT_SPECS["merit-order-last-period"].query;
 
-  it("reads the record's last period in the query, whichever year that is", () => {
+  it("reads the last period the result solved in the query, whichever year that is", () => {
     const sql = conditions({ query, filters: EMPTY_FILTERS }).join(" ");
     expect(sql).toContain(
-      'CAST("period" AS VARCHAR) IN ((SELECT max(@period_text(snapshot)) FROM dimensions.snapshot))',
+      `CAST("period" AS VARCHAR) IN ((SELECT max(period) FROM (${SOLVED_PERIODS})))`,
     );
     expect(sql, "no year is written into the built-in element").not.toContain("2050");
   });
@@ -263,5 +269,78 @@ describe("built-in queries per result", () => {
     expect(shed).toContain(`${record.withRevision("shed").prefix}.attributes.p_shed`);
     expect(plain).not.toContain("p_shed");
     expect(plain).toContain("WHERE false");
+  });
+});
+
+describe("the periods a result solved", () => {
+  it("are those of the period its step selected, asked once and only by SQL that reads them", async () => {
+    const handle = record.withRevision("dispatched");
+    api.getResultSelection.mockResolvedValue({ selection: { period: 2050 } });
+    vi.spyOn(RecordHandle.prototype, "serverQuery").mockImplementation(async (sql: string) =>
+      sql.includes("struct_keys(snapshot)")
+        ? [{ periods: true }]
+        : [{ period: "2030" }, { period: "2040" }, { period: "2050" }],
+    );
+
+    await runResultSql(handle, "SELECT * FROM attributes.p");
+    expect(api.getResultSelection, "SQL that reads no solved period asks nothing").not.toBeCalled();
+
+    await recordResultSource.loadSolvedPeriods(handle);
+    expect(
+      await recordResultSource.loadSolvedPeriods(handle),
+      "the p inherited in 2030 and 2040 is left out",
+    ).toEqual(["2050"]);
+
+    expect(api.getResultSelection, "the selection is read once per result").toHaveBeenCalledTimes(
+      1,
+    );
+    expect(api.getResultSelection).toHaveBeenCalledWith("project", "store", "dispatched");
+  });
+
+  it("are read once from the dispatch, and written into the elements as a list", async () => {
+    const handle = record.withRevision("listed");
+    const sqls: string[] = [];
+    vi.spyOn(RecordHandle.prototype, "serverQuery").mockImplementation(async (sql: string) => {
+      sqls.push(sql);
+      if (sql.includes("struct_keys(snapshot)")) return [{ periods: true }];
+      return sql.startsWith("SELECT DISTINCT") ? [{ period: "2030" }, { period: "2040" }] : [];
+    });
+    const { query } = BUILT_IN_ELEMENT_SPECS["merit-order-last-period"];
+
+    const shown = await Promise.all([
+      reproducingSql(handle, { query, filters: EMPTY_FILTERS }),
+      reproducingSql(handle, { query, filters: { ...EMPTY_FILTERS, timeRange: [1, 31] } }),
+    ]);
+
+    expect(
+      sqls.filter((sql) => sql.startsWith("SELECT DISTINCT")),
+      "the dispatch is scanned for its periods once",
+    ).toHaveLength(1);
+    for (const sql of shown) expect(sql).toContain("unnest(['2030', '2040']::VARCHAR[])");
+  });
+
+  it.each([
+    ["no reference holds the revision", new ApiError(404, "No reference matches"), 1],
+    ["no step matches the revision", new ApiError(409, "No run step matches"), 1],
+    ["the backend fails", new ApiError(502, "Bad gateway"), 2],
+    ["the network fails", new TypeError("Failed to fetch"), 2],
+  ])("are all those with dispatch when %s", async (name, error, requests) => {
+    const handle = record.withRevision(name);
+    api.getResultSelection.mockRejectedValue(error);
+    vi.spyOn(RecordHandle.prototype, "serverQuery").mockImplementation(async (sql: string) =>
+      sql.includes("struct_keys(snapshot)")
+        ? [{ periods: true }]
+        : [{ period: "2030" }, { period: "2050" }],
+    );
+
+    await recordResultSource.loadSolvedPeriods(handle);
+    expect(
+      await recordResultSource.loadSolvedPeriods(handle),
+      "no period with dispatch is left out",
+    ).toEqual(["2030", "2050"]);
+    expect(
+      api.getResultSelection,
+      "only a failure that may pass is asked again",
+    ).toHaveBeenCalledTimes(requests);
   });
 });

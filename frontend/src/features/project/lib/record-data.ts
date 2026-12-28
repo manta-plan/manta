@@ -229,7 +229,11 @@ export function useShownHandle(): { handle: RecordHandle | null; isResult: boole
   return { handle, isResult };
 }
 
-export type ShownData<T> = Loaded<T> & {
+export type ShownData<T> = (
+  | { status: "loading" }
+  | { status: "ready"; data: T }
+  | { status: "error"; error: string; retry: () => void }
+) & {
   /** The data shown is another scenario's, or being refreshed: newer is on its way. */
   refreshing: boolean;
 };
@@ -244,25 +248,27 @@ export function useShownData<T>(
   name: string,
   args: readonly unknown[] | null,
   read: (handle: RecordHandle) => Promise<T>,
+  options?: { keepPreviousData: boolean },
 ): ShownData<T> {
   const { handle, isResult } = useShownHandle();
   const which = args === null ? null : unstable_serialize([name, ...args]);
-  const { data, error, isValidating, isLoading } = useRecordData(
+  const { data, error, isValidating, isLoading, mutate } = useRecordData(
     `shown-${name}`,
     handle,
     args,
     async (shown) => ({ which, value: await inShown(shown, read) }),
-    { keepPreviousData: true, revalidateIfStale: !isResult },
+    { keepPreviousData: options?.keepPreviousData ?? true, revalidateIfStale: !isResult },
   );
   if (which === null) return { status: "loading", refreshing: false };
   // Kept from an earlier key: only the same `args` in another scenario.
   const kept = data !== undefined && data.which === which ? data : undefined;
   // A switch, or a read dropped by one, isn't the reader's error.
-  if (kept === undefined)
-    return {
-      ...toLoaded<T>({ error: error instanceof ShownMoved ? undefined : error }),
-      refreshing: false,
-    };
+  if (kept === undefined || options?.keepPreviousData === false) {
+    const failure = toLoaded<T>({ error: error instanceof ShownMoved ? undefined : error });
+    if (failure.status === "error")
+      return { ...failure, refreshing: false, retry: () => void mutate() };
+  }
+  if (kept === undefined) return { status: "loading", refreshing: false };
   return {
     status: "ready",
     data: kept.value,
