@@ -13,7 +13,7 @@ const UNREADABLE_ERROR = "This isn’t an element string or a SQL query Manta ca
 const query: CustomQuery = {
   table: "supply",
   aggregate: "avg",
-  groupBy: ["carrier", "bus"],
+  groupBy: ["carrier", "location"],
   where: [
     { column: "period", placeholder: "period" },
     { column: "carrier", values: ["wind", "it's"] },

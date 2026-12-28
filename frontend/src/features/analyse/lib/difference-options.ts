@@ -33,7 +33,7 @@ const query = (
   table,
   aggregate,
   groupBy,
-  where: follow("period", "buses", "carriers"),
+  where: follow("period", "locations", "carriers"),
   orderBy: null,
   limit: null,
 });
@@ -67,16 +67,16 @@ export const DIFFERENCE_OPTIONS: Record<DifferenceView, DifferenceOption[]> = {
     { id: "net-dispatch", label: "Net dispatch", query: query("dispatch", "avg", ["snapshot"]) },
   ],
   map: [
-    builtIn("bus-price-map"),
+    builtIn("price-map-by-location"),
     {
-      id: "capacity-by-bus",
-      label: "Installed capacity by bus",
-      query: query("capacity", "sum", ["bus"]),
+      id: "capacity-by-location",
+      label: "Installed capacity by location",
+      query: query("capacity", "sum", ["location"]),
     },
     {
-      id: "supply-by-bus",
-      label: "Generator supply by bus",
-      query: query("supply", "sum", ["bus"]),
+      id: "supply-by-location",
+      label: "Generator supply by location",
+      query: query("supply", "sum", ["location"]),
     },
   ],
 };

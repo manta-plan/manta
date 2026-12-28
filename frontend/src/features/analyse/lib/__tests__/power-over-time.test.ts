@@ -76,7 +76,7 @@ beforeAll(async () => {
       INSERT INTO attributes.build_year VALUES ('idle', 2040);
       INSERT INTO attributes.lifetime VALUES ('idle', 40);
       ${changeEntity("roof", "carrier = 'onwind'")}
-      UPDATE "pypsa-eur".entity_site SET bus = 'L1', bus_carrier = 'H2', site = 99
+      UPDATE "pypsa-eur".entity_site SET location = 'L1', bus_carrier = 'H2', site = 99
         WHERE entity = 'roof';`,
       expanding,
     ),
@@ -106,7 +106,7 @@ const power = (
   table,
   aggregate: "sum",
   groupBy,
-  where: follow("period", "time_range", "week", "month", "buses", "bus_carriers", "carriers"),
+  where: follow("period", "time_range", "week", "month", "locations", "bus_carriers", "carriers"),
   orderBy: null,
   limit: null,
   ...change,
@@ -192,10 +192,14 @@ describe("a query over time read from the browser's hourly series", () => {
   });
 
   it.each<[string, CustomQuery, Partial<InspectFilters>]>([
-    ["a location filter", power(OVER_TIME), { buses: ["L1"] }],
+    ["a location filter", power(OVER_TIME), { locations: ["L1"] }],
     ["a country filter", power(OVER_TIME), { countries: ["DE"] }],
-    ["a group per location", power(["snapshot", "bus"]), {}],
-    ["a location picked", power(OVER_TIME, { where: [{ column: "bus", values: ["L1"] }] }), {}],
+    ["a group per location", power(["snapshot", "location"]), {}],
+    [
+      "a location picked",
+      power(OVER_TIME, { where: [{ column: "location", values: ["L1"] }] }),
+      {},
+    ],
     ["the most used asset", power(["carrier"], { aggregate: "max" }, "utilisation"), {}],
   ])("is not used for %s", async (_name, query, filters) => {
     const count = await expectSessionValues(query, filters, 1);
@@ -221,7 +225,7 @@ describe("a query over time read from the browser's hourly series", () => {
       runResultSql<{ sources: number }>(
         expanding,
         `SELECT count(*)::INT AS sources FROM ${table}
-          WHERE bus = 'L1' AND carrier = 'onwind' AND period = '2030' GROUP BY snapshot`,
+          WHERE location = 'L1' AND carrier = 'onwind' AND period = '2030' GROUP BY snapshot`,
         roles,
       );
 
@@ -232,9 +236,12 @@ describe("a query over time read from the browser's hourly series", () => {
   });
 
   it("sheds the same load with all locations picked, where a p_max_pu has no value", async () => {
-    const shed = async (buses: string[]) => {
+    const shed = async (locations: string[]) => {
       const query = power(["quantity", "snapshot"], {}, "shedding_balance");
-      const request = { ...requestOf(query, { buses }), roles: { ...roles, variable: ["onwind"] } };
+      const request = {
+        ...requestOf(query, { locations }),
+        roles: { ...roles, variable: ["onwind"] },
+      };
       return valuesOf(await recordResultSource.runQuery(gaps, request), true);
     };
 

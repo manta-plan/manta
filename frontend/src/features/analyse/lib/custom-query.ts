@@ -16,7 +16,7 @@ import type { ResultTableInfo } from "./result-source";
 export type Aggregate = "sum" | "avg" | "max" | "min";
 export type Placeholder =
   | "period"
-  | "buses"
+  | "locations"
   | "carriers"
   | "bus_carriers"
   | "time_range"
@@ -73,7 +73,7 @@ export function resolvePeriod(value: string, periods: string[]): string {
 /** Each placeholder fills in one page filter, and belongs to one column. */
 export const PLACEHOLDER_COLUMNS: Record<Placeholder, string> = {
   period: "period",
-  buses: "bus",
+  locations: "location",
   carriers: "carrier",
   bus_carriers: "bus_carrier",
   time_range: "snapshot",
@@ -83,7 +83,7 @@ export const PLACEHOLDER_COLUMNS: Record<Placeholder, string> = {
 };
 export const PLACEHOLDER_DIMENSIONS: Record<Placeholder, FilterDimension> = {
   period: "period",
-  buses: "bus",
+  locations: "location",
   carriers: "carrier",
   bus_carriers: "bus_carrier",
   time_range: "time",
@@ -104,7 +104,7 @@ export function tablePlaceholders(table: ResultTableInfo): Placeholder[] {
   return PLACEHOLDERS.filter(
     (placeholder) =>
       table.columns.includes(PLACEHOLDER_COLUMNS[placeholder]) ||
-      (placeholder === "buses" && table.followsPlacesInside === true),
+      (placeholder === "locations" && table.followsPlacesInside === true),
   );
 }
 
@@ -125,7 +125,7 @@ export const DEFAULT_QUERY: CustomQuery = {
 export function defaultQuery(table: ResultTableInfo): CustomQuery {
   const xColumn =
     table.columns.find(
-      (column) => column !== "snapshot" && column !== "bus" && column !== "period",
+      (column) => column !== "snapshot" && column !== "location" && column !== "period",
     ) ?? table.columns[0];
   return {
     table: table.name,
@@ -146,13 +146,13 @@ export function defaultQuery(table: ResultTableInfo): CustomQuery {
   };
 }
 
-/** The dimensions a query follows: a query that follows the buses follows their country too. */
+/** The dimensions a query follows: a query that follows the locations follows their country too. */
 export function queryFilteredBy(query: CustomQuery): FilterDimension[] {
   return query.where
     .filter(isPlaceholderCondition)
     .flatMap((condition): FilterDimension[] =>
-      condition.placeholder === "buses"
-        ? ["bus", "country"]
+      condition.placeholder === "locations"
+        ? ["location", "country"]
         : [PLACEHOLDER_DIMENSIONS[condition.placeholder]],
     );
 }

@@ -84,7 +84,7 @@ const total = (
     "time_range",
     "week",
     "month",
-    "buses",
+    "locations",
     "bus_carriers",
     "carriers",
   ),
@@ -101,11 +101,11 @@ const total = (
 const totalOf = (
   table: string,
   groupBy: string[],
-  where = follow("period", "buses", "carriers"),
+  where = follow("period", "locations", "carriers"),
 ): CustomQuery => ({ ...total(groupBy, where), table });
 
 const sharesOf = (aggregate: Aggregate, groupBy: string[]): CustomQuery => ({
-  ...totalOf("electricity_shares", groupBy, follow("period", "buses")),
+  ...totalOf("electricity_shares", groupBy, follow("period", "locations")),
   aggregate,
 });
 const IN_2040 = { period: "2040" };
@@ -132,37 +132,45 @@ describe("an energy total read from the browser's table", () => {
     ],
     ["one number", total([]), {}],
     ["a group per period", total(["period", "component"]), {}],
-    ["the period filter", total(["bus", "carrier"]), { period: "2030" }],
+    ["the period filter", total(["location", "carrier"]), { period: "2030" }],
     [
-      "a bus and a carrier of the buses",
+      "a location and a carrier of the buses",
       total(["carrier"]),
-      { buses: ["L2"], busCarriers: ["AC"] },
+      { locations: ["L2"], busCarriers: ["AC"] },
     ],
-    ["a carrier group", total(["bus"]), { carriers: ["wind"] }],
-    ["a country with one bus of a location", total(["bus", "country"]), { countries: ["DE"] }],
-    ["the rows' own country", total(["bus"], follow("countries")), { countries: ["FR"] }],
+    ["a carrier group", total(["location"]), { carriers: ["wind"] }],
+    ["a country with one bus of a location", total(["location", "country"]), { countries: ["DE"] }],
+    ["the rows' own country", total(["location"], follow("countries")), { countries: ["FR"] }],
     [
       "two periods picked",
       total(["carrier"], [{ column: "period", values: ["2030", "2040"] }]),
       {},
     ],
     ["the record's latest period, which has no rows", total(["carrier"], [IN_LATEST]), {}],
-    ["supply, without the gas well at no real place", totalOf("supply", ["bus", "carrier"]), {}],
+    [
+      "supply, without the gas well at no real place",
+      totalOf("supply", ["location", "carrier"]),
+      {},
+    ],
     ["supply in a country", totalOf("supply", ["period", "carrier"]), { countries: ["DE"] }],
     ["both shares per period", sharesOf("sum", ["period", "measure"]), {}],
     ["the shares' average over periods", sharesOf("avg", ["measure"]), {}],
     ["the largest share", sharesOf("max", []), {}],
     ["the shares in a country", sharesOf("avg", ["period", "measure"]), { countries: ["DE"] }],
     [
-      "the shares at a bus in a period",
+      "the shares at a location in a period",
       sharesOf("avg", ["measure"]),
-      { buses: ["L2"], ...IN_2040 },
+      { locations: ["L2"], ...IN_2040 },
     ],
-    ["withdrawal", totalOf("withdrawal", ["bus", "carrier"]), { period: "2040" }],
-    ["withdrawal at a bus without loads", totalOf("withdrawal", ["carrier"]), { buses: ["L1"] }],
+    ["withdrawal", totalOf("withdrawal", ["location", "carrier"]), { period: "2040" }],
+    [
+      "withdrawal at a location without loads",
+      totalOf("withdrawal", ["carrier"]),
+      { locations: ["L1"] },
+    ],
     [
       "branch flow, from a link's input to its far output only",
-      totalOf("branch_flow", ["bus0", "bus1"], follow("period", "carriers")),
+      totalOf("branch_flow", ["location0", "location1"], follow("period", "carriers")),
       {},
     ],
     [
@@ -179,7 +187,7 @@ describe("an energy total read from the browser's table", () => {
     duckdb.asked.length = 0;
     duckdb.filled.length = 0;
 
-    await ask(total(["bus"]), { period: "2030", buses: ["L1"], countries: ["DE"] });
+    await ask(total(["location"]), { period: "2030", locations: ["L1"], countries: ["DE"] });
 
     expect([...duckdb.asked, ...duckdb.filled], "the table it filled before answers").toEqual([]);
   });
@@ -202,18 +210,18 @@ describe("an energy total read from the browser's table", () => {
 
 describe("a yearly total of costs, sales or emissions read from the browser's table", () => {
   const YEARLY: CustomQuery[] = [
-    totalOf("component_costs", ["component", "cost_type"], follow("period", "buses")),
+    totalOf("component_costs", ["component", "cost_type"], follow("period", "locations")),
     totalOf("carrier_costs", ["carrier", "cost_type"]),
     { ...totalOf("cost_per_mwh", ["period"], follow("period")), aggregate: "avg" },
     totalOf("lcoe", ["carrier", "cost_type"], follow("period", "carriers")),
-    totalOf("revenue", ["bus", "carrier"]),
+    totalOf("revenue", ["location", "carrier"]),
     { ...totalOf("capture_price", ["carrier"]), aggregate: "avg" },
     totalOf("emissions", ["period", "carrier"]),
-    totalOf("cumulative_emissions", ["bus", "carrier"], follow("buses", "carriers")),
+    totalOf("cumulative_emissions", ["location", "carrier"], follow("locations", "carriers")),
   ];
   const FILTERS: Partial<InspectFilters>[] = [
     {},
-    { buses: ["L1"] },
+    { locations: ["L1"] },
     { countries: ["DE"] },
     { carriers: ["onwind"] },
     { period: "2030" },
@@ -228,10 +236,10 @@ describe("a yearly total of costs, sales or emissions read from the browser's ta
   });
 
   it("keeps an infinite cost, where its filters do not leave it out", async () => {
-    const cost = totalOf("component_costs", [], follow("period", "buses"));
+    const cost = totalOf("component_costs", [], follow("period", "locations"));
 
     expect((await ask(cost)).series[0].values).toEqual([Infinity]);
-    expect((await ask(cost, { buses: ["L1"] })).series[0].values[0]).toBeLessThan(Infinity);
+    expect((await ask(cost, { locations: ["L1"] })).series[0].values[0]).toBeLessThan(Infinity);
   });
 
   it("is filled again for another shedding carrier, except the emissions", async () => {
@@ -293,7 +301,7 @@ describe("the electricity shares", () => {
   it.each<[string, Partial<InspectFilters>, number[]]>([
     ["the whole system", {}, [67.2, 12]],
     ["a country", { countries: ["DE"] }, [70.1, 7.33]],
-    ["a location", { buses: ["L2"] }, [58.3, 91.7]],
+    ["a location", { locations: ["L2"] }, [58.3, 91.7]],
   ])("of %s are of what is generated there", async (_place, filters, shares) => {
     const { xLabels, series } = await ask(sharesOf("avg", ["measure"]), {
       period: "2030",
@@ -309,7 +317,7 @@ describe("the table of a result", () => {
   it("is filled once for all charts of a tab that ask together", async () => {
     const roles = { variable: [], shedding: "a carrier of this test only" };
     await Promise.all(
-      [["bus"], ["carrier"], ["period"]].map((group) =>
+      [["location"], ["carrier"], ["period"]].map((group) =>
         recordResultSource.runQuery(result, { query: total(group), filters: EMPTY_FILTERS, roles }),
       ),
     );

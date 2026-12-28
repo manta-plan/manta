@@ -21,8 +21,8 @@ import {
 
 const result = {
   table: {} as QueryResult["table"],
-  xColumn: "bus0",
-  seriesColumn: "bus1",
+  xColumn: "location0",
+  seriesColumn: "location1",
   xLabels: ["A", "B"],
   series: [
     { name: "B", values: [4, null] },

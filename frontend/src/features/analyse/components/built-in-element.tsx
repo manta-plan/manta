@@ -29,7 +29,24 @@ export function BuiltInElement(props: {
         comparisonRun={props.comparison ?? null}
       />
     );
+  if (!(props.elementId in BUILT_IN_ELEMENT_SPECS)) return <MissingBuiltInElement />;
   return <QueryBuiltInElement {...props} />;
+}
+
+/** The tile of a built-in element that a saved dashboard names but Manta no longer has. */
+function MissingBuiltInElement() {
+  return (
+    <div
+      role="status"
+      data-settled=""
+      className="border-warn-500/40 bg-warn-500/10 text-surface-200 flex h-full min-h-[120px] flex-col items-center justify-center gap-1 rounded border px-4 py-6 text-center text-[12px]"
+    >
+      <span className="font-medium">Element no longer available</span>
+      <span className="text-surface-300 text-[11px]">
+        This built-in element was renamed or removed. Remove it and add it again from the library.
+      </span>
+    </div>
+  );
 }
 
 /** A built-in element made from a spec: its spec drawn as the custom element it is, for the result in ResultContext (drawing the compared one inside itself, if any). */

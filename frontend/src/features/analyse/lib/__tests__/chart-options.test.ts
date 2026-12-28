@@ -94,7 +94,7 @@ describe("the second queries of the options", () => {
   });
 
   it("take the average over each curve's own time, dropping the snapshot axis", () => {
-    const { chart, query } = spec("price-duration-by-bus");
+    const { chart, query } = spec("price-duration-by-location");
 
     const { average, demandWeighted } = overlayQueries(
       chart,
@@ -103,13 +103,13 @@ describe("the second queries of the options", () => {
       tables,
     );
 
-    expect(average?.groupBy, "one average per bus").toEqual(["bus"]);
+    expect(average?.groupBy, "one average per location").toEqual(["location"]);
     expect(average?.table).toBe("prices");
     expect(demandWeighted).toMatchObject({ table: "demand_weighted_price", groupBy: [] });
     expect(
       demandWeighted?.where.map((condition) => condition.column),
       "the demand-weighted average follows the same page filters",
-    ).toEqual(["period", "bus", "bus_carrier"]);
+    ).toEqual(["period", "location", "bus_carrier"]);
   });
 
   it("take the highest and lowest over places in the same resolution as the line", () => {
@@ -133,7 +133,7 @@ describe("the second queries of the options", () => {
 
     expect(averagePrice?.where).toEqual([
       { column: "period", placeholder: "period" },
-      { column: "bus", placeholder: "buses" },
+      { column: "location", placeholder: "locations" },
       { column: "period", values: [LATEST_PERIOD] },
       { column: "bus_carrier", values: ["AC"] },
     ]);
@@ -181,7 +181,7 @@ describe("what the options draw", () => {
   });
 
   it("marks only the extremes among several series, naming the series", () => {
-    const lines = result(["a", "b"], { A: [1, 8], B: [7, 2] }, "bus");
+    const lines = result(["a", "b"], { A: [1, 8], B: [7, 2] }, "location");
 
     const marks = extremeMarks(lines, { highest: null, lowest: null });
 

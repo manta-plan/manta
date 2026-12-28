@@ -31,7 +31,7 @@ export interface ResultTableInfo {
   builtIn: boolean;
   /** How a new element of this query aggregates `value`: amounts add up, prices and rates average. */
   defaultAggregate: Aggregate;
-  /** The bus and country filters narrow its values, though it has no `bus` column. */
+  /** The location and country filters narrow its values, though it has no `location` column. */
   followsPlacesInside?: boolean;
 }
 

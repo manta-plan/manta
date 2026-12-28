@@ -98,7 +98,7 @@ import { useBasemapKeys } from "../../basemap/api";
 import { cartoRequests } from "../../basemap/basemap";
 
 // An element the user builds from a query of a result table. It draws bars,
-// lines, areas, a table, a single number or a bus map, and with a
+// lines, areas, a table, a single number or a location map, and with a
 // comparison it draws the compared result alongside.
 
 const CARTO_BASEMAP_STYLE = {
@@ -1090,7 +1090,7 @@ export function ResultMapPanel({
 
 /** A query whose X axis and series are the two ends of a connection: a map draws it as lines. */
 function isConnectionQuery(groupBy: string[]) {
-  return (groupBy[0] === "bus" || groupBy[0] === "bus0") && groupBy[1] === "bus1";
+  return (groupBy[0] === "location" || groupBy[0] === "location0") && groupBy[1] === "location1";
 }
 
 function SankeyPanel({ result }: { result: QueryResult }) {
@@ -1157,8 +1157,12 @@ function shapeProblem(state: CustomElementState): string | null {
   const [x, series] = state.query.groupBy;
   if (state.chart === "number" && x)
     return "A single number needs a query without GROUP BY. Remove the X axis, or pick another chart.";
-  if (state.chart === "map" && !(x === "bus" && !series) && !isConnectionQuery(state.query.groupBy))
-    return "A map needs bus on the X axis and no series, or the two ends of a connection (bus and bus1, or bus0 and bus1) as the X axis and the series.";
+  if (
+    state.chart === "map" &&
+    !(x === "location" && !series) &&
+    !isConnectionQuery(state.query.groupBy)
+  )
+    return "A map needs location on the X axis and no series, or the two ends of a connection (location and location1, or location0 and location1) as the X axis and the series.";
   if (state.chart === "heatmap" && (!x || !series))
     return "A heat map needs two columns: one for the X axis and one for the series.";
   if (state.chart === "duration" && x !== "snapshot")
@@ -1507,7 +1511,7 @@ export function CustomElement({
       {noMap && table ? (
         <ElementNoMap
           reason={NO_REGIONS}
-          hint="Pick another chart in the editor, such as a bar chart by bus."
+          hint="Pick another chart in the editor, such as a bar chart by location."
         />
       ) : problem ? (
         <ElementMessage>{problem}</ElementMessage>

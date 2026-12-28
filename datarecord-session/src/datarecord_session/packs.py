@@ -170,8 +170,8 @@ def _snapshot_sql(r: str, schema: Schema) -> str:
 
 
 def _connection_site_sql(r: str, p: str, schema: Schema) -> str:
-    """`(connection, entity, port, ctype, sign, carrier, bus, country, bus_carrier, virtual,
-    bus_id)`: one row per port of an entity, `bus` being the location of the port's bus `bus_id`.
+    """`(connection, entity, port, ctype, sign, carrier, bus, location, country, bus_carrier,
+    virtual)`: one row per port of an entity, with the port's bus and its location.
     An hourly value meets all its labels in one join."""
     entity = field_of(schema, "connection", "entity")
     port = field_of(schema, "connection", "port")
@@ -179,8 +179,8 @@ def _connection_site_sql(r: str, p: str, schema: Schema) -> str:
     country = "p.country" if "country" in schema.properties["bus"] else "NULL::VARCHAR"
     return f"""
         SELECT c.connection, e.entity, c.connection.{port} AS port, e.ctype, {sign} AS sign,
-               e.carrier, b.location AS bus, {country} AS country, b.carrier AS bus_carrier,
-               b.virtual, c.bus AS bus_id
+               e.carrier, c.bus, b.location, {country} AS country, b.carrier AS bus_carrier,
+               b.virtual
         FROM {r}.properties.connection c
         JOIN {r}.properties.entity e ON e.entity = c.connection.{entity}
         JOIN {r}.properties.bus p ON p.bus = c.bus
@@ -189,14 +189,14 @@ def _connection_site_sql(r: str, p: str, schema: Schema) -> str:
 
 
 def _entity_site_sql(p: str) -> str:
-    """`(id, site, connection, entity, ctype, sign, carrier, bus, bus_carrier, bus_id)`: the rows
+    """`(id, site, connection, entity, ctype, sign, carrier, bus, location, bus_carrier)`: the rows
     of `connection_site` at port 0 and a real location. DuckDB expects each filter behind it to keep
     a fifth of the rows, and then joins the hourly values in the wrong order: stored without the
     other ports, its size is known."""
     return f"""
         SELECT row_number() OVER (ORDER BY entity) AS id,
-               dense_rank() OVER (ORDER BY bus, bus_carrier, carrier) AS site,
-               connection, entity, ctype, sign, carrier, bus, bus_carrier, bus_id
+               dense_rank() OVER (ORDER BY location, bus_carrier, carrier) AS site,
+               connection, entity, ctype, sign, carrier, bus, location, bus_carrier
         FROM {p}.connection_site
         WHERE port = 0 AND NOT virtual
     """

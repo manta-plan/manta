@@ -155,7 +155,10 @@ export function overlayQueries(
       table: "prices",
       aggregate: "avg",
       groupBy: [],
-      where: [...conditionsOn(query, ["period", "bus"]), { column: "bus_carrier", values: ["AC"] }],
+      where: [
+        ...conditionsOn(query, ["period", "location"]),
+        { column: "bus_carrier", values: ["AC"] },
+      ],
       ...plain,
     };
   }

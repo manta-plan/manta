@@ -18,20 +18,20 @@ import {
   weekLabel,
 } from "../inspect-filters";
 import { BUILT_IN_ELEMENT_SPECS } from "../built-in-element-specs";
-import { busConditions } from "../element-sql";
+import { locationConditions } from "../element-sql";
 import { filterItems, itemFilteredBy, tabFilters, elementsUsing } from "../tab-filters";
 import { newFilterItem, presetItem, type FilterItem, type ElementSetItem } from "../element-sets";
 
 const filterItem = (patch: Partial<FilterItem>): FilterItem => ({ ...newFilterItem(), ...patch });
 
-type Followed = "period" | "buses" | "carriers";
+type Followed = "period" | "locations" | "carriers";
 
 const query = (placeholders: Followed[]): CustomQuery => ({
   table: "supply",
   aggregate: "sum",
   groupBy: ["carrier"],
   where: placeholders.map((placeholder) => ({
-    column: placeholder === "buses" ? "bus" : placeholder.replace(/s$/, ""),
+    column: placeholder === "locations" ? "location" : placeholder.replace(/s$/, ""),
     placeholder,
   })),
   orderBy: null,
@@ -49,14 +49,14 @@ describe("combineFilters", () => {
       { dimension: "period", selection: ["2030"] },
       { dimension: "carrier", selection: ["solar", "gas"] },
       { dimension: "country", selection: ["DE"] },
-      { dimension: "bus", selection: ["North"] },
+      { dimension: "location", selection: ["North"] },
       { dimension: "bus_carrier", selection: ["AC"] },
     ]);
     expect(combined).toEqual({
       period: "2030",
       carriers: ["solar", "gas"],
       countries: ["DE"],
-      buses: ["North"],
+      locations: ["North"],
       busCarriers: ["AC"],
       timeRange: null,
       week: null,
@@ -64,7 +64,7 @@ describe("combineFilters", () => {
     });
     expect(activeDimensions(combined)).toEqual([
       "period",
-      "bus",
+      "location",
       "country",
       "carrier",
       "bus_carrier",
@@ -109,7 +109,7 @@ describe("controls", () => {
     expect(controlAvailable("period", "multi")).toBe(false);
     expect(controlAvailable("carrier", "slider")).toBe(false);
     expect(controlAvailable("country", "multi")).toBe(true);
-    expect(controlAvailable("bus", "dropdown")).toBe(true);
+    expect(controlAvailable("location", "dropdown")).toBe(true);
   });
 
   it("falls back to a control that fits", () => {
@@ -119,32 +119,34 @@ describe("controls", () => {
   });
 });
 
-describe("busConditions", () => {
-  it("writes nothing without a bus or country filter", () => {
-    expect(busConditions(EMPTY_FILTERS)).toEqual([]);
+describe("locationConditions", () => {
+  it("writes nothing without a location or country filter", () => {
+    expect(locationConditions(EMPTY_FILTERS)).toEqual([]);
   });
 
-  it("filters by the picked buses and quotes their names", () => {
-    expect(busConditions({ ...EMPTY_FILTERS, buses: ["A", "O'Neil"] })).toEqual([
-      "bus IN ('A', 'O''Neil')",
+  it("filters by the picked locations and quotes their names", () => {
+    expect(locationConditions({ ...EMPTY_FILTERS, locations: ["A", "O'Neil"] })).toEqual([
+      "location IN ('A', 'O''Neil')",
     ]);
   });
 
-  it("filters by the buses of the picked countries through their country property", () => {
-    const [condition] = busConditions({ ...EMPTY_FILTERS, countries: ["DE", "FR"] });
+  it("filters by the locations of the picked countries through their buses' country property", () => {
+    const [condition] = locationConditions({ ...EMPTY_FILTERS, countries: ["DE", "FR"] });
     expect(condition).toContain("b.country IN ('DE', 'FR')");
     expect(condition).toContain("manta.bus_location");
   });
 
   it("holds both when both are set", () => {
-    expect(busConditions({ ...EMPTY_FILTERS, buses: ["A"], countries: ["DE"] })).toHaveLength(2);
+    expect(
+      locationConditions({ ...EMPTY_FILTERS, locations: ["A"], countries: ["DE"] }),
+    ).toHaveLength(2);
   });
 });
 
 describe("what an element follows", () => {
-  it("lists the dimensions its placeholders read, the buses' country with the buses", () => {
+  it("lists the dimensions its placeholders read, the locations' country with the locations", () => {
     expect(queryFilteredBy(query(["period", "carriers"]))).toEqual(["period", "carrier"]);
-    expect(queryFilteredBy(query(["buses"]))).toEqual(["bus", "country"]);
+    expect(queryFilteredBy(query(["locations"]))).toEqual(["location", "country"]);
     expect(queryFilteredBy(query([]))).toEqual([]);
   });
 
@@ -161,7 +163,7 @@ describe("what an element follows", () => {
   });
 
   it("counts the elements of a tab that use a dimension", () => {
-    const items = [custom(["carriers"]), custom(["period"]), custom(["buses", "carriers"])];
+    const items = [custom(["carriers"]), custom(["period"]), custom(["locations", "carriers"])];
     expect(elementsUsing(items, "carrier")).toBe(2);
     expect(elementsUsing(items, "country")).toBe(1);
     expect(elementsUsing(items, "period")).toBe(1);

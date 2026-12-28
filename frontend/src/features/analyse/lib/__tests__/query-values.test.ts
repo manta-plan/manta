@@ -126,7 +126,7 @@ describe("the values of a built-in query", () => {
         "AC → demand": 18,
       },
     ],
-    ["demand_weighted_price", "bus", "any_value(weight)", { L2: 18 }],
+    ["demand_weighted_price", "location", "any_value(weight)", { L2: 18 }],
     ["revenue", "carrier", MWH, { onwind: 2250, OCGT: 7500, battery: 4000 }],
     ["capture_price", "carrier", "sum(weight)", { onwind: 2.5, OCGT: 9, battery: 4 }],
     [
@@ -163,7 +163,7 @@ describe("the values of a built-in query", () => {
     ["residual_load", "quantity", MWH_OF_GW, { Load: 18, Residual: 14 }],
     [
       "shedding_balance",
-      "bus || ' ' || quantity",
+      "location || ' ' || quantity",
       "max(value) * 1e3",
       {
         "L1 Firm capacity": 2.5,
@@ -174,8 +174,8 @@ describe("the values of a built-in query", () => {
         "L2 Residual load": 6,
       },
     ],
-    ["unserved_energy", "bus", "sum(value) * 1e3", { L2: 9 }],
-    ["unserved_share", "bus", "max(value)", { L2: 50 }],
+    ["unserved_energy", "location", "sum(value) * 1e3", { L2: 9 }],
+    ["unserved_share", "location", "max(value)", { L2: 50 }],
     [
       "merit_order",
       "coalesce(carrier, '') || ' ' || quantity",

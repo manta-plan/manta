@@ -45,8 +45,8 @@ describe("the built-in elements", () => {
   it.each(specs.filter(([, spec]) => spec.chart === "map" && spec.query.groupBy.length === 2))(
     "%s draws lines between the ends of its connections",
     (id, { query }) => {
-      expect(["bus", "bus0"], `${id} starts a connection`).toContain(query.groupBy[0]);
-      expect(query.groupBy[1], `${id} ends a connection`).toBe("bus1");
+      expect(["location", "location0"], `${id} starts a connection`).toContain(query.groupBy[0]);
+      expect(query.groupBy[1], `${id} ends a connection`).toBe("location1");
     },
   );
 
@@ -110,10 +110,10 @@ describe("the built-in elements", () => {
     expect(query.groupBy).toEqual(["carrier", "quantity"]);
   });
 
-  it("draws the price violins from a price per snapshot and bus", () => {
+  it("draws the price violins from a price per snapshot and location", () => {
     const { chart, query } = BUILT_IN_ELEMENT_SPECS["price-violin-last-period"];
     expect(chart).toBe("violin");
-    expect(query.groupBy).toEqual(["snapshot", "bus"]);
+    expect(query.groupBy).toEqual(["snapshot", "location"]);
   });
 
   it("counts run of river, hydro, nuclear and coal in the last period's capacity totals", () => {

@@ -107,8 +107,8 @@ CREATE TABLE properties.connection AS
     ('tank', 0, 'b1 H2'), ('battery', 0, 'b1'), ('dam', 0, 'b2'), ('turbine', 0, 'gas'),
     ('turbine', 1, 'b2'), ('cable', 0, 'b1'), ('cable', 1, 'b2')) v(entity, port, bus);
 CREATE TABLE "pypsa-eur".connection_site AS
-  SELECT connection, entity, connection.port AS port, ctype, sign, e.carrier, location AS bus,
-    country, b.carrier AS bus_carrier, virtual, bus AS bus_id
+  SELECT connection, entity, connection.port AS port, ctype, sign, e.carrier, bus, location,
+    country, b.carrier AS bus_carrier, virtual
   FROM properties.connection c
   JOIN properties.entity e ON e.entity = c.connection.entity
   JOIN properties.bus USING (bus) JOIN "pypsa-eur".bus_location b USING (bus);
@@ -118,8 +118,8 @@ CREATE TABLE "pypsa-eur".branches AS
     ('cable', 'b1', 'L1', 'L2', 'between')) v(entity, bus0, location0, location1, scope)
   JOIN properties.entity USING (entity);
 CREATE TABLE "pypsa-eur".entity_site AS
-  SELECT row_number() OVER (ORDER BY entity) AS id, dense_rank() OVER (ORDER BY bus, bus_carrier, carrier) AS site,
-    connection, entity, ctype, sign, carrier, bus, bus_carrier, bus_id
+  SELECT row_number() OVER (ORDER BY entity) AS id, dense_rank() OVER (ORDER BY location, bus_carrier, carrier) AS site,
+    connection, entity, ctype, sign, carrier, bus, location, bus_carrier
   FROM "pypsa-eur".connection_site WHERE port = 0 AND NOT virtual;
 CREATE TABLE attributes.p_nom_opt AS
   FROM (VALUES ('wind', 4.0::DOUBLE), ('voll', 'inf'), ('roof', 6), ('idle', 1e-50), ('well', 9), ('spare', 0), ('plant', 20),

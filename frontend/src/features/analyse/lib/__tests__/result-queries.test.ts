@@ -59,7 +59,11 @@ describe("the weighting of averages", () => {
     );
 
   it.each(["duration", "weight"])("reads %s as the weighting, not as a dimension", (name) => {
-    expect(check("bus", name)).toMatchObject({ columns: ["bus"], weighting: name, problems: [] });
+    expect(check("location", name)).toMatchObject({
+      columns: ["location"],
+      weighting: name,
+      problems: [],
+    });
   });
 
   it("refuses two weightings", () => {

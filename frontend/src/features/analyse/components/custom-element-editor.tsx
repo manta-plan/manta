@@ -65,7 +65,7 @@ const CHARTS: { id: CustomChart; label: string; icon: IconType }[] = [
   { id: "area", label: "Stacked area", icon: LuChartArea },
   { id: "table", label: "Table", icon: LuTable2 },
   { id: "number", label: "Single number", icon: LuHash },
-  { id: "map", label: "Bus map", icon: LuMap },
+  { id: "map", label: "Location map", icon: LuMap },
   { id: "heatmap", label: "Heat map", icon: LuGrid3X3 },
   { id: "duration", label: "Duration curve", icon: LuTrendingDown },
   { id: "merit-order", label: "Merit order", icon: LuChartNoAxesColumn },
@@ -75,7 +75,7 @@ const CHARTS: { id: CustomChart; label: string; icon: IconType }[] = [
 
 const PLACEHOLDER_LABELS: Record<Placeholder, string> = {
   period: "Period filter",
-  buses: "Bus filter",
+  locations: "Location filter",
   carriers: "Carrier filter",
   bus_carriers: "Sector filter",
   time_range: "Time filter",
@@ -210,26 +210,26 @@ function sortValue(query: CustomQuery): SortValue {
   return query.orderBy ? (`${query.orderBy.by}-${query.orderBy.direction}` as SortValue) : "none";
 }
 
-// A condition's values: the record's buses, else the column's labels in the shown result, read when first needed.
+// A condition's values: the record's locations, else the column's labels in the shown result, read when first needed.
 function ConditionValues({
   queryName,
   column,
-  allBuses,
+  allLocations,
   values,
   onChange,
 }: {
   queryName: string;
   column: string;
-  allBuses: string[];
+  allLocations: string[];
   values: string[];
   onChange: (values: string[]) => void;
 }) {
   const selectedRun = useShownResult();
-  const labels = useColumnValues(queryName, column === "bus" ? null : column, selectedRun.id);
+  const labels = useColumnValues(queryName, column === "location" ? null : column, selectedRun.id);
   return (
     <ValuesMenu
       values={values}
-      options={column === "bus" ? allBuses : (labels ?? values)}
+      options={column === "location" ? allLocations : (labels ?? values)}
       onChange={onChange}
     />
   );
@@ -245,7 +245,7 @@ function Builder({
   onChartChange: (chart: CustomChart) => void;
 }) {
   const hasMap = useHasMapRegions();
-  const { allBuses } = useInspectFilters();
+  const { allLocations } = useInspectFilters();
   const { tables } = useResultCatalogue();
   const { query } = state;
   // A saved query may name a table this result doesn't have; the element says so, and the builder offers the others.
@@ -291,11 +291,11 @@ function Builder({
           ),
     );
 
-  // Some charts fix the query's shape: a number has no axis, a map has buses.
+  // Some charts fix the query's shape: a number has no axis, a map has locations.
   const pickChart = (chart: CustomChart) => {
     if (chart === "number")
       onQueryChange({ ...query, groupBy: [], orderBy: null, limit: null }, chart);
-    else if (chart === "map") onQueryChange({ ...query, groupBy: ["bus"] }, chart);
+    else if (chart === "map") onQueryChange({ ...query, groupBy: ["location"] }, chart);
     else if (chart === "sankey") onQueryChange({ ...query, groupBy: ["source", "target"] }, chart);
     else if (!x)
       onQueryChange(
@@ -303,7 +303,7 @@ function Builder({
           ...query,
           groupBy: [
             table.columns.find(
-              (column) => column !== "snapshot" && column !== "bus" && column !== "period",
+              (column) => column !== "snapshot" && column !== "location" && column !== "period",
             ) ?? table.columns[0],
           ],
         },
@@ -322,8 +322,9 @@ function Builder({
             const nextTable = tables.find((item) => item.name === name);
             if (!nextTable) return;
             const next = defaultQuery(nextTable);
-            const hasBus = nextTable.columns.includes("bus");
-            if (state.chart === "map" && hasBus) onQueryChange({ ...next, groupBy: ["bus"] });
+            const hasLocation = nextTable.columns.includes("location");
+            if (state.chart === "map" && hasLocation)
+              onQueryChange({ ...next, groupBy: ["location"] });
             else if (state.chart === "number") onQueryChange({ ...next, groupBy: [] });
             else if (state.chart === "sankey" && nextTable.columns.includes("source"))
               onQueryChange({ ...next, groupBy: ["source", "target"] });
@@ -461,7 +462,7 @@ function Builder({
               <ConditionValues
                 queryName={table.name}
                 column={condition.column}
-                allBuses={allBuses}
+                allLocations={allLocations}
                 values={condition.values}
                 onChange={(values) =>
                   setWhere(
@@ -626,8 +627,8 @@ function SqlEditor({
           ))}
         </div>
         <div className="text-surface-500 text-[11px] leading-4">
-          <code className="font-mono">bus IN {"{{buses}}"}</code> keeps the page's buses, or all of
-          them with no bus filter.
+          <code className="font-mono">location IN {"{{locations}}"}</code> keeps the page's
+          locations, or all of them with no location filter.
         </div>
       </Field>
       <details className="text-surface-400 text-[11px]">

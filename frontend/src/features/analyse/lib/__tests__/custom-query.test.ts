@@ -12,7 +12,7 @@ const table: ResultTableInfo = {
   description: "",
   unit: "TWh",
   valueLabel: "Supply",
-  columns: ["carrier", "bus", "snapshot"],
+  columns: ["carrier", "location", "snapshot"],
   kind: "energy",
   builtIn: true,
   defaultAggregate: "sum",
@@ -22,7 +22,7 @@ const queryWith = (values: string[]): CustomQuery => ({
   table: "supply",
   aggregate: "sum",
   groupBy: ["carrier"],
-  where: [{ column: "bus", values }],
+  where: [{ column: "location", values }],
   orderBy: null,
   limit: null,
 });
@@ -41,8 +41,8 @@ describe("the week and country placeholders", () => {
   });
 
   it.each([
-    ["bus IN {{buses}}", true],
-    ["bus IN ('L1')", false],
+    ["location IN {{locations}}", true],
+    ["location IN ('L1')", false],
     ["snapshot IN {{week}}", false],
   ])("take %s without its column only where the table follows places inside: %s", (clause, ok) => {
     const shares = { ...table, columns: ["period"], followsPlacesInside: true };
@@ -54,7 +54,7 @@ describe("the week and country placeholders", () => {
 
   it("refuse {{countries}} on another column", () => {
     const sql =
-      "SELECT carrier, SUM(value) AS value\nFROM supply\nWHERE bus IN {{countries}}\nGROUP BY carrier";
+      "SELECT carrier, SUM(value) AS value\nFROM supply\nWHERE location IN {{countries}}\nGROUP BY carrier";
     expect(parseQuerySql(sql, [table])).toMatchObject({
       ok: false,
       error: expect.stringContaining("country column"),
