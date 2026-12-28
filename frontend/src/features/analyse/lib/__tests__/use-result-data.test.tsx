@@ -7,10 +7,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ElementBody } from "../../../../components/element-states";
 import type { CustomQuery } from "../custom-query";
 import { ElementNearContext } from "../element-visibility";
-import { createFilterBatch } from "../inspect-filters";
+import { createFilterBatch, EMPTY_FILTERS, InspectFilterContext } from "../inspect-filters";
 import { ResultCatalogueContext, useColumnValues, useResultQuery } from "../use-result-data";
 
 const read = vi.hoisted(() => ({
+  cached: false,
   args: [] as (readonly unknown[] | null)[],
   error: undefined as Error | undefined,
   roles: { variable: ["onwind"], shedding: "load" },
@@ -20,7 +21,12 @@ const read = vi.hoisted(() => ({
 vi.mock("../../../project/lib/record-data", () => ({
   useRecordData: (_key: string, _handle: unknown, args: readonly unknown[] | null) => {
     read.args.push(args);
-    return { data: undefined, error: read.error, isLoading: false, mutate: () => {} };
+    return {
+      data: read.cached ? { series: [] } : undefined,
+      error: read.error,
+      isLoading: false,
+      mutate: () => {},
+    };
   },
 }));
 vi.mock("../../../project/store/project-store", () => ({
@@ -61,6 +67,24 @@ function render(isNear: boolean | null) {
 }
 
 describe("dashboard filter changes", () => {
+  it("holds a cached chart until the other chart has loaded", () => {
+    const batch = createFilterBatch();
+    const result = { id: "run", label: "Run", revision: "r", scenario: null, scenarioLabel: "" };
+    const chart = () =>
+      renderToStaticMarkup(
+        <InspectFilterContext.Provider value={{ batch, filters: EMPTY_FILTERS, allBuses: [] }}>
+          <ResultCatalogueContext.Provider value={{ results: [result], periods: [], tables: [] }}>
+            <Probe />
+          </ResultCatalogueContext.Provider>
+        </InspectFilterContext.Provider>,
+      );
+    read.cached = true;
+    const finish = batch.start();
+    expect(chart()).toContain('aria-label="Loading"');
+    finish();
+    expect(chart()).toContain("Query result");
+  });
+
   it("releases the charts together after the last read finishes or leaves", () => {
     const batch = createFilterBatch();
     const states: boolean[] = [];
@@ -78,6 +102,7 @@ describe("dashboard filter changes", () => {
 
 describe("useResultQuery", () => {
   beforeEach(() => {
+    read.cached = false;
     read.args = [];
     read.error = undefined;
   });

@@ -5,6 +5,7 @@
 import {
   createContext,
   useContext,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useState,
@@ -199,20 +200,21 @@ export function useResultQuery(
   const group = batch ?? ungrouped;
   const busy = useSyncExternalStore(group.subscribe, group.busy, group.busy);
   const loading = isLoading && error === undefined && args !== null && result !== null;
-  const [waiting, setWaiting] = useState<{
-    group: typeof group;
-    previous: QueryResult | undefined;
-  } | null>(null);
+  const [published, setPublished] = useState(() => ({
+    batch,
+    data: busy ? undefined : data,
+  }));
   useLayoutEffect(() => {
-    if (!batch || !loading) return;
-    setWaiting({ group: batch, previous: data });
-    return batch.start();
-  }, [batch, loading, data]);
-  useLayoutEffect(() => {
-    if (!busy && !loading) setWaiting(null);
-  }, [busy, loading]);
-  const held = busy && waiting?.group === group && args !== null && result !== null;
-  const shown = held ? waiting.previous : data;
+    if (batch && loading) return batch.start();
+  }, [batch, loading]);
+  useEffect(() => {
+    if (batch && !busy && !batch.busy() && !loading) {
+      setPublished({ batch, data: error === undefined ? data : undefined });
+    }
+  }, [batch, busy, loading, data, error]);
+  const held =
+    batch !== undefined && (busy || published.batch !== batch) && args !== null && result !== null;
+  const shown = held ? published.data : data;
   return useMemo((): QueryState => {
     // This request's failure comes first: `data` may be the previous query's, kept while this one loaded.
     if (error !== undefined)
