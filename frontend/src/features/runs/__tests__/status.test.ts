@@ -163,7 +163,7 @@ describe("getStatusBadge", () => {
     });
     expect(reused.label).toBe("Reused");
     expect(reused.hint).toBe(
-      "Reused the output of step cluster in run 1a2b3c4d, which ran the same block on the same input with the same settings.",
+      "Reused the output of cluster in run 1a2b3c4d, which ran the same block on the same input with the same settings.",
     );
   });
 });

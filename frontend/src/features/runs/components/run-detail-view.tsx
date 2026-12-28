@@ -508,7 +508,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
                 />
                 {draftPlanIssues?.length
                   ? draftSkippedStepIds === undefined
-                    ? "The flow shows all steps until the inputs are valid."
+                    ? "The flow shows all blocks until the inputs are valid."
                     : "The flow shows the last valid plan. Fix the input errors to update it."
                   : "Not started yet — review the Planned Flow, then Start."}
               </div>
@@ -623,7 +623,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
         ) : playbook === undefined || isLoadingRunSteps ? (
           <div className="text-surface-400 border-surface-600 flex h-64 shrink-0 items-center justify-center gap-2 border-b text-[12px]">
             <FiRefreshCw className="size-4 animate-spin" aria-hidden="true" />
-            {playbook === undefined ? "Loading playbook..." : "Loading steps..."}
+            {playbook === undefined ? "Loading playbook..." : "Loading blocks..."}
           </div>
         ) : (
           <div

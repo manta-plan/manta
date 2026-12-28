@@ -97,7 +97,7 @@ export function RunNodeConfigForm({
         {step.configSchema === null ? (
           <>
             <p className={noteClassName}>
-              This step runs a nested playbook and has no settings of its own.
+              This is a nested playbook, so it has no settings of its own.
             </p>
             <NestedPlaybookInputs started={draft === null} step={step} />
           </>

@@ -192,7 +192,7 @@ async function loadRunSteps(runId: string): Promise<RunStepsResult> {
   try {
     return { steps: (await getRunSteps(runId)).steps, error: null };
   } catch (error) {
-    return { steps: null, error: toMessage(error, "Failed to load the run's steps.") };
+    return { steps: null, error: toMessage(error, "Failed to load the run's blocks.") };
   }
 }
 

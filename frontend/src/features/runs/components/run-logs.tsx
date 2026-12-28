@@ -29,7 +29,7 @@ type RunLogsSectionProps = {
 
 // The tab of the playbook's own log. No step has this name: a step's name is never empty.
 const playbookTab = "";
-const playbookTitle = "The log of the playbook's own run, without the lines of its steps";
+const playbookTitle = "The log of the playbook's own run, without the lines of its blocks";
 const tabClassName =
   "text-surface-300 hover:bg-surface-800 focus-visible:outline-accent-400 aria-selected:border-accent-400 aria-selected:bg-surface-800 aria-selected:text-surface-50 flex shrink-0 items-center gap-2 border-b-2 border-transparent px-3 py-1.5 text-xs font-medium whitespace-nowrap focus-visible:-outline-offset-2 focus-visible:outline-2 aria-disabled:cursor-not-allowed aria-disabled:opacity-60";
 
@@ -60,7 +60,7 @@ export function RunLogContent({ state, layout, selectedStep }: RunLogContentProp
             <RunStepsWarning hasSteps={state.steps !== null} message={state.stepsError} />
           )}
           {state.steps?.length === 0 ? (
-            <p className="text-surface-400 mt-2 text-[12px]">This playbook has no steps.</p>
+            <p className="text-surface-400 mt-2 text-[12px]">This playbook has no blocks.</p>
           ) : null}
           {step && <RunStepLogDetails step={step} />}
         </>

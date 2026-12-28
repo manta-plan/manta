@@ -70,7 +70,7 @@ describe("PlaybookInputsForm", () => {
   });
 
   it("disables an input it gives a reason for, and shows the reason", () => {
-    const reason = "Not used: Expansion overnight, the only step that reads it, is skipped.";
+    const reason = "Not used: Expansion overnight, the only block that reads it, is skipped.";
     const html = renderToString(
       <PlaybookInputsForm
         disabledReasons={{ segments: reason }}

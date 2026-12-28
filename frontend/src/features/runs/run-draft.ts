@@ -53,8 +53,8 @@ export function getUnusedInputReasons(
       .map(([name, steps]) => [
         name,
         steps.length > 1
-          ? `Not used: ${stepList.format(steps)}, the only steps that read it, are skipped with these inputs.`
-          : `Not used: ${steps[0]}, the only step that reads it, is skipped with these inputs.`,
+          ? `Not used: ${stepList.format(steps)}, the only blocks that read it, are skipped with these inputs.`
+          : `Not used: ${steps[0]}, the only block that reads it, is skipped with these inputs.`,
       ]),
   );
 }

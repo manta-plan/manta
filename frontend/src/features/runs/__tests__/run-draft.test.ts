@@ -219,7 +219,7 @@ describe("getUnusedInputReasons", () => {
   it("names the skipped step that alone reads an input", () => {
     expect(getUnusedInputReasons(planning, ["expansion_overnight"])).toEqual({
       period:
-        "Not used: Expansion Overnight, the only step that reads it, is skipped with these inputs.",
+        "Not used: Expansion Overnight, the only block that reads it, is skipped with these inputs.",
     });
   });
 
@@ -249,7 +249,7 @@ describe("getUnusedInputReasons", () => {
       getUnusedInputReasons(playbook, ["expansion_overnight", "expansion_myopic", "dispatch"]),
     ).toEqual({
       solver_name:
-        "Not used: Expansion Overnight, Expansion Myopic, and Dispatch, the only steps that read it, are skipped with these inputs.",
+        "Not used: Expansion Overnight, Expansion Myopic, and Dispatch, the only blocks that read it, are skipped with these inputs.",
     });
   });
 

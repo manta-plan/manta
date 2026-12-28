@@ -100,14 +100,14 @@ const statusHints: Record<string, string> = {
   CANCELLING: "Cancelling. It still counts toward your run limit until it is cancelled.",
   CANCELLED: "Cancelled before it finished.",
   [skippedStatus]: "Its condition is false for this run's settings, so it does not run.",
-  [notStartedStatus]: "Waiting for the steps before it, or left out because one of them failed.",
+  [notStartedStatus]: "Waiting for the blocks before it, or left out because one of them failed.",
 };
 
 const reusedStepHint =
   "Reused the output of an earlier run with the same block, settings and input, so no block ran.";
 
 function reusedStepSourceHint({ run_uuid, step }: CachedFrom) {
-  return `Reused the output of step ${step} in run ${run_uuid.slice(0, 8)}, which ran the same block on the same input with the same settings.`;
+  return `Reused the output of ${step} in run ${run_uuid.slice(0, 8)}, which ran the same block on the same input with the same settings.`;
 }
 
 /** What a status means, for the ones that are not clear from their name; null for the others. */
