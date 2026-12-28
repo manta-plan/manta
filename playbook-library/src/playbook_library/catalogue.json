@@ -22,6 +22,30 @@
         "$defs": {
           "Aggregation": {
             "additionalProperties": false,
+            "allOf": [
+              {
+                "description": "`ungrouped: drop` needs `entity`. Set `entity`, or set `ungrouped` to `keep`.",
+                "if": {
+                  "properties": {
+                    "ungrouped": {
+                      "const": "drop"
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "entity": {
+                      "not": {
+                        "type": "null"
+                      }
+                    }
+                  },
+                  "required": [
+                    "entity"
+                  ]
+                }
+              }
+            ],
             "properties": {
               "snapshot": {
                 "anyOf": [
@@ -284,6 +308,30 @@
         "$defs": {
           "Aggregation": {
             "additionalProperties": false,
+            "allOf": [
+              {
+                "description": "`ungrouped: drop` needs `entity`. Set `entity`, or set `ungrouped` to `keep`.",
+                "if": {
+                  "properties": {
+                    "ungrouped": {
+                      "const": "drop"
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "entity": {
+                      "not": {
+                        "type": "null"
+                      }
+                    }
+                  },
+                  "required": [
+                    "entity"
+                  ]
+                }
+              }
+            ],
             "properties": {
               "snapshot": {
                 "anyOf": [
@@ -545,6 +593,30 @@
         "$defs": {
           "Aggregation": {
             "additionalProperties": false,
+            "allOf": [
+              {
+                "description": "`ungrouped: drop` needs `entity`. Set `entity`, or set `ungrouped` to `keep`.",
+                "if": {
+                  "properties": {
+                    "ungrouped": {
+                      "const": "drop"
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "entity": {
+                      "not": {
+                        "type": "null"
+                      }
+                    }
+                  },
+                  "required": [
+                    "entity"
+                  ]
+                }
+              }
+            ],
             "properties": {
               "snapshot": {
                 "anyOf": [
@@ -805,6 +877,30 @@
         "$defs": {
           "Aggregation": {
             "additionalProperties": false,
+            "allOf": [
+              {
+                "description": "`ungrouped: drop` needs `entity`. Set `entity`, or set `ungrouped` to `keep`.",
+                "if": {
+                  "properties": {
+                    "ungrouped": {
+                      "const": "drop"
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "entity": {
+                      "not": {
+                        "type": "null"
+                      }
+                    }
+                  },
+                  "required": [
+                    "entity"
+                  ]
+                }
+              }
+            ],
             "properties": {
               "snapshot": {
                 "anyOf": [
@@ -1051,7 +1147,10 @@
               }
             },
             "title": "Rolling Horizon Optimisation",
-            "type": "object"
+            "type": "object",
+            "x-less-than": {
+              "overlap_hours": "horizon_hours"
+            }
           },
           "_PyPSAOptimizeTransmissionLossesSchema": {
             "additionalProperties": false,
@@ -1112,6 +1211,50 @@
       },
       "config_schema": {
         "additionalProperties": false,
+        "allOf": [
+          {
+            "description": "Set exactly one of `n_hours` and `segments`; leave the other empty or set to null.",
+            "oneOf": [
+              {
+                "properties": {
+                  "n_hours": {
+                    "not": {
+                      "type": "null"
+                    }
+                  }
+                },
+                "required": [
+                  "n_hours"
+                ]
+              },
+              {
+                "properties": {
+                  "segments": {
+                    "not": {
+                      "type": "null"
+                    }
+                  }
+                },
+                "required": [
+                  "segments"
+                ]
+              }
+            ]
+          },
+          {
+            "description": "`period` and `timestep` are the parts of a snapshot. Give the time aggregation another `name`.",
+            "properties": {
+              "name": {
+                "not": {
+                  "enum": [
+                    "period",
+                    "timestep"
+                  ]
+                }
+              }
+            }
+          }
+        ],
         "properties": {
           "name": {
             "description": "Name later steps use to solve by this time aggregation. Not `period` or `timestep`.",

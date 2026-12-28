@@ -4,22 +4,32 @@
 
 """Checking a playbook, and the inputs it is about to run with, before anything runs.
 
-Settings are checked two ways: by the block's own settings model where the block can
-be imported, and by its catalogue description where it cannot - the ordinary case for
-anything driving playbooks from outside. Where both apply, they have to agree.
+Settings are checked against the JSON schema of the block, whether the block can be
+imported or only its catalogue description is there - the ordinary case for anything
+driving playbooks from outside. The two have to give the same issues.
 """
+
+from datetime import date
 
 import pytest
 
 from playbook.blocks import Catalogue, RecordContents, describe_block
 from playbook.blocks.tests.fakes import (
     FakeNestedSettings,
-    FakeOtherEnv,
     FakePassthrough,
     FakeReadsRecord,
     FakeStrictConfig,
+    OptionalGroupConfig,
 )
-from playbook.playbooks.tests.specs import SPEC_PLAYBOOKS, SPEC_REQUIRED_INPUTS
+from playbook.playbooks.tests.specs import (
+    RELOCATED,
+    SPEC_PLAYBOOKS,
+    SPEC_REQUIRED_INPUTS,
+    STRING,
+    block,
+    steps,
+    with_period,
+)
 from playbook.playbooks.validation import find_playbook_issues
 
 DESCRIBED = Catalogue(
@@ -34,18 +44,6 @@ DESCRIBED = Catalogue(
 )
 IMPORTED_OR_DESCRIBED = pytest.mark.parametrize("prefix", ["", "described_"])
 AGGREGATE = {"type": "dict", "properties": {"bus": {"type": "string", "default": "busmap"}}}
-
-
-def steps(*listed: dict, **inputs: dict) -> dict:
-    return {"name": "p", "inputs": inputs, "steps": list(listed)}
-
-
-def with_period(doc: dict) -> dict:
-    return {**doc, "initial_data": {"dims": ["period"]}}
-
-
-def block(step_id: str, name: str = "fake_passthrough", **extra: object) -> dict:
-    return {"id": step_id, "block": name, **extra}
 
 
 def found(pb, inputs: dict | None) -> list[tuple]:
@@ -105,6 +103,23 @@ def test_an_expression_reading_something_that_does_not_exist_is_reported(
     assert message in issue.message
 
 
+@pytest.mark.parametrize(
+    ("inputs", "read", "instead"),
+    [
+        ({}, "nope", "The playbook declares no inputs, so declare 'nope' under `inputs`"),
+        ({"mode": STRING, "size": STRING}, "nope", "Read one of 'mode', 'size'"),
+        ({"mode": STRING}, "mode.x", "It has no entries, so read inputs.mode"),
+        ({"aggregate": AGGREGATE}, "aggregate.x", "Read one of inputs.aggregate.bus"),
+    ],
+)
+def test_a_reference_issue_says_what_to_read_instead(build_playbook, inputs, read, instead):
+    pb = build_playbook(
+        steps(block("a", **{"with": {"label": f"${{{{ inputs.{read} }}}}"}}), **inputs)
+    )
+    [issue] = pb.find_issues()
+    assert issue.message.endswith(f". {instead}")
+
+
 def test_a_nested_playbook_given_an_input_it_does_not_have_is_reported(
     build_playbook, spec_catalogue
 ):
@@ -113,12 +128,21 @@ def test_a_nested_playbook_given_an_input_it_does_not_have_is_reported(
     assert (issue.kind, issue.step_path, issue.input_path) == ("reference", ("plan",), ("solvr",))
 
 
-def test_input_values_that_do_not_fit_are_reported_before_anything_else(capacity_expansion):
-    issues = capacity_expansion.find_issues({"solver": "cplex", "region": "x"})
-    assert {(i.kind, i.input_path) for i in issues} == {
-        ("inputs", ("solver",)),
-        ("inputs", ("region",)),
-    }
+@pytest.mark.parametrize(
+    ("given", "issues"),
+    [
+        ({"size": 5}, [("inputs.invalid_value", ()), ("settings.unknown_key", ("b",))]),
+        ({}, [("inputs.required", ()), ("settings.unknown_key", ("b",))]),
+    ],
+)
+def test_a_wrong_input_and_a_wrong_setting_are_reported_together(build_playbook, given, issues):
+    doc = steps(
+        block("a", **{"with": {"label": "${{ inputs.size }}"}}),
+        block("b", **{"with": {"lable": "typo"}}),
+        size={"type": "string", "required": True},
+    )
+    found = build_playbook(doc).find_issues(given)
+    assert [(i.code, i.step_path) for i in found] == issues
 
 
 @IMPORTED_OR_DESCRIBED
@@ -141,7 +165,7 @@ def test_a_settings_problem_points_at_the_exact_setting(
 ):
     pb = build_playbook(steps(block("a", f"{prefix}{name}", **{"with": settings})), DESCRIBED)
     issues = pb.find_issues({})
-    assert {(i.kind, i.step_path) for i in issues} == {("config", ("a",))}
+    assert {(i.kind, i.step_path) for i in issues} == {("settings", ("a",))}
     assert sorted(i.setting_path for i in issues) == expected
 
 
@@ -156,6 +180,28 @@ def test_a_settings_problem_reads_the_same_imported_or_described(
     doc = steps(block("a", f"{prefix}fake_strict_config", **{"with": settings}))
     [issue] = build_playbook(doc, DESCRIBED).find_issues({})
     assert message in issue.message
+
+
+@IMPORTED_OR_DESCRIBED
+@pytest.mark.parametrize(
+    ("name", "settings", "expected"),
+    [
+        pytest.param("fake_reads_record", {"carriers": ("wind",)}, [], id="tuple"),
+        pytest.param("fake_nested_settings", {"start": date(2030, 1, 1)}, [], id="date"),
+        pytest.param(
+            "fake_nested_settings", {"group": OptionalGroupConfig(size=2)}, [], id="settings"
+        ),
+        pytest.param("fake_reads_record", {"carriers": (1,)}, [("carriers", 0)], id="wrong-item"),
+        pytest.param(
+            "fake_strict_config", {"required_field": object()}, [("required_field",)], id="no-json"
+        ),
+    ],
+)
+def test_a_python_value_is_checked_as_the_json_it_is_written_as(
+    build_playbook, prefix, name, settings, expected
+):
+    pb = build_playbook(steps(block("a", f"{prefix}{name}", **{"with": settings})), DESCRIBED)
+    assert [i.setting_path for i in pb.find_issues({})] == expected
 
 
 def test_settings_come_from_the_inputs_before_they_are_checked(build_playbook):
@@ -208,13 +254,15 @@ def test_a_step_removed_by_its_if_is_not_checked(build_playbook):
     removed = block("a", "fake_strict_config", **{"if": "${{ inputs.on }}"})
     pb = build_playbook(steps(removed, on={"type": "boolean", "default": False}))
     assert pb.find_issues({}) == []
-    assert found(pb, {"on": True}) == [("config", ("a",))]
+    assert found(pb, {"on": True}) == [("settings", ("a",))]
 
 
 @pytest.mark.parametrize(
     ("doc", "message"),
     [
-        pytest.param(steps(block("needs", "fake_requires_period")), "(it has: [])", id="never"),
+        pytest.param(
+            steps(block("needs", "fake_requires_period")), "The data has no dimension", id="never"
+        ),
         pytest.param(
             with_period(
                 steps(
@@ -222,7 +270,7 @@ def test_a_step_removed_by_its_if_is_not_checked(build_playbook):
                     block("needs", "fake_requires_period"),
                 )
             ),
-            "step 'collapse' removed it",
+            "because step 'collapse' removed 'period'",
             id="removed",
         ),
         pytest.param(
@@ -235,7 +283,7 @@ def test_a_step_removed_by_its_if_is_not_checked(build_playbook):
                     block("needs", "fake_requires_period"),
                 )
             ),
-            "step 'nested' removed it",
+            "because step 'nested' removed 'period'",
             id="removed-by-a-nested-playbook",
         ),
         pytest.param(
@@ -245,7 +293,7 @@ def test_a_step_removed_by_its_if_is_not_checked(build_playbook):
                     block("needs", "fake_requires_period"),
                 )
             ),
-            "step 'nested' removed it",
+            "because step 'nested' removed 'period'",
             id="removed-by-a-nested-playbook-that-does-not-state-it",
         ),
     ],
@@ -339,12 +387,12 @@ def selecting_2050(*inner: dict) -> dict:
         ),
         pytest.param(
             [selecting_2050(block("needs", "fake_requires_period"))],
-            "which the data does not have at this point (it has: [])",
+            "which the data does not have at this point. The data has no dimension",
             id="inside-a-selecting-step",
         ),
         pytest.param(
             [block("excluding", "fake_excludes_period")],
-            "select one member of 'period' on this step",
+            "Select one member of 'period' on this step",
             id="excluded-and-present",
         ),
     ],
@@ -448,12 +496,8 @@ def test_a_nested_playbook_needs_the_dimensions_its_data_starts_with(build_playb
 
 
 def test_blocks_disagreeing_about_an_environment_are_reported(build_playbook):
-    relocated = describe_block(FakeOtherEnv).description.model_copy(
-        update={"name": "relocated", "manifest": "other/pixi.toml"}
-    )
-    catalogue = Catalogue(blocks={"relocated": relocated})
     pb = build_playbook(
-        steps(block("first", "fake_other_env"), block("second", "relocated")), catalogue
+        steps(block("first", "fake_other_env"), block("second", "relocated")), RELOCATED
     )
     assert found(pb, {}) == [("environment", ("second",))]
 
@@ -461,7 +505,8 @@ def test_blocks_disagreeing_about_an_environment_are_reported(build_playbook):
 def test_an_issue_reads_well_when_printed(build_playbook):
     [issue] = build_playbook(steps(block("strict", "fake_strict_config"))).find_issues({})
     assert str(issue) == (
-        "[config] step 'strict', setting 'required_field': this setting is required"
+        "[settings.required] step 'strict', setting 'required_field': "
+        "this setting is required. Give it a value"
     )
 
 
@@ -484,7 +529,7 @@ def test_a_setting_naming_part_of_the_record_must_name_something_in_it(
 ):
     doc = steps(block("read", f"{prefix}fake_reads_record", **{"with": settings}))
     issues = find_playbook_issues(build_playbook(doc, DESCRIBED), {}, RECORD)
-    assert [(i.kind, i.setting_path) for i in issues] == [("config", where) for where in problems]
+    assert [(i.kind, i.setting_path) for i in issues] == [("settings", where) for where in problems]
 
 
 def test_without_a_record_a_name_missing_from_it_is_not_reported(build_playbook):
@@ -508,7 +553,7 @@ def test_without_a_record_a_name_missing_from_it_is_not_reported(build_playbook)
 def test_a_setting_cannot_name_a_dimension_its_step_selects(build_playbook, listed):
     pb = build_playbook({**steps(*listed), "initial_data": {"dims": ["bus"]}})
     issues = pb.find_issues({}, RECORD)
-    assert [(i.kind, i.setting_path) for i in issues] == [("config", ("by",))]
+    assert [(i.kind, i.setting_path) for i in issues] == [("settings", ("by",))]
 
 
 MAKE_REGION = block("make", "fake_creates_bus_property", **{"with": {"name": "region"}})
@@ -527,3 +572,54 @@ READ_REGION = block("read", "fake_reads_record", **{"with": {"by": "region"}})
 def test_a_property_an_earlier_step_adds_can_be_named(build_playbook, listed, problems):
     pb = build_playbook(steps(*listed))
     assert [i.step_path for i in pb.find_issues({}, RECORD)] == problems
+
+
+CONDITIONAL_PERIOD = {
+    "mode": {"type": "choice", "options": ["overnight", "myopic"], "default": "overnight"},
+    "period": {"type": "number", "default": 2050, "if": "${{ inputs.mode == 'overnight' }}"},
+}
+
+
+@pytest.mark.parametrize(
+    ("step", "issues"),
+    [
+        (
+            block(
+                "a",
+                **{
+                    "if": "${{ inputs.mode == 'overnight' }}",
+                    "with": {"label": "${{ inputs.period }}"},
+                },
+            ),
+            [],
+        ),
+        (block("a", **{"with": {"label": "${{ inputs.period }}"}}), [("a",)]),
+        (block("a", **{"if": "${{ inputs.period == null }}"}), [("a",)]),
+        (block("a", **{"if": "${{ inputs.period != null }}"}), []),
+    ],
+)
+def test_a_step_that_runs_and_reads_a_skipped_input_is_reported(build_playbook, step, issues):
+    pb = build_playbook(steps(step, **CONDITIONAL_PERIOD))
+    found = pb.find_issues({"mode": "myopic", "period": 2030})
+    assert [(i.code, i.step_path, i.input_path) for i in found] == [
+        ("structure.skipped_input_read", path, ("period",)) for path in issues
+    ]
+
+
+@pytest.mark.parametrize(
+    ("with_", "issues"),
+    [({}, []), ({"mode": "myopic"}, [("structure.inherited_input_if", ("n",), ("period",))])],
+)
+def test_an_inherited_input_keeps_its_if_only_with_the_inputs_it_reads(
+    build_playbook, with_, issues
+):
+    nested = {
+        "id": "n",
+        "playbook": steps(
+            block("a", **{"with": {"label": "${{ inputs.period }}"}}), **CONDITIONAL_PERIOD
+        ),
+        "inputs": "inherit",
+        "with": with_,
+    }
+    found = build_playbook(steps(nested)).find_issues()
+    assert [(i.code, i.step_path, i.input_path) for i in found] == issues

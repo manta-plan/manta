@@ -455,8 +455,8 @@ describe("runChatTurn", () => {
     expect(turn.refreshStatus).toHaveBeenCalledTimes(1);
   });
 
-  it("says the daily limit is used up on a 429 with the code daily_limit", async () => {
-    failWith(new ApiError(429, "Daily limit reached", 3600, "daily_limit"));
+  it("reports the daily limit as used up on a 429 with the code chat.daily_limit", async () => {
+    failWith(new ApiError(429, "Daily limit reached", 3600, "chat.daily_limit"));
     const turn = startTurn();
 
     await turn.done;
@@ -467,8 +467,8 @@ describe("runChatTurn", () => {
     expect(turn.refreshStatus).toHaveBeenCalledTimes(1);
   });
 
-  it("says the server is busy on a 429 with the code concurrency_limit", async () => {
-    failWith(new ApiError(429, "Too many requests", 30, "concurrency_limit"));
+  it("reports the server as busy on a 429 with the code chat.concurrency_limit", async () => {
+    failWith(new ApiError(429, "Too many requests", 30, "chat.concurrency_limit"));
     const turn = startTurn();
 
     await turn.done;
@@ -479,7 +479,7 @@ describe("runChatTurn", () => {
   });
 
   it.each([
-    [new ApiError(429, "Too many requests", 1, "concurrency_limit"), "Try again in 1 second."],
+    [new ApiError(429, "Too many requests", 1, "chat.concurrency_limit"), "Try again in 1 second."],
     [
       new ApiError(429, "Too many requests"),
       "Rai is busy answering other questions. Try again in a moment.",

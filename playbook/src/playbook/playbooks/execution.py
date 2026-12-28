@@ -20,7 +20,7 @@ dimensions, and what it writes lands at the selected members (see `blocks.run`).
 step ends, the engine narrows its result back to the selection of the revision the step
 received, so the next step gets that selection.
 
-`plan` decides once, before the first step, which steps run (see `planner`). No step
+`check_playbook` decides once, before the first step, which steps run (see `planner`). No step
 runs unless the playbook passes every check against its inputs (see `validation`). A
 run that cannot work therefore stops before its first step.
 """
@@ -29,9 +29,10 @@ from dataclasses import replace
 from typing import Protocol
 
 from playbook.blocks import BlockSpec, RevisionRef
-from playbook.playbooks.planner import Planned, PlannedBlock, plan
+from playbook.playbooks.issues import PlaybookHasIssuesError
+from playbook.playbooks.planner import Planned, PlannedBlock
 from playbook.playbooks.playbook import Playbook
-from playbook.playbooks.validation import raise_for_playbook_issues
+from playbook.playbooks.validation import check_playbook
 
 
 class BlockRunner(Protocol):
@@ -87,8 +88,10 @@ def execute_playbook(
             step selects another member than `revision` is narrowed to. No step runs,
             and the error lists every issue.
     """
-    raise_for_playbook_issues(playbook, inputs, selection=revision.selection)
-    return _run(plan(playbook, inputs), revision, runner or LocalBlockRunner())
+    planned, issues = check_playbook(playbook, inputs, selection=revision.selection)
+    if planned is None or issues:
+        raise PlaybookHasIssuesError(issues)
+    return _run(planned, revision, runner or LocalBlockRunner())
 
 
 def _run(step: Planned, revision: RevisionRef, runner: BlockRunner) -> RevisionRef:

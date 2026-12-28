@@ -243,14 +243,11 @@ Each value, at any depth, is written in place, is an expression, or is text that
 
 Here `horizon_hours` takes the value of the `horizon` input, and `overlap_hours` is always 24.
 
-A run gives settings of a block by step id, and `apply_settings(playbook, settings)` merges these into the `with` of a copy of the playbook.
-A setting of the run replaces a value that is written in place, so `{"dispatch": {"optimize_config": {"overlap_hours": 48}}}` sets `overlap_hours` to 48.
-`apply_settings` refuses a setting that `with` sets through an expression.
-For the step above, the settings `{"dispatch": {"optimize_config": {"horizon_hours": 48}}}` are refused with:
-
-```text
-[config] step 'dispatch', setting 'optimize_config.horizon_hours': the playbook sets this to '${{ inputs.horizon }}', so a run cannot set it. Set the input 'horizon' instead
-```
+A run gives settings of a block by step path, such as `plan/expansion` for a step of a nested playbook.
+`apply_settings(playbook, settings)` merges these into the `with` of a copy of the playbook.
+It returns the copy with a list of issues, one for each setting that it could not apply.
+A run cannot change a value that `with` sets, whether it is written in place or set through an expression.
+[Settings of a run](../docs/reference/playbook/syntax.md#settings-of-a-run) lists the issues with an example of each.
 
 A run can also give `optimize_config.solver_name`, which `with` does not set.
 To let one value reach several steps, declare an input and read it in `with`.
@@ -326,15 +323,15 @@ for issue in find_playbook_issues(playbook, inputs):
 For the shipped `capacity-expansion` playbook with `{"expansion_mode": "greenfield"}`, the loop prints:
 
 ```text
-[inputs] playbook, input 'expansion_mode': 'greenfield' is not one of ['overnight', 'myopic', 'perfect']
+[inputs.invalid_value] playbook, input 'expansion_mode': 'greenfield' is not one of ['overnight', 'myopic', 'perfect']
 ```
 
-`greenfield` is not one of the options, so no step is checked.
+`greenfield` is not one of the options, so the remaining checks use the default of `expansion_mode`, which is `overnight`.
 
 For a playbook whose `cluster` step sets `n_hour: 3` for `time_partition`, a misspelling of `n_hours`, the loop prints:
 
 ```text
-[config] step 'cluster', setting 'n_hour': there is no setting called 'n_hour'
+[settings.unknown_key] step 'cluster', setting 'n_hour': there is no setting called 'n_hour'. Check its spelling, or remove it
 ```
 
 The issue gives the path to the misspelt key within the step's `with`.
@@ -343,24 +340,7 @@ The issue gives the path to the misspelt key within the step's `with`.
 `raise_for_playbook_issues` raises `PlaybookHasIssuesError` instead, carrying the same list.
 `Playbook.find_issues` and `Playbook.raise_for_issues` do the same as methods.
 
-| Field | Value | Example |
-| --- | --- | --- |
-| `kind` | The check it failed (see below). | `"config"` |
-| `message` | What is wrong, in words. | `"there is no setting called 'n_hour'"` |
-| `step_path` | The step, as ids from the outermost playbook inwards. It is empty for the playbook as a whole. | `("plan", "expansion_myopic")` |
-| `input_path` | The input at fault, as a path of names, or `None`. | `("expansion_mode",)` |
-| `setting_path` | The setting at fault, as a path of keys and list indexes, or `None`. | `("optimize_config", "horizon_hours")` |
-
-The checks, by `kind`:
-
-| Kind | Reported when |
-| --- | --- |
-| `structure` | Two steps share an id, two inherited inputs clash, or a playbook contains itself. |
-| `reference` | An expression refers to an input that does not exist, or `with` sets an input the nested playbook does not declare. |
-| `inputs` | An input value is unknown, missing, `null` where it cannot be, of the wrong type, or not one of its options, an expression cannot be evaluated with the input values, or a `select` expression gives neither text nor a whole number. |
-| `dims` | A step needs or selects a dimension that neither `initial_data` lists nor an earlier step adds, that an earlier step removed, or that a `select` removes from its data. A block receives a dimension it excludes, or runs under a `select` it cannot run under. A step selects another member than the step around it or the starting revision. |
-| `config` | A step's settings do not fit what its block accepts, or `apply_settings` cannot apply a setting that a run gives. |
-| `environment` | Two blocks describe the same environment differently. |
+[Checking a playbook](../docs/reference/playbook/syntax.md#checking-a-playbook) lists the fields of an issue and the kinds of check.
 
 Without inputs, `find_playbook_issues(playbook)` runs only the `structure` and `reference` checks, which do not depend on the inputs.
 With inputs, it plans the run and checks only the steps that will run, so it does not check the settings of a skipped step.
@@ -368,11 +348,30 @@ With inputs, it plans the run and checks only the steps that will run, so it doe
 The `dims` check starts from the dimensions that `initial_data` lists.
 A `playbook` step needs the dimensions that the `initial_data` of its nested playbook lists.
 
-Where a block can be imported, its own settings model checks its settings.
-Where it cannot, its JSON schema from a [catalogue](#describing-every-block-at-once) does.
-The schema catches wrong types, missing settings and unknown ones.
-It cannot carry a rule a block writes in code, such as `time_partition` needing exactly one of `n_hours` and `segments`.
-Where the block cannot be imported, that rule is only enforced when the block runs.
+The JSON schema of a block, which a [catalogue](#describing-every-block-at-once) also has, checks its settings.
+It catches wrong types, missing settings, unknown settings, and broken rules between settings.
+
+A block writes a rule between settings once, in the `json_schema_extra` of its settings model:
+
+```python
+class WindowConfig(ConfigSchema):
+    model_config = ConfigDict(json_schema_extra={"x-less-than": {"overlap": "horizon"}})
+
+    horizon: int = 336
+    overlap: int = 168
+```
+
+`WindowConfig(horizon=100)` is refused with:
+
+```
+`overlap` must be smaller than `horizon`, but they are 168 and 100.
+```
+
+`x-at-most` also accepts equal values.
+Any other rule is an entry of `allOf` with a `description`, which is the message a user reads.
+`x-less-than` and `x-at-most` are keywords of this package, so a general JSON schema validator ignores them.
+A settings model with a pydantic validator is refused as soon as it is defined, because a validator cannot be serialised to JSON.
+Every group of settings within it has to be a `ConfigSchema` too.
 
 ## Running a playbook
 

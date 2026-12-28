@@ -30,7 +30,11 @@ router = APIRouter(prefix="/runs", tags=["runs"])
 project_runs_router = APIRouter(prefix="/projects", tags=["runs"])
 
 
-@router.post("", response_model=CreateRunResult, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "",
+    response_model=CreateRunResult,
+    status_code=status.HTTP_201_CREATED,
+)
 def create_run(
     request: CreateRunRequest,
     user: AuthenticatedUserResult = Security(authenticated_user),

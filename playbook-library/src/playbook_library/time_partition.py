@@ -26,11 +26,12 @@ from duckdb import DuckDBPyRelation
 from duckdb import FunctionExpression as fn
 from playbook.blocks import CreatesProperty
 from playbook.blocks.core import Block, BlockDims, ConfigSchema
-from pydantic import ConfigDict, Field, field_validator, model_validator
+from pydantic import ConfigDict, Field
 from scipy.sparse import diags
 from sklearn.cluster import AgglomerativeClustering
 from sklearn.preprocessing import MinMaxScaler
 
+from playbook_library.pypsa_configs import is_set
 from playbook_library.pypsa_time_aggregation import PYPSA_TIME, has_periods
 from playbook_library.time_aggregation import time_relation, widened
 
@@ -56,7 +57,14 @@ class _SnapshotAxis:
 
 
 RESERVED = frozenset({"period", "timestep"})
-"""The snapshot properties that PyPSA reads, so no time aggregation may take their names."""
+"""The fields of a snapshot, so `snapshot.<name>` would name both a field and a time aggregation."""
+
+ONE_WAY_TO_CLUSTER = (
+    "Set exactly one of `n_hours` and `segments`; leave the other empty or set to null."
+)
+NAME_IS_RESERVED = (
+    "`period` and `timestep` are the parts of a snapshot. Give the time aggregation another `name`."
+)
 
 
 def _snapshot_positions(base: RecordLike) -> DuckDBPyRelation:
@@ -266,7 +274,21 @@ def segment_starts(rev: Revision, n_segments: int) -> DuckDBPyRelation:
 
 # --8<-- [start:docs-block]
 class TimePartitionConfig(ConfigSchema):
-    model_config = ConfigDict(title="Time Partitioning")
+    model_config = ConfigDict(
+        title="Time Partitioning",
+        json_schema_extra={
+            "allOf": [
+                {
+                    "description": ONE_WAY_TO_CLUSTER,
+                    "oneOf": [is_set("n_hours"), is_set("segments")],
+                },
+                {
+                    "description": NAME_IS_RESERVED,
+                    "properties": {"name": {"not": {"enum": sorted(RESERVED)}}},
+                },
+            ]
+        },
+    )
 
     name: Annotated[str, CreatesProperty("snapshot")]
     """Name later steps use to solve by this time aggregation. Not `period` or `timestep`."""
@@ -276,19 +298,6 @@ class TimePartitionConfig(ConfigSchema):
 
     segments: int | None = Field(default=None, ge=1, le=8784)
     """Group the snapshots into this many stretches of similar conditions, of varying length."""
-
-    @field_validator("name")
-    @classmethod
-    def name_is_not_reserved(cls, name: str) -> str:
-        if name in RESERVED:
-            raise ValueError(f"A time aggregation cannot be named {name!r}")
-        return name
-
-    @model_validator(mode="after")
-    def exactly_one_way_to_cluster(self):
-        if (self.segments is None) == (self.n_hours is None):
-            raise ValueError("Exactly one of segments or n_hours must be set")
-        return self
 
 
 class TimePartition(Block[TimePartitionConfig]):

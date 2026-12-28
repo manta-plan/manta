@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { RunDraft } from "../types";
+import { runDraft } from "../../playbook-config/__fixtures__/playbook";
 
 vi.mock("../api", () => ({
   createRun: vi.fn(),
@@ -35,20 +35,6 @@ const storage = {
   clear: () => memory.clear(),
 };
 
-function draft(id: string, projectId = "project-1", playbookName = "pb"): RunDraft {
-  return {
-    id,
-    projectId,
-    playbook: playbookName,
-    dataRecord: { name: "rec", revision_uuid: "rev" },
-    scenarioId: null,
-    scenarioLabel: null,
-    inputs: {},
-    settings: {},
-    createdAt: "2026-11-01T10:00:00Z",
-  };
-}
-
 beforeEach(() => {
   vi.resetAllMocks();
   vi.stubGlobal("window", { localStorage: storage });
@@ -58,7 +44,7 @@ beforeEach(() => {
 
 describe("draft storage", () => {
   it("keeps drafts of every project across a save and a load", () => {
-    saveDrafts([draft("a"), draft("b", "project-2")]);
+    saveDrafts([runDraft({ id: "a" }), runDraft({ id: "b", projectId: "project-2" })]);
 
     expect(
       loadDrafts()
@@ -70,7 +56,7 @@ describe("draft storage", () => {
   it("drops entries that are not drafts and survives bad JSON", () => {
     storage.setItem(
       "manta-run-drafts-v1",
-      JSON.stringify({ "project-1": [draft("a"), { id: 1 }, "x"] }),
+      JSON.stringify({ "project-1": [runDraft({ id: "a" }), { id: 1 }, "x"] }),
     );
     expect(loadDrafts().map((item) => item.id)).toEqual(["a"]);
 
@@ -78,12 +64,15 @@ describe("draft storage", () => {
     expect(loadDrafts()).toEqual([]);
   });
 
-  it("drops a draft saved with one config in place of inputs and settings", () => {
-    const { inputs: _inputs, settings: _settings, ...rest } = draft("old");
-
+  it.each<[string, object]>([
+    ["one config in place of inputs and settings", { inputs: undefined, settings: undefined }],
+    ["no scenario", { scenarioId: null, scenarioLabel: null }],
+  ])("drops a draft saved with %s", (_case, change) => {
     storage.setItem(
       "manta-run-drafts-v1",
-      JSON.stringify({ "project-1": [{ ...rest, config: {} }, draft("new")] }),
+      JSON.stringify({
+        "project-1": [{ ...runDraft({ id: "old" }), ...change }, runDraft({ id: "new" })],
+      }),
     );
 
     expect(loadDrafts().map((item) => item.id)).toEqual(["new"]);
@@ -99,12 +88,12 @@ describe("draft storage", () => {
       },
     });
 
-    useRunsStore.setState({ drafts: [draft("a")] });
+    useRunsStore.setState({ drafts: [runDraft({ id: "a" })] });
     expect(useRunsStore.getState().draftsSaved).toBe(false);
     expect(loadDrafts()).toEqual([]);
 
     vi.stubGlobal("window", { localStorage: storage });
-    useRunsStore.setState({ drafts: [draft("a"), draft("b")] });
+    useRunsStore.setState({ drafts: [runDraft({ id: "a" }), runDraft({ id: "b" })] });
     expect(useRunsStore.getState().draftsSaved).toBe(true);
     expect(loadDrafts().map((item) => item.id)).toEqual(["a", "b"]);
   });
@@ -116,8 +105,8 @@ describe("saving from the store", () => {
       projectId: "project-1",
       playbook: "pb",
       dataRecord: { name: "rec", revision_uuid: "rev" },
-      scenarioId: null,
-      scenarioLabel: null,
+      scenarioId: "base",
+      scenarioLabel: "Base case",
       inputs: {},
       settings: {},
     });
@@ -130,7 +119,9 @@ describe("saving from the store", () => {
   });
 
   it("drops a saved draft whose playbook is gone once the playbooks load", async () => {
-    useRunsStore.setState({ drafts: [draft("keep", "project-1", "here"), draft("gone")] });
+    useRunsStore.setState({
+      drafts: [runDraft({ id: "keep", playbook: "here" }), runDraft({ id: "gone" })],
+    });
     vi.mocked(playbooksApi.listPlaybooks).mockResolvedValue({
       items: [{ id: "here" }],
     } as Awaited<ReturnType<typeof playbooksApi.listPlaybooks>>);

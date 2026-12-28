@@ -12,9 +12,14 @@ backend does. The few that need the blocks themselves carry the pypsa marker.
 
 import pytest
 from playbook.blocks import BlockSpec
-from playbook.playbooks import Playbook, PlaybookHasIssuesError, find_playbook_issues, plan
+from playbook.playbooks import (
+    Playbook,
+    find_playbook_issues,
+    plan,
+    playbook_from_doc,
+)
 from playbook.playbooks.planner import PlannedBlock, walk_planned
-from playbook.playbooks.syntax import NumberItem
+from playbook.playbooks.syntax import BlockStepDoc, NumberItem
 
 from playbook_library import library_catalogue
 from playbook_library.playbooks import library_playbooks
@@ -39,6 +44,24 @@ def described_only(playbook: Playbook) -> Playbook:
             ]
         }
     )
+
+
+def rewritten(name: str, withs: dict[str, dict]) -> Playbook:
+    """Return the shipped playbook `name`, with the `with` of each step in `withs` updated.
+
+    This can replace a value that is written out in `with`, which a run cannot do. If
+    the new value is a mapping, it is merged into the existing one.
+    """
+    doc = library_playbooks()[name]
+    steps = [_rewritten_step(step, withs.get(step.id, {})) for step in doc.steps]
+    return playbook_from_doc(doc.model_copy(update={"steps": steps}), catalogue=library_catalogue())
+
+
+def _rewritten_step(step: BlockStepDoc, update: dict) -> BlockStepDoc:
+    with_ = dict(step.with_)
+    for key, value in update.items():
+        with_[key] = {**with_[key], **value} if isinstance(value, dict) else value
+    return step.model_copy(update={"with_": with_})
 
 
 @pytest.fixture
@@ -119,13 +142,10 @@ def test_a_shipped_playbook_refuses_an_input_out_of_its_bounds(
 
 @pytest.mark.pypsa
 @pytest.mark.parametrize("name", SHIPPED_PLAYBOOKS)
-def test_a_shipped_playbook_has_no_issues_with_its_default_inputs_where_its_blocks_import(
-    tuned_playbook, name
-):
+def test_the_blocks_of_a_shipped_playbook_accept_its_default_settings(tuned_playbook, name):
     pytest.importorskip("pypsa", reason="checking with the blocks' own models means importing them")
-    playbook = tuned_playbook(name)
-    assert all(step.block.config_model() is not None for step in playbook.steps)
-    assert playbook.find_issues({}) == []
+    for step in planned_blocks(tuned_playbook(name), {}):
+        step.block.block_class().CONFIG.model_validate(step.settings)
 
 
 def planned_blocks(playbook: Playbook, inputs: dict[str, object]) -> list[PlannedBlock]:
@@ -201,12 +221,40 @@ def test_capacity_expansion_selects_the_period_it_is_given_as_a_whole_number(
     assert planned_selects(playbook, inputs)["expansion_overnight"] == {"period": 2030}
 
 
-def test_a_run_cannot_change_what_a_playbook_sets_from_an_input(tuned_playbook):
-    settings = {"expansion_myopic": {"optimize_config": {"solver_name": "x"}}}
-    with pytest.raises(PlaybookHasIssuesError) as raised:
-        tuned_playbook("capacity-expansion-plus-dispatch", settings)
-    assert [(i.kind, i.step_path, i.setting_path) for i in raised.value.issues] == [
-        ("config", ("expansion_myopic",), ("optimize_config", "solver_name"))
+@pytest.mark.parametrize(
+    ("mode", "skipped"), [("overnight", ()), ("myopic", ("period",)), ("perfect", ("period",))]
+)
+def test_capacity_expansion_skips_the_period_unless_the_expansion_is_overnight(
+    as_the_backend_sees_it, mode, skipped
+):
+    playbook = as_the_backend_sees_it("capacity-expansion")
+    assert plan(playbook, {"expansion_mode": mode}).skipped_inputs == skipped
+
+
+@pytest.mark.parametrize(
+    ("step", "settings", "setting_path"),
+    [
+        pytest.param("cluster", {"n_hours": 3}, (), id="both-ways-to-cluster"),
+        pytest.param("cluster", {"name": "period"}, ("name",), id="reserved-name"),
+        pytest.param(
+            "expansion_overnight",
+            {"aggregation": {"ungrouped": "drop", "entity": None}},
+            ("aggregation", "entity"),
+            id="drop-without-entity",
+        ),
+        pytest.param(
+            "dispatch",
+            {"optimize_config": {"horizon_hours": 24, "overlap_hours": 24}},
+            ("optimize_config", "overlap_hours"),
+            id="overlap-as-long-as-the-window",
+        ),
+    ],
+)
+def test_a_rule_between_settings_is_reported_from_the_catalogue(step, settings, setting_path):
+    playbook = described_only(rewritten("capacity-expansion-plus-dispatch", {step: settings}))
+    issues = playbook.find_issues({})
+    assert [(i.kind, i.step_path, i.setting_path) for i in issues] == [
+        ("settings", (step,), setting_path)
     ]
 
 
@@ -253,18 +301,3 @@ def test_an_input_value_the_playbook_does_not_offer_is_reported(
 ):
     issues = as_the_backend_sees_it("capacity-expansion-plus-dispatch").find_issues(inputs)
     assert [(i.kind, i.input_path) for i in issues] == [("inputs", input_path)]
-
-
-@pytest.mark.pypsa
-def test_a_rule_a_block_writes_in_code_is_only_checked_where_the_block_imports(tuned_playbook):
-    # `rolling_horizon_dispatch` needs `overlap_hours` below `horizon_hours`: a rule
-    # written in Python, which its JSON schema cannot carry. So the backend, knowing the
-    # block only from the catalogue, lets this through; the block refuses it when it runs.
-    pytest.importorskip("pypsa", reason="checking with the blocks' own models means importing them")
-    settings = {"dispatch": {"optimize_config": {"horizon_hours": 24, "overlap_hours": 24}}}
-    tuned = tuned_playbook("capacity-expansion-plus-dispatch", settings)
-
-    assert described_only(tuned).find_issues({}) == []
-
-    issues = tuned.find_issues({})
-    assert [(i.kind, i.step_path) for i in issues] == [("config", ("dispatch",))]

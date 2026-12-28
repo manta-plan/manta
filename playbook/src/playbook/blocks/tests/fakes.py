@@ -17,6 +17,7 @@ clash.
 from collections.abc import Mapping
 from contextlib import closing
 from dataclasses import dataclass, field
+from datetime import date
 from typing import Annotated, Any
 
 from datarecord import (
@@ -240,6 +241,7 @@ class OptionalGroupConfig(ConfigSchema):
 
 class NestedSettingsConfig(ConfigSchema):
     group: OptionalGroupConfig | None = None
+    start: date | None = None
 
 
 @register("fake_nested_settings")

@@ -40,6 +40,7 @@ import {
   useResultCatalogue,
   type ListState,
 } from "../lib/use-result-data";
+import { toSentence } from "../../../utils/text";
 import { useElementItem } from "../lib/element-set-context";
 import type { FilterItem, ElementSetItem } from "../lib/element-sets";
 
@@ -49,8 +50,6 @@ interface DimensionOption {
 }
 
 const ALL_VALUE = "__all__";
-
-const sentenceCase = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 interface DimensionOptions {
   /** The values a filter can pick, in the order a slider walks them; null while loading or failed. */
@@ -433,7 +432,7 @@ function dropdownValue(selection: FilterSelection, options: DimensionOption[], r
 
 const DIMENSION_CHOICES = FILTER_DIMENSIONS.map((dimension) => ({
   value: dimension,
-  label: sentenceCase(FILTER_DIMENSION_DESCRIPTIONS[dimension]),
+  label: toSentence(FILTER_DIMENSION_DESCRIPTIONS[dimension]),
 }));
 
 function Field({ label, children }: { label: string; children: ReactNode }) {

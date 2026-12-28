@@ -2,134 +2,216 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-"""Apply the settings a run gives to the steps of a playbook.
+"""Apply the values that an instance fixes, and the settings a run gives, to a playbook.
 
-A run gives settings by step id, and they are merged into the `with` of each step
+A run gives settings by step path, and they are merged into the `with` of each step
 before the playbook is checked and run. A run can give a setting that `with` does not
-set, and can replace a value that `with` sets as written. A value that `with` sets
-through an expression follows an input, so a run sets that input instead.
+set, but cannot replace a value that `with` sets. A value that `with` sets through an
+expression follows an input, so a run sets that input instead.
+
+An instance fixes some settings of every run, such as the solver threads under a CPU
+limit. Their values are merged into the `with` of each block step that has the setting,
+before the settings of the run, and neither a run nor a playbook can set them.
 """
 
 from collections.abc import Iterator, Mapping
 from copy import deepcopy
 
-from playbook.playbooks.expressions import is_expression, parse, refs
-from playbook.playbooks.issues import PlaybookHasIssuesError, PlaybookIssue, SettingPath
+from playbook.blocks import BlockSpec
+from playbook.playbooks.expressions import Node, expressions_in, input_names, is_expression
+from playbook.playbooks.issues import PlaybookIssue, SettingPath, SettingProblem
 from playbook.playbooks.playbook import BlockStep, Playbook, PlaybookStep, Step
 
-Problems = list[tuple[SettingPath, str]]
+Fixed = Mapping[tuple[str, ...], object]
 
 
-def apply_settings(playbook: Playbook, settings: Mapping[str, object]) -> Playbook:
-    """Return a copy of `playbook` with `settings` merged into the `with` of its steps.
+def apply_settings(
+    playbook: Playbook, settings: Mapping[str, Mapping[str, object]], fixed: Fixed | None = None
+) -> tuple[Playbook, list[PlaybookIssue]]:
+    """Return a copy of `playbook` with `fixed` and `settings` merged into the `with` of its steps.
 
-    `settings` maps a step id to the settings of that step. For a block step, these are
-    merged into its `with`, nested mappings key by key. For a nested playbook step,
-    these are the settings of the nested playbook, by its own step ids.
+    `fixed` has the values that the instance fixes, by setting path, such as
+    `("optimize_config", "solver_options", "threads")`. Each is merged into the `with`
+    of every block step whose block has that setting, in `playbook` and in its nested
+    playbooks.
 
-    A setting replaces the value that `with` sets for it, unless that value contains
-    an expression.
+    `settings` maps the path of a block step to the settings of that step, which are
+    merged into its `with`, nested mappings key by key. A path has the id of the step
+    after the ids of the nested playbook steps that contain it, joined with `/`.
 
-    Raises:
-        PlaybookHasIssuesError: With one `config` issue for each entry that names no
-            step, is not a mapping, replaces a value that the playbook sets through an
-            expression, or contains an expression.
+    Also return one `settings` issue for each value that is left out of the copy: an entry
+    of `settings` that names no block step, replaces a value that `with` or `fixed` sets,
+    or contains an expression, and a value of `fixed` that `with` sets.
     """
-    applied, issues = _apply(playbook.model_copy(deep=True), settings, ())
-    if issues:
-        raise PlaybookHasIssuesError(issues)
-    return applied
+    applied, issues = _apply(playbook, settings, fixed or {}, ())
+    paths = _block_step_paths(playbook)
+    listed = ", ".join(map(repr, paths))
+    unknown = [
+        PlaybookIssue(
+            code="settings.unknown_step",
+            message=f"there is no block step with the path {path!r}. Use one of {listed}",
+            step_path=tuple(path.split("/")),
+        )
+        for path in settings
+        if path not in paths
+    ]
+    return applied, [*unknown, *issues]
 
 
-def _issue(step_path: tuple[str, ...], setting_path: SettingPath, message: str) -> PlaybookIssue:
-    return PlaybookIssue(
-        kind="config", message=message, step_path=step_path, setting_path=setting_path
-    )
+def _block_step_paths(playbook: Playbook, outer: tuple[str, ...] = ()) -> list[str]:
+    paths = []
+    for step in playbook.steps:
+        match step:
+            case BlockStep():
+                paths.append("/".join((*outer, step.id)))
+            case PlaybookStep():
+                paths.extend(_block_step_paths(step.playbook, (*outer, step.id)))
+    return paths
 
 
 def _apply(
-    playbook: Playbook, settings: Mapping[str, object], path: tuple[str, ...]
+    playbook: Playbook,
+    settings: Mapping[str, Mapping[str, object]],
+    fixed: Fixed,
+    outer: tuple[str, ...],
 ) -> tuple[Playbook, list[PlaybookIssue]]:
-    ids = [step.id for step in playbook.steps]
-    issues = [
-        _issue(path, (key,), f"there is no step called {key!r}. Use one of {ids}")
-        for key in settings
-        if key not in ids
-    ]
-    steps = []
+    steps: list[Step] = []
+    issues: list[PlaybookIssue] = []
     for step in playbook.steps:
-        if step.id not in settings:
-            steps.append(step)
-            continue
-        applied, found = _apply_to_step(step, settings[step.id], (*path, step.id))
-        steps.append(applied)
-        issues.extend(found)
+        path = (*outer, step.id)
+        match step:
+            case BlockStep():
+                held = {where: fixed[where] for where in fixed if _has_setting(step.block, where)}
+                written, conflicts = _fix(step.with_, held)
+                given = settings.get("/".join(path), {})
+                merged, refused = _merge(written, given, (), frozenset(held))
+                steps.append(step.model_copy(update={"with_": merged}))
+                issues.extend(
+                    PlaybookIssue(code=code, message=message, step_path=path, setting_path=where)
+                    for where, code, message in [*conflicts, *refused]
+                )
+            case PlaybookStep():
+                nested, found = _apply(step.playbook, settings, fixed, path)
+                steps.append(step.model_copy(update={"playbook": nested}))
+                issues.extend(found)
     return playbook.model_copy(update={"steps": steps}), issues
 
 
-def _apply_to_step(
-    step: Step, entry: object, path: tuple[str, ...]
-) -> tuple[Step, list[PlaybookIssue]]:
-    if not isinstance(entry, Mapping):
-        message = (
-            f"the settings of a step are a mapping of setting name to value, not {entry!r}. "
-            f"Write them as a mapping"
-        )
-        return step, [_issue(path, (), message)]
-    match step:
-        case BlockStep():
-            merged, problems = _merge(step.with_, entry, ())
-            issues = [_issue(path, where, message) for where, message in problems]
-            return step.model_copy(update={"with_": merged}), issues
-        case PlaybookStep():
-            nested, issues = _apply(step.playbook, entry, path)
-            return step.model_copy(update={"playbook": nested}), issues
+def _has_setting(block: BlockSpec, path: tuple[str, ...]) -> bool:
+    """Return whether the configuration of `block` describes a setting at `path`."""
+    root = block.config_schema
+    schema: Mapping | None = root
+    for name in path:
+        schema = _properties(schema, root).get(name)
+        if schema is None:
+            return False
+    return True
 
 
-def _merge(
-    written: Mapping[str, object], given: Mapping[str, object], where: SettingPath
-) -> tuple[dict[str, object], Problems]:
-    merged = dict(written)
-    problems: Problems = []
-    for key, value in given.items():
-        path = (*where, key)
-        fixed = written.get(key)
-        if isinstance(fixed, Mapping) and isinstance(value, Mapping):
-            merged[key], inner = _merge(fixed, value, path)
-            problems.extend(inner)
+def _properties(schema: Mapping, root: Mapping) -> dict[str, Mapping]:
+    """Return the settings that `schema` describes, through `$ref` and each `anyOf` branch."""
+    ref = schema.get("$ref")
+    if ref is not None:
+        return _properties(root["$defs"][ref.removeprefix("#/$defs/")], root)
+    properties = dict(schema.get("properties", {}))
+    for branch in schema.get("anyOf", []):
+        properties.update(_properties(branch, root))
+    return properties
+
+
+def _fix(
+    written: Mapping[str, object], fixed: Fixed
+) -> tuple[dict[str, object], list[SettingProblem]]:
+    """Return `written` with each value of `fixed` placed at its path, and each conflict."""
+    merged = deepcopy(dict(written))
+    problems: list[SettingProblem] = []
+    for where, value in fixed.items():
+        *outer, name = where
+        level: object = merged
+        for key in outer:
+            if not isinstance(level, dict):
+                break
+            level = level.setdefault(key, {})
+        if not isinstance(level, dict) or name in level:
+            message = (
+                "the instance fixes this setting for every run, so a playbook cannot set it. "
+                "Remove it from the `with` of the step"
+            )
+            problems.append((where, "settings.instance_conflict", message))
             continue
-        expressions = [leaf for _, leaf in _leaves(fixed, path) if is_expression(leaf)]
-        if expressions:
-            problems.append((path, _follows_inputs_message(fixed, expressions)))
-            continue
-        merged[key] = deepcopy(value)
-        problems.extend(_expression_problems(value, path))
+        level[name] = value
     return merged, problems
 
 
-def _follows_inputs_message(fixed: object, expressions: list[str]) -> str:
-    """Return why a run cannot replace `fixed`, which contains `expressions`, and what to set."""
-    names = sorted({ref.path[0] for text in expressions for ref in refs(parse(text)) if ref.path})
+def _merge(
+    written: Mapping[str, object],
+    given: Mapping[str, object],
+    where: SettingPath,
+    fixed: frozenset[tuple[str, ...]],
+) -> tuple[dict[str, object], list[SettingProblem]]:
+    merged = dict(written)
+    problems: list[SettingProblem] = []
+    for key, value in given.items():
+        path = (*where, key)
+        held = written.get(key, {})
+        if isinstance(held, Mapping) and isinstance(value, Mapping):
+            merged[key], inner = _merge(held, value, path, fixed)
+            problems.extend(inner)
+            continue
+        if any(each[: len(path)] == path for each in fixed):
+            message = (
+                "the instance fixes this setting for every run, so a run cannot set it. "
+                "Leave it out of the settings"
+            )
+            problems.append((path, "settings.fixed_by_instance", message))
+            continue
+        expressions = expressions_in(held)
+        if expressions:
+            problems.append((path, "settings.set_by_expression", _follows_inputs(expressions)))
+            continue
+        if key in written:
+            message = (
+                "the playbook sets this setting, so a run cannot change it. "
+                "Leave it out of the settings"
+            )
+            problems.append((path, "settings.written_out", message))
+            continue
+        given_expressions = _expression_problems(value, path)
+        problems.extend(given_expressions)
+        if not given_expressions:
+            merged[key] = deepcopy(value)
+    return merged, problems
+
+
+def _follows_inputs(expressions: list[Node]) -> str:
+    """Return why a run cannot replace a value that contains `expressions`, and what to set."""
+    names = sorted(input_names(expressions))
     noun = "inputs" if len(names) > 1 else "input"
     listed = ", ".join(repr(name) for name in names)
     instead = f"Set the {noun} {listed} instead" if names else "Leave it out of the settings"
-    return f"the playbook sets this to {fixed!r}, so a run cannot set it. {instead}"
+    return (
+        f"the playbook sets this setting through an expression, so a run cannot set it. {instead}"
+    )
 
 
-def _leaves(value: object, where: SettingPath) -> Iterator[tuple[SettingPath, object]]:
+def expression_leaves(value: object, where: SettingPath) -> Iterator[tuple[SettingPath, object]]:
+    """Yield each text in `value` that contains an expression, with its path below `where`."""
     if isinstance(value, Mapping):
         for key, item in value.items():
-            yield from _leaves(item, (*where, key))
+            yield from expression_leaves(item, (*where, key))
     elif isinstance(value, list):
         for index, item in enumerate(value):
-            yield from _leaves(item, (*where, index))
-    else:
+            yield from expression_leaves(item, (*where, index))
+    elif is_expression(value):
         yield where, value
 
 
-def _expression_problems(value: object, where: SettingPath) -> Problems:
+def _expression_problems(value: object, where: SettingPath) -> list[SettingProblem]:
     return [
-        (path, f"{leaf!r} contains an expression, but a run gives literal values. Write the value")
-        for path, leaf in _leaves(value, where)
-        if is_expression(leaf)
+        (
+            path,
+            "settings.expression_given",
+            "the value contains an expression, but a run gives values as written. Write the value",
+        )
+        for path, _ in expression_leaves(value, where)
     ]

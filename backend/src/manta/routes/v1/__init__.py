@@ -20,8 +20,19 @@ from manta.routes.v1.project_route import router as project_router
 from manta.routes.v1.run_route import project_runs_router
 from manta.routes.v1.run_route import router as run_router
 from manta.routes.v1.saved_element_route import router as saved_element_router
+from manta.services.results.error_result import ErrorResult
 
-router = APIRouter(prefix="/v1")
+router = APIRouter(
+    prefix="/v1",
+    responses={
+        "4XX": {"model": ErrorResult, "description": "The request is refused"},
+        "5XX": {
+            "model": ErrorResult,
+            "description": "The backend, or a service that it calls, failed to answer. "
+            "A failure of the backend itself has the code `internal.error`",
+        },
+    },
+)
 router.include_router(auth_router)
 router.include_router(basemap_router)
 router.include_router(chat_router)

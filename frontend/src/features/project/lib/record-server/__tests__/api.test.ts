@@ -205,9 +205,9 @@ describe("putRegistration", () => {
     expect(http.putNdjson).toHaveBeenCalledTimes(2);
   });
 
-  it("still opens the session and repeats once on a 409 no_session", async () => {
+  it("still opens the session and repeats once on a 409 session.not_running", async () => {
     http.putNdjson
-      .mockRejectedValueOnce(new ApiError(409, "no session", null, "no_session"))
+      .mockRejectedValueOnce(new ApiError(409, "no session", null, "session.not_running"))
       .mockResolvedValueOnce(lines({ type: "result", result: registration }));
     http.postNdjson.mockResolvedValue(lines({ type: "result", result: opened }));
 

@@ -285,7 +285,7 @@ def test_a_second_answer_at_once_answers_429_and_a_stopped_one_frees_its_slot(
 
         # Then it is refused, and does not count as a message
         assert busy.status_code == 429
-        assert busy.json()["detail"]["code"] == "concurrency_limit"
+        assert busy.json()["detail"]["code"] == "chat.concurrency_limit"
         assert busy.json()["detail"]["message"]
         assert int(busy.headers["retry-after"]) > 0
         assert _status(chat_app_server, second_user_headers)["messages_used_today"] == 0
@@ -332,7 +332,7 @@ def test_the_daily_limit_answers_429_with_its_own_code(
 
     # Then
     assert response.status_code == 429
-    assert response.json()["detail"]["code"] == "daily_limit"
+    assert response.json()["detail"]["code"] == "chat.daily_limit"
     assert response.json()["detail"]["message"]
     assert 0 < int(response.headers["retry-after"]) <= 24 * 3600
     assert len(fake_chat_model.payloads) == asked

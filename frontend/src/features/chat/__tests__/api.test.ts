@@ -243,7 +243,7 @@ describe("streamChatReply", () => {
         status,
         message,
         status === 429 ? 30 : null,
-        status === 429 ? "daily_limit" : null,
+        status === 429 ? "chat.daily_limit" : null,
       ),
     );
 
@@ -254,7 +254,7 @@ describe("streamChatReply", () => {
       status,
       message,
       retryAfterSeconds: status === 429 ? 30 : null,
-      code: status === 429 ? "daily_limit" : null,
+      code: status === 429 ? "chat.daily_limit" : null,
     });
   });
 });

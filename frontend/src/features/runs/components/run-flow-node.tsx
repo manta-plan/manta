@@ -6,6 +6,7 @@ import { Handle, Position, type Node, type NodeProps } from "@xyflow/react";
 import clsx from "clsx";
 import { LuCheck, LuCircleX, LuLoaderCircle, LuSkipForward, LuWorkflow } from "react-icons/lu";
 import type { StepSelection } from "../../../utils/playbookTypes";
+import { IssueCount } from "./issue-count";
 
 // "planned": the run has not started, so no block has a state. The others are the state of
 // the block's step, or that of the run until its steps are loaded.
@@ -19,6 +20,8 @@ export type RunFlowNodeData = {
   subtitle: string;
   selection?: StepSelection;
   status: RunFlowNodeStatus;
+  /** How many issues the last check of a draft found in the step. */
+  issueCount: number;
 };
 
 export type RunFlowNodeType = Node<RunFlowNodeData, "run-step">;
@@ -56,6 +59,7 @@ export function RunFlowNode({ data, selected }: NodeProps<RunFlowNodeType>) {
             {data.category}
           </span>
         </div>
+        <IssueCount count={data.issueCount} />
         {statusLabel === undefined ? null : (
           <span className="flex shrink-0 items-center gap-1 text-[10px]">
             {data.status === "done" ? (

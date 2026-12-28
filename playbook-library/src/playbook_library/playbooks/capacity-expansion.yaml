@@ -20,6 +20,7 @@ inputs:
     type: coordinate
     dim: period
     default: 2050
+    if: ${{ inputs.expansion_mode == 'overnight' }}
     description: The investment period that overnight expansion decides what to build for.
   time_segments:
     type: integer

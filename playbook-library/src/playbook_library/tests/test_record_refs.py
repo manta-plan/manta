@@ -11,7 +11,7 @@ pytest.importorskip("pypsa", reason="reading a record needs datarecord")
 from playbook.blocks import record_contents
 
 from playbook_library.tests.networks import new_zoned_network
-from playbook_library.tests.test_playbooks import described_only
+from playbook_library.tests.test_playbooks import described_only, rewritten
 
 
 @pytest.mark.parametrize("described", [True, False], ids=["described", "imported"])
@@ -19,18 +19,15 @@ from playbook_library.tests.test_playbooks import described_only
     ("bus", "problems"), [("zone", []), ("country", ["expansion_overnight", "dispatch"])]
 )
 def test_aggregation_names_are_checked_against_the_record_and_the_time_partition(
-    tuned_playbook, described, bus, problems, store_revision
+    described, bus, problems, store_revision
 ):
     record = record_contents(store_revision(new_zoned_network(), "zoned"), [])
-    aggregation = {"bus": bus, "entity": "carrier"}
-    tuned = tuned_playbook(
+    aggregation = {"aggregation": {"bus": bus, "entity": "carrier"}}
+    written = rewritten(
         "capacity-expansion-plus-dispatch",
-        {
-            "expansion_overnight": {"aggregation": aggregation},
-            "dispatch": {"aggregation": aggregation},
-        },
+        {"expansion_overnight": aggregation, "dispatch": aggregation},
     )
-    playbook = described_only(tuned) if described else tuned
+    playbook = described_only(written) if described else written
     issues = playbook.find_issues({}, record)
     assert [(issue.step_path, issue.setting_path) for issue in issues] == [
         ((step,), ("aggregation", "bus")) for step in problems

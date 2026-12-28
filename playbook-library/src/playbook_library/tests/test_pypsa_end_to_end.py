@@ -81,7 +81,9 @@ ZONED_TINY_NETWORK_SETTINGS = {
 
 def chained_blocks(settings: dict[str, dict], doc: dict = CHAINED_BLOCKS) -> Playbook:
     playbook = playbook_from_doc(parse_doc(doc), catalogue=library_catalogue())
-    return apply_settings(playbook, settings)
+    applied, issues = apply_settings(playbook, settings)
+    assert issues == []
+    return applied
 
 
 def test_the_capacity_expansion_playbook_optimises_a_real_network_by_country_and_technology_group(

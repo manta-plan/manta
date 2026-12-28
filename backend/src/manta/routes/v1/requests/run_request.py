@@ -21,19 +21,24 @@ class PlaybookRequest(BaseModel):
     input that is left out takes its default (see GetPlaybookResult.inputs)."""
 
     settings: dict[str, dict] = Field(default_factory=dict)
-    """The settings of the steps that the run sets, by step path: the id of the step
-    after the ids of the nested playbook steps that contain it, joined with `/`, e.g.
+    """The settings that the run sets, by step path. A step path is the id of the step
+    after the ids of any nested playbook steps that contain it, joined with `/`, e.g.
     `dispatch` or `plan/expansion_myopic`. The settings of a step are merged into its
-    `with`. A setting replaces a value that `with` writes out. A value that `with` sets through an
-    expression follows an input, so the run sets that input instead.
+    `with`.
 
-    The inputs and the settings are checked before anything is dispatched, and a run
-    the playbook cannot do with them is refused with a 422 listing every issue (see
-    PlaybookIssueResult).
+    A run cannot set a value that is already set in `with`. If the value is written out
+    there, the issue is `settings.written_out`. If it is set by an expression, the issue
+    is `settings.set_by_expression`, and the run can set the input that the expression
+    reads instead. A run also cannot set a value that the instance fixes for every run
+    (`settings.fixed_by_instance`).
 
-    TODO: accepted fresh on every request for now. Once playbooks/configs are
-    persisted in the database, a run should reference a stored, versioned
-    config instead of the caller resupplying one inline each time.
+    The backend checks the inputs and the settings before it dispatches anything. If the
+    playbook cannot run with them, the backend refuses the run with a 422
+    `run.has_issues` that lists every issue (see PlaybookIssueResult).
+
+    TODO: accepted fresh on every request for now. Once playbooks/configs are persisted
+    in the database, a run should reference a stored, versioned config instead of the
+    caller resupplying one inline each time.
     """
 
 

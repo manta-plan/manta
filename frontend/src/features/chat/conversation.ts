@@ -380,7 +380,7 @@ function describeFailure(error: unknown) {
     case 422:
       return "Rai could not accept that message. Shorten it, or clear the chat and ask again.";
     case 429: {
-      if (error.code === "daily_limit") {
+      if (error.code === "chat.daily_limit") {
         return "You have used all of today's questions. Try again tomorrow.";
       }
 

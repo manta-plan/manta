@@ -125,7 +125,34 @@
         },
         "required": ["name"],
         "title": "Time Partitioning",
-        "type": "object"
+        "type": "object",
+        "allOf": [
+          {
+            "description": "Set exactly one of `n_hours` and `segments`; leave the other empty or set to null.",
+            "oneOf": [
+              {
+                "properties": {
+                  "n_hours": {
+                    "not": {
+                      "type": "null"
+                    }
+                  }
+                },
+                "required": ["n_hours"]
+              },
+              {
+                "properties": {
+                  "segments": {
+                    "not": {
+                      "type": "null"
+                    }
+                  }
+                },
+                "required": ["segments"]
+              }
+            ]
+          }
+        ]
       }
     },
     "overnight_capacity_expansion": {
@@ -322,7 +349,7 @@
               },
               "segments": {
                 "default": 2,
-                "description": "Number of straight lines per flow direction. Each adds two constraints per line or\ntransformer and snapshot, so fewer segments give a smaller model but a rougher\napproximation. A line that carries less than 1/(2 \u00d7 `segments`) of its largest\npossible flow has no losses: with 2 segments, less than a quarter.",
+                "description": "Number of straight lines per flow direction. Each adds two constraints per line or\ntransformer and snapshot, so fewer segments give a smaller model but a rougher\napproximation. A line that carries less than 1/(2 × `segments`) of its largest\npossible flow has no losses: with 2 segments, less than a quarter.",
                 "minimum": 1,
                 "title": "Segments",
                 "type": "integer"
@@ -558,7 +585,7 @@
               },
               "segments": {
                 "default": 2,
-                "description": "Number of straight lines per flow direction. Each adds two constraints per line or\ntransformer and snapshot, so fewer segments give a smaller model but a rougher\napproximation. A line that carries less than 1/(2 \u00d7 `segments`) of its largest\npossible flow has no losses: with 2 segments, less than a quarter.",
+                "description": "Number of straight lines per flow direction. Each adds two constraints per line or\ntransformer and snapshot, so fewer segments give a smaller model but a rougher\napproximation. A line that carries less than 1/(2 × `segments`) of its largest\npossible flow has no losses: with 2 segments, less than a quarter.",
                 "minimum": 1,
                 "title": "Segments",
                 "type": "integer"
@@ -829,7 +856,7 @@
               },
               "segments": {
                 "default": 2,
-                "description": "Number of straight lines per flow direction. Each adds two constraints per line or\ntransformer and snapshot, so fewer segments give a smaller model but a rougher\napproximation. A line that carries less than 1/(2 \u00d7 `segments`) of its largest\npossible flow has no losses: with 2 segments, less than a quarter.",
+                "description": "Number of straight lines per flow direction. Each adds two constraints per line or\ntransformer and snapshot, so fewer segments give a smaller model but a rougher\napproximation. A line that carries less than 1/(2 × `segments`) of its largest\npossible flow has no losses: with 2 segments, less than a quarter.",
                 "minimum": 1,
                 "title": "Segments",
                 "type": "integer"
@@ -874,6 +901,17 @@
         "title": "Rolling Horizon Dispatch",
         "type": "object"
       }
+    }
+  },
+  "expression_inputs": {
+    "expansion_overnight": {
+      "optimize_config.solver_name": ["solver_name"]
+    },
+    "expansion_myopic": {
+      "optimize_config.solver_name": ["solver_name"]
+    },
+    "dispatch": {
+      "optimize_config.solver_name": ["solver_name"]
     }
   }
 }

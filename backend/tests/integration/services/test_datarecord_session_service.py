@@ -226,9 +226,9 @@ def test_a_stopped_session_is_not_started_by_a_call_that_needs_it(
         else:
             service.get_registration(project.uuid, owner, "base")
 
-    # Then it answers 409 no_session, and no instance started
+    # Then it answers 409 session.not_running, and no instance started
     assert refused.value.status_code == 409
-    assert refused.value.detail["code"] == "no_session"
+    assert refused.value.detail["code"] == "session.not_running"
     assert len(launcher.started) == 1
     assert _status(db_engine, project, owner) == DatarecordSessionStatus.STOPPED
 
@@ -293,9 +293,9 @@ def test_a_commit_to_a_session_that_stopped_answering_is_asked_before_any_claim(
         with pytest.raises(HTTPException) as refused:
             service.require_answering(api)
 
-    # Then the answer is the 409 no_session, which leaves nothing claimed
+    # Then the answer is the 409 session.not_running, which leaves nothing claimed
     assert refused.value.status_code == 409
-    assert refused.value.detail["code"] == "no_session"
+    assert refused.value.detail["code"] == "session.not_running"
 
     # And it passes once the session answers again
     launcher.healthy = True

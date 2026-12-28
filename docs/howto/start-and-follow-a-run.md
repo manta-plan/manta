@@ -24,11 +24,11 @@ It assumes you have a Manta account and have prepared the scenario you want to r
 
 1. Open the **Run** tab of your project.
    Select **New run** in the top-right corner or select the `+` button at the top of the **Runs** pane on the left.
-   The **Create a new run** dialog opens.
+   The **New Run** panel opens.
 1. In **Scenario**, pick the saved scenario to start from.
    **Scenario** defaults to the base case.
 1. In **Playbook**, pick a [playbook](../user-guide/playbooks.md).
-   If the playbook has settings, such as **Expansion Mode**, these will appear in the dialog for you to set.
+   If the playbook has settings, such as **Expansion Mode**, these will appear in the panel for you to set.
    They will also be available to update after you press **Create Run**.
 1. Once you select **Create Run**, the run page appears, showing the steps of the playbook to be run as a flow diagram from left to right.
    Each step runs one analysis block, which is a unit of work such as solving the model.
@@ -41,14 +41,20 @@ It assumes you have a Manta account and have prepared the scenario you want to r
 
 !!! note "Validating inputs"
     Manta checks the inputs and settings while you are typing.
-    If it finds problems, they appear next to the problematic settings.
+    If it finds a problem, a message appears next to the input or setting, and the step in the flow diagram shows how many issues it has.
+    A problem that involves several settings appears at the top of the step's settings.
+    You can select **Create Run** once the inputs in the panel have no problems left, and **start run** once the settings have none either.
+    While an input has a problem, the flow diagram is hidden, because the inputs decide which steps run.
+    To see the limits of an input or setting of a draft, such as its largest value, point at the information icon next to its name.
+    An input that has no effect with your other choices is hidden, and Manta keeps its value in case you need it again.
     If you're unsure what the default value is for a setting, you can select **reset** at the setting level to return to it.
-    Manta may also find issues after you select **start run**, which will appear as messages in the dialog box at the bottom of the page.
+    If Manta cannot check the run, for example because the connection failed, select **Retry** at the top of the page.
+    If Manta cannot start the run, the reason appears at the bottom of the page and stays there until you change something.
 
 !!! note "Run limits"
     Manta limits how many of your runs can be queued or running at once, counted over all of your projects.
     At that limit, Manta does not start the run and shows a message that says so.
-    Wait for one of your runs to finish, or [cancel one](#cancel-a-run), then select **Create run** again.
+    Wait for one of your runs to finish, or [cancel one](#cancel-a-run), then select **Start run** again.
 
 ## Follow a run
 

@@ -64,6 +64,7 @@ def test_get_playbook(app_server: str, kc_oidc_client: KeycloakOpenID) -> None:
             "options": ["main", "alternative", "failing"],
             "default": "main",
             "required": False,
+            "if": None,
             "description": "Which branch runs after the first step.",
         },
         "period": {
@@ -71,6 +72,7 @@ def test_get_playbook(app_server: str, kc_oidc_client: KeycloakOpenID) -> None:
             "dim": "period",
             "default": 2050,
             "required": False,
+            "if": None,
             "description": "The period the main branch selects.",
         },
     }
@@ -130,7 +132,8 @@ def test_validate_playbook_config_without_inputs_or_settings_checks_the_defaults
     assert response.json() == {
         "valid": True,
         "issues": [],
-        "skipped_steps": [["alternative"], ["failing"]],
+        "skipped_steps": ["alternative", "failing"],
+        "skipped_inputs": [],
         "resolved_select": {"main": {"period": 2050}},
         "resolved_settings": {"prepare": {"label": "prepared-main"}, "main": {"label": "main"}},
     }
@@ -157,19 +160,20 @@ def test_validate_playbook_config_lists_every_issue_with_a_200(
         headers=headers,
     )
 
-    # Then it is reported as data, pointing at its step and setting
+    # Then it is reported as data, pointing at its step and setting, next to the plan
+    # of the run
     assert response.status_code == 200
     body = response.json()
     assert body["valid"] is False
-    assert body["skipped_steps"] is None
-    assert body["resolved_select"] is None
-    assert body["resolved_settings"] is None
+    assert body["skipped_steps"] == ["main", "failing"]
+    assert body["resolved_select"] == {}
+    assert list(body["resolved_settings"]) == ["prepare", "alternative"]
     assert [
-        (issue["kind"], issue["step_path"], issue["input_path"], issue["setting_path"])
+        (issue["code"], issue["step_path"], issue["input_path"], issue["setting_path"])
         for issue in body["issues"]
     ] == [
-        ("config", ["prepare"], None, ["wait_seconds"]),
-        ("config", ["alternative"], None, ["lable"]),
+        ("settings.invalid", "prepare", None, ["wait_seconds"]),
+        ("settings.unknown_key", "alternative", None, ["lable"]),
     ]
 
 

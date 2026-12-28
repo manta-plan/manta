@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { normalizeRunStatus } from "./status";
+import { draftStatus, normalizeRunStatus } from "./status";
 import type { GetRunSummaryResponse, RunStatus } from "./types";
 
 // The four numbers of the Run Workspace. CANCELLING, CANCELLED and PAUSED count only in the total.
@@ -39,9 +39,6 @@ export function summarizeRunStatuses(summary: GetRunSummaryResponse): RunStatusC
     successRate: finished > 0 ? Math.round((succeeded / finished) * 100) : null,
   };
 }
-
-/** The pseudo status of a draft in the Run Filters. The backend knows nothing of it. */
-export const draftStatus = "DRAFT";
 
 /**
  * Splits the selected filters. Only the Prefect states go to the backend; drafts are local, and

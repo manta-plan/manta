@@ -49,6 +49,7 @@ from manta.config.datarecord_session_config import (
 from manta.config.keycloak_config import get_keycloak_openid, get_signing_keys
 from manta.config.keycloak_signing_keys import SigningKeyCache
 from manta.config.s3_config import get_s3_client
+from manta.error_handlers import add_error_handlers
 from manta.routes.v1 import router as v1_router
 from manta.services.datarecord_session_launcher import (
     DatarecordSessionInstance,
@@ -483,6 +484,7 @@ def _routes_in_process(
 
     signing_keys = SigningKeyCache(fetch_jwks=kc_oidc_client.certs, ttl_seconds=600)
     app = FastAPI()
+    add_error_handlers(app)
     app.include_router(v1_router)
     quack_upstreams = QuackUpstreams(worker_state_path(f"quack-upstreams-{uuid4()}"))
     app.dependency_overrides = {

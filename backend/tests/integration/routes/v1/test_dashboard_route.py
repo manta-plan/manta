@@ -109,7 +109,7 @@ def test_put_dashboard_with_a_stale_version_is_a_409(
 
     # Then
     assert response.status_code == 409
-    assert "version 2" in response.json()["detail"]
+    assert "version 2" in response.json()["detail"]["message"]
     stored = httpx2.get(
         f"{app_server}/v1/projects/{project}/dashboards/{dashboard}", headers=headers
     ).json()

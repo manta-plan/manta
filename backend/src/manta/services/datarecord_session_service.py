@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import asyncio
+import json
 import logging
 import secrets
 import time
@@ -41,7 +42,14 @@ from manta.services.datarecord_session_launcher import (
     DatarecordSessionLauncher,
     DatarecordSessionSpec,
 )
-from manta.services.errors import BackendError, UnreadableSessionAnswerError
+from manta.services.errors import (
+    BackendError,
+    ConflictError,
+    InvalidRequestError,
+    MantaError,
+    NotFoundError,
+    UnreadableSessionAnswerError,
+)
 from manta.services.quack_upstreams import QUACK_UPSTREAM_SECONDS, QuackUpstreams
 from manta.services.results.authenticated_user_result import AuthenticatedUserResult
 from manta.services.results.datarecord_session_result import (
@@ -64,8 +72,11 @@ logger = logging.getLogger(__name__)
 QUACK_URI = "/quack"
 HEALTH_TIMEOUT = 30.0
 HEALTH_INTERVAL = 0.2
-_PASSED_THROUGH_STATUS_CODES = (404, 422)
-NO_SESSION_CODE = "no_session"
+_PASSED_ON: dict[int, tuple[type[MantaError], str]] = {
+    404: (NotFoundError, "record.not_found"),
+    422: (InvalidRequestError, "record.refused"),
+}
+NO_SESSION_CODE = "session.not_running"
 SWEEP_INTERVAL = 60.0
 QUACK_TOUCH_INTERVAL = timedelta(minutes=1)
 _STARTING_LOCK = 4_172_903_516
@@ -149,18 +160,23 @@ class DatarecordSessionService:
     def running(
         self, project: Project, user: AuthenticatedUserResult
     ) -> DatarecordSessionApiResult:
-        """The API of the healthy session of `project`, marked used, with no row locked: the
-        calls to it that follow hold no lock. A project with no running session answers 409
-        `no_session`: only `open` starts one."""
+        """Return the API of the running session of `project`, and mark the session as used.
+
+        No row is locked on return, so the calls that follow hold no lock. If the
+        project has no running session, this raises a 409 `session.not_running`, because
+        only `open` starts one."""
         session = self._check(project, user)
         api = _api(session, project.uuid)
         self._touch(session)
         return api
 
     def require_answering(self, api: DatarecordSessionApiResult) -> None:
-        """Answer 409 `no_session` unless the session at `api` answers its health check, with no
-        row locked. A commit asks before it claims a revision, because a commit that cannot
-        reach the session answers 502 with the claim left behind, where a 409 leaves nothing."""
+        """Raise a 409 `session.not_running` unless the session at `api` passes its
+        health check.
+
+        No row is locked during the check. Call this before claiming a revision for a
+        commit. If the session cannot be reached after the claim, the commit fails with
+        a 502 and leaves the claim behind, whereas this 409 leaves nothing behind."""
         try:
             healthy = self._send(api, "GET", "/health").is_success
         except httpx2.HTTPError:
@@ -189,7 +205,7 @@ class DatarecordSessionService:
             ) from error
         detail = _json_detail(response) if response.status_code == 422 else None
         if isinstance(detail, dict) and detail.get("code") is not None:
-            raise HTTPException(status_code=422, detail=detail)
+            raise _passed_on(422, detail)
         if response.is_error:
             raise BackendError(
                 status_code=502,
@@ -223,14 +239,16 @@ class DatarecordSessionService:
         return session
 
     def _check(self, project: Project, user: AuthenticatedUserResult) -> DatarecordSession:
-        """The session of `project` while it runs and answers, its row held in shared mode.
+        """Return the session of `project`, with its row locked in shared mode.
 
-        The shared lock waits until a start in progress ends. A stopped session answers 409
-        `no_session` and its row stays as it is: only `open` restarts a session. There is no
-        health check here, which would hold the lock for as long as a hung container takes to
-        answer: a registration call that follows a session that is gone fails to connect and
-        answers the same 409, and a call that times out keeps its 504. A commit asks
-        `require_answering` once the lock is released."""
+        The shared lock waits until a start in progress ends. If the session is not
+        running, this raises a 409 `session.not_running` and leaves the row as it is,
+        because only `open` restarts a session.
+
+        There is no health check here, because a hung container would hold the lock for
+        as long as it takes to answer. If the session is gone, the registration call
+        that follows fails to connect and gives the same 409. If that call times out, it
+        gives a 504. A commit calls `require_answering` once the lock is released."""
         session = (
             self.db.query(DatarecordSession)
             .filter_by(user_id=user.id, project_id=project.id)
@@ -515,22 +533,22 @@ def _api(session: DatarecordSession, project_uuid: UUID) -> DatarecordSessionApi
     )
 
 
-def no_session(project_uuid: UUID) -> HTTPException:
+def no_session(project_uuid: UUID) -> ConflictError:
     """The 409 of a project with no running session, which `detail.code` sets apart from
     the 409 of a commit whose reference moved."""
-    return HTTPException(
-        status_code=409,
-        detail={
-            "code": NO_SESSION_CODE,
-            "message": f"No active datarecord session for project {project_uuid}, "
-            f"open it with POST /v1/projects/{project_uuid}/datarecord-session",
-        },
+    return ConflictError(
+        NO_SESSION_CODE,
+        f"No active datarecord session for project {project_uuid}, "
+        f"open it with POST /v1/projects/{project_uuid}/datarecord-session",
     )
 
 
 def _unanswered(error: httpx2.TransportError, detail: str, project: UUID) -> HTTPException:
-    """The answer to a failed call of the session: 504 when it is busy, else 409 `no_session`,
-    because a session that refuses or drops the connection is gone."""
+    """Return the error for a call that the session did not answer.
+
+    A read timeout gives a 504, because the session is busy. Any other transport error
+    gives a 409 `session.not_running`, because a session that refuses or drops the
+    connection is gone."""
     if isinstance(error, httpx2.ReadTimeout):
         return BackendError(status_code=504, detail=f"{detail}: {error!r}")
     return no_session(project)
@@ -544,7 +562,7 @@ def _raise_for_status(
     api: DatarecordSessionApiResult, method: str, path: str, response: httpx2.Response
 ) -> None:
     """Pass on the 404 or 422 of the session as its own. Any other error status raises."""
-    if response.status_code in _PASSED_THROUGH_STATUS_CODES:
+    if response.status_code in _PASSED_ON:
         detail = _json_detail(response)
         if detail is None:
             raise BackendError(
@@ -552,8 +570,21 @@ def _raise_for_status(
                 detail=f"The datarecord session {api.session} answered {method} {path} "
                 f"with {response.status_code} but no JSON detail: {response.text}",
             )
-        raise HTTPException(status_code=response.status_code, detail=detail)
+        raise _passed_on(response.status_code, detail)
     response.raise_for_status()
+
+
+def _passed_on(status_code: int, detail: JsonValue) -> MantaError:
+    """Return the session's 404 or 422 as a `MantaError` that keeps the keys of its `detail`.
+
+    A mapping has its own `code` and `message`. For any other `detail`, the code is
+    `record.not_found` for a 404 and `record.refused` for a 422. The message is then the
+    text, or as JSON the list for a request that the session cannot read.
+    """
+    error, code = _PASSED_ON[status_code]
+    if isinstance(detail, dict):
+        return error(str(detail["code"]), str(detail["message"]), extra=detail)
+    return error(code, detail if isinstance(detail, str) else json.dumps(detail))
 
 
 def _registration_line(
@@ -593,6 +624,8 @@ def _lines_ending_in_error[Line](
 
 def _failure_detail(error: Exception) -> str:
     """The `detail` of the error line for `error`, which logs the faults of the backend."""
+    if isinstance(error, MantaError):
+        return error.message
     if isinstance(error, HTTPException | BackendError):
         return str(error.detail)
     if isinstance(error, httpx2.TransportError):

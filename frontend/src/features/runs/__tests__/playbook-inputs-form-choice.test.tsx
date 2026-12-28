@@ -33,7 +33,7 @@ function renderSolver() {
   renderToString(
     <PlaybookInputsForm
       idPrefix="run"
-      issues={{}}
+      issues={new Map()}
       onChange={(next) => changes.push(next)}
       record={null}
       specs={{ solver }}

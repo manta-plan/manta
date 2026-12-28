@@ -4,6 +4,7 @@
 
 import type {
   BlockConfigSchema,
+  ExpressionInputs,
   PlaybookDetail,
   RunSettings,
   StepSettings,
@@ -22,6 +23,8 @@ export type PlaybookStep = {
    * its nested playbook. A value may be an expression.
    */
   with: StepSettings;
+  /** The inputs read by each setting that `with` sets through an expression. */
+  expressionInputs: ExpressionInputs;
 };
 
 /** The top-level steps of a playbook, in step order. The steps of a nested playbook are not listed. */
@@ -36,6 +39,7 @@ export function getPlaybookSteps(detail: PlaybookDetail): PlaybookStep[] {
       summary: described?.summary ?? null,
       configSchema: described?.config_schema ?? null,
       with: step.with,
+      expressionInputs: detail.expression_inputs[step.id] ?? {},
     };
   });
 }

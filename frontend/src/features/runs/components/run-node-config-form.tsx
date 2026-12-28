@@ -6,18 +6,18 @@ import { LuLock, LuWorkflow } from "react-icons/lu";
 import type { PlaybookIssue, RunSettings, StepSettings } from "../../../utils/playbookTypes";
 import { isObject } from "../../../utils/jsonObject";
 import { humanize } from "../../../utils/jsonSchema";
-import { exactlyOneOf } from "../../playbook-config/exclusiveSettings";
-import { describeOverride, formatValue, withoutFixed } from "../../playbook-config/overrides";
+import { splitStepIssues } from "../../playbook-config/issues";
+import { formatValue, withoutFixed } from "../../playbook-config/overrides";
 import type { PlaybookStep } from "../../playbook-config/steps";
-import type { FieldError } from "../../playbook-config/validation";
 import type { RunDraft } from "../types";
 import { useRunsStore } from "../store/runs-store";
-import { PlaybookConfigForm, ReadOnlyField } from "./playbook-config-form";
+import { IssueList } from "./issue-list";
+import { fieldGridClassName, PlaybookConfigForm, ReadOnlyField } from "./playbook-config-form";
 
 const noteClassName = "text-surface-400 text-[12px] leading-5";
 
 // The values the playbook passes to the inputs of a nested playbook, as written. A run sets
-// none of them: one that follows an input of the run names that input.
+// none of them.
 function NestedPlaybookInputs({ step }: { step: PlaybookStep }) {
   const names = Object.keys(step.with);
 
@@ -26,13 +26,13 @@ function NestedPlaybookInputs({ step }: { step: PlaybookStep }) {
   }
 
   return (
-    <div className="grid items-start gap-x-5 gap-y-4 @2xl:grid-cols-2 @6xl:grid-cols-3 [&>*]:min-w-0">
+    <div className={fieldGridClassName}>
       {names.map((name) => (
         <ReadOnlyField
           id={`${step.id}.${name}`}
           key={name}
           label={humanize(name)}
-          note={describeOverride(step.with[name])}
+          note="The playbook sets this value."
           value={formatValue(step.with[name])}
         />
       ))}
@@ -45,29 +45,21 @@ export function RunNodeConfigForm({
   draft,
   runSettings,
   resolved,
-  errors,
-  startIssues,
+  issues = [],
 }: {
   step: PlaybookStep;
   draft: RunDraft | null;
   runSettings: RunSettings | null;
   resolved?: StepSettings;
-  errors: FieldError[];
-  startIssues: PlaybookIssue[];
+  /** The issues of this step in the last check of the draft. */
+  issues?: PlaybookIssue[];
 }) {
   const setDraftStepSettings = useRunsStore((s) => s.setDraftStepSettings);
   const settings = draft?.settings ?? runSettings;
   const stepValue = settings?.[step.id];
-  const fieldErrors = [
-    ...errors,
-    ...startIssues.flatMap((issue) =>
-      issue.step_path.length === 1 && issue.step_path[0] === step.id && issue.setting_path?.length
-        ? [{ path: issue.setting_path.join("/"), message: issue.message }]
-        : [],
-    ),
-  ];
-  // The backend lets a run replace a value that `with` writes out. A started run that did so
-  // shows that value as its own, so `with` is passed on without it.
+  const { fields, other } = splitStepIssues(issues, step.configSchema);
+  // A run cannot replace a value that `with` writes out, but older runs could. Such a run shows
+  // that value as its own, so `with` is passed on without it.
   const written =
     draft === null && isObject(stepValue) ? withoutFixed(stepValue, step.with) : step.with;
 
@@ -94,6 +86,7 @@ export function RunNodeConfigForm({
         ) : null}
       </div>
       <div className="flex w-full flex-col gap-4 p-4">
+        <IssueList isInStep issues={other} />
         {step.configSchema === null ? (
           <>
             <p className={noteClassName}>
@@ -107,8 +100,8 @@ export function RunNodeConfigForm({
           // A fieldset disables every input in it: a started run's settings only show.
           <fieldset className="min-w-0 border-0 p-0" disabled={draft === null}>
             <PlaybookConfigForm
-              errors={fieldErrors}
-              exclusive={step.block === null ? undefined : exactlyOneOf[step.block]}
+              errors={fields}
+              expressions={step.expressionInputs}
               idPrefix={step.id}
               // A fresh form per step, so inputs with local state don't carry over.
               key={step.id}

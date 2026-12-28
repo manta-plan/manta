@@ -2,15 +2,14 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import fixture from "../../playbook-config/__fixtures__/playbook-detail.json";
-import type {
-  PlaybookDetail,
-  PlaybookIssue,
-  RunInputs,
-  RunSettings,
-  ValidatePlaybookConfigResponse,
-} from "../../../utils/playbookTypes";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  issue,
+  playbook,
+  validAnswer,
+  validSettings,
+} from "../../playbook-config/__fixtures__/playbook";
+import type { RunInputs, ValidatePlaybookConfigResponse } from "../../../utils/playbookTypes";
 import type { StoreRevisions } from "../../project/lib/record-server/api";
 import type { GetRunResponse, ListRunsResponse } from "../types";
 
@@ -41,34 +40,17 @@ import * as playbooksApi from "../../playbooks/api";
 import * as recordApi from "../../project/lib/record-server/api";
 import {
   getDraftStartError,
+  newRunCheckKey,
   runSearchMaxLength,
   runsPageSize,
   useRunsStore,
 } from "../store/runs-store";
 
-const playbook = fixture as unknown as PlaybookDetail;
-const draftSettings: RunSettings = {
-  cluster: { name: "seg_730", segments: 730 },
-  expansion_overnight: { aggregation: { snapshot: "seg_730" } },
-  expansion_myopic: { aggregation: { snapshot: "seg_730" } },
-  dispatch: {
-    optimize_config: { horizon_hours: 168, overlap_hours: 24 },
-    preparation: { load_shedding: {} },
-  },
-};
-const validPlan: ValidatePlaybookConfigResponse = {
-  valid: true,
-  issues: [],
-  skipped_steps: [["expansion_myopic"]],
-  resolved_settings: {},
-  resolved_select: {},
-};
-const noPlanIssue: PlaybookIssue = {
-  kind: "inputs",
-  message: "is required and has no value",
-  step_path: [],
-  input_path: null,
-  setting_path: null,
+const settingIssue = issue({ step_path: "cluster", setting_path: ["segments"] });
+const refused: ValidatePlaybookConfigResponse = {
+  ...validAnswer,
+  valid: false,
+  issues: [settingIssue],
 };
 const project = "project-1";
 const dataRecord = { name: "ac-dc-meshed", revision_uuid: "rev-1" };
@@ -115,7 +97,7 @@ function storeRevisions(scenario: string, revision: string): StoreRevisions {
   } as unknown as StoreRevisions;
 }
 
-function newDraft(settings = draftSettings, inputs: RunInputs = {}) {
+function newDraft(settings = validSettings, inputs: RunInputs = {}) {
   return useRunsStore.getState().createDraft({
     projectId: project,
     playbook: playbook.id,
@@ -128,10 +110,15 @@ function newDraft(settings = draftSettings, inputs: RunInputs = {}) {
 }
 
 beforeEach(() => {
+  vi.useFakeTimers();
   vi.resetAllMocks();
   useRunsStore.setState({ ...initialState, projectId: project }, true);
   vi.mocked(runsApi.getRunSummary).mockResolvedValue({ total: 0, statuses: {} });
   vi.mocked(runsApi.publishRunResults).mockResolvedValue({ results: [] });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe("loading runs", () => {
@@ -345,14 +332,14 @@ describe("paging", () => {
 describe("drafts", () => {
   it("creates a draft with a copy of the inputs and settings, newest first", () => {
     const inputs = { expansion_mode: "myopic" };
-    const first = newDraft(draftSettings, inputs);
+    const first = newDraft(validSettings, inputs);
     const second = newDraft();
 
     expect(useRunsStore.getState().drafts.map((draft) => draft.id)).toEqual([second.id, first.id]);
     expect(first.inputs).toEqual(inputs);
     expect(first.inputs).not.toBe(inputs);
-    expect(first.settings).toEqual(draftSettings);
-    expect(first.settings).not.toBe(draftSettings);
+    expect(first.settings).toEqual(validSettings);
+    expect(first.settings).not.toBe(validSettings);
     expect(first.scenarioLabel).toBe("Scenario A");
   });
 
@@ -369,12 +356,11 @@ describe("drafts", () => {
   });
 
   it("replaces the inputs with a new object, and clears the start error", () => {
-    const draft = newDraft(draftSettings, { expansion_mode: "overnight" });
+    const draft = newDraft(validSettings, { expansion_mode: "overnight" });
     useRunsStore.setState({
       startError: {
         draftId: draft.id,
-        message: "This configuration cannot be run yet.",
-        issues: [],
+        message: "Too many runs.",
       },
     });
 
@@ -387,188 +373,157 @@ describe("drafts", () => {
     expect(useRunsStore.getState().startError).toBeNull();
   });
 
-  it("forgets the settings resolved for the old inputs", () => {
+  it("deletes a draft with its check", async () => {
     const draft = newDraft();
-    useRunsStore.setState({ resolvedSettings: { [draft.id]: { cluster: { segments: 12 } } } });
-
     useRunsStore.getState().setDraftInputs(draft.id, { expansion_mode: "myopic" });
 
-    expect(useRunsStore.getState().resolvedSettings[draft.id]).toBeUndefined();
-  });
-
-  it("deletes a draft", () => {
-    const draft = newDraft();
-
     useRunsStore.getState().deleteDraft(draft.id);
+    await vi.runAllTimersAsync();
 
     expect(useRunsStore.getState().drafts).toEqual([]);
+    expect(useRunsStore.getState().draftChecks).toEqual({});
+    expect(playbooksApi.validatePlaybookConfig, "its check is dropped").not.toHaveBeenCalled();
   });
 });
 
-describe("planDraft", () => {
-  it("asks the backend which steps the draft's inputs leave out", async () => {
-    vi.mocked(playbooksApi.validatePlaybookConfig).mockResolvedValue({
-      ...validPlan,
-      skipped_steps: [["expansion_myopic"], ["plan", "expansion_perfect"]],
-    });
-    const draft = newDraft(draftSettings, { expansion_mode: "overnight" });
+describe("the check of a draft", () => {
+  const validate = vi.mocked(playbooksApi.validatePlaybookConfig);
+  const checkOf = (id: string) => useRunsStore.getState().draftChecks[id];
 
-    await useRunsStore.getState().planDraft(draft.id);
-
-    expect(playbooksApi.validatePlaybookConfig).toHaveBeenCalledWith(playbook.id, {
-      inputs: { expansion_mode: "overnight" },
-      settings: {},
-    });
-    expect(useRunsStore.getState().draftSkippedSteps[draft.id]).toEqual(["expansion_myopic"]);
+  beforeEach(() => {
+    useRunsStore.setState({ playbookDetails: { [playbook.id]: playbook } });
   });
 
-  it("shows only the selections for the latest inputs of each draft", async () => {
-    const draft = newDraft();
-    const other = newDraft();
-    const original = { expansion_overnight: { period: 2050 }, dispatch: { period: 2050 } };
-    const edited = { dispatch: { period: "2030" } };
-    const { planDraft, setDraftInputs } = useRunsStore.getState();
-    vi.mocked(playbooksApi.validatePlaybookConfig).mockResolvedValue({
-      ...validPlan,
-      resolved_select: original,
-    });
-    await planDraft(draft.id);
-    await planDraft(other.id);
+  it("sends the inputs and the settings that a run would send, and keeps the answer", async () => {
+    validate.mockResolvedValue(refused);
+    const inputs = { expansion_mode: "overnight" };
+    const cluster = { segments: 730, unknown_to_the_block: 1 };
+    const draft = newDraft({ cluster }, inputs);
 
-    const earlier = planDraft(draft.id);
-    setDraftInputs(draft.id, { expansion_mode: "perfect", dispatch_period: "2030" });
-    await earlier;
-    expect(useRunsStore.getState().draftSelections[draft.id]).toBeUndefined();
-    vi.mocked(playbooksApi.validatePlaybookConfig).mockResolvedValue({
-      ...validPlan,
-      skipped_steps: [["expansion_overnight"], ["expansion_myopic"]],
-      resolved_select: edited,
-    });
-    await planDraft(draft.id);
-    expect(useRunsStore.getState().draftSelections).toEqual({
-      [draft.id]: edited,
-      [other.id]: original,
+    await useRunsStore.getState().checkDraft(draft.id);
+
+    expect(validate).toHaveBeenCalledWith(
+      playbook.id,
+      { inputs, settings: { cluster: { segments: 730 } } },
+      expect.any(AbortSignal),
+    );
+    expect(checkOf(draft.id)).toEqual({
+      state: "checked",
+      error: null,
+      answer: refused,
     });
   });
 
-  it("keeps the last flow but clears stale settings and selections when the inputs are invalid", async () => {
+  it("waits for the playbook, which tells which settings to send", async () => {
+    useRunsStore.setState({ playbookDetails: {} });
     const draft = newDraft();
-    const resolved = { dispatch: { optimize_config: { solver_name: "highs" } } };
-    vi.mocked(playbooksApi.validatePlaybookConfig).mockResolvedValue({
-      ...validPlan,
-      resolved_settings: resolved,
+
+    await useRunsStore.getState().checkDraft(draft.id);
+
+    expect(validate).not.toHaveBeenCalled();
+  });
+
+  it("asks once, with the last values, after a series of edits", async () => {
+    validate.mockResolvedValue(validAnswer);
+    const draft = newDraft();
+    const { setDraftInputs, setDraftStepSettings } = useRunsStore.getState();
+
+    setDraftInputs(draft.id, { expansion_mode: "myopic" });
+    await vi.advanceTimersByTimeAsync(200);
+    setDraftStepSettings(draft.id, "cluster", { segments: 12 });
+    await vi.advanceTimersByTimeAsync(200);
+
+    expect(checkOf(draft.id).state).toBe("outdated");
+    expect(validate).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(100);
+
+    expect(validate).toHaveBeenCalledOnce();
+    expect(validate.mock.calls[0][1]).toMatchObject({
+      inputs: { expansion_mode: "myopic" },
+      settings: { cluster: { segments: 12 } },
     });
-    await useRunsStore.getState().planDraft(draft.id);
-    expect(useRunsStore.getState().resolvedSettings[draft.id]).toEqual(resolved);
-
-    const ofInput = { ...noPlanIssue, kind: "inputs", input_path: ["expansion_mode"] };
-    useRunsStore.getState().setDraftInputs(draft.id, { expansion_mode: "invalid" });
-    const ofStep = { ...noPlanIssue, kind: "dims", step_path: ["expansion_myopic"] };
-    const ofDefaults = { ...noPlanIssue, kind: "config", step_path: ["cluster"] };
-    vi.mocked(playbooksApi.validatePlaybookConfig).mockResolvedValue({
-      valid: false,
-      issues: [ofInput, ofStep, ofDefaults],
-      skipped_steps: null,
-      resolved_settings: null,
-      resolved_select: null,
-    });
-    await useRunsStore.getState().planDraft(draft.id);
-
-    const state = useRunsStore.getState();
-    expect(state.draftSkippedSteps[draft.id]).toEqual(["expansion_myopic"]);
-    expect(state.draftSelections[draft.id]).toBeNull();
-    expect(state.resolvedSettings[draft.id], "no setting is known to be resolved").toEqual({});
-    expect(
-      state.draftPlanIssues[draft.id],
-      "a config issue is about the settings the check leaves out",
-    ).toEqual([ofInput, ofStep]);
+    expect(checkOf(draft.id).state).toBe("checked");
   });
 
-  it("keeps skipped steps separate for drafts without a plan and plans with no skips", async () => {
+  it("aborts the check that an edit replaces, and ignores its late answer", async () => {
+    let answerEarlier = (_answer: ValidatePlaybookConfigResponse) => {};
+    validate.mockImplementationOnce(() => new Promise((resolve) => (answerEarlier = resolve)));
+    validate.mockResolvedValueOnce(validAnswer);
     const draft = newDraft();
-    const other = newDraft();
-    const { planDraft, setDraftInputs } = useRunsStore.getState();
-    vi.mocked(playbooksApi.validatePlaybookConfig)
-      .mockResolvedValueOnce(validPlan)
-      .mockResolvedValueOnce({
-        valid: false,
-        skipped_steps: null,
-        issues: [noPlanIssue],
-        resolved_settings: null,
-        resolved_select: null,
-      })
-      .mockResolvedValueOnce({ ...validPlan, skipped_steps: [] });
-    await planDraft(other.id);
-    await planDraft(draft.id);
-    expect(useRunsStore.getState().draftSkippedSteps).toEqual({ [other.id]: ["expansion_myopic"] });
-    setDraftInputs(other.id, { expansion_mode: "perfect" });
-    await planDraft(other.id);
-    expect(useRunsStore.getState().draftSkippedSteps[other.id]).toEqual([]);
-  });
 
-  it("clears the issues once the inputs give a plan", async () => {
-    const draft = newDraft();
-    useRunsStore.setState({ draftPlanIssues: { [draft.id]: [noPlanIssue] } });
-    vi.mocked(playbooksApi.validatePlaybookConfig).mockResolvedValue(validPlan);
+    const earlier = useRunsStore.getState().checkDraft(draft.id);
+    expect(checkOf(draft.id).state).toBe("checking");
+    useRunsStore.getState().setDraftInputs(draft.id, { expansion_mode: "myopic" });
+    expect(validate.mock.calls[0][2]?.aborted).toBe(true);
+    await vi.runAllTimersAsync();
+    answerEarlier(refused);
 
-    await useRunsStore.getState().planDraft(draft.id);
-
-    expect(useRunsStore.getState().draftPlanIssues[draft.id]).toEqual([]);
-    expect(useRunsStore.getState().draftSkippedSteps[draft.id]).toEqual(["expansion_myopic"]);
-  });
-
-  it("keeps the last plan when the check fails", async () => {
-    const draft = newDraft();
-    vi.mocked(playbooksApi.validatePlaybookConfig).mockResolvedValue(validPlan);
-    await useRunsStore.getState().planDraft(draft.id);
-
-    vi.mocked(playbooksApi.validatePlaybookConfig).mockRejectedValue(new Error("offline"));
-    await useRunsStore.getState().planDraft(draft.id);
-
-    expect(useRunsStore.getState().draftSkippedSteps[draft.id]).toEqual(["expansion_myopic"]);
-    expect(useRunsStore.getState().draftSelections[draft.id]).toBeUndefined();
-    expect(
-      useRunsStore.getState().resolvedSettings[draft.id],
-      "no setting is resolved for the current inputs",
-    ).toBeUndefined();
-  });
-
-  it("keeps the resolved settings when a check of earlier inputs fails", async () => {
-    const draft = newDraft();
-    const resolved = { dispatch: { optimize_config: { solver_name: "highs" } } };
-    let failEarlier = () => {};
-    vi.mocked(playbooksApi.validatePlaybookConfig)
-      .mockImplementationOnce(
-        () => new Promise((_resolve, reject) => (failEarlier = () => reject(new Error("offline")))),
-      )
-      .mockResolvedValueOnce({ ...validPlan, resolved_settings: resolved });
-
-    const earlier = useRunsStore.getState().planDraft(draft.id);
-    useRunsStore.getState().setDraftInputs(draft.id, { expansion_mode: "overnight" });
-    await useRunsStore.getState().planDraft(draft.id);
-    failEarlier();
     await earlier;
 
-    expect(useRunsStore.getState().resolvedSettings[draft.id]).toEqual(resolved);
+    expect(checkOf(draft.id).answer).toBe(validAnswer);
   });
 
-  it("ignores the plan of a draft that was deleted while it was checked", async () => {
+  it("keeps the last answer while the draft is checked again and when that fails", async () => {
+    validate.mockResolvedValueOnce(validAnswer).mockRejectedValueOnce(new Error("offline"));
     const draft = newDraft();
-    vi.mocked(playbooksApi.validatePlaybookConfig).mockImplementation(async () => {
-      useRunsStore.getState().deleteDraft(draft.id);
-      return validPlan;
+    await useRunsStore.getState().checkDraft(draft.id);
+
+    const again = useRunsStore.getState().checkDraft(draft.id);
+    expect(checkOf(draft.id)).toMatchObject({
+      state: "checking",
+      error: null,
+      answer: validAnswer,
     });
+    await again;
 
-    await useRunsStore.getState().planDraft(draft.id);
+    expect(checkOf(draft.id)).toMatchObject({
+      state: "failed",
+      error: "Offline",
+      answer: validAnswer,
+    });
+  });
 
-    expect(useRunsStore.getState().draftSkippedSteps).toEqual({});
+  it("checks the inputs of the New Run panel, until its answer is dropped", async () => {
+    validate.mockResolvedValue(refused);
+    const { checkNewRun, dropNewRunCheck } = useRunsStore.getState();
+
+    checkNewRun(playbook.id, { expansion_mode: "overnight" });
+    checkNewRun(playbook.id, { expansion_mode: "myopic" });
+    expect(checkOf(newRunCheckKey).state).toBe("outdated");
+    await vi.runAllTimersAsync();
+
+    expect(validate).toHaveBeenCalledExactlyOnceWith(
+      playbook.id,
+      { inputs: { expansion_mode: "myopic" }, settings: {} },
+      expect.any(AbortSignal),
+    );
+    expect(checkOf(newRunCheckKey)).toEqual({ state: "checked", error: null, answer: refused });
+
+    checkNewRun(playbook.id, {});
+    dropNewRunCheck();
+    await vi.runAllTimersAsync();
+
+    expect(checkOf(newRunCheckKey)).toBeUndefined();
+    expect(validate, "the check that was waiting is dropped").toHaveBeenCalledOnce();
+  });
+
+  it("keeps the checks of two drafts apart", async () => {
+    validate.mockResolvedValueOnce(validAnswer).mockResolvedValueOnce(refused);
+    const [first, second] = [newDraft(), newDraft()];
+
+    await useRunsStore.getState().checkDraft(first.id);
+    await useRunsStore.getState().checkDraft(second.id);
+
+    expect(checkOf(first.id).answer).toBe(validAnswer);
+    expect(checkOf(second.id).answer).toBe(refused);
   });
 });
 
 describe("startDraft", () => {
-  function ready() {
+  async function checkedDraft(inputs: RunInputs = {}) {
     useRunsStore.setState({ playbookDetails: { [playbook.id]: playbook } });
-    vi.mocked(playbooksApi.validatePlaybookConfig).mockResolvedValue(validPlan);
+    vi.mocked(playbooksApi.validatePlaybookConfig).mockResolvedValue(validAnswer);
     vi.mocked(runsApi.createRun).mockResolvedValue({
       uuid: "run-1",
       project_uuid: project,
@@ -578,24 +533,24 @@ describe("startDraft", () => {
     vi.mocked(recordApi.listRevisions).mockResolvedValue(
       storeRevisions("scenario-a", dataRecord.revision_uuid),
     );
+    const draft = newDraft(validSettings, inputs);
+    await useRunsStore.getState().checkDraft(draft.id);
+
+    return draft;
   }
 
-  it("sends the inputs and settings it checked, removes the draft and refreshes the list", async () => {
-    ready();
+  it("sends the inputs and settings, removes the draft and refreshes the list", async () => {
     const inputs = { expansion_mode: "overnight" };
-    const draft = newDraft(draftSettings, inputs);
+    const draft = await checkedDraft(inputs);
 
     const uuid = await useRunsStore.getState().startDraft(draft.id);
 
     expect(uuid).toBe("run-1");
-    expect(playbooksApi.validatePlaybookConfig).toHaveBeenCalledWith(playbook.id, {
-      inputs,
-      settings: draftSettings,
-    });
+    expect(useRunsStore.getState().draftChecks).toEqual({});
     expect(runsApi.createRun).toHaveBeenCalledWith(project, {
       playbook: playbook.id,
       inputs,
-      settings: draftSettings,
+      settings: validSettings,
       dataRecord,
       scenario: "scenario-a",
     });
@@ -605,9 +560,8 @@ describe("startDraft", () => {
   });
 
   it("starts a draft from the revision its scenario points to now", async () => {
-    ready();
+    const draft = await checkedDraft();
     vi.mocked(recordApi.listRevisions).mockResolvedValue(storeRevisions("scenario-a", "rev-2"));
-    const draft = newDraft();
 
     await useRunsStore.getState().startDraft(draft.id);
 
@@ -621,9 +575,8 @@ describe("startDraft", () => {
   });
 
   it("keeps the draft when its scenario is no longer in the data record", async () => {
-    ready();
+    const draft = await checkedDraft();
     vi.mocked(recordApi.listRevisions).mockResolvedValue(storeRevisions("other", "rev-9"));
-    const draft = newDraft();
 
     expect(await useRunsStore.getState().startDraft(draft.id)).toBeNull();
 
@@ -633,9 +586,8 @@ describe("startDraft", () => {
   });
 
   it("keeps the draft when the backend refuses the run", async () => {
-    ready();
+    const draft = await checkedDraft();
     vi.mocked(runsApi.createRun).mockRejectedValue(new Error("revision missing"));
-    const draft = newDraft();
 
     const uuid = await useRunsStore.getState().startDraft(draft.id);
 
@@ -645,119 +597,45 @@ describe("startDraft", () => {
     expect(useRunsStore.getState().startingDraftId).toBeNull();
   });
 
-  it("does not send a draft with a step error", async () => {
-    ready();
-    const draft = newDraft({ ...draftSettings, cluster: { name: "hourly", n_hours: 2.5 } });
-
-    expect(await useRunsStore.getState().startDraft(draft.id)).toBeNull();
-
-    expect(playbooksApi.validatePlaybookConfig).not.toHaveBeenCalled();
-    expect(runsApi.createRun).not.toHaveBeenCalled();
-    expect(useRunsStore.getState().startError?.message).toBe(
-      "Resolve the settings of Cluster before starting the run.",
+  it("shows the issues of a run that the backend refuses, as those of a check", async () => {
+    const draft = await checkedDraft();
+    vi.mocked(runsApi.createRun).mockRejectedValue(
+      new ApiError(422, "cannot run", null, "run.has_issues", [settingIssue]),
     );
-  });
-
-  it("shows the issues the backend's check finds and does not create the run", async () => {
-    ready();
-    const issues = [
-      {
-        kind: "config",
-        message: "bad",
-        step_path: ["cluster"],
-        input_path: null,
-        setting_path: ["segments"],
-      },
-    ];
-    vi.mocked(playbooksApi.validatePlaybookConfig).mockResolvedValue({
-      valid: false,
-      issues,
-      skipped_steps: null,
-      resolved_settings: null,
-      resolved_select: null,
-    });
-    const draft = newDraft();
 
     expect(await useRunsStore.getState().startDraft(draft.id)).toBeNull();
-
-    expect(runsApi.createRun).not.toHaveBeenCalled();
-    expect(getDraftStartError(useRunsStore.getState(), draft.id)?.issues).toEqual(issues);
-    expect(useRunsStore.getState().drafts).toHaveLength(1);
-  });
-
-  it("keeps a late validation failure on the draft that started it", async () => {
-    ready();
-    const draft = newDraft();
-    const issue = {
-      ...noPlanIssue,
-      kind: "config",
-      step_path: ["cluster"],
-      setting_path: ["segments"],
-    };
-    vi.mocked(playbooksApi.validatePlaybookConfig).mockResolvedValue({
-      ...validPlan,
-      valid: false,
-      issues: [issue],
-      skipped_steps: null,
-    });
-
-    const pending = useRunsStore.getState().startDraft(draft.id);
-    const other = newDraft();
-    await pending;
 
     const state = useRunsStore.getState();
-    expect(getDraftStartError(state, other.id)).toBeNull();
-    expect(getDraftStartError(state, draft.id)?.issues).toEqual([issue]);
+    expect(state.draftChecks[draft.id].answer).toMatchObject({
+      valid: false,
+      issues: [settingIssue],
+      skipped_steps: validAnswer.skipped_steps,
+    });
+    expect(getDraftStartError(state, draft.id)).toBeNull();
   });
 
-  it("does not create the run when the draft was edited while it was checked", async () => {
-    ready();
-    const draft = newDraft();
-    vi.mocked(playbooksApi.validatePlaybookConfig).mockImplementation(async () => {
-      useRunsStore.getState().setDraftStepSettings(draft.id, "cluster", { segments: 12 });
-      return validPlan;
+  it.each<[string, (id: string) => void, ValidatePlaybookConfigResponse | undefined]>([
+    [
+      "keeps the check of an edit made",
+      (id) => useRunsStore.getState().setDraftStepSettings(id, "cluster", { segments: 12 }),
+      validAnswer,
+    ],
+    [
+      "leaves no check of a draft that was deleted",
+      (id) => useRunsStore.getState().deleteDraft(id),
+      undefined,
+    ],
+  ])("%s while the backend refuses the run", async (_case, change, answer) => {
+    const draft = await checkedDraft();
+    vi.mocked(runsApi.createRun).mockImplementation(async () => {
+      change(draft.id);
+      await vi.runAllTimersAsync();
+      throw new ApiError(422, "cannot run", null, "run.has_issues", [settingIssue]);
     });
 
     expect(await useRunsStore.getState().startDraft(draft.id)).toBeNull();
 
-    expect(runsApi.createRun).not.toHaveBeenCalled();
-    expect(useRunsStore.getState().startingDraftId).toBeNull();
-  });
-
-  it.each([
-    [
-      "neither",
-      { name: "hourly" },
-      null,
-      "Resolve the settings of Cluster before starting the run.",
-    ],
-    ["n_hours", { name: "hourly", n_hours: 3 }, "run-1", null],
-  ])(
-    "checks what an expression resolves to before it creates the run, with %s set",
-    async (_label, cluster, expectedUuid, expectedError) => {
-      ready();
-      const [clusterStep, ...rest] = playbook.doc.steps;
-      const steps = [{ ...clusterStep, with: { segments: "${{ inputs.segments }}" } }, ...rest];
-      useRunsStore.setState({
-        playbookDetails: { [playbook.id]: { ...playbook, doc: { ...playbook.doc, steps } } },
-      });
-      vi.mocked(playbooksApi.validatePlaybookConfig).mockResolvedValue({
-        ...validPlan,
-        resolved_settings: { cluster: { ...cluster, segments: null } },
-      });
-      const draft = newDraft({ ...draftSettings, cluster });
-
-      expect(await useRunsStore.getState().startDraft(draft.id)).toBe(expectedUuid);
-      expect(useRunsStore.getState().startError?.message ?? null).toBe(expectedError);
-    },
-  );
-
-  it("waits for the playbook", async () => {
-    const draft = newDraft();
-
-    expect(await useRunsStore.getState().startDraft(draft.id)).toBeNull();
-
-    expect(useRunsStore.getState().startError?.message).toMatch(/still loading/);
+    expect(useRunsStore.getState().draftChecks[draft.id]?.answer).toBe(answer);
   });
 });
 
@@ -907,7 +785,7 @@ describe("run details", () => {
     });
     vi.mocked(runsApi.getRunSteps).mockResolvedValue(steps);
     vi.mocked(playbooksApi.validatePlaybookConfig).mockResolvedValue({
-      ...validPlan,
+      ...validAnswer,
       resolved_settings: resolved,
     });
     await useRunsStore.getState().refreshRunDetails("a");

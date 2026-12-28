@@ -470,13 +470,11 @@ def test_create_run_refuses_inputs_with_issues_with_a_422(
     # Then it is refused, with the issue pointing at the step it is about...
     assert response.status_code == 422, response.text
     detail = response.json()["detail"]
-    assert detail["message"] == (
-        f"Playbook {_PLAYBOOK!r} cannot run with these inputs and settings"
-    )
+    assert detail["code"] == "run.has_issues"
     assert [
-        (issue["kind"], issue["step_path"], issue["input_path"], issue["setting_path"])
+        (issue["code"], issue["step_path"], issue["input_path"], issue["setting_path"])
         for issue in detail["issues"]
-    ] == [("inputs", [], ["mode"], None)]
+    ] == [("inputs.invalid_value", None, ["mode"], None)]
     # ...and nothing was dispatched to Prefect, nor recorded as a run.
     store_url = example_store(project_uuid)["data_record"]["store_url"]
     assert _count_playbook_flow_runs(prefect_service, store_url) == 0
@@ -524,14 +522,20 @@ def test_create_run_beyond_the_users_active_run_limit_returns_429(
         "a request made while another of the user's is being started is refused, "
         "so between one and the limit are accepted"
     )
-    assert {response.json()["detail"] for response in refused} <= {_at_limit(limit), _IN_FLIGHT}
+    assert {response.json()["detail"]["message"] for response in refused} <= {
+        _at_limit(limit),
+        _IN_FLIGHT,
+    }
 
     # And once they have as many active runs as the limit, one more is refused for that
     for index in range(limit - len(accepted)):
         assert start_run(index).status_code == 201
     over_the_limit = start_run(0)
     assert over_the_limit.status_code == 429
-    assert over_the_limit.json()["detail"] == _at_limit(limit)
+    assert over_the_limit.json()["detail"] == {
+        "code": "run.limit_reached",
+        "message": _at_limit(limit),
+    }
 
     # And another user can still start a run
     other_headers = create_user_headers()
@@ -610,9 +614,10 @@ def test_cancel_run_stops_the_users_active_runs_and_frees_their_slots(
     # And a run that has ended cannot be stopped again
     again = httpx2.post(f"{app_server}/v1/runs/{run_uuids[0]}/cancel", headers=headers)
     assert again.status_code == 409
-    assert again.json()["detail"] == (
-        "The run has already finished (CANCELLED), so it cannot be stopped"
-    )
+    assert again.json()["detail"] == {
+        "code": "run.finished",
+        "message": "The run has already finished (CANCELLED), so it cannot be stopped",
+    }
 
 
 def test_users_starting_runs_at_the_same_time_each_get_their_own_limit(
@@ -653,7 +658,9 @@ def test_users_starting_runs_at_the_same_time_each_get_their_own_limit(
             if attempt == user
         ]
         runs = [response.json()["uuid"] for response in own if response.status_code == 201]
-        refused = [response.json()["detail"] for response in own if response.status_code == 429]
+        refused = [
+            response.json()["detail"]["message"] for response in own if response.status_code == 429
+        ]
         assert len(runs) + len(refused) == limit + 1, [response.text for response in own]
         assert 1 <= len(runs) <= limit, "another user's runs do not count towards the limit"
         assert set(refused) <= {_at_limit(limit), _IN_FLIGHT}
@@ -676,7 +683,7 @@ def test_users_starting_runs_at_the_same_time_each_get_their_own_limit(
             )
         over_the_limit = httpx2.post(f"{app_server}/v1/runs", json=payloads[user], headers=headers)
         assert over_the_limit.status_code == 429, over_the_limit.text
-        assert over_the_limit.json()["detail"] == _at_limit(limit)
+        assert over_the_limit.json()["detail"]["message"] == _at_limit(limit)
 
     # And each user can stop their own runs
     for headers, runs in zip(users, accepted, strict=True):
@@ -697,7 +704,7 @@ def test_get_run_returns_the_inputs_and_settings_it_was_started_with(
     project_uuid = _create_project(app_server, headers)
     _wait_for_deployment_registered(prefect_service)
     inputs = {"mode": "alternative"}
-    settings = {"alternative": {"label": "renamed"}}
+    settings = {"alternative": {"wait_seconds": 1}}
     run_uuid = _create_run(
         app_server, project_uuid, example_store, headers, inputs=inputs, settings=settings
     )["uuid"]
@@ -767,7 +774,7 @@ def test_delete_project_with_an_active_run_is_a_409_until_the_run_finishes(
 
     # Then it is refused and the project and its run are untouched
     assert response.status_code == 409
-    assert response.json()["detail"] == "Only projects without active runs can be deleted"
+    assert response.json()["detail"]["code"] == "project.runs_active"
     assert (
         httpx2.get(f"{app_server}/v1/projects/{project_uuid}", headers=headers).status_code == 200
     )

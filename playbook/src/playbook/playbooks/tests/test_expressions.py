@@ -34,6 +34,7 @@ SCOPE = {
         ("${{ inputs.solver }}", "highs"),
         ("${{inputs.solver}}", "highs"),
         ("${{ inputs.bus }}", None),
+        ("${{ inputs.bus.entry }}", None),
         ("${{ 'text' }}", "text"),
         ("${{ '}}' }}", "}}"),
         ("${{ inputs.quoted != '}}' }}", True),

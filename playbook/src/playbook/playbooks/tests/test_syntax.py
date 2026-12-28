@@ -187,6 +187,17 @@ def test_a_step_selects_a_member_as_written(kind, member):
             },
             id="bad-input-name",
         ),
+        pytest.param(one_input({"type": "string", "if": "inputs.x"}), id="input-if-not-expr"),
+        pytest.param(
+            one_input({"type": "string", "if": "${{ inputs.other }}"}), id="input-if-unknown-input"
+        ),
+        pytest.param(one_input({"type": "string", "if": "${{ inputs }}"}), id="input-if-whole"),
+        pytest.param(
+            one_input(
+                {"type": "dict", "properties": {"a": {"type": "string", "if": "${{ inputs.x }}"}}}
+            ),
+            id="dict-entry-if",
+        ),
     ],
 )
 def test_a_malformed_document_is_refused(doc):
@@ -261,6 +272,7 @@ def test_a_default_that_does_not_fit_is_refused_with_what_to_change(spec, messag
                     "default": "busmap",
                     "description": None,
                     "required": False,
+                    "if_": None,
                 }
             },
         ),
@@ -284,3 +296,23 @@ def test_an_input_keeps_its_values_as_written(spec, field, value):
 @pytest.mark.parametrize("name", SPEC_PLAYBOOKS)
 def test_a_spec_playbook_fits_the_document_schema(name):
     Draft202012Validator(PlaybookDoc.model_json_schema()).validate(spec_raw(name))
+
+
+@pytest.mark.parametrize(
+    ("ifs", "named"),
+    [
+        ({"a": "b", "b": "a"}, "the inputs 'a', 'b' read each other in a cycle"),
+        ({"a": "a"}, "the `if` of input 'a' reads input 'a' itself"),
+        ({"a": "b", "b": "c", "c": "a"}, "the inputs 'a', 'b', 'c' read each other in a cycle"),
+    ],
+)
+def test_inputs_whose_if_read_each_other_are_refused_by_name(ifs, named):
+    inputs = {
+        name: {"type": "boolean", "if": f"${{{{ inputs.{read} }}}}"} for name, read in ifs.items()
+    }
+    with pytest.raises(ValidationError) as raised:
+        PlaybookDoc.model_validate(
+            {"name": "x", "inputs": inputs, "steps": [{"id": "s", "block": "b"}]}
+        )
+    [error] = raised.value.errors()
+    assert named in error["msg"]

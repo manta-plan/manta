@@ -17,12 +17,28 @@ lives outside this package and can be swapped without touching a single block.
 """
 
 from abc import ABC, abstractmethod
+from collections.abc import Iterator
 from dataclasses import replace
-from typing import TYPE_CHECKING, ClassVar, cast
+from typing import TYPE_CHECKING, ClassVar, Self, cast, get_args
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    PlainValidator,
+    StrictInt,
+    StrictStr,
+    ValidationError,
+    WrapValidator,
+    model_validator,
+)
 from pydantic.dataclasses import dataclass
+from pydantic_core import InitErrorDetails, PydanticCustomError
+
+from playbook.blocks.settings_rules import SettingsValidator
 
 if TYPE_CHECKING:
     from datarecord import Revision
@@ -128,6 +144,16 @@ class BlockDims(BaseModel):
         return (dims - self.removes) | self.adds
 
 
+_VALIDATOR_TYPES = (AfterValidator, BeforeValidator, PlainValidator, WrapValidator)
+
+
+def _annotation_parts(annotation: object) -> Iterator[object]:
+    """Yield `annotation` and, at any depth, its type arguments and `Annotated` metadata."""
+    yield annotation
+    for part in get_args(annotation):
+        yield from _annotation_parts(part)
+
+
 class ConfigSchema(BaseModel):
     """Base class for a block's settings.
 
@@ -143,8 +169,14 @@ class ConfigSchema(BaseModel):
 
     A setting the block does not have is refused rather than ignored, so a misspelt
     name is reported instead of silently leaving the default in place. The block's
-    JSON schema says the same (`additionalProperties: false`), so this is caught even
+    JSON schema has the same restriction (`additionalProperties: false`), so this is caught even
     where the block cannot be imported.
+
+    A rule between settings goes in `json_schema_extra`, not in a pydantic validator, so
+    that it is also checked where the block cannot be imported. See
+    `playbook.blocks.settings_rules` for how to write one. A subclass with a validator is
+    refused as soon as it is defined, and so is a group of settings that is not itself a
+    `ConfigSchema`, which would have none of these checks.
     """
 
     model_config = ConfigDict(
@@ -152,6 +184,59 @@ class ConfigSchema(BaseModel):
         extra="forbid",
         use_attribute_docstrings=True,
     )
+
+    @classmethod
+    def __pydantic_init_subclass__(cls, **kwargs: object) -> None:
+        """Refuse settings with a rule that cannot be serialised to JSON."""
+        super().__pydantic_init_subclass__(**kwargs)
+        decorated = cls.__pydantic_decorators__
+        validators = {
+            *decorated.validators,
+            *decorated.field_validators,
+            *decorated.root_validators,
+            *decorated.model_validators,
+        } - ConfigSchema.__pydantic_decorators__.model_validators.keys()
+        for name, field in cls.model_fields.items():
+            for part in (*field.metadata, *_annotation_parts(field.annotation)):
+                if isinstance(part, _VALIDATOR_TYPES):
+                    validators.add(name)
+                is_model = isinstance(part, type) and issubclass(part, BaseModel)
+                if is_model and not issubclass(part, ConfigSchema):
+                    raise BlockDefinitionError(
+                        f"{cls.__name__}.{name} uses {part.__name__}, which is not a "
+                        f"`ConfigSchema`. Make {part.__name__} a subclass of `ConfigSchema`."
+                    )
+        if validators:
+            raise BlockDefinitionError(
+                f"{cls.__name__} checks settings in Python, in "
+                f"{', '.join(sorted(validators))}, which cannot be serialised to JSON. Write "
+                f"each rule in `json_schema_extra` instead. See "
+                f"`playbook.blocks.settings_rules` for how to write one."
+            )
+        if callable(cls.model_config.get("json_schema_extra")):
+            raise BlockDefinitionError(
+                f"`json_schema_extra` of {cls.__name__} is a function, so its rules cannot "
+                f"be checked when the block runs. Write it as a dictionary."
+            )
+
+    @model_validator(mode="after")
+    def _schema_rules_hold(self) -> Self:
+        """Check the rules of `json_schema_extra`, which pydantic itself only writes down."""
+        rules = self.model_config.get("json_schema_extra")
+        if not rules:
+            return self
+        settings = self.model_dump(mode="json", by_alias=True)
+        problems = [
+            InitErrorDetails(
+                type=PydanticCustomError("settings_rule", "{message}", {"message": error.message}),
+                loc=tuple(error.absolute_path),
+                input=settings,
+            )
+            for error in SettingsValidator(rules).iter_errors(settings)
+        ]
+        if problems:
+            raise ValidationError.from_exception_data(type(self).__name__, problems)
+        return self
 
 
 class Block[CONFIG_T: ConfigSchema](ABC):
@@ -200,6 +285,11 @@ class Block[CONFIG_T: ConfigSchema](ABC):
             raise BlockDefinitionError(
                 f"{cls.__name__} does not say what settings it accepts. Set "
                 "`CONFIG` to a `ConfigSchema` subclass."
+            )
+        if not (isinstance(cls.CONFIG, type) and issubclass(cls.CONFIG, ConfigSchema)):
+            raise BlockDefinitionError(
+                f"`CONFIG` of {cls.__name__} is {cls.CONFIG!r}. Set it to a `ConfigSchema` "
+                "subclass."
             )
 
     def __init__(self, config: CONFIG_T | dict) -> None:

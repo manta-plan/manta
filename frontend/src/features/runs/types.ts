@@ -2,7 +2,11 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import type { RunInputs, RunSettings } from "../../utils/playbookTypes";
+import type {
+  RunInputs,
+  RunSettings,
+  ValidatePlaybookConfigResponse,
+} from "../../utils/playbookTypes";
 
 export type RunStatus = string;
 
@@ -167,9 +171,22 @@ export type RunDraft = {
   projectId: string;
   playbook: string;
   dataRecord: DataRecordChoice;
-  scenarioId: string | null;
-  scenarioLabel: string | null;
+  scenarioId: string;
+  scenarioLabel: string;
   inputs: RunInputs;
   settings: RunSettings;
   createdAt: string;
+};
+
+/** The backend's last check of a draft, which every part of the run page reads. */
+export type DraftCheck = {
+  /**
+   * `outdated`: the draft changed and the next check has not started. `checking`: the backend is
+   * asked. `checked`: `answer` is about the draft as it is. `failed`: the check gave no answer.
+   */
+  state: "outdated" | "checking" | "checked" | "failed";
+  /** Why the check failed; null in the other states. */
+  error: string | null;
+  /** The last answer, which stays until the next one; null before the first. */
+  answer: ValidatePlaybookConfigResponse | null;
 };

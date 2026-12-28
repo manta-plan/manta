@@ -2,7 +2,8 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import type { Defs, JsonSchemaProperty } from "./playbookTypes";
+import type { Defs, JsonSchemaProperty, SettingsComparisons, SettingsRule } from "./playbookTypes";
+import { listText } from "./text";
 
 export type SchemaKind =
   | "integer"
@@ -178,6 +179,56 @@ export function seedDefaults(
   return seeded;
 }
 
+/**
+ * The values the setting `key` may have, as a sentence: its own bounds, and the settings among
+ * `properties` that `comparisons` make its upper limit. null when it has no limits.
+ */
+export function describeLimits(
+  key: string,
+  schema: JsonSchemaProperty,
+  comparisons: SettingsComparisons = {},
+  properties: Record<string, JsonSchemaProperty> = {},
+): string | null {
+  const labelOf = (name: string | undefined) =>
+    name === undefined ? undefined : (properties[name].title ?? humanize(name));
+  const limits = [
+    ["at least", schema.minimum],
+    ["greater than", schema.exclusiveMinimum],
+    ["at most", schema.maximum],
+    ["less than", schema.exclusiveMaximum],
+    ["less than", labelOf(comparisons["x-less-than"]?.[key])],
+    ["at most", labelOf(comparisons["x-at-most"]?.[key])],
+  ].flatMap(([wording, limit]) => (limit === undefined ? [] : [`${wording} ${limit}`]));
+
+  return limits.length === 0 ? null : `Must be ${listText(limits)}.`;
+}
+
+/** The groups of settings of which exactly one must be set, among the rules of a schema. */
+export function exclusiveGroups(rules: SettingsRule[] = []): string[][] {
+  return rules
+    .map(({ oneOf = [] }) => oneOf.map(({ required = [] }) => required))
+    .filter((options) => options.length > 1 && options.every((names) => names.length === 1))
+    .map((options) => options.flat());
+}
+
+/** The settings that cannot be edited now, each with the setting of its group that is set. */
+export function blockedSettings(
+  groups: string[][],
+  valueOf: (key: string) => unknown,
+): Map<string, string> {
+  const blocked = new Map<string, string>();
+
+  for (const group of groups) {
+    const setKey = group.find((key) => (valueOf(key) ?? null) !== null);
+
+    if (setKey !== undefined) {
+      group.filter((key) => key !== setKey).forEach((key) => blocked.set(key, setKey));
+    }
+  }
+
+  return blocked;
+}
+
 export type SettingCondition = {
   path: string[];
   label: string;
@@ -213,7 +264,6 @@ export type SchemaGroup = {
   /** Full path from the step's config root, e.g. ["optimize_config", "solver_options"]. */
   path: string[];
   resolved: ResolvedSchema;
-  property: JsonSchemaProperty;
   properties: Record<string, JsonSchemaProperty>;
   required: string[];
   /** The groups nested in this one, shown inside it. */
@@ -243,7 +293,6 @@ export function collectGroups(
       condition: settingCondition(resolved, properties, defs, fieldPath),
       path: fieldPath,
       resolved,
-      property,
       properties: nested,
       required: resolved.schema.required ?? [],
       children: collectGroups(nested, defs, fieldPath),

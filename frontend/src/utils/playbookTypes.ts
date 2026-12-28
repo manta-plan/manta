@@ -39,8 +39,22 @@ export type JsonSchemaType =
   | "object"
   | "array";
 
-export type JsonSchemaProperty = {
+/** A rule between settings. One that takes exactly one of several settings has `oneOf`. */
+export type SettingsRule = {
+  description?: string;
+  oneOf?: { required?: string[] }[];
+};
+
+/** Pairs of settings, each with the setting that is its upper limit. */
+export type SettingsComparisons = {
+  "x-less-than"?: Record<string, string>;
+  "x-at-most"?: Record<string, string>;
+};
+
+export type JsonSchemaProperty = SettingsComparisons & {
   "x-enabled-by"?: string;
+  /** Rules between settings, each with the message of a broken rule as `description`. */
+  allOf?: SettingsRule[];
   type?: JsonSchemaType | JsonSchemaType[];
   /** e.g. `int | None` is [{ type: "integer" }, { type: "null" }]. */
   anyOf?: JsonSchemaProperty[];
@@ -57,6 +71,8 @@ export type JsonSchemaProperty = {
   description?: string;
   minimum?: number;
   maximum?: number;
+  exclusiveMinimum?: number;
+  exclusiveMaximum?: number;
   items?: JsonSchemaProperty;
   properties?: Record<string, JsonSchemaProperty>;
   required?: string[];
@@ -65,11 +81,12 @@ export type JsonSchemaProperty = {
 /** A block schema's `$defs`: def name -> its schema. */
 export type Defs = Record<string, JsonSchemaProperty>;
 
-export type BlockConfigSchema = {
+export type BlockConfigSchema = SettingsComparisons & {
   title?: string;
   type?: "object";
   properties?: Record<string, JsonSchemaProperty>;
   required?: string[];
+  allOf?: SettingsRule[];
   $defs?: Defs;
 };
 
@@ -81,7 +98,6 @@ type InputBase = {
 
 /** One input of a playbook: what a run may set, and what it gets when the run leaves it out. */
 export type InputSpec =
-  | (InputBase & { type: "coordinate"; dim: string; default: string | number | null })
   | (InputBase & { type: "string"; default: string | null })
   | (InputBase & {
       /** An integer input takes only whole numbers, its bounds included. */
@@ -107,6 +123,12 @@ export type InputSpec =
 
 /** The settings of one step: setting name -> value, as its block's schema declares them. */
 export type StepSettings = Record<string, unknown>;
+
+/**
+ * The inputs read by each setting that a step sets through an expression, by the setting's path
+ * joined with `.`, e.g. `{"optimize_config.solver_name": ["solver_name"]}`.
+ */
+export type ExpressionInputs = Record<string, string[]>;
 
 export type BlockStepDoc = {
   id: string;
@@ -156,6 +178,8 @@ export type PlaybookDetail = {
   doc: PlaybookDoc;
   /** Every block a step runs, by block name. */
   blocks: Record<string, PlaybookBlock>;
+  /** The inputs that the expressions of each block step read, by step path. */
+  expression_inputs: Record<string, ExpressionInputs>;
 };
 
 // ── POST /v1/playbooks/{id}/validate, and the playbook of POST /v1/runs ─────
@@ -175,10 +199,12 @@ export type ValidatePlaybookConfigRequest = {
 };
 
 export type PlaybookIssue = {
+  /** The cause, as `<kind>.<name>`, e.g. "settings.required". It outlives a change of `message`. */
+  code: string;
   kind: string;
   message: string;
-  /** The step it is about, as step ids from the outermost playbook inwards; empty for none. */
-  step_path: string[];
+  /** The path of the step it is about (see RunSettings); null for the playbook as a whole. */
+  step_path: string | null;
   /** The input with the problem, e.g. ["expansion_mode"]. */
   input_path: string[] | null;
   /** Where in the step's settings the problem is, e.g. ["optimize_config", "horizon"]. */
@@ -191,10 +217,13 @@ export type StepSelections = Record<string, StepSelection>;
 export type ValidatePlaybookConfigResponse = {
   valid: boolean;
   issues: PlaybookIssue[];
-  /** The steps these inputs leave out, each as a path of step ids. null when not valid. */
-  skipped_steps: string[][] | null;
-  /** The settings each block step that runs receives, by step path. null when not valid. */
-  resolved_settings: Record<string, StepSettings> | null;
+  /** The path of each step these inputs leave out. null when an input issue leaves no plan. */
+  skipped_steps: string[] | null;
+  /** The inputs that a run does not use. null when the playbook itself has an issue. */
+  skipped_inputs: string[] | null;
+  /** The settings each block step that runs receives. null when `skipped_steps` is null. */
+  resolved_settings: RunSettings | null;
+  /** The selection each step runs on. null when `skipped_steps` is null. */
   resolved_select: StepSelections | null;
 };
 
