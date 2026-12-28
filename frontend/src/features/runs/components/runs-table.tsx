@@ -38,7 +38,7 @@ export function RunColumnPicker({
   return (
     <ColumnPicker
       columns={runColumns}
-      hidden={new Set(hidden.filter((column) => column !== "Run" && column !== "Details"))}
+      hidden={new Set(hidden)}
       onChange={onChange}
       fixed={["Run", "Details"]}
     />
@@ -74,7 +74,7 @@ export function RunsTable({
           <tr>
             <th className="px-4 py-2 font-semibold">Run</th>
             {visible.map((column) => (
-              <th key={column} className="px-3 py-2 font-semibold">
+              <th key={column} className="min-w-24 px-3 py-2 font-semibold">
                 {column}
               </th>
             ))}
@@ -87,7 +87,14 @@ export function RunsTable({
             const name = playbookName(run.playbook);
             const expandedRun = expandedRuns[run.id];
             const cells = {
-              Playbook: <span title={run.playbook}>{name}</span>,
+              Playbook: (
+                <>
+                  {name}
+                  {name !== run.playbook && (
+                    <div className="text-surface-400 mt-1 text-[11px]">{run.playbook}</div>
+                  )}
+                </>
+              ),
               Scenario: scenarioText(run) ?? "—",
               Status: <RunStatusBadge status={run.status} />,
               Started: formatRunStartedAt(run.startedAt),
@@ -99,7 +106,7 @@ export function RunsTable({
             return (
               <Fragment key={run.id}>
                 <tr className="hover:bg-surface-800/70 transition">
-                  <td className="px-4 py-3">
+                  <td className="px-4 py-3 whitespace-nowrap">
                     <Link
                       aria-label={`Open run ${shortRunId(run.id)}`}
                       className="text-surface-50 hover:text-accent-300 focus-visible:outline-accent-400 font-semibold focus-visible:outline-2"

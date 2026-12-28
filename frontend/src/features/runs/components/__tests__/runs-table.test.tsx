@@ -2,11 +2,28 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Route, Router } from "wouter";
 import type { RunListItem } from "../../types";
-import { RunsTable } from "../runs-table";
+import { RunColumnPicker, RunsTable } from "../runs-table";
+import { useStoredHeaders } from "../../../level/table/use-hidden-columns";
+
+vi.mock("@base-ui/react/popover", () => {
+  const content = ({ children }: { children: ReactNode }) => children;
+  return {
+    Popover: {
+      Root: content,
+      Trigger: "button",
+      Portal: content,
+      Positioner: content,
+      Popup: content,
+    },
+  };
+});
+
+vi.mock("../../playbook-name", () => ({ usePlaybookName: () => () => "Rolling dispatch" }));
 
 vi.mock("../../../project/store/project-store", () => ({
   useProjectStore: (select: (state: unknown) => unknown) =>
@@ -59,7 +76,47 @@ function headings(hidden: string[] = []) {
   return [...renderTable(run, hidden).matchAll(/<th[^>]*>([^<]*)<\/th>/g)].map((match) => match[1]);
 }
 
+describe("RunColumnPicker", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("keeps Run and Details checked and restores column choices across mounts", () => {
+    const stored = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => stored.set(key, value),
+    });
+    let save: (next: string[]) => void;
+    function Picker() {
+      const [hidden, onChange] = useStoredHeaders("runs-table-hidden-columns");
+      save = onChange;
+      return <RunColumnPicker hidden={hidden} onChange={onChange} />;
+    }
+    const all = renderToStaticMarkup(<Picker />);
+    expect(all).toContain("9 of 9 shown");
+    expect(all).toMatch(/<button[^>]* disabled=""[^>]*>Show all<\/button>/);
+    save!([...headings(), "Unknown"]);
+    const fixed = renderToStaticMarkup(<Picker />);
+    expect(fixed).toContain("2 of 9 shown");
+    expect(fixed).toContain("Run and Details stay visible");
+    expect(fixed.match(/<input[^>]*disabled[^>]*>/g)).toHaveLength(2);
+    expect(fixed.match(/<input[^>]*checked[^>]*>/g)).toHaveLength(2);
+    for (const header of ["Run", "Details"]) {
+      expect(fixed).toMatch(
+        new RegExp(`<input[^>]*disabled[^>]*checked[^>]*><span[^>]*>${header}</span>`),
+      );
+    }
+    expect(fixed).not.toMatch(/<button[^>]* disabled=""[^>]*>Show all<\/button>/);
+  });
+});
+
 describe("RunsTable", () => {
+  it("shows the playbook ID alongside its name only while the column is visible", () => {
+    const html = renderTable(run);
+    expect(html).toContain(">Rolling dispatch<");
+    expect(html).toContain(">dispatch<");
+    expect(renderTable(run, ["Playbook"])).not.toContain(">dispatch<");
+  });
+
   it("keeps the run and its details when optional columns are hidden", () => {
     const hidden = ["Playbook", "Scenario", "Owner", "Status", "Started", "Duration", "Trigger"];
     expect(headings(hidden)).toEqual(["Run", "Details"]);
