@@ -9,7 +9,12 @@ import { IconButton } from "./controls";
 import { format } from "echarts";
 import type { ECharts, EChartsOption, SeriesOption } from "echarts";
 import { EChart } from "../../project/components/echart";
-import { timeWindow, timeZoom, useChartColors } from "../../project/lib/use-element-chart";
+import {
+  canZoomTime,
+  timeWindow,
+  timeZoom,
+  useChartColors,
+} from "../../project/lib/use-element-chart";
 import { ACCENT, formatNumber, gapPoints, timeGaps, timeLabel, type ChartSpec } from "./spec";
 
 // Paints a ChartSpec: time series on a time axis (stacked areas, or a
@@ -48,8 +53,7 @@ export function SpecChart({
   const shownHeight = useChartHeight(height);
   const colors = useChartColors();
   const instance = useRef<ECharts | null>(null);
-  const canZoom =
-    spec.kind === "time" && spec.times.length > 4 && spec.times[0] !== spec.times.at(-1);
+  const canZoom = spec.kind === "time" && canZoomTime(spec.times);
 
   function zoomTime(action: "in" | "out" | "reset") {
     const chart = instance.current;
@@ -120,7 +124,7 @@ export function SpecChart({
     };
 
     if (spec.kind === "time") {
-      const zoom = timeZoom(colors, spec.times.length);
+      const zoom = timeZoom(colors, spec.times);
       const gaps = timeGaps(spec.times);
       const points = (values: (number | null)[]) => gapPoints(spec.times, values, gaps);
       const series: SeriesOption[] = [];

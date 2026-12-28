@@ -26,7 +26,7 @@ describe("timeWindow", () => {
       expect(range.end - range.start).toBeCloseTo(300 / (count - 1));
       expect(range.start + range.end).toBeCloseTo(100);
       expect(timeWindow(range.start, range.end, "in", hourly)).toEqual(range);
-      const controls = timeZoom(colors, count).dataZoom;
+      const controls = timeZoom(colors, hourly).dataZoom;
       expect(controls).toHaveLength(count > 48 ? 2 : 1);
       for (const control of Object.values(controls!))
         expect(control.minSpan).toBeCloseTo(range.end - range.start);
@@ -60,17 +60,34 @@ describe("timeWindow", () => {
 });
 
 describe("timeZoom", () => {
-  it("has no slider for short series", () => {
-    expect(timeZoom(colors, 4)).toEqual({ gridBottom: 8 });
-    expect(timeZoom(colors, 1)).toEqual({ gridBottom: 8 });
-    expect(timeZoom(colors, 48)).toMatchObject({
+  it.each([[1], [1, 2, 3, 4], [2, 2, 2, 2, 2], Array(49).fill(2)].map((times) => ({ times })))(
+    "keeps the full range when zoom is unavailable ($times)",
+    ({ times }) => {
+      expect(timeWindow(20, 70, "in", times)).toEqual({ start: 0, end: 100 });
+      expect(timeWindow(20, 70, "out", times)).toEqual({ start: 0, end: 100 });
+      expect(timeZoom(colors, times)).toEqual({ gridBottom: 8 });
+    },
+  );
+
+  it("keeps points outside the window on short series without a slider", () => {
+    expect(
+      timeZoom(
+        colors,
+        Array.from({ length: 48 }, (_, i) => i),
+      ),
+    ).toEqual({
       gridBottom: 8,
-      dataZoom: [{ type: "inside", zoomOnMouseWheel: "ctrl" }],
+      dataZoom: [
+        expect.objectContaining({ type: "inside", zoomOnMouseWheel: "ctrl", filterMode: "none" }),
+      ],
     });
   });
 
   it("gives long series a slider with large handles and a hover state", () => {
-    const { dataZoom, gridBottom } = timeZoom(colors, 49);
+    const { dataZoom, gridBottom } = timeZoom(
+      colors,
+      Array.from({ length: 49 }, (_, i) => i),
+    );
     const slider = (dataZoom as Record<string, unknown>[])[1];
     expect(slider).toMatchObject({
       type: "slider",
