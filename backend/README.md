@@ -135,8 +135,8 @@ Three tests on the chat branch held fake secrets, and were removed for now:
 
 | Removed test | What it checked |
 | --- | --- |
-| `test_get_run_logs_redacts_storage_paths_keys_and_secrets` in `tests/unit/services/test_chat_tool_service.py` | The `get_run_logs` chat tool redacts tokens, passwords and credential URIs in a run's log lines before the chat model reads them. |
-| `test_get_run_status_sums_up_the_run_from_its_steps` in the same file | The `get_run_status` chat tool leaves the run's config out of what it sends to the chat model. |
+| `test_get_run_logs_redacts_storage_paths_keys_and_secrets` in `tests/unit/services/test_tool_service.py` | The `get_run_logs` tool redacts tokens, passwords and credential URIs in a run's log lines before the chat model reads them. |
+| `test_get_run_status_sums_up_the_run_from_its_steps` in the same file | The `get_run_status` tool leaves the run's config out of what it sends to the chat model. |
 | `test_the_vector_engine_gives_up_connecting_within_seconds` in `tests/unit/config/test_vector_database_config.py` | The vector database URL is built from the `VECTOR_POSTGRES_*` environment variables, with a connect timeout. |
 
 The chat sends what its tools return to the chat model, an outside API, so the first two guarded that a user's secrets never leave Manta that way.

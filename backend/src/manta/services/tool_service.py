@@ -2,7 +2,8 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-"""The read-only tools the chat model may call, and the one way to call them.
+"""The read-only tools an AI model may call, and the one way to call them. The chat
+and the MCP server share them.
 
 A tool name and its arguments come from the model, so they are untrusted: only a
 tool in the registry runs, its arguments are checked against a typed shape, and
@@ -37,10 +38,10 @@ from manta.services.datarecord_store_service import DatarecordStoreService
 from manta.services.doc_ingest_service import DocIngestService
 from manta.services.playbook_service import PlaybookService
 from manta.services.results.authenticated_user_result import AuthenticatedUserResult
-from manta.services.results.chat_result import ChatCitationResult, ChatToolResult
 from manta.services.results.doc_ingest_result import DocSearchHit
 from manta.services.results.playbook_result import GetPlaybookResult
 from manta.services.results.run_result import GetRunResult, ListUserRunsResult
+from manta.services.results.tool_result import CitationResult, ToolResult
 from manta.services.run_service import RUN_ID_LENGTH, RUN_LOG_PAGE_SIZE, RunService
 
 logger = logging.getLogger(__name__)
@@ -74,6 +75,8 @@ _REDACTIONS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"), _REDACTED),
     # A JSON web token: three base64url parts, the first starting with `{"`.
     (re.compile(r"\beyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,}"), _REDACTED),
+    # A personal token of Manta's own (see personal_token_service.py).
+    (re.compile(r"\bmanta_pat_[\w-]+"), _REDACTED),
     (re.compile(r"\b(bearer|basic)\s+[\w.~+/=-]{8,}", re.IGNORECASE), rf"\1 {_REDACTED}"),
     # `password=...`, `"api_key": "..."`, `S3_SECRET_KEY: ...`
     (
@@ -100,14 +103,14 @@ class _ListMyRunsArguments(BaseModel):
     )
 
 
-class _RunArguments(BaseModel):
+class RunArguments(BaseModel):
     run_id: UUID | None = Field(
         default=None,
         description="The run's ID. Leave out to use the run the user is looking at.",
     )
 
 
-class _RunLogsArguments(_RunArguments):
+class _RunLogsArguments(RunArguments):
     step: str | None = Field(
         default=None,
         description=(
@@ -165,7 +168,7 @@ class _ToolOutput:
     payload: object
     """Anything `json.dumps` takes."""
 
-    citations: list[ChatCitationResult] = field(default_factory=list)
+    citations: list[CitationResult] = field(default_factory=list)
 
 
 class _ToolFailedError(Exception):
@@ -173,7 +176,7 @@ class _ToolFailedError(Exception):
 
 
 @dataclass(frozen=True)
-class ChatTool:
+class Tool:
     name: str
     label: str
     """Shown to the user while the tool runs."""
@@ -188,9 +191,11 @@ class ChatTool:
 
     handler: Callable[[_ToolCall], _ToolOutput]
     redact: bool = True
+    searches_docs: bool = False
+    """Whether it reads the docs index, which only an instance with the chat on has."""
 
 
-def _parameters(arguments: type[BaseModel]) -> dict:
+def parameters(arguments: type[BaseModel]) -> dict:
     """The arguments as the JSON schema sent to the model, without what a small
     model does not need: titles, defaults and the `null` half of an optional."""
     schema = arguments.model_json_schema()
@@ -284,7 +289,7 @@ def _run_not_found() -> Iterator[None]:
         raise
 
 
-class ChatToolService:
+class ToolService:
     def __init__(
         self,
         run_service: RunService = Depends(),
@@ -313,7 +318,7 @@ class ChatToolService:
         # search_docs comes first: a small model leans towards the first tool, and
         # the tools about runs are only right when the user asks about their own runs.
         tools = [
-            ChatTool(
+            Tool(
                 name="search_docs",
                 label="Searching the documentation",
                 description=(
@@ -327,9 +332,10 @@ class ChatToolService:
                 handler=self._search_docs,
                 # Public documentation, which shows example paths and dev defaults.
                 redact=False,
+                searches_docs=True,
             ),
             *self._pypsa_docs_tools(pypsa_docs_version),
-            ChatTool(
+            Tool(
                 name="list_my_runs",
                 label="Listing your runs",
                 description=(
@@ -345,7 +351,7 @@ class ChatToolService:
                 failure_message="Runs unavailable",
                 handler=self._list_my_runs,
             ),
-            ChatTool(
+            Tool(
                 name="get_run_status",
                 label="Checking run status",
                 description=(
@@ -353,24 +359,24 @@ class ChatToolService:
                     "its playbook's id and name, the inputs and settings it was started "
                     "with, its timings, the step it is at and the message of any failed step."
                 ),
-                arguments=_RunArguments,
+                arguments=RunArguments,
                 max_chars=6_000,
                 failure_message="Run status unavailable",
                 handler=self._get_run_status,
             ),
-            ChatTool(
+            Tool(
                 name="get_run_steps",
                 label="Checking run steps",
                 description=(
                     "Gets every step of one run in order: its block, status, timings "
                     "and, for a failed step, the error message."
                 ),
-                arguments=_RunArguments,
+                arguments=RunArguments,
                 max_chars=8_000,
                 failure_message="Run steps unavailable",
                 handler=self._get_run_steps,
             ),
-            ChatTool(
+            Tool(
                 name="get_run_logs",
                 label="Checking run logs",
                 description=(
@@ -384,7 +390,7 @@ class ChatToolService:
                 failure_message="Logs unavailable",
                 handler=self._get_run_logs,
             ),
-            ChatTool(
+            Tool(
                 name="list_playbooks",
                 label="Listing the playbooks",
                 description=(
@@ -397,7 +403,7 @@ class ChatToolService:
                 failure_message="Playbooks unavailable",
                 handler=self._list_playbooks,
             ),
-            ChatTool(
+            Tool(
                 name="get_config_schema",
                 label="Looking up playbook settings",
                 description=(
@@ -420,7 +426,7 @@ class ChatToolService:
                 "function": {
                     "name": tool.name,
                     "description": tool.description,
-                    "parameters": _parameters(tool.arguments),
+                    "parameters": parameters(tool.arguments),
                 },
             }
             for tool in self.tools.values()
@@ -440,7 +446,7 @@ class ChatToolService:
         run_uuid: UUID | None,
         max_chars: int,
         citation_offset: int = 0,
-    ) -> ChatToolResult:
+    ) -> ToolResult:
         """Runs one tool as `user` and returns what the model may read.
 
         `max_chars` is what is left of the answer's budget for tool output; the
@@ -472,19 +478,19 @@ class ChatToolService:
         except Exception as error:
             # The error's own text can quote a config value or a path, so only its
             # type is logged.
-            logger.warning("Chat tool %s failed with %s", name, type(error).__name__)
+            logger.warning("Tool %s failed with %s", name, type(error).__name__)
             return self._failed(name, tool.failure_message)
 
         payload = _redact(output.payload, self._redactions) if tool.redact else output.payload
         text = _dump(payload)
         if len(text) > max_chars:
             text = text[: max_chars - len(_TRUNCATED)] + _TRUNCATED
-        return ChatToolResult(
+        return ToolResult(
             name=name, ok=True, content=_quote(name, text), citations=output.citations
         )
 
-    def _failed(self, name: str, message: str) -> ChatToolResult:
-        return ChatToolResult(name=name, ok=False, content=_quote(name, _dump({"error": message})))
+    def _failed(self, name: str, message: str) -> ToolResult:
+        return ToolResult(name=name, ok=False, content=_quote(name, _dump({"error": message})))
 
     def _run_uuid(self, call: _ToolCall) -> UUID:
         run_uuid = call.arguments.run_id or call.run_uuid
@@ -635,9 +641,9 @@ class ChatToolService:
         except HTTPException as error:
             if error.status_code in (403, 404):
                 raise
-            logger.warning("Chat tools could not place a run: HTTP %s", error.status_code)
+            logger.warning("The tools could not place a run: HTTP %s", error.status_code)
         except Exception as error:
-            logger.warning("Chat tools could not place a run: %s", type(error).__name__)
+            logger.warning("The tools could not place a run: %s", type(error).__name__)
         return self.run_service.get_run(run_uuid, user=user)
 
     def _list_user_runs(
@@ -650,7 +656,7 @@ class ChatToolService:
                 user=user, limit=limit, status_filters=status_filters, stores=self.stores
             )
         except Exception as error:
-            logger.warning("Chat tools could not place the runs: %s", type(error).__name__)
+            logger.warning("The tools could not place the runs: %s", type(error).__name__)
         return self.run_service.list_user_runs(
             user=user, limit=limit, status_filters=status_filters
         )
@@ -732,13 +738,13 @@ class ChatToolService:
             }
         )
 
-    def _pypsa_docs_tools(self, version: str | None) -> list[ChatTool]:
+    def _pypsa_docs_tools(self, version: str | None) -> list[Tool]:
         """The search of the PyPSA documentation, or no tool when the instance
         indexes no version of it."""
         if version is None:
             return []
         return [
-            ChatTool(
+            Tool(
                 name="search_pypsa_docs",
                 label="Searching the PyPSA documentation",
                 description=(
@@ -755,6 +761,7 @@ class ChatToolService:
                 failure_message="PyPSA docs search unavailable",
                 handler=self._search_pypsa_docs,
                 redact=False,
+                searches_docs=True,
             )
         ]
 
@@ -773,7 +780,7 @@ class ChatToolService:
             arguments.query, top_k=arguments.k or self.rag_top_k, source=source
         )
         passages: list[dict] = []
-        citations: list[ChatCitationResult] = []
+        citations: list[CitationResult] = []
         room = call.max_chars - _MIN_OUTPUT_CHARS
         # Vector search always returns its nearest chunks, however far away they
         # are, so an off-topic question still has hits. Those score too low.
@@ -794,8 +801,8 @@ class ChatToolService:
             return _ToolOutput({"passages": [], "note": f"The {name} has nothing on this. Say so."})
         return _ToolOutput({"passages": passages}, citations)
 
-    def _citation(self, index: int, hit: DocSearchHit, title_prefix: str) -> ChatCitationResult:
-        return ChatCitationResult(
+    def _citation(self, index: int, hit: DocSearchHit, title_prefix: str) -> CitationResult:
+        return CitationResult(
             index=index,
             # The page's own title is the outermost heading of every chunk on it.
             title=title_prefix + (hit.heading_path.split(" > ")[0] or hit.doc_path),

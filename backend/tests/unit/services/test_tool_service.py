@@ -14,12 +14,10 @@ from playbook.playbooks import parse_doc
 
 from manta.config.block_library_config import block_catalogue, block_playbooks
 from manta.entities import Project, Run, User
-from manta.services.chat_tool_service import RUN_NOT_FOUND_MESSAGE, ChatToolService
 from manta.services.datarecord_store_file_service import StoreFile
 from manta.services.datarecord_store_service import DatarecordStoreService
 from manta.services.doc_ingest_service import DocIngestService, EmbeddingError
 from manta.services.playbook_service import PlaybookService
-from manta.services.results.chat_result import ChatToolResult
 from manta.services.results.doc_ingest_result import DocSearchHit
 from manta.services.results.run_result import (
     CachedFromResult,
@@ -31,7 +29,9 @@ from manta.services.results.run_result import (
     RunStepResult,
     UserRunResult,
 )
+from manta.services.results.tool_result import ToolResult
 from manta.services.run_service import RUN_LOG_PAGE_SIZE, RunService
+from manta.services.tool_service import RUN_NOT_FOUND_MESSAGE, ToolService
 from manta.services.user_service import UserService
 
 BUCKET = "manta"
@@ -58,8 +58,8 @@ def _service(
     playbook_service=None,
     pypsa_docs_version: str | None = None,
     stores=None,
-) -> ChatToolService:
-    return ChatToolService(
+) -> ToolService:
+    return ToolService(
         run_service=run_service or MagicMock(spec=RunService),
         playbook_service=playbook_service or _playbook_service(),
         doc_ingest_service=doc_ingest_service or MagicMock(spec=DocIngestService),
@@ -72,14 +72,14 @@ def _service(
 
 
 def _run(
-    service: ChatToolService,
+    service: ToolService,
     name: str,
     arguments: dict | str | None = None,
     user: User | None = None,
     run_uuid=None,
     max_chars: int = 12_000,
     citation_offset: int = 0,
-) -> ChatToolResult:
+) -> ToolResult:
     arguments_json = arguments if isinstance(arguments, str) else json.dumps(arguments or {})
     return service.run_tool(
         name,
@@ -91,7 +91,7 @@ def _run(
     )
 
 
-def _payload(result: ChatToolResult):
+def _payload(result: ToolResult):
     """The JSON between the tags a result is quoted in."""
     opening, body, closing = result.content.split("\n")
     assert opening == f'<tool_result name="{result.name}">'
