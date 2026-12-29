@@ -4,6 +4,7 @@
 
 import hashlib
 import logging
+import re
 import secrets
 import threading
 import time
@@ -46,6 +47,14 @@ GUEST_USERNAME_PREFIX = "guest-"
 # Keycloak requires an email on our realm's user profile. `.invalid` is reserved
 # (RFC 2606), so no mail can ever be delivered to a guest's made-up address.
 GUEST_EMAIL_DOMAIN = "guest.manta.invalid"
+
+_GUEST_USERNAME = re.compile(rf"{GUEST_USERNAME_PREFIX}[0-9a-f]{{16}}")
+
+
+def is_guest(username: str) -> bool:
+    """Whether `username` is one that `AuthService.login_as_guest` makes."""
+    return _GUEST_USERNAME.fullmatch(username) is not None
+
 
 # User fields that cache an IdP claim, refreshed on login and on token refresh.
 _SYNCED_CLAIMS = {"username": "preferred_username"}

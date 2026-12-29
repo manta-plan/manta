@@ -37,6 +37,7 @@ from manta.routes.v1 import router as v1_router
 from manta.services.datarecord_session_service import run_datarecord_session_sweeps
 from manta.services.example_data_service import ExampleDataService
 from manta.services.instance_service import read_instance_id
+from manta.services.mcp_service import serve_mcp
 from manta.services.run_service import ensure_prefect_ready
 from manta.services.s3_file_storage_service import S3FileStorageService
 from manta.services.worker_state import (
@@ -58,7 +59,7 @@ BANNER = r"""
 @asynccontextmanager
 async def serve_as_worker(app: FastAPI) -> AsyncIterator[None]:
     """Runs what one worker needs while it serves: its share of the request threads,
-    the ID of the instance, and the sweep of unused datarecord sessions.
+    the ID of the instance, the MCP server, and the sweep of unused datarecord sessions.
 
     A worker that `main` started finds the database, the bucket and Prefect prepared.
     An app that something else serves, such as `uvicorn --reload`, prepares them here.
@@ -72,7 +73,8 @@ async def serve_as_worker(app: FastAPI) -> AsyncIterator[None]:
         if datarecord_session_sweep_enabled()
         else None
     )
-    yield
+    async with serve_mcp() as app.state.mcp_transport:
+        yield
     if sweeps is not None:
         sweeps.cancel()
         with suppress(asyncio.CancelledError):

@@ -65,6 +65,12 @@ CHAT_PYPSA_DOCS_VERSION
 CHAT_PYPSA_DOCS_SECTIONS
 CHAT_PYPSA_DOCS_EXCLUDED
 CHAT_PYPSA_DOCS_BASE_URL
+# The MCP server, which lets users connect their own AI assistant. It is off unless
+# MCP_ENABLED is true. Then how many tool calls a user may make per minute, and how
+# many go at once on the instance.
+MCP_ENABLED
+MCP_CALLS_PER_MINUTE
+MCP_MAX_CONCURRENT
 # The basemap keys, which the map sends with its basemap requests. CARTO and
 # Esri restrict them to *.manta-plan.org by referrer. Unset, the map uses the
 # anonymous basemaps. The Esri key expires a year after it is made.
