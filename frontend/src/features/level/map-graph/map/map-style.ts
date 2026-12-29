@@ -4,6 +4,7 @@
 
 import type { StyleSpecification } from "maplibre-gl";
 import type { BasemapId } from "../../../project/store/types";
+import type { Level } from "../../level";
 
 // Basemaps (CARTO vector, Esri imagery) and the map's own colours.
 
@@ -60,6 +61,15 @@ export const COLORS = {
 export function branchWidth(on: boolean, capacity: number, t: number | null): number {
   if (t !== null) return 2 + t * 4;
   return on ? Math.min(7, 2 + capacity / 2000) : 1.5;
+}
+
+/**
+ * The opacity of the network the level doesn't light. An entity lights little
+ * of it, so the rest is drawn strongly enough to read (3:1 on the vector
+ * basemaps); at any other level it stays faint beside the lit lines.
+ */
+export function unlitLineOpacity(kind: Level["kind"]): number {
+  return kind === "entity" ? 0.9 : 0.45;
 }
 
 /** A diamond marker image id for a colour; drawn on demand by the map's missing-image resolver. */
