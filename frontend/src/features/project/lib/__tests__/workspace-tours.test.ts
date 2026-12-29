@@ -50,7 +50,7 @@ vi.mock("../../../tours/tour-runner", async (importOriginal) => ({
 import { statisticsFor } from "../../../level/chart/statistics";
 import { ALL_ENTITIES, type Level } from "../../../level/level";
 import { useLevelStore } from "../../../level/level-store";
-import { ACTION_SETTLE_MS, CENTRED_POPOVER_CLASS } from "../../../tours/tour-runner";
+import { ACTION_SETTLE_MS, CENTRED_POPOVER_CLASS, endTour } from "../../../tours/tour-runner";
 import {
   startBuildWorkspaceTour,
   startInspectWorkspaceTour,
@@ -84,11 +84,22 @@ function waits(step: DriveStep) {
 }
 
 /** Opens `step` as driver.js does, on a tour that is still on it. */
-function open(step: DriveStep, index: number) {
+function openOnTour(step: DriveStep, index: number) {
   const moveNext = vi.fn();
-  const tour = { isActive: () => true, getActiveIndex: () => index, moveNext };
+  const highlight = vi.fn<(step: DriveStep) => void>();
+  const tour = {
+    isActive: () => true,
+    getActiveIndex: () => index,
+    getActiveStep: () => step,
+    moveNext,
+    highlight,
+  };
   step.onHighlightStarted?.(undefined, step, { driver: tour, index } as never);
-  return moveNext;
+  return { moveNext, highlight };
+}
+
+function open(step: DriveStep, index: number) {
+  return openOnTour(step, index).moveNext;
 }
 
 describe("Project tour", () => {
@@ -131,7 +142,10 @@ describe("Build tour", () => {
     vi.stubGlobal("window", { setTimeout: (callback: () => void) => callback() });
   });
 
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    endTour();
+    vi.unstubAllGlobals();
+  });
 
   function buildSteps() {
     startBuildWorkspaceTour();
@@ -163,6 +177,105 @@ describe("Build tour", () => {
 
     found['[data-tour="generator-row"] td'] = cell;
     expect(target(), "a row has rendered").toBe(cell);
+  });
+
+  it.each([
+    ["Select an entity", "table", '[data-tour="table"] tbody tr[tabindex]'],
+    ["Graph view", "map", '[data-tour="graph-tab"]:not([aria-disabled])'],
+    ["Navigation tree", "record-tree-panel", '[data-tour="tree-generator"]'],
+  ])("lets the user explore after the click of “%s”", (title, area, clicked) => {
+    class FakeElement {
+      closest(selector: string) {
+        return selector === clicked ? this : null;
+      }
+    }
+    vi.stubGlobal("Element", FakeElement);
+    let click = (_event: { target: unknown }) => {};
+    vi.stubGlobal("document", {
+      querySelector: () => null,
+      addEventListener: (_type: string, listener: typeof click) => (click = listener),
+      removeEventListener: () => {},
+    });
+    const steps = buildSteps();
+    const index = BUILD_TITLES.indexOf(title);
+    const { moveNext, highlight } = openOnTour(steps[index], index);
+
+    click({ target: new FakeElement() });
+
+    expect(moveNext, "the tour stays on the step").not.toHaveBeenCalled();
+    expect(highlight.mock.calls[0]?.[0].element).toBe(`[data-tour="${area}"]`);
+  });
+
+  it("shows the map and graph before it looks for the Graph tab in them", () => {
+    const tab = {};
+    const isOpen = () => useLevelStore.getState().isMapGraphOpen;
+    vi.stubGlobal("document", { querySelector: () => (isOpen() ? tab : null) });
+    useLevelStore.getState().setMapGraphOpen(false);
+
+    const target = buildSteps()[2].element as () => Element;
+
+    expect(target(), "the user closed them while exploring").toBe(tab);
+  });
+
+  it("keeps the map and graph open until the user has clicked Graph", () => {
+    vi.stubGlobal("document", {
+      querySelector: () => null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    });
+    const { setMapGraphOpen } = useLevelStore.getState();
+    open(buildSteps()[2], 2);
+
+    setMapGraphOpen(false);
+    expect(useLevelStore.getState().isMapGraphOpen, "the Graph tab stays").toBe(true);
+
+    endTour();
+    setMapGraphOpen(false);
+    expect(useLevelStore.getState().isMapGraphOpen, "the user can close them again").toBe(false);
+  });
+
+  it("asks the tree for the Generator row each time the tree step opens", () => {
+    vi.stubGlobal("document", {
+      querySelector: () => null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    });
+    const step = buildSteps()[3];
+    open(step, 3);
+    const first = useLevelStore.getState().treeTarget;
+    open(step, 3);
+
+    expect(first).toEqual({ pageId: "component:Generator" });
+    expect(
+      useLevelStore.getState().treeTarget,
+      "a new request, as the user may have scrolled",
+    ).not.toBe(first);
+  });
+
+  it("expands a collapsed chart, then lets the user explore it once the statistic shows", () => {
+    const picker = { textContent: "Total load" };
+    let change = () => {};
+    vi.stubGlobal("document", { body: {}, querySelector: () => picker });
+    vi.stubGlobal(
+      "MutationObserver",
+      class {
+        constructor(onChange: () => void) {
+          change = onChange;
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    useLevelStore.getState().setChartOpen(false);
+    const steps = buildSteps();
+    const { moveNext, highlight } = openOnTour(steps[4], 4);
+    expect(useLevelStore.getState().isChartOpen, "the list is in the open chart").toBe(true);
+
+    picker.textContent = "Starting available generation";
+    change();
+
+    expect(moveNext, "the tour stays on the step").not.toHaveBeenCalled();
+    expect(highlight.mock.calls[0]?.[0].element).toBe('[data-tour="charts"]');
   });
 
   it("moves on once the user has created the scenario", () => {

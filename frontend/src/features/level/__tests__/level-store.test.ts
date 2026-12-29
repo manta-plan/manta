@@ -64,6 +64,18 @@ describe("chart visibility", () => {
   });
 });
 
+describe("treeTarget", () => {
+  it("goes when another level or project opens", () => {
+    const { revealInTree, resetForLevel, resetForProject } = useLevelStore.getState();
+    for (const reset of [() => resetForLevel("component:Load"), resetForProject]) {
+      revealInTree("component:Generator");
+      expect(useLevelStore.getState().treeTarget).toEqual({ pageId: "component:Generator" });
+      reset();
+      expect(useLevelStore.getState().treeTarget, "the tree follows the open level").toBeNull();
+    }
+  });
+});
+
 describe("splitHeight", () => {
   it("is automatic until the user drags", () => {
     expect(useLevelStore.getState().splitHeight, "the split starts automatic").toBeNull();

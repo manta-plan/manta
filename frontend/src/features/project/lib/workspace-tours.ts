@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { DriveStep } from "driver.js";
+import { flushSync } from "react-dom";
 import {
   ACTION_SETTLE_MS,
   centred,
@@ -12,8 +13,10 @@ import {
   tourStep,
   waitsFor,
   whenTrue,
+  type TourAction,
 } from "../../tours/tour-runner";
 import { ELECTRICITY_BALANCE, ENERGY_BALANCE } from "../../level/chart/statistics";
+import { componentPageId } from "../../level/component-page";
 import { useLevelStore } from "../../level/level-store";
 import { type ProjectState } from "../store/project-store";
 import { isRunResult } from "./record-scenarios";
@@ -59,6 +62,27 @@ function firstGeneratorRow(): Element {
   );
 }
 
+/**
+ * The Graph tab, showing the map and graph first if the user has closed them. The target does so
+ * itself, as driver.js looks for it before it opens the step.
+ */
+function graphTab(): Element {
+  flushSync(() => useLevelStore.getState().setMapGraphOpen(true));
+  return document.querySelector('[data-tour="graph-tab"]') ?? document.body;
+}
+
+/** The user clicks the Graph tab. Until then the map and graph stay open, as the tab is in them. */
+const opensGraph: TourAction = (done) => {
+  const stopClick = clickOn('[data-tour="graph-tab"]:not([aria-disabled])')(done);
+  const stopOpen = useLevelStore.subscribe(({ isMapGraphOpen, setMapGraphOpen }) => {
+    if (!isMapGraphOpen) setMapGraphOpen(true);
+  });
+  return () => {
+    stopClick();
+    stopOpen();
+  };
+};
+
 function isShown(anchor: string): boolean {
   return document.querySelector(`[data-tour="${anchor}"]`) !== null;
 }
@@ -70,7 +94,7 @@ const changeCount = (state: ProjectState) =>
 
 /**
  * The Build tour: the user explores the model, then makes a first change in a new scenario.
- * Steps that ask the user to act wait for it.
+ * Steps that ask the user to act wait for it, and let them explore what it shows.
  */
 export function startBuildWorkspaceTour(onStarted?: () => void) {
   startTour(
@@ -91,30 +115,42 @@ export function startBuildWorkspaceTour(onStarted?: () => void) {
           element: firstGeneratorRow,
         },
         clickOn('[data-tour="table"] tbody tr[tabindex]'),
+        "table",
       ),
       waitsFor(
-        tourStep(
-          "graph-tab",
-          "Graph view",
-          "Click <strong>Graph</strong> to see the location node of this generator, the other entities placed on that node, and how they relate to each other.",
-        ),
-        clickOn('[data-tour="graph-tab"]:not([aria-disabled])'),
+        {
+          ...tourStep(
+            "graph-tab",
+            "Graph view",
+            "Click <strong>Graph</strong> to see the location node of this generator, the other entities placed on that node, and how they relate to each other.",
+          ),
+          element: graphTab,
+        },
+        opensGraph,
+        "map",
       ),
       waitsFor(
-        tourStep(
-          "record-tree-panel",
-          "Navigation tree",
-          "Use the tree to select groups of entities. Click <strong>Generator</strong> to get a filtered list of all generation assets in the model.<br>The breadcrumb at the top of the page always shows where you are. Click any part of it to go back up a level.",
+        preparedBy(
+          tourStep(
+            "record-tree-panel",
+            "Navigation tree",
+            "Use the tree to select groups of entities. Click <strong>Generator</strong> to get a filtered list of all generation assets in the model.<br>The breadcrumb at the top of the page always shows where you are. Click any part of it to go back up a level.",
+          ),
+          () => useLevelStore.getState().revealInTree(componentPageId("Generator")),
         ),
         clickOn('[data-tour="tree-generator"]'),
+        "record-tree-panel",
       ),
       waitsFor(
-        tourStep(
-          "charts",
-          "Charts",
-          `The chart view shows statistics for your selection. Open Statistics and pick <strong>${STARTING_AVAILABLE_GENERATION}</strong> to see the available generation of all generators in the model.`,
+        withChartOpen(
+          tourStep(
+            "charts",
+            "Charts",
+            `The chart view shows statistics for your selection. Open Statistics and pick <strong>${STARTING_AVAILABLE_GENERATION}</strong> to see the available generation of all generators in the model. If it is not in the list, click <strong>Generator</strong> in the tree first.`,
+          ),
         ),
         whenTrue(() => isShowingStatistic(STARTING_AVAILABLE_GENERATION)),
+        "charts",
       ),
       tourStep(
         "scenarios-panel",

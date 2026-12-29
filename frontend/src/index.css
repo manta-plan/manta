@@ -356,6 +356,16 @@
   line-height: 1.5;
 }
 
+.manta-driver-popover .manta-driver-popover-note {
+  margin: 12px 0 0;
+  padding-left: 10px;
+  border-left: 3px solid var(--color-accent-500);
+  color: var(--color-surface-50);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
 .manta-driver-popover .driver-popover-progress-text {
   color: var(--color-surface-300);
   font-size: 14px;

@@ -192,10 +192,12 @@ interface RevealTree {
  * folders closed since; only folders on the way are opened, none closed. An
  * entity waits for its type and carrier (the same read as the change
  * dialogs'), then for its folder's list; a bus for its location's buses.
+ * A new `request` shows the row again.
  */
 function useRevealRow(
   pageId: string | null | undefined,
   { treeRef, treeData, loaded, height, ensureLoaded }: RevealTree,
+  request: object | null = null,
 ) {
   const level = pageId === undefined ? null : levelOfPageId(pageId);
   const placeEntity = level?.kind === "entity" ? level.entity : null;
@@ -207,9 +209,11 @@ function useRevealRow(
   const place: EntityPlace | null | undefined =
     placeData.status === "ready" ? placeData.data : placeData.status === "error" ? null : undefined;
   const revealed = useRef<string | null | undefined>(undefined);
+  const answered = useRef<object | null>(null);
   useEffect(() => {
     const api = treeRef.current;
-    if (pageId === undefined) revealed.current = undefined;
+    if (pageId === undefined || answered.current !== request) revealed.current = undefined;
+    answered.current = request;
     if (pageId === undefined || !api || !treeData || revealed.current === pageId) return;
     const shown = shownRowOf(api.visibleNodes, pageId);
     const step: RevealStep = shown
@@ -225,7 +229,7 @@ function useRevealRow(
     if (step.kind !== "reveal") return;
     api.openParents(step.id);
     void api.scrollTo(step.id);
-  }, [ensureLoaded, height, loaded, pageId, place, treeData, treeRef]);
+  }, [ensureLoaded, height, loaded, pageId, place, request, treeData, treeRef]);
 }
 
 /** The page id of what the tree reveals for the map's selection: its first location, else its first line; undefined for none. */
@@ -344,11 +348,13 @@ function PeriodTree({ period }: { period: string | null }) {
 
   // The open level's row is unfolded to and scrolled into view, whether
   // it was picked here, in search, in the table or on the map; so is the
-  // map selection's first location or line.
+  // map selection's first location or line. A row asked for by name (a
+  // guided tour's) takes the open level's place until another level opens.
   const revealTree = { treeRef, treeData, loaded, height: size.height, ensureLoaded };
   const openPageId = useOpenRecordPageId();
   const selectionPageId = useSelectionPageId();
-  useRevealRow(openPageId, revealTree);
+  const treeTarget = useLevelStore((s) => s.treeTarget);
+  useRevealRow(treeTarget ? treeTarget.pageId : openPageId, revealTree, treeTarget);
   useRevealRow(selectionPageId, revealTree);
 
   return (

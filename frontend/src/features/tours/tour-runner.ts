@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { driver, type Driver, type DriveStep } from "driver.js";
+import { driver, type Driver, type DriveStep, type PopoverDOM } from "driver.js";
 import { flushSync } from "react-dom";
 
 export const TOUR_PAGES = ["home", "project", "build", "run", "inspect", "analyse"] as const;
@@ -22,6 +22,8 @@ export const ACTION_SETTLE_MS = 2000;
 const POPOVER_CLASS = "manta-driver-popover";
 /** On a centred step's popover: `centred` sets it, `index.css` places it. */
 export const CENTRED_POPOVER_CLASS = "manta-driver-popover-centred";
+const EXPLORE_NOTE_CLASS = "manta-driver-popover-note";
+export const EXPLORE_NOTE = "Explore as long as you like. Click Next to continue.";
 
 let currentPage: TourPage | null = null;
 let scheduled: { page: TourPage; frame: number } | null = null;
@@ -67,9 +69,22 @@ function isTextField(target: EventTarget | null): boolean {
   );
 }
 
-/** Keeps the arrow keys moving the caret in a field the tour asked the user to fill in, rather than the tour. */
-function keepArrowKeysInFields(event: KeyboardEvent) {
-  if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && isTextField(event.target))
+/** Whether a key press went to something on the page, not to the tour's popover or to nothing at all. */
+function isOnPage(target: EventTarget | null): boolean {
+  return (
+    target instanceof Element &&
+    target !== document.body &&
+    target.closest(`.${POPOVER_CLASS}`) === null
+  );
+}
+
+/**
+ * Keeps the arrow keys from moving the tour while they move the caret in a field or, on a step
+ * that has the user act or explore, while they work the page: the tree or a list, say.
+ */
+function keepArrowKeysOnPage(event: KeyboardEvent) {
+  if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+  if (isTextField(event.target) || (stopWaiting !== null && isOnPage(event.target)))
     event.stopPropagation();
 }
 
@@ -113,12 +128,12 @@ export function startTour(
       onHighlightStarted: stopWaitingForAction,
       onDestroyed: () => {
         stopWaitingForAction();
-        window.removeEventListener("keyup", keepArrowKeysInFields, true);
+        window.removeEventListener("keyup", keepArrowKeysOnPage, true);
         if (running?.tour === tour) running = null;
       },
     });
     running = { page, tour };
-    window.addEventListener("keyup", keepArrowKeysInFields, true);
+    window.addEventListener("keyup", keepArrowKeysOnPage, true);
     tour.drive(firstStep);
     onStarted?.();
   });
@@ -162,18 +177,84 @@ export function preparedBy(step: DriveStep, prepare: () => void): DriveStep {
   };
 }
 
+/** Leaves the focus on the page as the popover opens, as driver.js moves it to the popover's first button. */
+function keepFocusOnPage({ wrapper }: PopoverDOM) {
+  wrapper.inert = true;
+  queueMicrotask(() => {
+    wrapper.inert = false;
+  });
+}
+
 /**
- * `step`, continuing only once the user has done `action`: its Next button is hidden, and the
- * tour moves on by itself when the action happens. When the action is done already as the step
- * opens (the user came Back to it, say), Next shows instead. The step after it waits up to
- * `ACTION_SETTLE_MS` for its target. Leaving the step, ending the tour or leaving the page stops
- * listening.
+ * Adds the line that says the user can go on, and returns what shows it. The line has its space
+ * from the start, so the popover does not move, and screen readers announce it as it shows.
+ */
+function addExploreNote({ footer }: PopoverDOM): () => void {
+  const note = document.createElement("p");
+  note.className = EXPLORE_NOTE_CLASS;
+  note.setAttribute("role", "status");
+  const text = document.createElement("span");
+  text.textContent = EXPLORE_NOTE;
+  text.style.visibility = "hidden";
+  note.append(text);
+  footer.before(note);
+  return () => {
+    text.style.visibility = "visible";
+  };
+}
+
+/**
+ * Keeps `tour` on its step for the user to explore the element with the `data-tour` anchor
+ * `area`: highlights it and shows Next. The highlight follows the area's size, and finds the area
+ * again when the page renders it anew.
+ */
+function exploreArea(tour: Driver, area: string) {
+  const step = tour.getActiveStep();
+  if (!step) return;
+  let showNote = () => {};
+  tour.highlight({
+    ...step,
+    element: `[data-tour="${area}"]`,
+    popover: {
+      ...step.popover,
+      showButtons: ["next", "previous", "close"],
+      onPopoverRender: (popover) => {
+        keepFocusOnPage(popover);
+        showNote = addExploreNote(popover);
+      },
+    },
+    onHighlightStarted: stopWaitingForAction,
+    onHighlighted: (element) => {
+      showNote();
+      const observer = new ResizeObserver(() => {
+        if (element?.isConnected) tour.refresh();
+        else exploreArea(tour, area);
+      });
+      if (element) observer.observe(element);
+      stopWaiting = () => observer.disconnect();
+    },
+  });
+}
+
+/**
+ * `step`, continuing only once the user has done `action`: its Next button is hidden until then.
+ *
+ * Without `area`, the tour moves on by itself when the action happens. That is for an action that
+ * opens or closes what the next step is about: a dialog, a list, a run.
+ *
+ * With `area`, the `data-tour` anchor of what the action shows, the tour stays: it highlights the
+ * area and shows Next, so the user explores it and moves on when they ask to. That is for an
+ * action whose outcome no later step explains.
+ *
+ * When the action is done already as the step opens (the user came Back to it, say), Next shows at
+ * once. The step after it waits up to `ACTION_SETTLE_MS` for its target. Leaving the step, ending
+ * the tour or leaving the page stops listening.
  *
  * ```ts
- * waitsFor(tourStep("table", "Select an entity", "Click a row."), clickOn('[data-tour="table"] tr'))
+ * waitsFor(tourStep("graph-tab", "Graph", "Click Graph."), clickOn('[data-tour="graph-tab"]'), "map")
  * ```
  */
-export function waitsFor(step: DriveStep, action: TourAction): DriveStep {
+export function waitsFor(step: DriveStep, action: TourAction, area?: string): DriveStep {
   let isDoneOnOpen = false;
   const waiting: DriveStep = {
     ...step,
@@ -202,7 +283,9 @@ export function waitsFor(step: DriveStep, action: TourAction): DriveStep {
         stopWaitingForAction();
         // After the click or change that did it has rendered, so the next target is there.
         window.setTimeout(() => {
-          if (tour.isActive() && tour.getActiveIndex() === index) tour.moveNext();
+          if (!tour.isActive() || tour.getActiveIndex() !== index) return;
+          if (area === undefined) tour.moveNext();
+          else exploreArea(tour, area);
         }, 0);
       });
       isOpening = false;
