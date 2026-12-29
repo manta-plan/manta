@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { useEffect, useState, type ReactElement } from "react";
+import { useEffect, useRef, useState, type ReactElement } from "react";
 import { Dialog } from "@base-ui/react/dialog";
 import { useLocation } from "wouter";
 import clsx from "clsx";
@@ -20,7 +20,7 @@ import { captureRegion, type Rect } from "../lib/capture-region";
 import { RegionSelector } from "./region-selector";
 import { ScreenshotEditor } from "./screenshot-editor";
 import { ApiError } from "../../../api/manta";
-import { useFeedbackDraft } from "../lib/feedback-draft";
+import { handleFeedbackShortcut, useFeedbackDraft } from "../lib/feedback-draft";
 import { useZoomPan } from "../../../utils/useZoomPan";
 
 /** The backend's limit on a message. */
@@ -67,6 +67,16 @@ export function FeedbackDialog({
   // While the snip overlay or editor is up, the dialog hides and must ignore
   // the outside-press / Escape closes they would otherwise trigger.
   const overlayActive = isSelecting || isEditing;
+  const messageRef = useRef<HTMLTextAreaElement>(null);
+  const wasOverlayActive = useRef(false);
+
+  useEffect(() => {
+    const restore = wasOverlayActive.current && !overlayActive;
+    wasOverlayActive.current = overlayActive;
+    if (!restore) return;
+    const frame = requestAnimationFrame(() => messageRef.current?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [overlayActive]);
 
   useEffect(() => {
     if (!overlayActive) return;
@@ -223,7 +233,14 @@ export function FeedbackDialog({
               <label className="mt-4 flex flex-col gap-1">
                 <span className="text-surface-400 text-[11px] font-medium">Message</span>
                 <textarea
+                  ref={messageRef}
                   value={message}
+                  onKeyDown={(event) =>
+                    handleFeedbackShortcut(
+                      event.nativeEvent,
+                      canSend && !overlayActive ? event.currentTarget.form : null,
+                    )
+                  }
                   onChange={(event) => update({ message: event.target.value })}
                   placeholder={activeCategory.placeholder}
                   maxLength={MAX_MESSAGE_LENGTH}
@@ -333,6 +350,8 @@ export function FeedbackDialog({
                 </Dialog.Close>
                 <button
                   type="submit"
+                  aria-keyshortcuts="Control+Enter Meta+Enter"
+                  title="Send feedback (Ctrl+Enter or Cmd+Enter)"
                   disabled={!canSend}
                   aria-busy={isSending}
                   className="bg-accent-600 hover:bg-accent-500 h-8 rounded px-3 text-[12px] font-medium text-white outline-none disabled:opacity-50"
