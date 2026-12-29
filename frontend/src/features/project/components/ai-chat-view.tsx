@@ -560,7 +560,10 @@ export function AiChatView({ run, question }: { run?: ChatRun; question?: string
       chat={chat}
       draft={draft}
       run={runContext}
-      onDraftChange={setDraft}
+      onDraftChange={(value) => {
+        pendingQuestion.current = undefined;
+        setDraft(value);
+      }}
       onSend={(text) => {
         if (status !== undefined && session.send(text, status, refresh)) setDraft("");
       }}
@@ -568,7 +571,10 @@ export function AiChatView({ run, question }: { run?: ChatRun; question?: string
       onRetry={() => {
         if (status !== undefined) void session.retry(status, refresh);
       }}
-      onRemoveRun={() => session.reset()}
+      onRemoveRun={() => {
+        pendingQuestion.current = undefined;
+        session.reset();
+      }}
       onClear={() => session.reset()}
     />
   );
