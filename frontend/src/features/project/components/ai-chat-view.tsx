@@ -11,6 +11,7 @@ import {
   canRetry,
   createChatSession,
   questionsLeft,
+  scheduleRunQuestion,
   type ChatMessage,
   type ChatState,
 } from "../../chat/conversation";
@@ -525,6 +526,7 @@ export function AiChatView({ run, question }: { run?: ChatRun; question?: string
   if (!session) throw new Error("AiChatView requires a ChatProvider");
   const { chat, run: runContext } = useStore(session.store);
   const [draft, setDraft] = useState(question ?? "");
+  const pendingQuestion = useRef(question);
 
   useEffect(() => {
     if (run === undefined && question === undefined) return;
@@ -533,6 +535,14 @@ export function AiChatView({ run, question }: { run?: ChatRun; question?: string
       if (session.store.getState().chat.messages.length === 0) session.reset();
     };
   }, [session, run, question]);
+
+  useEffect(
+    () =>
+      scheduleRunQuestion(pendingQuestion, draft, status, hasFailed, (text, ready) => {
+        if (session.send(text, ready, refresh)) setDraft("");
+      }),
+    [session, status, hasFailed, refresh, draft],
+  );
 
   const availability: ChatAvailability =
     status === undefined
@@ -550,7 +560,10 @@ export function AiChatView({ run, question }: { run?: ChatRun; question?: string
       chat={chat}
       draft={draft}
       run={runContext}
-      onDraftChange={setDraft}
+      onDraftChange={(value) => {
+        pendingQuestion.current = undefined;
+        setDraft(value);
+      }}
       onSend={(text) => {
         if (status !== undefined && session.send(text, status, refresh)) setDraft("");
       }}
@@ -558,7 +571,10 @@ export function AiChatView({ run, question }: { run?: ChatRun; question?: string
       onRetry={() => {
         if (status !== undefined) void session.retry(status, refresh);
       }}
-      onRemoveRun={() => session.reset()}
+      onRemoveRun={() => {
+        pendingQuestion.current = undefined;
+        session.reset();
+      }}
       onClear={() => session.reset()}
     />
   );

@@ -53,7 +53,6 @@ import { StopRunButton, StopRunError } from "./stop-run-button";
 
 // How long an error message stays on screen.
 const messageVisibilityMs = 10_000;
-// What "Why did this fail?" puts in the chat, ready to send.
 const whyFailedQuestion = "Why did this run fail?";
 // A text field changes with every key: an edited draft is planned once the typing pauses.
 const planDelayMs = 300;
@@ -404,6 +403,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
         : describeStepErrors(stepErrors ?? new Map());
   const selectedStep = steps.find((step) => step.id === configuringRunNodeId);
   const settingsOpen = selectedStep !== undefined && playbook !== undefined;
+  const DrawerIcon = draft ? LuX : LuArrowLeft;
   const startIssues = startError?.issues ?? [];
   const isStartDisabled = startOffReason !== null || blockedReason !== null;
 
@@ -739,11 +739,12 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
             </h2>
             <button
               type="button"
-              aria-label="Close block settings"
+              aria-label={draft ? "Close block settings" : undefined}
               onClick={closeRunNodeConfigDrawer}
-              className="text-surface-300 hover:text-surface-50 hover:bg-surface-700 focus-visible:outline-accent-400 rounded p-1 focus-visible:outline-2"
+              className="text-surface-300 hover:text-surface-50 hover:bg-surface-700 focus-visible:outline-accent-400 inline-flex items-center gap-1.5 rounded p-1 text-xs font-medium focus-visible:outline-2"
             >
-              <LuX size={16} />
+              <DrawerIcon size={draft ? 16 : 14} aria-hidden="true" />
+              {!draft && "Back to run overview"}
             </button>
           </header>
           <RunNodeConfigForm
