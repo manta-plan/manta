@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { FiRefreshCw } from "react-icons/fi";
 import {
   LuArrowLeft,
@@ -29,16 +29,24 @@ import {
 } from "../run-draft";
 import { useRunScenarioText } from "../run-scenario";
 import { getRunStatusHint, isRunFailed, isStepSkipped, normalizeRunStatus } from "../status";
-import { draftIdPrefix, getDraftStartError, useRunsStore } from "../store/runs-store";
+import {
+  draftIdPrefix,
+  getDraftStartError,
+  getRunStartingReason,
+  useRunsStore,
+} from "../store/runs-store";
 import type { RunDraft, RunStep } from "../types";
 import { useSelectedRun } from "../use-selected-run";
-import { formatRunStartedAt } from "../utils";
+import { formatRunStartedAt, runDisplayName } from "../utils";
+import { DraftPlaybookSelect, DraftScenarioSelect } from "./draft-selectors";
 import { PlaybookInputsForm } from "./playbook-inputs-form";
+import { CopyRunError, RerunButton } from "./rerun-button";
 import { RecordHandle } from "../../project/lib/record-server/handle";
 import { RunFlowSnapshot } from "./run-flow-snapshot";
 import { InspectRunButton, RunId } from "./run-id";
 import type { RunFlowNodeStatus } from "./run-flow-node";
 import { RunLogsSection, runDetailsRefreshMs } from "./run-logs";
+import { RunNameEditor } from "./run-name-editor";
 import { RunNodeConfigForm } from "./run-node-config-form";
 import { RunStatusBadge } from "./run-status-badge";
 import { StopRunButton, StopRunError } from "./stop-run-button";
@@ -50,6 +58,7 @@ const whyFailedQuestion = "Why did this run fail?";
 // A text field changes with every key: an edited draft is planned once the typing pauses.
 const planDelayMs = 300;
 
+const titleClassName = "text-surface-50 min-w-0 truncate text-[13px] font-semibold";
 const cardLabelClassName = "text-surface-400 text-[11px] font-semibold tracking-wide uppercase";
 
 function InputRow({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
@@ -212,6 +221,15 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
   const startDraft = useRunsStore((s) => s.startDraft);
   const clearStartError = useRunsStore((s) => s.clearStartError);
   const startingDraftId = useRunsStore((s) => s.startingDraftId);
+  const startReasonId = useId();
+  const isRerunOfThisDraft = useRunsStore((s) => s.rerun?.draftId === runId);
+  const isChangingPlaybook = useRunsStore(
+    (s) => s.draftPlaybookPick?.draftId === runId && s.draftPlaybookPick.status !== "failed",
+  );
+  const startingReason = useRunsStore(getRunStartingReason);
+  const startOffReason = isChangingPlaybook
+    ? "The playbook of this draft is being changed."
+    : startingReason;
   const startPhase = useRunsStore((s) => (s.startingDraftId === runId ? s.startPhase : null));
   const startError = useRunsStore((s) => getDraftStartError(s, runId));
   const [detailsOpen, setDetailsOpen] = useState(true);
@@ -239,12 +257,18 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
     playbookId === null ? false : s.missingPlaybooks[playbookId] === true,
   );
   const shownPlaybook = playbook?.name ?? playbookId ?? "";
+  const runName =
+    selected?.kind === "run"
+      ? runDisplayName(selected.detail ?? selected.run, shownPlaybook)
+      : shownPlaybook;
   const isStartingThisDraft = startingDraftId === runId;
 
-  // Another run's block settings do not belong next to this one.
+  const draftPlaybook = selected?.kind === "draft" ? selected.draft.playbook : null;
+
+  // The block settings of another run, or of a draft's last playbook, do not belong here.
   useEffect(() => {
     closeRunNodeConfigDrawer();
-  }, [runId, closeRunNodeConfigDrawer]);
+  }, [runId, draftPlaybook, closeRunNodeConfigDrawer]);
 
   // Not on the loaded page: the backend is asked once.
   useEffect(() => {
@@ -381,7 +405,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
   const selectedStep = steps.find((step) => step.id === configuringRunNodeId);
   const settingsOpen = selectedStep !== undefined && playbook !== undefined;
   const startIssues = startError?.issues ?? [];
-  const isStartDisabled = startingDraftId !== null || blockedReason !== null;
+  const isStartDisabled = startOffReason !== null || blockedReason !== null;
 
   function resizeDrawer(percent: number) {
     setDrawerPercent(Math.max(25, Math.min(50, Math.round(percent))));
@@ -405,7 +429,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
       ? "Checking the settings..."
       : startPhase === "submitting"
         ? "Starting the run..."
-        : "Start run");
+        : (startOffReason ?? "Start run"));
   const startMessages =
     draft === null ? null : startError !== null ? (
       <div className="grid gap-2 text-[12px] text-red-300" role="alert">
@@ -420,14 +444,27 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
 
   return (
     <div className="bg-surface-900 relative flex h-full w-full flex-col overflow-clip">
-      <div className="border-surface-600 flex h-10 shrink-0 items-center gap-3 border-b px-3">
+      <div className="border-surface-600 flex min-h-10 shrink-0 items-center gap-3 border-b px-3">
         <BackLink projectId={projectId} />
         <span className="text-surface-600" aria-hidden="true">
           /
         </span>
-        <h1 className="text-surface-50 mr-auto min-w-0 truncate text-[13px] font-semibold">
-          {shownPlaybook}
-        </h1>
+        {selected.kind === "run" ? (
+          <RunNameEditor
+            className="mr-auto"
+            fallback={shownPlaybook}
+            // Another run starts with its own title, not the name typed for the last one.
+            key={selected.run.id}
+            name={(selected.detail ?? selected.run).name}
+            runId={selected.run.id}
+          >
+            <h1 className={titleClassName} title={runName}>
+              {runName}
+            </h1>
+          </RunNameEditor>
+        ) : (
+          <h1 className={`${titleClassName} mr-auto`}>{runName}</h1>
+        )}
         {selected.kind === "run" && (
           <InspectRunButton key={runId} projectId={projectId} run={selected.run} />
         )}
@@ -436,7 +473,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
             className="border-surface-600 text-surface-200 hover:bg-surface-700 focus-visible:outline-accent-400 ml-auto inline-flex h-7 shrink-0 items-center gap-1.5 rounded border px-2 text-[12px] font-medium focus-visible:outline-2 focus-visible:outline-offset-2"
             onClick={() =>
               openAiChat({
-                run: { id: selected.run.id, name: shownPlaybook },
+                run: { id: selected.run.id, name: runName },
                 question: whyFailedQuestion,
               })
             }
@@ -450,13 +487,24 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
           <StopRunButton
             className="ml-auto"
             runId={selected.run.id}
-            runName={shownPlaybook}
+            runName={runName}
+            status={runStatus}
+          />
+        ) : null}
+        {selected.kind === "run" && runStatus !== null && playbookId !== null ? (
+          <RerunButton
+            className="ml-auto"
+            playbook={playbookId}
+            runId={selected.run.id}
+            runName={runName}
+            scenario={(selected.detail ?? selected.run).scenario}
             status={runStatus}
           />
         ) : null}
         {draft !== null ? (
           <button
-            className="bg-accent-600 hover:bg-accent-500 focus-visible:outline-accent-400 ml-auto inline-flex h-7 shrink-0 items-center gap-1.5 rounded px-2.5 text-[12px] font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 disabled:pointer-events-none disabled:opacity-50"
+            aria-describedby={startOffReason === null ? undefined : startReasonId}
+            className="bg-accent-600 enabled:hover:bg-accent-500 focus-visible:outline-accent-400 ml-auto inline-flex h-7 shrink-0 items-center gap-1.5 rounded px-2.5 text-[12px] font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
             disabled={isStartDisabled}
             onClick={() => void handleStart()}
             title={startTitle}
@@ -469,6 +517,11 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
             )}
             Start run
           </button>
+        ) : null}
+        {draft !== null && startOffReason !== null ? (
+          <span className="sr-only" id={startReasonId}>
+            {startOffReason}
+          </span>
         ) : null}
         <button
           type="button"
@@ -491,6 +544,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
         }
       >
         <StopRunError className="border-surface-600 shrink-0 border-b px-3 py-2" runId={runId} />
+        <CopyRunError className="border-surface-600 shrink-0 border-b px-3 py-2" runId={runId} />
 
         <div
           id="run-details"
@@ -556,9 +610,17 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
             <div className="border-surface-600 shrink-0 border-b p-3">
               <div className="border-surface-700 bg-surface-800 rounded-lg border p-3">
                 <h2 className={`${cardLabelClassName} mb-2`}>Input</h2>
+                <div className="mb-3 grid gap-3 sm:grid-cols-2">
+                  <DraftScenarioSelect
+                    disabled={isStartingThisDraft || isRerunOfThisDraft}
+                    draft={draft}
+                  />
+                  <DraftPlaybookSelect
+                    disabled={isStartingThisDraft || isRerunOfThisDraft}
+                    draft={draft}
+                  />
+                </div>
                 <dl className="flex flex-col gap-1 text-[12px]">
-                  <InputRow label="Scenario" value={draft.scenarioLabel ?? "None (base model)"} />
-                  <InputRow label="Playbook" value={shownPlaybook} />
                   <InputRow label="Data record" value={draft.dataRecord.name} />
                 </dl>
                 {playbook === undefined || playbook.description === "" ? null : (
@@ -572,6 +634,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
                           className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"
                           idPrefix="draft-input"
                           issues={inputIssues.byInput}
+                          key={draft.playbook}
                           onChange={(next) => setDraftInputs(draft.id, next)}
                           record={draftRecord(draft)}
                           specs={playbook.inputs}
@@ -684,7 +747,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
             </button>
           </header>
           <RunNodeConfigForm
-            key={selectedStep.id}
+            key={`${playbook.id}/${selectedStep.id}`}
             step={selectedStep}
             draft={draft}
             runSettings={selected.kind === "run" ? (selected.detail?.settings ?? null) : null}

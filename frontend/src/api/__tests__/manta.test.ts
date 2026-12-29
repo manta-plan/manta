@@ -3,13 +3,17 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { clearSession, getValidAccessToken, refreshAccessToken } from "../../features/auth/session";
+import {
+  expireSession,
+  getValidAccessToken,
+  refreshAccessToken,
+} from "../../features/auth/session";
 import { forgetInstance } from "../../features/deployment/instance";
 import { getDeploymentNotice, resetDeploymentNotice } from "../../features/deployment/notice";
 import { ApiError, getJson, postNdjson, postStream, putNdjson } from "../manta";
 
 vi.mock("../../features/auth/session", () => ({
-  clearSession: vi.fn(),
+  expireSession: vi.fn(),
   getValidAccessToken: vi.fn(),
   refreshAccessToken: vi.fn(),
 }));
@@ -67,7 +71,7 @@ describe("postStream", () => {
     expect(sentHeaders(1).get("Authorization")).toBe("Bearer token-2");
     expect(fetchMock.mock.calls[1][1]?.body).toBe('{"content":"Hi"}');
     expect(response.bodyUsed).toBe(false);
-    expect(clearSession).not.toHaveBeenCalled();
+    expect(expireSession).not.toHaveBeenCalled();
   });
 
   it("ends the session when the request is still refused after a refresh", async () => {
@@ -77,7 +81,21 @@ describe("postStream", () => {
     await expect(postStream("/v1/chat/x", {})).rejects.toMatchObject({
       status: 401,
     });
-    expect(clearSession).toHaveBeenCalledTimes(1);
+    expect(
+      expireSession,
+      "the refreshed token is the one refused last",
+    ).toHaveBeenCalledExactlyOnceWith("token-2");
+  });
+
+  it("names the token it sent when the refresh yields none", async () => {
+    fetchMock.mockImplementation(async () => new Response(null, { status: 401 }));
+    mockedRefreshAccessToken.mockResolvedValue(null);
+
+    await expect(postStream("/v1/chat/x", {})).rejects.toMatchObject({
+      status: 401,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(expireSession).toHaveBeenCalledExactlyOnceWith("token-1");
   });
 
   it("announces a reset when a refused request comes from another instance than the first answer", async () => {
@@ -99,7 +117,7 @@ describe("postStream", () => {
     });
 
     expect(getDeploymentNotice()).toBe("instance-reset");
-    expect(clearSession).toHaveBeenCalledTimes(1);
+    expect(expireSession).toHaveBeenCalledTimes(1);
   });
 
   it("announces nothing when a refused request comes from the instance that answered first", async () => {

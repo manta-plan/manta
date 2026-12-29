@@ -125,6 +125,9 @@ interface LevelState {
   setChartMode: (mode: ChartDrawerMode) => void;
   chartStatistic: string | null;
   setChartStatistic: (statistic: string | null) => void;
+  /** Whether time series that can (hasDurationCurve) show as duration curves; kept like the statistic. */
+  isDurationCurve: boolean;
+  setDurationCurve: (isDurationCurve: boolean) => void;
   chartAttribute: string | null;
   setChartAttribute: (attribute: string | null) => void;
   chartAggregation: string | null;
@@ -215,6 +218,8 @@ export const useLevelStore = create<LevelState>((set) => ({
   setChartMode: (chartMode) => set({ chartMode }),
   chartStatistic: null,
   setChartStatistic: (chartStatistic) => set({ chartStatistic }),
+  isDurationCurve: false,
+  setDurationCurve: (isDurationCurve) => set({ isDurationCurve }),
   chartAttribute: null,
   setChartAttribute: (chartAttribute) => set({ chartAttribute, pickedSeries: [] }),
   chartAggregation: null,

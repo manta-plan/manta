@@ -89,7 +89,7 @@ beforeAll(async () => {
     ),
   );
   await Promise.all(
-    [result, hourly, expanding, gaps].map((handle) => recordResultSource.loadPeriods(handle)),
+    [result, hourly, expanding, gaps].map((handle) => recordResultSource.loadSolvedPeriods(handle)),
   );
 });
 
@@ -164,7 +164,7 @@ describe("a query over time read from the browser's hourly series", () => {
     ["a week", power(OVER_TIME), { week: 1 }],
     ["a month", power(OVER_TIME), { month: 7 }],
     [
-      "the record's latest period, which has no rows",
+      "the latest period the run solved",
       power(OVER_TIME, { where: [{ column: "period", values: [LATEST_PERIOD] }] }),
       {},
     ],
@@ -216,6 +216,30 @@ describe("a query over time read from the browser's hourly series", () => {
       );
   });
 
+  it("adds a year up as the average of the periods the run solved", async () => {
+    const curtailed = async (groupBy: string[]) =>
+      valuesOf(
+        await recordResultSource.runQuery(
+          result,
+          requestOf(power(groupBy, {}, "variable_curtailment")),
+        ),
+        groupBy.length > 1,
+      );
+    const year = await curtailed(["carrier"]);
+    const perPeriod = await curtailed(["carrier", "period"]);
+
+    expect(Object.keys(year), "there are some").not.toEqual([]);
+    for (const [label, value] of Object.entries(year)) {
+      const carrier = label.split("|")[0];
+      const solved =
+        ((perPeriod[`${carrier}|2030`] ?? 0) + (perPeriod[`${carrier}|2040`] ?? 0)) / 2;
+      expect(
+        Math.abs(value - solved),
+        `${carrier} is ${value}, the average of 2030 and 2040 (${solved}), not of 2050 too`,
+      ).toBeLessThanOrEqual(0.01 * Math.abs(solved));
+    }
+  });
+
   it("has one curtailed share for a carrier on buses of two carriers at a location", async () => {
     const rows = (table: string) =>
       runResultSql<{ sources: number }>(
@@ -238,7 +262,13 @@ describe("a query over time read from the browser's hourly series", () => {
       return valuesOf(await recordResultSource.runQuery(gaps, request), true);
     };
 
-    expect(await shed(["L1", "L2"])).toEqual(await shed([]));
+    const [picked, all] = [await shed(["L1", "L2"]), await shed([])];
+    expect(Object.keys(picked).sort()).toEqual(Object.keys(all).sort());
+    for (const [label, value] of Object.entries(all))
+      expect(
+        picked[label],
+        `${label} is the same, to the float32 of the hourly series`,
+      ).toBeCloseTo(value, 6);
   });
 
   it("fills again only what depends on a carrier role that changed", async () => {

@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   dataFileName,
   filterAndSortRows,
@@ -11,6 +11,16 @@ import {
   elementDataTsv,
   type ElementData,
 } from "../element-data";
+import { formatAmount } from "../format-amount";
+
+vi.mock("../format-amount", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../format-amount")>();
+  return { ...actual, formatAmount: vi.fn(actual.formatAmount) };
+});
+
+beforeEach(() => {
+  vi.mocked(formatAmount).mockClear();
+});
 
 const data: ElementData = {
   columns: ["Carrier", "Base [MW]"],
@@ -28,6 +38,13 @@ describe("elementDataTsv", () => {
 });
 
 describe("elementDataCsv", () => {
+  it("writes numbers in full precision", () => {
+    const precise: ElementData = { columns: ["Carrier", "Base [GW]"], rows: [["wind", 3.0949271]] };
+    expect(elementDataCsv(precise).split("\n")[1], "the CSV is not rounded").toBe(
+      '"wind","3.0949271"',
+    );
+  });
+
   it("quotes every cell and doubles quotes inside", () => {
     expect(elementDataCsv(data).split("\n")[2]).toBe('"gas ""CCGT""",""');
   });
@@ -48,6 +65,66 @@ describe("dataFileName", () => {
 describe("filterAndSortRows", () => {
   it("keeps rows with the text in any cell, ignoring case", () => {
     expect(filterAndSortRows(data.rows, "GAS", null)).toEqual([['gas "CCGT"', null]]);
+  });
+
+  it("finds a number by the text the table shows as well as by its stored value", () => {
+    const rows = [
+      ["wind", 0.321966],
+      ["solar", 1.5],
+    ];
+    expect(filterAndSortRows(rows, "0.322", null), "the shown value finds the row").toEqual([
+      ["wind", 0.321966],
+    ]);
+    expect(filterAndSortRows(rows, "0.321966", null), "the stored value still finds it").toEqual([
+      ["wind", 0.321966],
+    ]);
+  });
+
+  it("finds a number by its shown text where the stored text differs", () => {
+    const rows = [
+      ["wind", 1234.5678],
+      ["solar", -0.0004],
+      ["gas", null],
+    ];
+    expect(filterAndSortRows(rows, "1,234.6", null), "the grouped, rounded text").toEqual([
+      ["wind", 1234.5678],
+    ]);
+    expect(filterAndSortRows(rows, "1234.5678", null), "the stored text").toEqual([
+      ["wind", 1234.5678],
+    ]);
+    expect(filterAndSortRows(rows, "≈0", null), "a negligible amount as shown").toEqual([
+      ["solar", -0.0004],
+    ]);
+    expect(filterAndSortRows(rows, "-0.0004", null), "a negligible amount as stored").toEqual([
+      ["solar", -0.0004],
+    ]);
+    expect(filterAndSortRows(rows, "—", null), "an empty cell by its dash").toEqual([
+      ["gas", null],
+    ]);
+  });
+
+  it("formats no number whose stored text already matches", () => {
+    const rows = [
+      [0.321966, 12.5],
+      [3.0949271, 1234.5678],
+    ];
+    expect(filterAndSortRows(rows, "2", null), "both rows hold a 2 as stored").toEqual(rows);
+    expect(
+      vi.mocked(formatAmount),
+      "a match on the stored text needs no formatting",
+    ).not.toHaveBeenCalled();
+  });
+
+  it("formats only the numbers whose stored text does not match", () => {
+    const rows = [
+      [0.321966, 12.5],
+      [3.0949271, 1234.5678],
+    ];
+    expect(filterAndSortRows(rows, "1,234.6", null)).toEqual([[3.0949271, 1234.5678]]);
+    expect(
+      vi.mocked(formatAmount).mock.calls.map(([value]) => value),
+      "every number is formatted once, as none matches as stored",
+    ).toEqual([0.321966, 12.5, 3.0949271, 1234.5678]);
   });
 
   it("sorts numbers numerically with empty cells last, and reverses for descending", () => {

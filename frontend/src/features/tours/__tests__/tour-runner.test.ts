@@ -205,6 +205,47 @@ describe("tour runner", () => {
     expect(tours, "React's strict mode remounts the page this way").toHaveLength(1);
   });
 
+  it("centres a step's popover and keeps its target highlighted", async () => {
+    const runner = await loadRunner();
+    const step = runner.tourStep("stage-tabs", "Four stages", "Each project has four stages.");
+
+    const centredStep = runner.centred(step);
+
+    expect(centredStep.element, "the text still maps onto the tabs").toBe(step.element);
+    expect(centredStep.popover).toMatchObject({ ...step.popover });
+    expect(
+      centredStep.popover?.popoverClass?.split(" "),
+      "a step's class replaces the tour's, so it repeats it",
+    ).toEqual(["manta-driver-popover", runner.CENTRED_POPOVER_CLASS]);
+  });
+
+  it("prepares a step as it opens, and stops the wait of the step before", async () => {
+    const runner = await loadRunner();
+    runner.enterTourPage("inspect");
+    const { action, subscribe } = fakeAction();
+    const prepare = vi.fn();
+    const ownHook = vi.fn();
+    runner.startTour("inspect", [
+      runner.waitsFor(runner.tourStep("chart-controls", "Charts", "Pick one."), subscribe),
+      runner.preparedBy(
+        { ...runner.tourStep("charts", "Read", "Point at it."), onHighlightStarted: ownHook },
+        prepare,
+      ),
+    ]);
+    runFrames();
+    highlight(tours[0], 0);
+    expect(prepare, "not before its step").not.toHaveBeenCalled();
+
+    highlight(tours[0], 1);
+
+    expect(prepare).toHaveBeenCalledOnce();
+    expect(ownHook, "the step's own hook still runs").toHaveBeenCalledOnce();
+    expect(
+      action.stop,
+      "its hook replaces the tour's, which stops the wait",
+    ).toHaveBeenCalledOnce();
+  });
+
   describe("a step that waits for the user", () => {
     async function startWaiting(subscribe: (done: () => void) => () => void) {
       const runner = await loadRunner();

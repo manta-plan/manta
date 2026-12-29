@@ -7,7 +7,6 @@ import { FiLoader } from "react-icons/fi";
 import { LuHistory, LuPlus, LuX } from "react-icons/lu";
 import { useLocation, useParams } from "wouter";
 import type { NewRunDrawerProps, RunInputs } from "../../../utils/playbookTypes";
-import { FormSelect } from "../../../components/form-select";
 import { listRevisions } from "../../project/lib/record-server/api";
 import { getInitialInputs } from "../../playbook-config/inputs";
 import { getInitialSettings } from "../../playbook-config/steps";
@@ -17,6 +16,7 @@ import { listRecordScenarios } from "../list-record-scenarios";
 import { runRevision } from "../run-revision";
 import { useRunsStore } from "../store/runs-store";
 import { PlaybookInputsForm } from "./playbook-inputs-form";
+import { PlaybookSelect, ScenarioSelect } from "./run-selectors";
 
 const labelClassName = "text-surface-400 text-[11px] font-medium";
 
@@ -60,12 +60,8 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
   const record = useProjectStore((s) => s.record);
   const recordError = useProjectStore((s) => s.recordError);
   const focus = useRunsStore((s) => s.newRunFocus);
-  const playbooks = useRunsStore((s) => s.playbooks);
-  const playbooksStatus = useRunsStore((s) => s.playbooksStatus);
-  const playbooksError = useRunsStore((s) => s.playbooksError);
   const playbookDetails = useRunsStore((s) => s.playbookDetails);
   const playbookDetailErrors = useRunsStore((s) => s.playbookDetailErrors);
-  const loadPlaybooks = useRunsStore((s) => s.loadPlaybooks);
   const loadPlaybookDetail = useRunsStore((s) => s.loadPlaybookDetail);
   const createDraft = useRunsStore((s) => s.createDraft);
 
@@ -85,10 +81,6 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
   );
   const [isResolvingRecord, setIsResolvingRecord] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
-
-  useEffect(() => {
-    void loadPlaybooks();
-  }, [loadPlaybooks]);
 
   useEffect(() => {
     if (playbook !== null) {
@@ -164,55 +156,24 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
   return (
     <form className="flex min-h-0 flex-1 flex-col" onSubmit={handleSubmit}>
       <div className="flex flex-1 flex-col gap-3 overflow-y-auto p-3">
-        <div className="flex flex-col gap-1">
-          <span className={labelClassName}>Scenario</span>
-          <FormSelect
-            ariaLabel="Scenario"
-            autoFocus={focus === "scenario"}
-            onValueChange={setScenarioName}
-            options={scenarios.map((scenario) => ({
-              label: scenario.label,
-              value: scenario.name,
-            }))}
-            value={scenarioName}
-          />
+        <ScenarioSelect
+          autoFocus={focus === "scenario"}
+          onValueChange={setScenarioName}
+          scenarios={scenarios}
+          value={scenarioName}
+        >
           <span className="text-surface-500 text-[11px]">
             {scenarioName === record?.info.defaultScenario
               ? "Starts from the base case."
               : "Starts from the saved scenario, with its changes."}
           </span>
-        </div>
+        </ScenarioSelect>
 
-        <div className="flex flex-col gap-1">
-          <span className={labelClassName}>Playbook</span>
-          {playbooksStatus === "loading" || playbooksStatus === "idle" ? (
-            <div className="border-surface-600 bg-surface-900 text-surface-400 flex h-8 items-center rounded border px-2 text-[13px]">
-              Loading playbooks...
-            </div>
-          ) : playbooksStatus === "error" ? (
-            <div
-              className="rounded border border-red-500/40 bg-red-500/10 px-2 py-1.5 text-[12px] text-red-300"
-              role="alert"
-            >
-              {playbooksError}{" "}
-              <button
-                className="underline outline-none"
-                onClick={() => void loadPlaybooks()}
-                type="button"
-              >
-                Retry
-              </button>
-            </div>
-          ) : (
-            <FormSelect
-              ariaLabel="Playbook"
-              autoFocus={focus === "playbook"}
-              onValueChange={setPlaybook}
-              options={playbooks.map((item) => ({ label: item.name, value: item.id }))}
-              placeholder="Select a playbook"
-              value={playbook}
-            />
-          )}
+        <PlaybookSelect
+          autoFocus={focus === "playbook"}
+          onValueChange={setPlaybook}
+          value={playbook}
+        >
           {detail === undefined || detail.description === "" ? null : (
             <p className="text-surface-400 text-[11px]">{detail.description}</p>
           )}
@@ -221,7 +182,7 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
               {detailError}
             </p>
           )}
-        </div>
+        </PlaybookSelect>
 
         {playbook === null || detail === undefined ? null : (
           <PlaybookInputsForm

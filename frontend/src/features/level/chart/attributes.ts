@@ -189,6 +189,7 @@ export async function loadAttributeChart(
       kind: "time",
       unit: shown.unit,
       times: axis.times,
+      weights: axis.weights,
       series: [
         {
           name: aggregation === "sum" ? "Sum" : "Mean",
@@ -209,6 +210,7 @@ export async function loadAttributeChart(
       kind: "time",
       unit,
       times: axis.times,
+      weights: axis.weights,
       series: [],
       distribution: {
         count: option.n,
@@ -229,6 +231,7 @@ export async function loadAttributeChart(
     kind: "time",
     unit,
     times: axis.times,
+    weights: axis.weights,
     series: each.map((item, index) => ({
       name: item.key,
       color: PALETTE[index % PALETTE.length],

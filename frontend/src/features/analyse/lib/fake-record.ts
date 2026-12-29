@@ -10,6 +10,7 @@ import {
   type QueryTable,
 } from "../../project/lib/record-server/arrow-columns";
 import type { RecordHandle } from "../../project/lib/record-server/handle";
+import type { StepSelection } from "../../../utils/playbookTypes";
 
 // A small record in a real DuckDB-Wasm, which stands in for both the session and the browser's
 // DuckDB, for the tests that compare the answers of the two.
@@ -39,10 +40,17 @@ export const fakeClient = {
   },
 };
 
+/** What the step that wrote each revision selected, by revision; a revision not named has no recorded run. */
+export const stepSelections: Record<string, StepSelection> = {};
+
 /** What stands in for record-server/api.ts. */
 export const fakeApi = {
   onSessionOpened: () => () => {},
+  getResultSelection: async (_project: string, _store: string, revision: string) => ({
+    selection: stepSelections[revision] ?? null,
+  }),
   putRegistration: async () => ({
+    views: { attributes: ["p"] },
     manifest: { schema: { attributes: { p: {}, p_shed: {}, marginal_cost_shed: {} } } },
   }),
 };
