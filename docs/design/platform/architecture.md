@@ -268,7 +268,7 @@ Prefect holds pointers to model data, but never the data itself.
 
 | Store              | What it contains                                                                                                                                                  |
 | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Postgres           | The backend's `users`, `projects`, `runs`, `datarecord_sessions`, `dashboards`, and `saved_elements` tables, plus Keycloak's and Prefect's own databases. A `runs` row has the project, the playbook name, the Prefect flow run id, and the inputs and settings the run was created with. A `datarecord_sessions` row has a session's state, tokens, and container. The chat's index of the docs, the `doc_chunks` table, is on the second Postgres server, `vector-postgres`. |
+| Postgres           | The backend's `users`, `projects`, `runs`, `datarecord_sessions`, `dashboards`, `saved_elements`, and `personal_tokens` tables, plus Keycloak's and Prefect's own databases. A `runs` row has the project, the playbook name, the Prefect flow run id, and the inputs and settings the run was created with. A `datarecord_sessions` row has a session's state, tokens, and container. The chat's index of the docs, the `doc_chunks` table, is on the second Postgres server, `vector-postgres`. |
 | Object store       | The versioned stores of model data (`datarecord` stores), where every block writes a new revision of the model. |
 | Prefect            | The parameters, state, and logs of each flow run, plus the table artifact that holds each step's output record. |
 

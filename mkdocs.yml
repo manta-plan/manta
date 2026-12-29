@@ -148,6 +148,7 @@ nav:
       - Run your first analysis: howto/run-your-first-analysis.md
       - Create a scenario with changes: howto/create-a-scenario-with-changes.md
       - Start and follow a run: howto/start-and-follow-a-run.md
+      - Connect your own AI assistant: howto/connect-your-ai-assistant.md
       - Prepare a framework or workflow: howto/prepare-for-manta.md
       - Prepare a PyPSA model: howto/prepare-pypsa-model.md
       - Run a playbook through the REST API: howto/run-a-playbook-through-the-rest-api.md
