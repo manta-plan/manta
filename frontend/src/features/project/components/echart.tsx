@@ -2,9 +2,10 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { type RefObject, useEffect, useRef } from "react";
+import { type RefObject, useContext, useEffect, useRef } from "react";
 import * as echarts from "echarts";
 import type { EChartsOption } from "echarts";
+import { chartFigure, FigureContext } from "../lib/figure";
 
 // Thin imperative wrapper (init/setOption/resize/dispose) rather than a
 // dependency like echarts-for-react — mirrors how MapView drives maplibre
@@ -52,6 +53,12 @@ export function EChart({
       chartRef.current = null;
     };
   }, [chartRef]);
+
+  const registerFigure = useContext(FigureContext);
+  useEffect(() => {
+    if (!chartRef.current || !containerRef.current) return;
+    return registerFigure?.(chartFigure(chartRef.current, containerRef.current));
+  }, [chartRef, registerFigure]);
 
   useEffect(() => {
     const chart = chartRef.current;
