@@ -36,10 +36,13 @@ export const useFeedbackDraft = create<FeedbackDraft>((set, get) => ({
 }));
 
 export function handleFeedbackShortcut(
-  event: Pick<KeyboardEvent, "key" | "ctrlKey" | "isComposing" | "repeat" | "preventDefault">,
+  event: Pick<
+    KeyboardEvent,
+    "key" | "ctrlKey" | "metaKey" | "isComposing" | "repeat" | "preventDefault"
+  >,
   form: Pick<HTMLFormElement, "requestSubmit"> | null,
 ) {
-  if (event.key !== "Enter" || !event.ctrlKey || event.isComposing) return;
+  if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey) || event.isComposing) return;
   event.preventDefault();
   if (!event.repeat) form?.requestSubmit();
 }

@@ -37,7 +37,13 @@ function asideTag(drawer: ReactNode) {
 }
 
 describe("feedback shortcut", () => {
-  const shortcut = { key: "Enter", ctrlKey: true, isComposing: false, repeat: false };
+  const shortcut = {
+    key: "Enter",
+    ctrlKey: true,
+    metaKey: false,
+    isComposing: false,
+    repeat: false,
+  };
 
   it("submits once when Ctrl+Enter is held and leaves an unavailable form alone", () => {
     const form = { requestSubmit: vi.fn() };
@@ -47,6 +53,14 @@ describe("feedback shortcut", () => {
     handleFeedbackShortcut(event, null);
     expect(form.requestSubmit).toHaveBeenCalledTimes(1);
     expect(event.preventDefault).toHaveBeenCalledTimes(3);
+  });
+
+  it("submits once with Command+Enter", () => {
+    const form = { requestSubmit: vi.fn() };
+    const event = { ...shortcut, ctrlKey: false, metaKey: true, preventDefault: vi.fn() };
+    handleFeedbackShortcut(event, form);
+    expect(form.requestSubmit).toHaveBeenCalledTimes(1);
+    expect(event.preventDefault).toHaveBeenCalledOnce();
   });
 
   it.each([{ ctrlKey: false }, { isComposing: true }, { key: "a" }])(

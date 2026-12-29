@@ -152,13 +152,13 @@ export function Header() {
 
   return (
     <>
-      <header className="border-surface-600 bg-surface-800 relative grid min-h-11 shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 border-b px-2 py-1 max-md:grid-cols-1 xl:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
+      <header className="border-surface-600 bg-surface-800 relative grid min-h-11 shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 border-b px-2 py-1 max-lg:grid-cols-1 xl:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
         {/* Brand + Menubar */}
-        <div className="flex min-w-0 items-center gap-3 max-md:flex-wrap max-md:gap-y-1">
-          <div className="flex min-w-0 items-center gap-1 max-md:contents">
+        <div className="flex min-w-0 items-center gap-3 max-lg:flex-wrap max-lg:gap-y-1">
+          <div className="flex min-w-0 items-center gap-1 max-lg:contents">
             <Link
               href="/"
-              className="hover:bg-surface-700 focus-visible:bg-surface-700 flex h-7 items-center rounded px-2 outline-none"
+              className="hover:bg-surface-700 focus-visible:bg-surface-700 flex h-7 shrink-0 items-center rounded px-2 outline-none"
               title="Manta – back to home"
               aria-label="Manta – back to home"
             >
@@ -172,11 +172,11 @@ export function Header() {
             </Link>
             {project && (
               <>
-                <span aria-hidden className="text-surface-500 max-md:hidden">
+                <span aria-hidden className="text-surface-500 max-lg:hidden">
                   /
                 </span>
                 <span
-                  className="text-surface-50 min-w-0 px-1 text-[13px] leading-4 font-medium wrap-anywhere max-md:order-last max-md:basis-full"
+                  className="text-surface-50 min-w-0 px-1 text-[13px] leading-4 font-medium wrap-anywhere max-lg:order-last max-lg:basis-full"
                   title={project.name}
                 >
                   {project.name}

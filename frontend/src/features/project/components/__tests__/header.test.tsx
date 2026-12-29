@@ -61,7 +61,8 @@ describe("Header", () => {
     );
     const name = html.match(/<span[^>]+title="x{128}"[^>]*>/)?.[0];
     expect(name).toContain("wrap-anywhere");
-    expect(name).toContain("max-md:basis-full");
+    expect(name).toContain("max-lg:basis-full");
+    expect(html.match(/<a[^>]*href="\/"[^>]*>/)?.[0]).toContain("shrink-0");
     expect(name).not.toContain("truncate");
     expect(html).toContain("max-xl:row-start-2");
   });
