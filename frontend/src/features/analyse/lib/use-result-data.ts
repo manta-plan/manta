@@ -200,34 +200,35 @@ export function useResultQuery(
     result,
     args,
     (handle) => resultSource.runQuery(handle, request!),
-    true,
+    false,
     request ? queryWeight(request) : null,
   );
   const group = batch ?? ungrouped;
   const busy = useSyncExternalStore(group.subscribe, group.busy, group.busy);
   const loading = isLoading && error === undefined && args !== null && result !== null;
-  const [published, setPublished] = useState(() => ({
-    batch,
-    data: busy ? undefined : data,
-  }));
+  const revision = result?.revision;
+  const [published, setPublished] = useState({ batch, resultId, revision, data });
+  const sameResult = published.resultId === resultId && published.revision === revision;
+  const previous = sameResult && args && result ? published.data : undefined;
   useLayoutEffect(() => {
     if (batch && loading) return batch.start();
   }, [batch, loading]);
   useEffect(() => {
-    if (batch && !busy && !batch.busy() && !loading) {
-      setPublished({ batch, data: error === undefined ? data : undefined });
-    }
-  }, [batch, busy, loading, data, error]);
+    if (loading || (previous && batch && (busy || batch.busy()))) return;
+    const answer = error === undefined ? data : undefined;
+    if (sameResult && published.batch === batch && published.data === answer) return;
+    setPublished({ batch, resultId, revision, data: answer });
+  }, [batch, busy, loading, resultId, revision, data, error, previous, sameResult, published]);
   const held =
-    batch !== undefined && (busy || published.batch !== batch) && args !== null && result !== null;
-  const shown = held ? published.data : data;
+    previous !== undefined && (loading || (batch !== undefined && published.batch !== batch));
+  const shown = held ? previous : data;
+  const isRefreshing = isLoading || shown !== data;
   return useMemo((): QueryState => {
-    // This request's failure comes first: `data` may be the previous query's, kept while this one loaded.
     if (error !== undefined)
       return { status: "error", error: errorMessage(error), retry: () => void mutate() };
-    if (shown) return { status: "ready", data: shown, isRefreshing: isLoading || held };
+    if (shown) return { status: "ready", data: shown, isRefreshing };
     return { status: "loading" };
-  }, [shown, error, isLoading, held, mutate]);
+  }, [shown, error, isRefreshing, mutate]);
 }
 
 /** The full SQL one result's query runs under the page's filters; undefined while it loads. */

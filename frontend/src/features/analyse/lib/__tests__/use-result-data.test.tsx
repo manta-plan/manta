@@ -2,6 +2,9 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import { Window } from "happy-dom";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ElementBody } from "../../../../components/element-states";
@@ -11,7 +14,8 @@ import { createFilterBatch, EMPTY_FILTERS, InspectFilterContext } from "../inspe
 import { ResultCatalogueContext, useColumnValues, useResultQuery } from "../use-result-data";
 
 const read = vi.hoisted(() => ({
-  cached: false,
+  data: undefined as { xLabels: string[] } | undefined,
+  loading: false,
   args: [] as (readonly unknown[] | null)[],
   error: undefined as Error | undefined,
   roles: { variable: ["onwind"], shedding: "load" },
@@ -22,9 +26,9 @@ vi.mock("../../../project/lib/record-data", () => ({
   useRecordData: (_key: string, _handle: unknown, args: readonly unknown[] | null) => {
     read.args.push(args);
     return {
-      data: read.cached ? { series: [] } : undefined,
+      data: read.data,
       error: read.error,
-      isLoading: false,
+      isLoading: read.loading,
       mutate: () => {},
     };
   },
@@ -67,7 +71,7 @@ function render(isNear: boolean | null) {
 }
 
 describe("dashboard filter changes", () => {
-  it("holds a cached chart until the other chart has loaded", () => {
+  it("shows a first answer immediately while a different chart loads", () => {
     const batch = createFilterBatch();
     const result = { id: "run", label: "Run", revision: "r", scenario: null, scenarioLabel: "" };
     const chart = () =>
@@ -78,11 +82,74 @@ describe("dashboard filter changes", () => {
           </ResultCatalogueContext.Provider>
         </InspectFilterContext.Provider>,
       );
-    read.cached = true;
+    read.data = { xLabels: [] };
     const finish = batch.start();
-    expect(chart()).toContain('aria-label="Loading"');
+    expect(chart()).toContain("Query result");
+    expect(chart()).not.toContain("Updating");
     finish();
     expect(chart()).toContain("Query result");
+  });
+
+  it("holds only a previous answer from the same run while a filter changes", async () => {
+    const browser = new Window();
+    vi.stubGlobal("window", browser);
+    vi.stubGlobal("document", browser.document);
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    const results = ["one", "two"].map((id) => ({
+      id,
+      label: id,
+      revision: id,
+      scenario: null,
+      scenarioLabel: "",
+    }));
+    const first = { xLabels: ["first"] };
+    const next = { xLabels: ["next"] };
+    function Answer({ id }: { id: string }) {
+      const state = useResultQuery(QUERY, id);
+      return state.status === "ready"
+        ? `${state.data.xLabels[0]} ${state.isRefreshing ? "updating" : "ready"}`
+        : state.status;
+    }
+    let batch = createFilterBatch();
+    const show = (id: string) => {
+      act(() =>
+        root.render(
+          <InspectFilterContext.Provider value={{ batch, filters: EMPTY_FILTERS, allBuses: [] }}>
+            <ResultCatalogueContext.Provider value={{ results, periods: [], tables: [] }}>
+              <Answer id={id} />
+            </ResultCatalogueContext.Provider>
+          </InspectFilterContext.Provider>,
+        ),
+      );
+      return container.textContent;
+    };
+    try {
+      read.data = first;
+      expect(show("one")).toBe("first ready");
+      batch = createFilterBatch();
+      const finish = batch.start();
+      read.data = next;
+      expect(show("one")).toBe("first updating");
+      act(finish);
+      expect(container.textContent).toBe("next ready");
+      let end!: () => void;
+      act(() => {
+        end = batch.start();
+      });
+      expect(container.textContent).toBe("next ready");
+      read.data = undefined;
+      read.loading = true;
+      expect(show("two")).toBe("loading");
+      act(end);
+    } finally {
+      act(() => root.unmount());
+      read.loading = false;
+      read.data = undefined;
+      vi.unstubAllGlobals();
+      await browser.close();
+    }
   });
 
   it("releases the charts together after the last read finishes or leaves", () => {
@@ -102,7 +169,7 @@ describe("dashboard filter changes", () => {
 
 describe("useResultQuery", () => {
   beforeEach(() => {
-    read.cached = false;
+    read.data = undefined;
     read.args = [];
     read.error = undefined;
   });
