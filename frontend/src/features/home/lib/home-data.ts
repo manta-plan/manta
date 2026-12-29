@@ -4,12 +4,12 @@
 
 import { useEffect } from "react";
 import useSWR, { useSWRConfig } from "swr";
-import { useSessionUser } from "../../auth/session";
+import { isGuestSession, useSessionUser } from "../../auth/session";
 import { listStores } from "../../project/lib/record-server/api";
 import type { StoreSummary } from "../../project/lib/record-server/api";
 import { loadProjectRecordInfo } from "../../project/lib/record-server/record-info";
-import { listProjects } from "../api";
-import type { ProjectResponse } from "../api";
+import { getMcpStatus, listPersonalTokens, listProjects } from "../api";
+import type { PersonalToken, ProjectResponse } from "../api";
 import { useAppStore } from "../store";
 
 /**
@@ -119,6 +119,45 @@ export function useProjectReadiness(projectUuid: string): HomeData<true> {
     CACHE_FIRST,
   );
   return homeData(data, error, () => void mutate());
+}
+
+/**
+ * Whether the signed-in user can connect an assistant through MCP: the instance has it on and
+ * the user is not a guest. A status that cannot be read counts as off.
+ */
+export function useMcpAccess(): "loading" | "available" | "unavailable" {
+  const user = useUserId();
+  const canAsk = user !== null && !isGuestSession();
+  const { data, error } = useSWR(
+    canAsk ? ["home", "mcp-status", user] : null,
+    getMcpStatus,
+    CACHE_FIRST,
+  );
+  if (!canAsk) return "unavailable";
+  if (data !== undefined) return data.enabled ? "available" : "unavailable";
+  return error === undefined ? "loading" : "unavailable";
+}
+
+/**
+ * The user's active tokens, without the tokens themselves. Read again on each visit and when the
+ * window regains focus, as an assistant's use of a token changes when it was last used.
+ */
+export function usePersonalTokens() {
+  const user = useUserId();
+  const { data, error, mutate } = useSWR(
+    user === null ? null : ["home", "personal-tokens", user],
+    async () => (await listPersonalTokens()).items,
+    { shouldRetryOnError: false },
+  );
+  const refresh = () => void mutate();
+  return {
+    tokens: homeData<PersonalToken[]>(data, error, refresh),
+    refresh,
+    remove: (uuid: string) =>
+      void mutate((tokens) => tokens?.filter((token) => token.uuid !== uuid), {
+        revalidate: false,
+      }),
+  };
 }
 
 /** The changes a create, rename or delete makes to the cached projects. */
