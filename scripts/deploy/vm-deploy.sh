@@ -387,14 +387,14 @@ main() {
   # is every interface. On plain HTTP Caddy only redirects to HTTPS. A
   # first certificate usually takes under a minute, more while the DNS record
   # is new.
-  local url="https://$SITE_HOST/v1/health" probe_ip=$BIND_IP
+  local url="https://$SITE_HOST/v1/health" probe_ip=$BIND_IP code
   if [ "$probe_ip" = 0.0.0.0 ]; then
     probe_ip=127.0.0.1
   fi
   echo "==> Checking $url on this VM"
   for _ in $(seq 1 60); do
-    if curl -fsS -o /dev/null --max-time 5 \
-      --resolve "$SITE_HOST:$HTTPS_PORT:$probe_ip" "$url" 2>/dev/null; then
+    if code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 5 \
+      --resolve "$SITE_HOST:$HTTPS_PORT:$probe_ip" "$url" 2>/dev/null) && [ "$code" = "200" ]; then
       # Each deployment leaves the previous commit's images behind.
       docker image prune --all --force >/dev/null
       if [ "$monitoring" = true ]; then
@@ -409,7 +409,12 @@ main() {
     sleep 5
   done
 
-  echo "No 200 from $url on this VM within 5 minutes. When the backend logs look fine, the frontend logs below say whether Let's Encrypt could not reach the VM (DNS record, firewall) or refused the request (rate limit)." >&2
+  case "$code" in
+    503) echo "$url returned 503. Check PostgreSQL and the backend logs." >&2 ;;
+    000) echo "No HTTP response from $url. Check the frontend logs for certificate errors, the DNS record, and the firewall." >&2 ;;
+    *) echo "$url returned HTTP $code. Check the frontend and backend logs." >&2 ;;
+  esac
+  echo "Verify the installed commit before retrying and leave completed resets unchecked." >&2
   diagnostics
   exit 1
 }
