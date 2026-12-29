@@ -37,6 +37,7 @@ import {
 } from "../lib/inspect-filters";
 import { useReproducingSql } from "../lib/use-result-data";
 import { showToast } from "../../../utils/toasts";
+import { downloadFile } from "../lib/download-file";
 
 export const DATA_DRAWER_MIN_HEIGHT = 160;
 export const DATA_DRAWER_DEFAULT_HEIGHT = 320;
@@ -113,15 +114,6 @@ export function ElementDataDrawer({
       <div ref={onBodyRef} className="flex min-h-0 flex-1 flex-col" />
     </div>
   );
-}
-
-function download(name: string, text: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" }));
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = name;
-  anchor.click();
-  URL.revokeObjectURL(url);
 }
 
 async function copy(text: string, what: string) {
@@ -385,9 +377,9 @@ function DataDrawerContent({
               <button
                 type="button"
                 onClick={() =>
-                  download(
+                  downloadFile(
                     dataFileName(element, source?.run.label ?? ""),
-                    elementDataCsv(shownData),
+                    new Blob([elementDataCsv(shownData)], { type: "text/csv;charset=utf-8" }),
                   )
                 }
                 className="text-surface-300 hover:text-surface-50 flex items-center gap-1 text-[11px] outline-none"
