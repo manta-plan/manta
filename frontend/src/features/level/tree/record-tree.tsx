@@ -23,9 +23,10 @@ import {
 import { useElementSize } from "../../project/lib/use-element-size";
 import { useProjectStore } from "../../project/store/project-store";
 import { isDropped, readShown, useShownData, useShownHandle } from "../../project/lib/record-data";
-import { useOpenRecordPage, useOpenRecordPageId } from "../../project/lib/use-record-page";
-import { levelOfPageId, levelPageId, type Level } from "../level";
-import { NO_SELECTION, useLevelStore, type Selection } from "../level-store";
+import { useOpenRecordPageId } from "../../project/lib/use-record-page";
+import { levelOfPageId, levelPageId } from "../level";
+import { useLevelStore } from "../level-store";
+import { useOpenLevel } from "../use-open-level";
 import { usePeriods } from "../periods";
 import { treeCounts, treeLocations } from "./tree-queries";
 import { useLastReady } from "./use-last-ready";
@@ -68,19 +69,6 @@ const ICON: Record<Exclude<TreeNodeKind, "category" | "placeholder" | "more">, t
 // react-arborist indents from 0; rows start 12px in, like the other sidebar lists.
 const BASE_LEFT_PADDING = 12;
 const INITIAL_OPEN_STATE = { entities: true, locations: false };
-
-/** Opens a level on the current tab, in place of the map's selection. */
-function useOpenLevel() {
-  const openRecordPage = useOpenRecordPage();
-  const setSelection = useLevelStore((s) => s.setSelection);
-  return useCallback(
-    (level: Level, selection: Selection = NO_SELECTION) => {
-      setSelection(selection);
-      openRecordPage(levelPageId(level));
-    },
-    [openRecordPage, setSelection],
-  );
-}
 
 function TreeRow({ node, style }: NodeRendererProps<TreeNode>) {
   const { kind, color, level, pill } = node.data;
