@@ -202,7 +202,9 @@ describe("DataCatalogSection", () => {
     };
     const row = {
       snapshot: { period: 2030, timestep: Date.UTC(2030, 0, 1, 2) },
-      connection: { entity: "wind", bus: "AC" },
+      connection: { entity: "wind", port: 0 },
+      timestep: Date.UTC(2013, 0, 1, 5),
+      shape: "x".repeat(10000),
       value: 0,
       missing: null,
       constant: { timestep: null },
@@ -225,26 +227,47 @@ describe("DataCatalogSection", () => {
               table: "p",
             },
           ],
-          [row],
+          {
+            columns: Object.keys(row).map((name) => ({
+              name,
+              type: name === "timestep" ? "TIMESTAMP" : "VARCHAR",
+            })),
+            rows: [row],
+          },
         ],
       ],
     );
     expect(html).toContain("2030 · 2030-01-01 02:00");
-    expect(html).toContain("wind @ AC");
+    expect(html).toContain("wind @ 0");
+    expect(html).toContain("2013-01-01 05:00");
+    expect(html).toContain("max-w-80 truncate");
     expect(html).toContain(">0</td>");
     expect(html).toContain("NULL");
     expect(html).not.toContain("1970-01-01");
     expect(html).not.toContain("[object Object]");
   });
 
-  it("quotes the selected table in a bounded preview of its own revision", async () => {
-    const handle = new RecordHandle("uuid-a", "example", "revision", new Map());
-    const read = vi.spyOn(handle, "serverQuery").mockResolvedValue([{ value: 0 }]);
-    expect(await previewRows(handle, "attributes", 'Rated "capacity"')).toEqual([{ value: 0 }]);
-    expect(read).toHaveBeenCalledWith(
-      `SELECT * FROM ${handle.prefix}."attributes"."Rated ""capacity""" LIMIT 100`,
-    );
-  });
+  it.each([
+    ["attributes", 'Rated "capacity"', '"attributes"."Rated ""capacity"""'],
+    ["static", "static_float", '"static_float"'],
+    ["summary", "attribute_summary", '"attribute_summary"'],
+  ])(
+    "reads column types and up to 100 rows from %s in the selected revision",
+    async (group, table, path) => {
+      const handle = new RecordHandle("uuid-a", "example", "revision", new Map());
+      const columns = [{ name: "value", type: "DOUBLE" }];
+      const rows = [{ value: 0 }];
+      const read = vi
+        .spyOn(handle, "serverQuery")
+        .mockResolvedValueOnce(columns)
+        .mockResolvedValueOnce(rows);
+      expect(await previewRows(handle, group, table)).toEqual({ columns, rows });
+      expect(read).toHaveBeenCalledWith(
+        `SELECT column_name AS name, column_type AS type FROM (DESCRIBE ${handle.prefix}.${path})`,
+      );
+      expect(read).toHaveBeenCalledWith(`SELECT * FROM ${handle.prefix}.${path} LIMIT 100`);
+    },
+  );
 
   it("shows the cached stores at once, under their project's name", () => {
     const html = render(<DataCatalogSection />, [

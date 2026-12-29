@@ -233,10 +233,9 @@ function Preview({ load }: { load: Load<TableData> }) {
     );
   if (load.data.rows.length === 0)
     return <div className="text-surface-400 text-[12px]">No rows for this result.</div>;
-  const columns = load.data.output.map((column) => column.name);
   return (
     <div className="border-surface-700 max-h-96 overflow-auto rounded border">
-      <TablePreview columns={columns} rows={load.data.rows} />
+      <TablePreview columns={load.data.output} rows={load.data.rows} />
     </div>
   );
 }

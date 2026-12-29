@@ -20,12 +20,11 @@ type ProjectStore = StoreSummary & { project: string; projectId: string };
 
 export function StorePreview({ store }: { store: ProjectStore }) {
   const [selected, setSelected] = useState("");
-  const { info, record, revision, tables, active, rows } = useStorePreview(
+  const { info, record, revision, tables, active, preview } = useStorePreview(
     store.projectId,
     store,
     selected,
   );
-  const columns = Object.keys(rows.data?.[0] ?? {});
   return (
     <>
       <Dialog.Title className="text-sm font-semibold wrap-anywhere">{store.label}</Dialog.Title>
@@ -46,13 +45,13 @@ export function StorePreview({ store }: { store: ProjectStore }) {
           ))}
         </select>
       )}
-      {info.error || rows.error ? (
+      {info.error || preview.error ? (
         <p role="alert" className="text-danger-300 text-xs">
-          Could not read the data. {String(info.error ?? rows.error)}{" "}
+          Could not read the data. {String(info.error ?? preview.error)}{" "}
           <button
             type="button"
             className="underline"
-            onClick={() => void (info.error ? info.mutate() : rows.mutate())}
+            onClick={() => void (info.error ? info.mutate() : preview.mutate())}
           >
             Try again
           </button>
@@ -61,13 +60,13 @@ export function StorePreview({ store }: { store: ProjectStore }) {
         <p role="alert">The default scenario is missing.</p>
       ) : record && !active ? (
         <p>No tables are available.</p>
-      ) : !rows.data ? (
+      ) : !preview.data ? (
         <p role="status">Loading data…</p>
-      ) : !rows.data.length ? (
+      ) : !preview.data.rows.length ? (
         <p>This table has no rows.</p>
       ) : (
         <div className="min-h-0 overflow-auto">
-          <TablePreview columns={columns} rows={rows.data} nullValue={<i>NULL</i>} />
+          <TablePreview {...preview.data} nullValue={<i>NULL</i>} />
         </div>
       )}
       <Dialog.Close className="text-accent-300 self-end text-xs">Close</Dialog.Close>

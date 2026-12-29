@@ -153,9 +153,18 @@ export function useProjectsCache() {
   };
 }
 
-export function previewRows(handle: RecordHandle, schema: string, table: string) {
-  const view = handle.name(`${sqlName(schema)}.${sqlName(table)}`);
-  return handle.serverQuery<Record<string, unknown>>(`SELECT * FROM ${view} LIMIT ${PREVIEW_ROWS}`);
+export async function previewRows(handle: RecordHandle, schema: string, table: string) {
+  const view =
+    schema === "static" || schema === "summary"
+      ? handle.name(sqlName(table))
+      : handle.name(`${sqlName(schema)}.${sqlName(table)}`);
+  const [columns, rows] = await Promise.all([
+    handle.serverQuery<{ name: string; type: string }>(
+      `SELECT column_name AS name, column_type AS type FROM (DESCRIBE ${view})`,
+    ),
+    handle.serverQuery<Record<string, unknown>>(`SELECT * FROM ${view} LIMIT ${PREVIEW_ROWS}`),
+  ]);
+  return { columns, rows };
 }
 
 export function useStorePreview(project: string, store: StoreSummary, selected: string) {
@@ -172,7 +181,7 @@ export function useStorePreview(project: string, store: StoreSummary, selected: 
     names.map((table) => ({ schema, table, id: JSON.stringify([schema, table]) })),
   );
   const active = selected ? tables.find((item) => item.id === selected) : tables[0];
-  const rows = useSWR(
+  const preview = useSWR(
     user && revision && active
       ? ([
           "store-preview-rows",
@@ -190,5 +199,5 @@ export function useStorePreview(project: string, store: StoreSummary, selected: 
       previewRows(new RecordHandle(project, store, revision, new Map()), schema, table),
     { revalidateOnFocus: false, shouldRetryOnError: false },
   );
-  return { info, record, revision, tables, active, rows };
+  return { info, record, revision, tables, active, preview };
 }
