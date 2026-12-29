@@ -26,7 +26,7 @@ import { formatRunStatus, normalizeRunStatus } from "../status";
 import { splitStatusFilter } from "../status-groups";
 import { useRunsStore } from "../store/runs-store";
 import type { RunListItem } from "../types";
-import { formatRunDuration, formatRunStartedAt } from "../utils";
+import { formatRunDuration, formatRunStartedAt, runDisplayName } from "../utils";
 
 const statusIcons: Record<string, { icon: IconType; color: string; spins?: boolean }> = {
   COMPLETED: { icon: LuCircleCheck, color: "text-ok-500" },
@@ -174,7 +174,7 @@ export function RunsPanel() {
               />
               <div className="min-w-0 flex-1">
                 <div className="text-surface-50 truncate font-medium">
-                  {playbookName(run.playbook)}
+                  {runDisplayName(run, playbookName(run.playbook))}
                 </div>
                 <div className="text-surface-400 truncate text-[11px]">
                   <span className="sr-only">{formatRunStatus(run.status)}. </span>

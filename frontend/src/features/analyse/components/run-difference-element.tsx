@@ -23,6 +23,7 @@ import { NO_REGIONS, useHasMapRegions } from "../lib/map-availability";
 import {
   alignedPair,
   byMagnitude,
+  deltaColor,
   differenceOf,
   energyBySign,
   hasNoDifference,
@@ -150,7 +151,7 @@ function useDifferenceOption(
               data: values.map((value) => ({
                 value,
                 itemStyle: {
-                  color: (value ?? 0) < 0 ? LOWER_COLOR : HIGHER_COLOR,
+                  color: deltaColor(value) ?? colors.axisLine,
                   borderRadius: (value ?? 0) < 0 ? [0, 0, 2, 2] : [2, 2, 0, 0],
                 },
               })),

@@ -5,16 +5,17 @@
 import { renderToString } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Router } from "wouter";
-import App from "./App";
-import type { SessionUser } from "./features/auth/session";
+import App from "../App";
+import type { SessionUser } from "../features/auth/session";
 
-const session = vi.hoisted(() => ({ user: null as SessionUser | null }));
+const session = vi.hoisted(() => ({ user: null as SessionUser | null, expired: false }));
 
-vi.mock("./features/auth/session", () => ({
+vi.mock("../features/auth/session", () => ({
   useSessionUser: () => session.user,
+  isSessionExpired: () => session.expired,
 }));
-vi.mock("./pages/home", () => ({ HomePage: () => "home page" }));
-vi.mock("./pages/project", () => ({ ProjectPage: () => "project page" }));
+vi.mock("../pages/home", () => ({ HomePage: () => "home page" }));
+vi.mock("../pages/project", () => ({ ProjectPage: () => "project page" }));
 
 function renderRoute(path: string) {
   const ssrContext: { redirectTo?: string } = {};
@@ -28,6 +29,20 @@ function renderRoute(path: string) {
 
 beforeEach(() => {
   session.user = null;
+  session.expired = false;
+});
+
+describe("sign-in after an expired session", () => {
+  it.each([true, false])(
+    "shows the expiry notice only when the session expired (%s)",
+    (expired) => {
+      session.expired = expired;
+
+      const { html } = renderRoute("/login");
+
+      expect(html.includes("Your session expired")).toBe(expired);
+    },
+  );
 });
 
 describe("signed-out project links", () => {

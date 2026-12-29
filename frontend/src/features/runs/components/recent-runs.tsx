@@ -7,7 +7,9 @@ import type { FormEvent } from "react";
 import { FiChevronLeft, FiChevronRight, FiPlay, FiRefreshCw, FiSearch, FiX } from "react-icons/fi";
 import { runSearchMaxLength, runsPageSize, useRunsStore } from "../store/runs-store";
 import { OverviewSectionHeader } from "./workspace-overview-parts";
-import { RunsTable } from "./runs-table";
+import { CopyRunError } from "./rerun-button";
+import { RunColumnPicker, RunsTable } from "./runs-table";
+import { useStoredHeaders } from "../../level/table/use-hidden-columns";
 import { StopRunError } from "./stop-run-button";
 
 const secondaryButtonClassName =
@@ -16,6 +18,7 @@ const secondaryButtonClassName =
 // The runs of the backend as a table: search, status filter (set in the sidebar),
 // expandable details and paging.
 export function RecentRuns() {
+  const [hidden, setHidden] = useStoredHeaders("runs-table-hidden-columns");
   const runs = useRunsStore((s) => s.runs);
   const runsTotal = useRunsStore((s) => s.runsTotal);
   const runsOffset = useRunsStore((s) => s.runsOffset);
@@ -49,41 +52,46 @@ export function RecentRuns() {
   return (
     <section>
       <OverviewSectionHeader title="Recent runs">
-        <form
-          className="border-surface-600 bg-surface-800 text-surface-400 flex h-7 min-w-64 items-center gap-2 rounded border px-2 text-[12px]"
-          onSubmit={handleSearchSubmit}
-        >
-          <FiSearch className="size-3.5" aria-hidden="true" />
-          <label className="sr-only" htmlFor="run-search">
-            Search runs by playbook, scenario, data record or UUID
-          </label>
-          <input
-            className="placeholder:text-surface-500 text-surface-50 min-w-0 flex-1 bg-transparent outline-none"
-            id="run-search"
-            maxLength={runSearchMaxLength}
-            onChange={(event) => setSearchText(event.target.value)}
-            placeholder="Search runs"
-            type="search"
-            value={searchText}
-          />
-          {searchText.length > 0 ? (
-            <Button
-              aria-label="Clear run search"
-              className="hover:bg-surface-700 focus-visible:outline-accent-400 text-surface-400 inline-flex size-5 items-center justify-center rounded transition focus-visible:outline-2"
-              onClick={() => void clearSearch()}
-              type="button"
-            >
-              <FiX className="size-3.5" aria-hidden="true" />
-            </Button>
-          ) : null}
-        </form>
+        <div className="flex min-w-0 items-center gap-2">
+          {shouldShowTableArea && <RunColumnPicker hidden={hidden} onChange={setHidden} />}
+          <form
+            className="border-surface-600 bg-surface-800 text-surface-400 flex h-7 w-64 min-w-0 items-center gap-2 rounded border px-2 text-[12px]"
+            onSubmit={handleSearchSubmit}
+          >
+            <FiSearch className="size-3.5" aria-hidden="true" />
+            <label className="sr-only" htmlFor="run-search">
+              Search runs by name, playbook, scenario, data record or UUID
+            </label>
+            <input
+              className="placeholder:text-surface-500 text-surface-50 min-w-0 flex-1 bg-transparent outline-none"
+              id="run-search"
+              maxLength={runSearchMaxLength}
+              onChange={(event) => setSearchText(event.target.value)}
+              placeholder="Search runs"
+              type="search"
+              value={searchText}
+            />
+            {searchText.length > 0 ? (
+              <Button
+                aria-label="Clear run search"
+                className="hover:bg-surface-700 focus-visible:outline-accent-400 text-surface-400 inline-flex size-5 items-center justify-center rounded transition focus-visible:outline-2"
+                onClick={() => void clearSearch()}
+                type="button"
+              >
+                <FiX className="size-3.5" aria-hidden="true" />
+              </Button>
+            ) : null}
+          </form>
+        </div>
       </OverviewSectionHeader>
 
       <StopRunError className="border-surface-700 border-b px-5 py-3" />
+      <CopyRunError className="border-surface-700 border-b px-5 py-3" />
 
       {shouldShowTableArea ? (
         hasRuns ? (
           <RunsTable
+            hidden={hidden}
             expandedRunId={expandedRunId}
             expandedRuns={expandedRuns}
             onRefreshRunDetails={(runId, step) => void refreshRunDetails(runId, step)}
@@ -99,7 +107,7 @@ export function RecentRuns() {
               <h3 className="text-surface-50 text-[14px] font-semibold">No matching runs</h3>
               <p className="text-surface-400 mt-2 text-[12px] leading-5">
                 {hasRunSearch
-                  ? `No run has "${activeSearch}" in its playbook, scenario, data record or UUID.`
+                  ? `No run has "${activeSearch}" in its name, playbook, scenario, data record or UUID.`
                   : "Adjust the run filters to bring more executions back into view."}
               </p>
             </div>

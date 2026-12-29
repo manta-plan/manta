@@ -41,35 +41,33 @@ import {
   RESOLUTION_LABELS,
   type CustomQuery,
   type Resolution,
-  isPlaceholderCondition,
   queryFilteredBy,
-  resolvePeriod,
   parseQuerySql,
   querySql,
   type QueryResult,
 } from "../lib/custom-query";
 import { useInspectFilters } from "../lib/inspect-filters";
-import type { ResultTableInfo } from "../lib/result-source";
 import {
   useResultCatalogue,
   combineStates,
   useResultQuery,
+  useSolvedPeriods,
   type QueryState,
 } from "../lib/use-result-data";
+import { periodContext, subtitleWithPeriods } from "../lib/period-context";
 import { useRegionFeatures } from "../lib/record-geo";
 import { NO_REGIONS, useHasMapRegions } from "../lib/map-availability";
 import { BAR_COLOR, useChartColors } from "../../project/lib/use-element-chart";
 import { categoryData, type ElementData } from "../lib/element-data";
-import { formatAmount, signedAmount } from "../lib/format-amount";
+import { formatAmount, signedAmount, tooltipAmount } from "../lib/format-amount";
 import { escapeHtml } from "../lib/escape-html";
 import { edgesOf, sankeyGraph } from "../lib/sankey-graph";
 import {
   alignedPair,
+  comparisonData,
+  deltaColor,
   deltaOf,
-  HIGHER_COLOR,
-  LOWER_COLOR,
   seriesTotal,
-  unionLabels,
   unionSeriesNames,
   valueAt,
 } from "../lib/run-difference";
@@ -128,48 +126,6 @@ function customElementTitle(
   if (state.title.trim()) return state.title.trim();
   const [x, series] = state.query.groupBy;
   return `${valueLabel}${x ? ` by ${x.replaceAll("_", " ")}` : ""}${series ? ` and ${series.replaceAll("_", " ")}` : ""}`;
-}
-
-/** The periods an element's values cover, for its subtitle: "2050", "2040 and 2050, a year on average", or every period's average year. */
-function periodContext(
-  item: CustomItem,
-  table: ResultTableInfo,
-  period: string | null,
-  periods: string[],
-): string | null {
-  if (
-    !table.columns.includes("period") ||
-    item.query.groupBy.includes("period") ||
-    periods.length === 0
-  )
-    return null;
-  const followsFilter = item.query.where.some(
-    (condition) => isPlaceholderCondition(condition) && condition.placeholder === "period",
-  );
-  const picked = item.query.where.flatMap((condition) =>
-    !isPlaceholderCondition(condition) &&
-    condition.column === "period" &&
-    condition.values.length > 0
-      ? [condition.values]
-      : [],
-  );
-  const shown =
-    followsFilter && period !== null
-      ? [period]
-      : picked.length > 0
-        ? picked
-            .map((values) => values.map((value) => resolvePeriod(value, periods)))
-            .reduce((kept, values) => kept.filter((value) => values.includes(value)))
-        : periods;
-  if (shown.length === 1) return shown[0];
-  const span =
-    shown.length === periods.length
-      ? `${periods[0]}–${periods[periods.length - 1]}`
-      : shown.join(", ");
-  // A sum over several periods is shown as an average year; averages are over all their hours.
-  return effectiveAggregate(table.kind, item.query.aggregate) === "sum"
-    ? `average year of ${span}`
-    : span;
 }
 
 /** The smallest and largest of a list of any length (Math.min(...values) overflows the stack on a long one). */
@@ -360,10 +316,7 @@ function useChartOption(
         backgroundColor: colors.tooltipBackground,
         borderColor: colors.axisLine,
         textStyle: { color: colors.strongText, fontSize: 11 },
-        valueFormatter: (value) =>
-          value === null || value === undefined
-            ? "—"
-            : `${formatAmount(Number(value))} ${table.unit}`,
+        valueFormatter: (value) => tooltipAmount(value, table.unit),
       },
       xAxis: {
         type: "category",
@@ -463,12 +416,7 @@ function useChartOption(
                             show: delta !== null,
                             position: "top" as const,
                             formatter: delta === null ? "" : signedAmount(delta),
-                            color:
-                              delta === null || delta === 0
-                                ? colors.text
-                                : delta > 0
-                                  ? HIGHER_COLOR
-                                  : LOWER_COLOR,
+                            color: deltaColor(delta) ?? colors.text,
                             fontSize: 10,
                           },
                         };
@@ -548,7 +496,7 @@ function ComparisonLegend({
                 {delta !== null && (
                   <span
                     style={{
-                      color: delta === 0 ? undefined : delta > 0 ? HIGHER_COLOR : LOWER_COLOR,
+                      color: deltaColor(delta),
                     }}
                   >
                     {signedAmount(delta)}
@@ -680,6 +628,7 @@ function ResultDurationPanel({ result, decor }: { result: QueryResult; decor: Ch
         backgroundColor: colors.tooltipBackground,
         borderColor: colors.axisLine,
         textStyle: { color: colors.strongText, fontSize: 11 },
+        valueFormatter: (value) => tooltipAmount(value, table.unit),
       },
       xAxis: {
         type: "value",
@@ -831,10 +780,7 @@ function NumberPanel({
         <span className="text-surface-400 ml-1.5 text-[16px] font-medium">{result.table.unit}</span>
       </div>
       {delta !== null ? (
-        <div
-          className="text-[12px] tabular-nums"
-          style={{ color: delta === 0 ? undefined : delta > 0 ? HIGHER_COLOR : LOWER_COLOR }}
-        >
+        <div className="text-[12px] tabular-nums" style={{ color: deltaColor(delta) }}>
           {signedAmount(delta)} vs {comparisonName}
         </div>
       ) : (
@@ -1245,36 +1191,6 @@ function ResultView({
   );
 }
 
-// With a comparison: the selected and compared result, then the difference.
-function comparisonData(
-  result: QueryResult,
-  comparison: QueryResult,
-  selectedRun: ResultRef,
-  comparisonRun: ResultRef,
-): ElementData {
-  const unit = result.table.unit;
-  const columns = [
-    result.xColumn ?? "Value",
-    ...(result.seriesColumn ? [result.seriesColumn] : []),
-    `${selectedRun.label} [${unit}]`,
-    `${comparisonRun.label} [${unit}]`,
-    `Difference [${unit}]`,
-  ];
-  const labels = unionLabels(result, comparison);
-  const rows = unionSeriesNames(result, comparison).flatMap((name) =>
-    labels.map((label) => {
-      const value = valueAt(result, name, label);
-      const comparedValue = valueAt(comparison, name, label);
-      const difference =
-        value !== null && comparedValue !== null
-          ? Math.round((value - comparedValue) * 1000) / 1000
-          : null;
-      return [label, ...(result.seriesColumn ? [name] : []), value, comparedValue, difference];
-    }),
-  );
-  return { columns, rows };
-}
-
 /** The answers of the second queries a chart's options ask for; a query still loading, or failed, leaves its marks out. */
 function useOverlayResults(queries: OverlayQueries, resultId: string): OverlayResults {
   const answer = (state: QueryState) => (state.status === "ready" ? state.data : null);
@@ -1323,7 +1239,9 @@ export function CustomElement({
   /** A built-in element: drawn the same, with its editor read-only (changed through "Edit a copy") and no duplicate. */
   builtIn?: boolean;
 }) {
-  const { tables, periods } = useResultCatalogue();
+  const { tables } = useResultCatalogue();
+  const solvedPeriods = useSolvedPeriods(selectedRun.id);
+  const comparedPeriods = useSolvedPeriods(comparisonRun?.id ?? null);
   const { filters } = useInspectFilters();
   const [isEditing, setEditing] = useState(startsEditing);
   const table = tables.find((entry) => entry.name === item.query.table) ?? null;
@@ -1449,12 +1367,18 @@ export function CustomElement({
   const baseSubtitle =
     item.subtitle.trim() ||
     `${AGGREGATE_LABELS[table ? effectiveAggregate(table.kind, item.query.aggregate) : item.query.aggregate]} of ${table?.valueLabel.toLowerCase() ?? "value"}${table ? ` [${table.unit}]` : ""} · ${isSql ? "SQL" : "custom"} element`;
-  const shownPeriod = table ? periodContext(item, table, filters.period, periods) : null;
-  const withPeriod = shownPeriod ? `${baseSubtitle} · ${shownPeriod}` : baseSubtitle;
-  const subtitle =
+  const contextOf = (periods: string[] | null) =>
+    table && periods ? periodContext(item.query, table, filters.period, periods) : null;
+  const subtitle = subtitleWithPeriods(
+    baseSubtitle,
+    { label: selectedRun.label, context: contextOf(solvedPeriods) },
     comparisonRun && table
-      ? `${withPeriod} · ${selectedRun.label} vs ${comparisonRun.label}`
-      : withPeriod;
+      ? {
+          label: comparisonRun.label,
+          context: contextOf(solvedPeriods && (comparedPeriods ?? solvedPeriods)),
+        }
+      : null,
+  );
   const setMapViewState = (mapViewState: ViewState) => onChange({ mapViewState });
 
   return (

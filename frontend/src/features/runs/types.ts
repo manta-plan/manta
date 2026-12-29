@@ -28,6 +28,8 @@ export type CreateRunResponse = {
 export type GetRunResponse = {
   uuid: string;
   project_uuid: string;
+  /** The name the user gave the run; null for a run that was never renamed. */
+  name: string | null;
   playbook: string;
   status: string;
   created_at: string;
@@ -124,13 +126,16 @@ export type RunResult = {
   step: string;
 };
 
+export type RenameRunResponse = { uuid: string; name: string };
+
 export type PublishRunResultsResponse = { results: RunResult[] };
 
 export type RunListItem = {
   id: string;
   storeUrl: string;
   resultRevision: string | null;
-  name: string;
+  /** The name the user gave the run; null for a run that was never renamed. */
+  name: string | null;
   playbook: string;
   status: RunStatus;
   startedAt: string;

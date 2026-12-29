@@ -3,7 +3,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { parseQuerySql, querySql, type CustomQuery } from "../custom-query";
+import {
+  defaultQuery,
+  parseQuerySql,
+  querySql,
+  readElementSql,
+  type CustomQuery,
+} from "../custom-query";
+import { queryTableInfo } from "../record-result-source";
+import { BUILT_IN_QUERIES } from "../result-queries";
 import type { ResultTableInfo } from "../result-source";
 
 const table: ResultTableInfo = {
@@ -93,4 +101,61 @@ describe("parseQuerySql", () => {
       error: expect.stringContaining("{{time_range}}"),
     });
   });
+});
+
+describe("readElementSql", () => {
+  const hourly: CustomQuery = {
+    ...queryWith(["North"]),
+    groupBy: ["snapshot"],
+    resolution: "week",
+  };
+
+  it.each<[string, CustomQuery]>([
+    ["a chart on a column its table lacks", { ...queryWith([]), groupBy: ["source", "target"] }],
+    [
+      "a filter on a column its table lacks",
+      { ...queryWith([]), where: [{ column: "country", placeholder: "countries" }] },
+    ],
+    ["a table this result lacks", { ...queryWith([]), table: "removed_table" }],
+    ["a value with SQL words in it", queryWith(["North GROUP BY South"])],
+    ["a condition with nothing picked", queryWith([])],
+    [
+      "a label order without an X axis",
+      { ...queryWith([]), groupBy: [], orderBy: { by: "label", direction: "asc" } },
+    ],
+    ["a weekly snapshot axis", hourly],
+  ])("keeps the query of untouched SQL: %s", (_, query) => {
+    expect(
+      readElementSql(`${querySql(query)}\n`, query, [table]),
+      "untouched SQL always leads back to its query",
+    ).toEqual({ ok: true, query });
+  });
+
+  it("reads edited SQL and keeps the resolution of a snapshot axis", () => {
+    const sql = querySql(hourly).replace("SUM", "MAX");
+    expect(readElementSql(sql, hourly, [table])).toEqual({
+      ok: true,
+      query: { ...hourly, aggregate: "max" },
+    });
+  });
+
+  it.each([
+    ["", "Expected SELECT"],
+    ["SELECT * FROM supply", `Can't read "*"`],
+  ])("says why it can't read edited SQL: %j", (sql, error) => {
+    expect(readElementSql(sql, hourly, [table])).toMatchObject({
+      ok: false,
+      error: expect.stringContaining(error),
+    });
+  });
+});
+
+describe("the SQL of a table's default query", () => {
+  it.each(BUILT_IN_QUERIES.map((query) => [query.name, queryTableInfo(query)] as const))(
+    "reads back for %s",
+    (_, info) => {
+      const query = defaultQuery(info);
+      expect(parseQuerySql(querySql(query), [info])).toEqual({ ok: true, query });
+    },
+  );
 });

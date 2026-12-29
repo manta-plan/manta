@@ -5,6 +5,8 @@
 import { create } from "zustand";
 import { ApiError } from "../../../api/manta";
 import { buildSettings } from "../../playbook-config/buildSettings";
+import { getInitialInputs } from "../../playbook-config/inputs";
+import { getInitialSettings } from "../../playbook-config/steps";
 import { getPlaybook, listPlaybooks, validatePlaybookConfig } from "../../playbooks/api";
 import type {
   PlaybookDetail,
@@ -24,6 +26,7 @@ import {
   getRunSteps,
   getRunSummary,
   listRuns,
+  renameRun,
 } from "../api";
 import { loadDrafts, saveDrafts } from "../draft-storage";
 import { listRevisions } from "../../project/lib/record-server/api";
@@ -31,8 +34,10 @@ import { runRevision } from "../run-revision";
 import {
   appendLogLines,
   describeStepErrors,
+  draftInputFromRun,
   getStepErrors,
   getStepLogLines,
+  hasPlaybookEdits,
   toMessage,
   toPlanIssues,
   toSkippedStepIds,
@@ -69,16 +74,33 @@ export type NewDraftInput = {
   settings: RunSettings;
 };
 
+/** What a draft holds about the scenario it starts from. */
+export type DraftScenario = Pick<RunDraft, "scenarioId" | "scenarioLabel" | "dataRecord">;
+
 type LoadStatus = "idle" | "loading" | "ready" | "error";
 
 export function getDraftStartError(state: RunsState, draftId: string) {
   return state.startError?.draftId === draftId ? state.startError : null;
 }
 
+/** Why no run can be started now, or null when one can: Manta starts one run at a time. */
+export function getRunStartingReason(state: RunsState): string | null {
+  return state.rerun !== null || state.startingDraftId !== null
+    ? "A run is starting. You can start another one once it has started."
+    : null;
+}
+
 function clearDraftResolution(state: RunsState, id: string) {
   const { [id]: _settings, ...resolvedSettings } = state.resolvedSettings;
   const { [id]: _selection, ...draftSelections } = state.draftSelections;
   return { resolvedSettings, draftSelections };
+}
+
+/** The state without anything a check of the draft `id` gave for its last playbook. */
+function clearDraftPlan(state: RunsState, id: string) {
+  const { [id]: _skipped, ...draftSkippedSteps } = state.draftSkippedSteps;
+  const { [id]: _issues, ...draftPlanIssues } = state.draftPlanIssues;
+  return { ...clearDraftResolution(state, id), draftSkippedSteps, draftPlanIssues };
 }
 
 export type NewRunSelection = {
@@ -88,8 +110,13 @@ export type NewRunSelection = {
 };
 
 export type RunsState = {
-  /** The project the Run tab is open in; null until init. */
+  /** The project that is open; null until the first one opens. */
   projectId: string | null;
+  /**
+   * Moves on each time another project opens. Work that outlasts a request compares it with the
+   * one it began in: the id alone is the same again after leaving a project and returning.
+   */
+  projectVersion: number;
   /** Who started the runs listed; the backend does not say. */
   owner: string;
 
@@ -104,8 +131,8 @@ export type RunsState = {
   /** What the search box holds. */
   searchText: string;
   /**
-   * The search that is applied; "" for none. The backend looks for it in a run's UUID, playbook,
-   * data record and scenario, and the sidebar in a draft's (see draftMatchesSearch).
+   * The search that is applied; "" for none. The backend looks for it in a run's UUID, name,
+   * playbook, data record and scenario, and the sidebar in a draft's (see draftMatchesSearch).
    */
   activeSearch: string;
   expandedRunId: string | null;
@@ -135,6 +162,15 @@ export type RunsState = {
    * check gave no plan.
    */
   resolvedSettings: Record<string, RunSettings>;
+  /**
+   * The playbook picked for a draft in place of its own, until the draft has it: its detail is
+   * loading or failed to load, or the user is asked whether to replace the draft's edits.
+   */
+  draftPlaybookPick: {
+    draftId: string;
+    playbook: string;
+    status: "loading" | "confirming" | "failed";
+  } | null;
   /** Preselected in the New Run panel: a scenario's name and a playbook's id. */
   selectedScenario: string | null;
   selectedPlaybook: string | null;
@@ -147,10 +183,27 @@ export type RunsState = {
   /** Why the last request to stop a run failed; null once it is dismissed or another is made. */
   stopError: { runId: string; message: string } | null;
 
+  /** The runs being copied into a draft, by run id. */
+  copyingRunIds: Record<string, true>;
+  /** Why the last copy of a run failed; null once it is dismissed or another is made. */
+  copyError: { runId: string; message: string } | null;
+
+  /** The runs a request to rename is in flight for, by run id. */
+  renamingRunIds: Record<string, true>;
+  /** Why the last request to rename a run failed; null once it is dismissed or another is made. */
+  renameError: { runId: string; message: string } | null;
+
+  /** The re-run under way, from the click until it ends; `draftId` is null until it has a draft. */
+  rerun: { draftId: string | null } | null;
   startingDraftId: string | null;
   startPhase: "validating" | "submitting" | null;
   startError: { draftId: string; message: string; issues: PlaybookIssue[] } | null;
 
+  /**
+   * Tells the store which project is open, on whichever tab, so work begun in the last one stops
+   * also when the Run tab is not opened. Another project starts with an empty list and no filter.
+   */
+  openProject: (projectId: string) => void;
   init: (projectId: string, owner: string) => Promise<void>;
   refresh: () => Promise<void>;
   setSelectedStatuses: (statuses: RunStatus[]) => Promise<void>;
@@ -165,21 +218,49 @@ export type RunsState = {
   lookUpRun: (runId: string) => Promise<void>;
 
   loadPlaybooks: () => Promise<void>;
+  /** Resolves once the detail or its error is stored, also when it was already being loaded. */
   loadPlaybookDetail: (id: string) => Promise<void>;
 
   prepareNewRun: (selection?: NewRunSelection) => void;
   createDraft: (input: NewDraftInput) => RunDraft;
   setDraftInputs: (id: string, inputs: RunInputs) => void;
   setDraftStepSettings: (id: string, stepId: string, value: StepSettings) => void;
+  /** Moves a draft to another scenario. Its playbook, inputs, settings and plan stay. */
+  setDraftScenario: (id: string, scenario: DraftScenario) => void;
+  /**
+   * Gives a draft another playbook, with that playbook's default inputs and settings. When the
+   * draft has edits to lose, it waits for `confirmDraftPlaybook`; see `draftPlaybookPick`.
+   */
+  pickDraftPlaybook: (id: string, playbook: string) => Promise<void>;
+  confirmDraftPlaybook: () => void;
+  cancelDraftPlaybook: () => void;
   planDraft: (id: string) => Promise<void>;
   /** Asks the backend what each block step of a loaded run received; see `resolvedSettings`. */
   resolveRunSettings: (runId: string) => Promise<void>;
   deleteDraft: (id: string) => void;
+  /**
+   * Checks a draft and starts it as a run, and resolves to the run's id. Resolves to null when
+   * another run is starting, when the start failed, which `startError` explains, or when the
+   * draft or the project changed meanwhile.
+   */
   startDraft: (id: string) => Promise<string | null>;
   clearStartError: () => void;
   /** Asks the backend to stop a run, then reads the run and the list again. */
   stopRun: (runId: string) => Promise<void>;
   clearStopError: () => void;
+  /**
+   * Makes a draft with the playbook, data record, scenario, inputs and settings of a run, and
+   * resolves to the draft's id. `scenarioLabel` is the label of the run's scenario. Resolves to
+   * null when the copy failed, which `copyError` explains, or when the project changed meanwhile.
+   */
+  copyRunToDraft: (runId: string, scenarioLabel: string | null) => Promise<string | null>;
+  clearCopyError: () => void;
+  /**
+   * Asks the backend to name a run `name`. Resolves to whether the run now has that name:
+   * false when the backend refused it, or while another rename of the run is in flight.
+   */
+  renameRun: (runId: string, name: string) => Promise<boolean>;
+  clearRenameError: () => void;
 };
 
 type RunStepsResult = { steps: RunStep[]; error: null } | { steps: null; error: string };
@@ -201,7 +282,7 @@ export function toRunListItem(run: GetRunResponse, owner: string): RunListItem {
     id: run.uuid,
     storeUrl: run.data_record.store_url,
     resultRevision: run.result_revision_uuid,
-    name: run.playbook,
+    name: run.name,
     playbook: run.playbook,
     status: normalizeRunStatus(run.status),
     startedAt: run.created_at,
@@ -240,20 +321,63 @@ function withRunStatus(state: RunsState, runId: string, status: RunStatus): Part
   };
 }
 
+/**
+ * The parts of the state that hold the name of the run `runId`, with `name` in each. The table,
+ * the sidebar and the run page read different ones.
+ */
+function withRunName(state: RunsState, runId: string, name: string): Partial<RunsState> {
+  const expanded = state.expandedRuns[runId];
+  const lookedUp = state.lookedUpRun;
+
+  return {
+    runs: state.runs.map((run) => (run.id === runId ? { ...run, name } : run)),
+    lookedUpRun:
+      lookedUp !== null && lookedUp.id === runId && lookedUp.run !== null
+        ? { ...lookedUp, run: { ...lookedUp.run, name } }
+        : lookedUp,
+    expandedRuns:
+      expanded === undefined || expanded.detail === null
+        ? state.expandedRuns
+        : { ...state.expandedRuns, [runId]: { ...expanded, detail: { ...expanded.detail, name } } },
+  };
+}
+
+/** The renames the backend has answered since the page loaded, counted. */
+let renameCount = 0;
+/** The name the latest rename gave each run, and which rename it was, by run id. */
+const latestRenames = new Map<string, { name: string; count: number }>();
+
+/**
+ * For a read of runs that starts now: a function that gives each run it fetched the name to
+ * store. That is the name a rename answered with after the read started, which the read may
+ * have missed, and else the fetched one.
+ */
+function startNameRead(): (run: GetRunResponse) => GetRunResponse {
+  const startedAt = renameCount;
+
+  return (run) => {
+    const renamed = latestRenames.get(run.uuid);
+
+    return renamed !== undefined && renamed.count > startedAt
+      ? { ...run, name: renamed.name }
+      : run;
+  };
+}
+
 // Each list request takes a number; one that is no longer the latest is ignored, so a slow
 // response for an earlier filter or page never replaces a newer one.
 let latestListRequest = 0;
 // Details being fetched, so a playbook is asked for once however many components want it.
-const detailRequests = new Set<string>();
+const detailRequests = new Map<string, Promise<void>>();
 
 export const useRunsStore = create<RunsState>((set, get) => {
   let latestLookup = 0;
-  let projectVersion = 0;
 
   async function loadPage(project: string, offset: number, selected: RunStatus[]) {
     const search = get().activeSearch;
     const request = ++latestListRequest;
     const { serverStatuses, isDraftOnly } = splitStatusFilter(selected);
+    const withCurrentName = startNameRead();
 
     set({ isRefreshingRuns: true, runsError: null });
 
@@ -280,7 +404,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
         const owner = get().owner;
 
         set({
-          runs: fetched.items.map((run) => toRunListItem(run, owner)),
+          runs: fetched.items.map((run) => toRunListItem(withCurrentName(run), owner)),
           runsTotal: fetched.total,
           runsOffset: fetched.offset,
           runSummary: fetched.summary,
@@ -297,8 +421,70 @@ export const useRunsStore = create<RunsState>((set, get) => {
     }
   }
 
+  /** Gives the draft of `draftPlaybookPick` the picked playbook, whose detail has loaded. */
+  function applyPickedPlaybook() {
+    set((state) => {
+      const pick = state.draftPlaybookPick;
+      const detail = pick === null ? undefined : state.playbookDetails[pick.playbook];
+
+      if (pick === null || detail === undefined) {
+        return state;
+      }
+
+      return {
+        drafts: state.drafts.map((draft) =>
+          draft.id === pick.draftId
+            ? {
+                ...draft,
+                playbook: pick.playbook,
+                inputs: structuredClone(getInitialInputs(detail)),
+                settings: getInitialSettings(detail),
+              }
+            : draft,
+        ),
+        ...clearDraftPlan(state, pick.draftId),
+        draftPlaybookPick: null,
+        startError: null,
+      };
+    });
+  }
+
+  async function fetchPlaybookDetail(id: string) {
+    set((state) => {
+      const { [id]: _cleared, ...errors } = state.playbookDetailErrors;
+
+      return { playbookDetailErrors: errors };
+    });
+
+    try {
+      const detail = await getPlaybook(id);
+
+      set((state) => {
+        const { [id]: _found, ...missingPlaybooks } = state.missingPlaybooks;
+
+        return {
+          playbookDetails: { ...state.playbookDetails, [id]: detail },
+          missingPlaybooks,
+        };
+      });
+    } catch (error) {
+      const isMissing = error instanceof ApiError && error.status === 404;
+
+      set((state) => ({
+        playbookDetailErrors: {
+          ...state.playbookDetailErrors,
+          [id]: toMessage(error, "Failed to load playbook."),
+        },
+        missingPlaybooks: isMissing
+          ? { ...state.missingPlaybooks, [id]: true }
+          : state.missingPlaybooks,
+      }));
+    }
+  }
+
   return {
     projectId: null,
+    projectVersion: 0,
     owner: "",
     runs: [],
     runsTotal: 0,
@@ -326,6 +512,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
     draftSelections: {},
     draftPlanIssues: {},
     resolvedSettings: {},
+    draftPlaybookPick: null,
     selectedScenario: null,
     selectedPlaybook: null,
     newRunFocus: undefined,
@@ -334,19 +521,29 @@ export const useRunsStore = create<RunsState>((set, get) => {
     stoppingRunIds: {},
     stopError: null,
 
+    copyingRunIds: {},
+    copyError: null,
+
+    renamingRunIds: {},
+    renameError: null,
+
+    rerun: null,
     startingDraftId: null,
     startPhase: null,
     startError: null,
 
-    init: async (projectId, owner) => {
+    openProject: (projectId) => {
       if (get().projectId !== projectId) {
         latestLookup++;
-        projectVersion++;
+        latestListRequest++;
         // Another project: it starts on its first page, with no filter, search or open run
         // of the last one. (The tab is not remounted when only the project changes.)
-        set({
+        set((state) => ({
           projectId,
-          owner,
+          projectVersion: state.projectVersion + 1,
+          rerun: null,
+          isRefreshingRuns: false,
+          runsError: null,
           runs: [],
           runsTotal: 0,
           runSummary: emptyRunSummary,
@@ -358,10 +555,15 @@ export const useRunsStore = create<RunsState>((set, get) => {
           expandedRuns: {},
           lookedUpRun: null,
           stopError: null,
-        });
-      } else {
-        set({ owner });
+          copyError: null,
+          renameError: null,
+        }));
       }
+    },
+
+    init: async (projectId, owner) => {
+      get().openProject(projectId);
+      set({ owner });
 
       await get().refresh();
     },
@@ -434,11 +636,12 @@ export const useRunsStore = create<RunsState>((set, get) => {
     },
 
     refreshRunDetails: async (runId, step = null) => {
-      const version = projectVersion;
+      const version = get().projectVersion;
       const previous = get().expandedRuns[runId];
       const knownLines = previous?.logs?.logs ?? [];
       const knownStepLines =
         step === null ? [] : (getStepLogLines(previous?.stepLogs ?? {}, step) ?? []);
+      const withCurrentName = startNameRead();
 
       set((state) => ({
         expandedRuns: {
@@ -464,7 +667,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
           loadRunSteps(runId),
           projectId === null ? Promise.resolve(null) : getRunSummary(projectId),
         ]);
-        if (version !== projectVersion) return;
+        if (version !== get().projectVersion) return;
         const status = normalizeRunStatus(newLogs.run_status || detail.status);
 
         set((state) => {
@@ -480,7 +683,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
               [runId]: {
                 isLoading: false,
                 error: null,
-                detail,
+                detail: withCurrentName(detail),
                 logs: {
                   ...newLogs,
                   logs: appendLogLines(current?.logs?.logs ?? [], knownLines.length, newLogs.logs),
@@ -504,7 +707,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
           };
         });
       } catch (error) {
-        if (version !== projectVersion) return;
+        if (version !== get().projectVersion) return;
         set((state) => ({
           expandedRuns: {
             ...state.expandedRuns,
@@ -542,6 +745,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
     lookUpRun: async (runId) => {
       const project = get().projectId;
       const request = ++latestLookup;
+      const withCurrentName = startNameRead();
 
       if (project === null) {
         set({ lookedUpRun: { id: runId, run: null, error: "No project to look the run up in." } });
@@ -555,7 +759,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
         set({
           lookedUpRun: {
             id: runId,
-            run: run === null ? null : toRunListItem(run, get().owner),
+            run: run === null ? null : toRunListItem(withCurrentName(run), get().owner),
             error: null,
           },
         });
@@ -594,44 +798,21 @@ export const useRunsStore = create<RunsState>((set, get) => {
     },
 
     loadPlaybookDetail: async (id) => {
-      if (get().playbookDetails[id] !== undefined || detailRequests.has(id)) {
+      if (get().playbookDetails[id] !== undefined) {
         return;
       }
 
-      detailRequests.add(id);
+      const underWay = detailRequests.get(id);
 
-      set((state) => {
-        const { [id]: _cleared, ...errors } = state.playbookDetailErrors;
-
-        return { playbookDetailErrors: errors };
-      });
-
-      try {
-        const detail = await getPlaybook(id);
-
-        set((state) => {
-          const { [id]: _found, ...missingPlaybooks } = state.missingPlaybooks;
-
-          return {
-            playbookDetails: { ...state.playbookDetails, [id]: detail },
-            missingPlaybooks,
-          };
-        });
-      } catch (error) {
-        const isMissing = error instanceof ApiError && error.status === 404;
-
-        set((state) => ({
-          playbookDetailErrors: {
-            ...state.playbookDetailErrors,
-            [id]: toMessage(error, "Failed to load playbook."),
-          },
-          missingPlaybooks: isMissing
-            ? { ...state.missingPlaybooks, [id]: true }
-            : state.missingPlaybooks,
-        }));
-      } finally {
-        detailRequests.delete(id);
+      if (underWay !== undefined) {
+        return underWay;
       }
+
+      const request = fetchPlaybookDetail(id).finally(() => detailRequests.delete(id));
+
+      detailRequests.set(id, request);
+
+      return request;
     },
 
     prepareNewRun: (selection) =>
@@ -675,6 +856,46 @@ export const useRunsStore = create<RunsState>((set, get) => {
         ),
         startError: null,
       })),
+
+    setDraftScenario: (id, scenario) =>
+      set((state) => ({
+        drafts: state.drafts.map((draft) => (draft.id === id ? { ...draft, ...scenario } : draft)),
+        startError: null,
+      })),
+
+    pickDraftPlaybook: async (id, playbook) => {
+      const findDraft = () => get().drafts.find((item) => item.id === id);
+
+      if (findDraft()?.playbook === playbook) {
+        set({ draftPlaybookPick: null });
+        return;
+      }
+
+      const pick = { draftId: id, playbook, status: "loading" as const };
+
+      set({ draftPlaybookPick: pick });
+      await get().loadPlaybookDetail(playbook);
+
+      if (get().draftPlaybookPick !== pick) {
+        return;
+      }
+
+      const draft = findDraft();
+
+      if (draft === undefined) {
+        set({ draftPlaybookPick: null });
+      } else if (get().playbookDetails[playbook] === undefined) {
+        set({ draftPlaybookPick: { ...pick, status: "failed" } });
+      } else if (hasPlaybookEdits(draft, get().playbookDetails[draft.playbook])) {
+        set({ draftPlaybookPick: { ...pick, status: "confirming" } });
+      } else {
+        applyPickedPlaybook();
+      }
+    },
+
+    confirmDraftPlaybook: applyPickedPlaybook,
+
+    cancelDraftPlaybook: () => set({ draftPlaybookPick: null }),
 
     planDraft: async (id) => {
       const draft = get().drafts.find((item) => item.id === id);
@@ -751,12 +972,25 @@ export const useRunsStore = create<RunsState>((set, get) => {
     startDraft: async (id) => {
       const draft = get().drafts.find((item) => item.id === id);
 
-      if (draft === undefined || get().startingDraftId !== null) {
+      const { rerun, startingDraftId, projectVersion: version } = get();
+
+      if (
+        draft === undefined ||
+        startingDraftId !== null ||
+        (rerun !== null && rerun.draftId !== id)
+      ) {
         return null;
       }
 
+      const hasProjectChanged = () => version !== get().projectVersion;
+      /** Whether the draft was deleted or edited, as every edit makes a new object, or its project left. */
+      const isOutdated = () =>
+        hasProjectChanged() || get().drafts.find((item) => item.id === id) !== draft;
       const fail = (message: string, issues: PlaybookIssue[] = []) => {
-        set({ startError: { draftId: id, message, issues } });
+        if (!hasProjectChanged()) {
+          set({ startError: { draftId: id, message, issues } });
+        }
+
         return null;
       };
       const detail = get().playbookDetails[draft.playbook];
@@ -786,14 +1020,8 @@ export const useRunsStore = create<RunsState>((set, get) => {
         // refused afterwards.
         try {
           const result = await validatePlaybookConfig(draft.playbook, request);
-          const current = get().drafts.find((item) => item.id === id);
 
-          // Deleted or edited while it was checked: that check says nothing of this draft.
-          if (
-            current === undefined ||
-            current.inputs !== draft.inputs ||
-            current.settings !== draft.settings
-          ) {
+          if (isOutdated()) {
             return null;
           }
 
@@ -814,7 +1042,9 @@ export const useRunsStore = create<RunsState>((set, get) => {
             return fail(resolvedError);
           }
         } catch (error) {
-          return fail(toMessage(error, "Unable to validate the configuration. Please try again."));
+          return isOutdated()
+            ? null
+            : fail(toMessage(error, "Unable to validate the configuration. Please try again."));
         }
 
         set({ startPhase: "submitting" });
@@ -833,6 +1063,10 @@ export const useRunsStore = create<RunsState>((set, get) => {
                   ),
                 };
 
+          if (isOutdated()) {
+            return null;
+          }
+
           created = await createRun(draft.projectId, {
             playbook: draft.playbook,
             ...request,
@@ -843,15 +1077,16 @@ export const useRunsStore = create<RunsState>((set, get) => {
           return fail(toMessage(error, "Failed to create run."));
         }
 
-        set((state) => ({
-          drafts: state.drafts.filter((item) => item.id !== id),
-          searchText: "",
-          activeSearch: "",
-          runsOffset: 0,
-        }));
+        get().deleteDraft(id);
+
+        if (hasProjectChanged()) {
+          return null;
+        }
+
+        set({ searchText: "", activeSearch: "", runsOffset: 0 });
         await loadPage(draft.projectId, 0, get().selectedStatuses);
 
-        return created.uuid;
+        return hasProjectChanged() ? null : created.uuid;
       } finally {
         set({ startingDraftId: null, startPhase: null });
       }
@@ -892,6 +1127,87 @@ export const useRunsStore = create<RunsState>((set, get) => {
     },
 
     clearStopError: () => set({ stopError: null }),
+
+    copyRunToDraft: async (runId, scenarioLabel) => {
+      if (get().copyingRunIds[runId] === true) {
+        return null;
+      }
+
+      const version = get().projectVersion;
+      const loaded = get().expandedRuns[runId]?.detail ?? null;
+
+      set((state) => ({
+        copyingRunIds: { ...state.copyingRunIds, [runId]: true },
+        copyError: null,
+      }));
+
+      try {
+        const run = loaded ?? (await getRun(runId));
+
+        await get().loadPlaybookDetail(run.playbook);
+
+        if (version !== get().projectVersion) {
+          return null;
+        }
+
+        const detail = get().playbookDetails[run.playbook];
+
+        if (detail === undefined) {
+          throw new Error(
+            get().playbookDetailErrors[run.playbook] ??
+              "The playbook is still loading. Try again in a moment.",
+          );
+        }
+
+        return get().createDraft(draftInputFromRun(run, detail, scenarioLabel)).id;
+      } catch (error) {
+        if (version === get().projectVersion) {
+          set({ copyError: { runId, message: toMessage(error, "Failed to copy the run.") } });
+        }
+
+        return null;
+      } finally {
+        set((state) => {
+          const { [runId]: _copied, ...copyingRunIds } = state.copyingRunIds;
+
+          return { copyingRunIds };
+        });
+      }
+    },
+
+    clearCopyError: () => set({ copyError: null }),
+
+    renameRun: async (runId, name) => {
+      if (get().renamingRunIds[runId] === true) {
+        return false;
+      }
+
+      set((state) => ({
+        renamingRunIds: { ...state.renamingRunIds, [runId]: true },
+        renameError: null,
+      }));
+
+      try {
+        const renamed = await renameRun(runId, name);
+
+        latestRenames.set(runId, { name: renamed.name, count: ++renameCount });
+        set((state) => withRunName(state, runId, renamed.name));
+
+        return true;
+      } catch (error) {
+        set({ renameError: { runId, message: toMessage(error, "Failed to rename the run.") } });
+
+        return false;
+      } finally {
+        set((state) => {
+          const { [runId]: _renamed, ...renamingRunIds } = state.renamingRunIds;
+
+          return { renamingRunIds };
+        });
+      }
+    },
+
+    clearRenameError: () => set({ renameError: null }),
   };
 });
 

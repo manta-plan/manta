@@ -49,7 +49,8 @@ vi.mock("../../../tours/tour-runner", async (importOriginal) => ({
 
 import { statisticsFor } from "../../../level/chart/statistics";
 import { ALL_ENTITIES, type Level } from "../../../level/level";
-import { ACTION_SETTLE_MS } from "../../../tours/tour-runner";
+import { useLevelStore } from "../../../level/level-store";
+import { ACTION_SETTLE_MS, CENTRED_POPOVER_CLASS } from "../../../tours/tour-runner";
 import {
   startBuildWorkspaceTour,
   startInspectWorkspaceTour,
@@ -107,6 +108,18 @@ describe("Project tour", () => {
 
     steps[1].popover?.onNextClick?.(undefined, steps[1], {} as never);
     expect(titles(startTour.mock.calls[1][1]), "the Build tour starts").toEqual(BUILD_TITLES);
+  });
+});
+
+describe("Project tour's first message", () => {
+  it("shows in the centre of the window, with the stage tabs highlighted", () => {
+    startTour.mockClear();
+    startProjectTour();
+    const [first, second] = startTour.mock.calls[0][1];
+
+    expect(first.popover?.popoverClass).toContain(CENTRED_POPOVER_CLASS);
+    expect(first.element).toBe('[data-tour="stage-tabs"]');
+    expect(second.popover?.popoverClass, "the next step points at its tab").toBeUndefined();
   });
 });
 
@@ -233,6 +246,13 @@ describe("Run tour", () => {
   });
 });
 
+const CHART_TITLES = [
+  "Read the chart",
+  "Hide and show technologies",
+  "Chart controls",
+  "Change what the chart shows",
+];
+
 const RESULT = { name: "base-run", kind: "result" };
 const SCENARIO = { name: "base", kind: "scenario" };
 
@@ -267,6 +287,10 @@ describe("Inspect tour", () => {
     return steps;
   }
 
+  function chartSteps() {
+    return inspectSteps().filter((step) => CHART_TITLES.includes(step.popover?.title ?? ""));
+  }
+
   it("selects the prepared run, then shows its results and a result chart", () => {
     expect(titles(inspectSteps())).toEqual([
       "Inspect",
@@ -274,8 +298,51 @@ describe("Inspect tour", () => {
       "Model results",
       "Charts",
       "Pick a statistic",
+      ...CHART_TITLES,
       "Next steps",
     ]);
+  });
+
+  it("tours the chart right after the balance is picked, without waiting for the user", () => {
+    const steps = chartSteps();
+
+    expect(steps.map((step) => step.element)).toEqual([
+      '[data-tour="charts"]',
+      '[data-tour="charts"]',
+      '[data-tour="chart-controls"]',
+      '[data-tour="table"]',
+    ]);
+    expect(waitingSteps(steps), "a chart with nothing to plot cannot block the tour").toEqual([]);
+  });
+
+  it("expands a collapsed chart for every step about it", () => {
+    vi.stubGlobal(
+      "MutationObserver",
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
+    const { setChartOpen } = useLevelStore.getState();
+    const steps = inspectSteps();
+    const about = [3, 5, 6, 7, 8];
+
+    for (const index of about) {
+      setChartOpen(false);
+      open(steps[index], index);
+      expect(useLevelStore.getState().isChartOpen, steps[index].popover?.title).toBe(true);
+    }
+  });
+
+  it("keeps the chart in view while it tells how to change it", () => {
+    expect(chartSteps().at(-1)?.popover?.side, "over the map, not the chart").toBe("right");
+  });
+
+  it("names the chart's controls as the page does", () => {
+    const controls = chartSteps()[2].popover?.description;
+
+    for (const label of ["Chart", "Statistics", "Attributes", "Download CSV", "Full screen"])
+      expect(controls).toContain(`<strong>${label}</strong>`);
   });
 
   it("waits for the run to be selected, the list of statistics to open and the chart to be picked", () => {

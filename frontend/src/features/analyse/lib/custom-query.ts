@@ -60,12 +60,12 @@ export const AGGREGATE_LABELS: Record<Aggregate, string> = {
 };
 
 /**
- * The value of a period condition that names the record's last investment period, whichever
+ * The value of a period condition that names the last investment period a result solved, whichever
  * year that is: a record without periods has the one empty period, which it then names too.
  */
 export const LATEST_PERIOD = "latest period";
 
-/** The period a period condition's value names, `periods` being the record's, in order. */
+/** The period a period condition's value names, `periods` being those the result solved, in order. */
 export function resolvePeriod(value: string, periods: string[]): string {
   return value === LATEST_PERIOD ? (periods[periods.length - 1] ?? "") : value;
 }
@@ -108,7 +108,7 @@ export function tablePlaceholders(table: ResultTableInfo): Placeholder[] {
   );
 }
 
-/** What a new custom element starts with: supply by carrier, following every page filter. */
+/** What an imported SQL query holds until its SQL is read. Saved elements are recognised by it, so it stays as it is. */
 export const DEFAULT_QUERY: CustomQuery = {
   table: "supply",
   aggregate: "sum",
@@ -390,6 +390,28 @@ export function parseQuerySql(sql: string, tables: ResultTableInfo[]): ParseResu
       limit: limitText ? Number(limitText) : null,
     },
   };
+}
+
+/** A query read from SQL, with the resolution of the one it replaces, which SQL has no way to say. */
+function keepResolution(query: CustomQuery, previous: CustomQuery): CustomQuery {
+  return previous.resolution && query.groupBy[0] === "snapshot"
+    ? { ...query, resolution: previous.resolution }
+    : query;
+}
+
+/**
+ * The query an element has once its SQL is `sql`. SQL that is still what `query` writes is `query`,
+ * without reading it: the builder can hold a query that the reader refuses, such as one over a
+ * column its table lacks.
+ */
+export function readElementSql(
+  sql: string,
+  query: CustomQuery,
+  tables: ResultTableInfo[],
+): ParseResult {
+  if (sql.trim() === querySql(query).trim()) return { ok: true, query };
+  const parsed = parseQuerySql(sql, tables);
+  return parsed.ok ? { ok: true, query: keepResolution(parsed.query, query) } : parsed;
 }
 
 // ---------------------------------------------------------------- Results
