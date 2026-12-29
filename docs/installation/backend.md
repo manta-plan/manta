@@ -30,7 +30,11 @@ curl http://127.0.0.1:8000/v1/health
 {"status":"ok"}
 ```
 
-The backend is answering on port 8000.
+This response means that the backend could connect to PostgreSQL and run a query.
+If the check fails or takes three seconds or more, the backend returns HTTP 503.
+Docker and the deployment checks call this endpoint without signing in.
+The error response omits connection details.
+
 FastAPI's interactive API docs are at `http://127.0.0.1:8000/docs`.
 The [REST API reference](../reference/backend/rest-api.md) lists every route.
 
