@@ -134,24 +134,28 @@ function ScenarioChangeTable({ scenario, attribute }: { scenario: string; attrib
                     className={`bg-surface-800 sticky left-0 max-w-[320px] truncate font-mono ${cell}`}
                     title={name}
                   >
-                    <button
-                      type="button"
-                      className="text-accent-300 hover:text-accent-200 focus-visible:outline-accent-400 max-w-full truncate align-middle underline-offset-2 hover:underline"
-                      onClick={() => {
-                        showScenario(scenario);
-                        setSelection(NO_SELECTION);
-                        openPage(
-                          levelPageId(
-                            isBus
-                              ? { kind: "bus", bus: row.label, location: row.location }
-                              : { kind: "entity", entity: row.label },
-                          ),
-                        );
-                        close();
-                      }}
-                    >
-                      {isBus ? row.label : entityLabel(row.label, row.location)}
-                    </button>
+                    {row.dim === "entity" || row.dim === "bus" ? (
+                      <button
+                        type="button"
+                        className="text-accent-300 hover:text-accent-200 focus-visible:outline-accent-400 max-w-full truncate align-middle underline-offset-2 hover:underline"
+                        onClick={() => {
+                          showScenario(scenario);
+                          setSelection(NO_SELECTION);
+                          openPage(
+                            levelPageId(
+                              row.dim === "bus"
+                                ? { kind: "bus", bus: row.label, location: row.location }
+                                : { kind: "entity", entity: row.label },
+                            ),
+                          );
+                          close();
+                        }}
+                      >
+                        {row.dim === "bus" ? row.label : entityLabel(row.label, row.location)}
+                      </button>
+                    ) : (
+                      row.label
+                    )}
                     {row.bus && <span className="text-surface-500"> → {row.bus}</span>}
                   </td>
                   <td className={`text-surface-400 ${cell}`}>{row.location ?? "—"}</td>

@@ -264,7 +264,7 @@ export function busResultSeries(
       ctype: "Bus",
       attribute,
       bus,
-      unit: manifest.attributes[attribute]?.unit ?? null,
+      unit: manifest.attributes[attribute]?.unit ?? (attribute === "p_shed" ? "MW" : null),
     }));
 }
 

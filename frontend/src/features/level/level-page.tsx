@@ -64,6 +64,15 @@ export function LevelPage({
   const scope = useLevelScope(level);
   const resetForLevel = useLevelStore((s) => s.resetForLevel);
   const setCrossFilter = useLevelStore((s) => s.setCrossFilter);
+  const setExpandedBlock = useLevelStore((s) => s.setExpandedBlock);
+  useEffect(() => {
+    const collapse = () => setExpandedBlock(null);
+    window.addEventListener("popstate", collapse);
+    return () => {
+      window.removeEventListener("popstate", collapse);
+      collapse();
+    };
+  }, [stage, setExpandedBlock]);
   const pageId = levelPageId(level);
   // What belongs to the last level (filters, sort, focus, picks) goes.
   useEffect(() => resetForLevel(pageId), [pageId, resetForLevel]);

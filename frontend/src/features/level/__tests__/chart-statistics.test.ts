@@ -136,7 +136,6 @@ describe("attribute options", () => {
     attributes: {
       p_max_pu: { unit: "per unit", dims: ["entity"] },
       p: { unit: "MW", dims: ["connection"] },
-      p_shed: { unit: "MW", dims: ["bus"] },
       marginal_price: { unit: "EUR/MWh", dims: ["bus"] },
     },
   } as unknown as Manifest;
@@ -171,6 +170,14 @@ describe("attribute options", () => {
       { attribute: "p_shed", dim: "bus", subject: bus, bus: null },
     ]);
     expect(busResultSeries(bus, [], manifest)).toEqual([]);
+    const result = {
+      ...manifest,
+      attributes: {
+        ...manifest.attributes,
+        p_shed: { ...manifest.attributes.marginal_price, unit: "kW" },
+      },
+    };
+    expect(busResultSeries(bus, rows, result).at(-1)?.unit).toBe("kW");
   });
 
   it("adds a bus price at location levels", () => {
