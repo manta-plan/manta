@@ -85,7 +85,7 @@ export function ProjectInfoDialog({
     <Dialog.Root open={project !== null} onOpenChange={(open) => !open && onClose()}>
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 z-40 bg-black/50" />
-        <Dialog.Popup className="border-surface-600 bg-surface-800 fixed top-1/2 left-1/2 z-40 flex max-h-[calc(100vh-64px)] w-[560px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-lg border shadow-2xl shadow-black/50 outline-none">
+        <Dialog.Popup className="border-surface-600 bg-surface-800 fixed top-1/2 left-1/2 z-40 max-h-[calc(100vh-64px)] w-[560px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-lg border shadow-2xl shadow-black/50 outline-none">
           <div className="flex items-start justify-between gap-4 px-5 pt-5">
             <div className="min-w-0">
               <Dialog.Title className="text-surface-50 text-[14px] font-semibold wrap-anywhere">
@@ -102,7 +102,7 @@ export function ProjectInfoDialog({
               <LuX size={16} />
             </Dialog.Close>
           </div>
-          <div className="mt-4 min-h-0 overflow-y-auto px-5 pb-5">
+          <div className="mt-4 px-5 pb-5">
             {project?.description && (
               <div className="border-surface-700 mb-4 border-b pb-4">
                 <h3 className="text-surface-50 text-[13px] font-medium">Project description</h3>
