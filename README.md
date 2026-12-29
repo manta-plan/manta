@@ -236,7 +236,8 @@ This explains what you see in the app:
    It ran with the same defaults as a new run, so its dispatch solved windows of 336 hours that overlap by 168.
 6. **Start the run** (**Start run**) and watch the steps go through to completed.
    Logs appear once the run starts.
-   Close the settings drawer to see them, or select an earlier run in the sidebar to see its logs.
+   If a step's settings are open, select **Back to run overview** to see the logs.
+   To see the logs of an earlier run, select it in the sidebar.
    The page can lag behind the run, so use **Refresh** in the logs panel if it still shows a step as running.
    The Prefect UI at `localhost:4200` shows each step's flow run and logs, and asks for the login in `PREFECT_API_AUTH_STRING` (`prefect:prefect` in `backend/.env`).
 7. **Open Inspect.**
