@@ -44,3 +44,18 @@ export function setIn(object: JsonObject, path: string[], value: unknown): JsonO
 
   return withKey(object, head, setIn(isObject(child) ? child : {}, rest, value));
 }
+
+/** Whether two JSON values are equal, whatever the order of the keys of their objects. */
+export function isSameJson(a: unknown, b: unknown): boolean {
+  if (isObject(a) && isObject(b)) {
+    return [...new Set([...Object.keys(a), ...Object.keys(b)])].every((key) =>
+      isSameJson(a[key], b[key]),
+    );
+  }
+
+  if (Array.isArray(a) && Array.isArray(b)) {
+    return a.length === b.length && a.every((item, index) => isSameJson(item, b[index]));
+  }
+
+  return a === b;
+}

@@ -2,23 +2,62 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import { LuChartLine, LuDownload, LuTable, LuX } from "react-icons/lu";
+import { Segmented, type SegmentedOption } from "../../../components/segmented";
 import { useProjectStore } from "../../project/store/project-store";
 import { useLevelPage } from "../level-page-context";
-import { useLevelStore } from "../level-store";
+import { useLevelStore, type PickedShape } from "../level-store";
 import { useLevelData } from "../use-level-data";
-import { pickInfos, type PickInfo } from "./attributes";
+import { pickedFileName, pickInfos, type PickInfo } from "./attributes";
 import { loadAxis, loadPicked } from "./chart-sql";
-import { ChartEmpty, ChartLoading, IconButton } from "./controls";
+import { ChartEmpty, ChartLoading, DurationNote, DurationSwitch, IconButton } from "./controls";
 import { DrawerFrame } from "./drawer-frame";
 import { SeriesTable } from "./series-table";
 import { SpecChart } from "./spec-chart";
-import { distributionOf, downloadCsv, LINE_THRESHOLD, type ChartSpec } from "./spec";
+import {
+  asDurationCurve,
+  distributionOf,
+  downloadCsv,
+  durationCurves,
+  hasDurationCurve,
+  LINE_THRESHOLD,
+  timeIso,
+  type ChartSpec,
+} from "./spec";
 
 // The series picked in the table: a chip per series, one plot per unit
 // (beyond the line threshold, that unit's plot is a distribution and its
-// chips hide), the table toggle and a wide CSV.
+// chips hide), the Chart | Table switch, the duration curve switch and a wide CSV
+// of what shows.
+
+const SHAPES: SegmentedOption<PickedShape>[] = [
+  { value: "chart", label: "Chart", icon: LuChartLine, title: "The picked series as lines" },
+  {
+    value: "table",
+    label: "Table",
+    icon: LuTable,
+    title: "The picked series as a table of values",
+  },
+];
+
+/** Chart | Table: how the picked series show. */
+export function ShapeSwitch({
+  shape,
+  onChange,
+}: {
+  shape: PickedShape;
+  onChange: (shape: PickedShape) => void;
+}) {
+  return (
+    <Segmented
+      ariaLabel="Show the picked series as"
+      value={shape}
+      onChange={onChange}
+      options={SHAPES}
+    />
+  );
+}
 
 export function PickedView({
   inspect,
@@ -34,7 +73,9 @@ export function PickedView({
   const picked = useLevelStore((s) => s.pickedSeries);
   const toggle = useLevelStore((s) => s.togglePickedSeries);
   const setPicked = useLevelStore((s) => s.setPickedSeries);
-  const [asTable, setAsTable] = useState(false);
+  const isDurationCurve = useLevelStore((s) => s.isDurationCurve);
+  const shape = useLevelStore((s) => s.pickedShape);
+  const setShape = useLevelStore((s) => s.setPickedShape);
   const infos = useMemo(() => pickInfos(picked, record?.info.manifest), [picked, record]);
   // Results aren't in a scenario's registration: in Build only inputs are read.
   const readable = useMemo(() => infos.filter((info) => inspect || !info.result), [infos, inspect]);
@@ -61,26 +102,55 @@ export function PickedView({
   const valuesOf = (info: PickInfo) =>
     data.status === "ready" ? (data.data.values[readable.indexOf(info)] ?? []) : [];
 
+  const axis = data.status === "ready" ? data.data.axis : { times: [], weights: [] };
+  const plots = (shape === "table" ? [] : units).map((unit) => {
+    const group = readable.filter((info) => info.unit === unit);
+    const many = group.length > LINE_THRESHOLD;
+    const spec: ChartSpec = many
+      ? {
+          kind: "time",
+          unit,
+          times: axis.times,
+          weights: axis.weights,
+          series: [],
+          distribution: distributionOf(group.map(valuesOf)),
+        }
+      : {
+          kind: "time",
+          unit,
+          times: axis.times,
+          weights: axis.weights,
+          series: group.map((info) => ({
+            name: info.label,
+            color: info.color,
+            values: valuesOf(info),
+          })),
+        };
+    return { unit, group, many, spec };
+  });
+  const canSwitch =
+    plots.some((plot) => hasDurationCurve(plot.spec)) && !plots.some((plot) => plot.many);
+  const isDuration = canSwitch && isDurationCurve;
+
   const download = () => {
     if (data.status !== "ready") return;
+    const lines = readable.map(valuesOf);
+    const curves = isDuration ? durationCurves(lines, axis.weights) : null;
     downloadCsv(
-      readable.length === 1
-        ? readable[0].label.replace(" · ", "-")
-        : `${readable[0]?.pick.attribute ?? "series"}-picked`,
-      data.data.axis.times,
-      readable.map((info) => ({ header: `${info.label} [${info.unit}]`, values: valuesOf(info) })),
+      pickedFileName(readable),
+      curves
+        ? { header: "Hours", values: curves.x }
+        : { header: "Time", values: axis.times.map(timeIso) },
+      readable.map((info, index) => ({
+        header: `${info.label} [${info.unit}]`,
+        values: (curves?.values ?? lines)[index],
+      })),
     );
   };
 
   const actions = (
     <>
-      <IconButton
-        label={asTable ? "Show as chart" : "Show as table"}
-        pressed={asTable}
-        onClick={() => setAsTable(!asTable)}
-      >
-        {asTable ? <LuChartLine size={13} /> : <LuTable size={13} />}
-      </IconButton>
+      <ShapeSwitch shape={shape} onChange={setShape} />
       <IconButton label="Download CSV" onClick={download}>
         <LuDownload size={13} />
       </IconButton>
@@ -101,10 +171,10 @@ export function PickedView({
   else if (data.status === "error")
     body = <ChartEmpty title="The series couldn't be read" detail={data.error} />;
   else if (data.status === "loading") body = <ChartLoading />;
-  else if (asTable)
+  else if (shape === "table")
     body = (
       <SeriesTable
-        times={data.data.axis.times}
+        times={axis.times}
         columns={readable.map((info) => ({
           label: info.label,
           unit: info.unit,
@@ -114,38 +184,20 @@ export function PickedView({
       />
     );
   else
-    body = units.map((unit) => {
-      const group = readable.filter((info) => info.unit === unit);
-      const many = group.length > LINE_THRESHOLD;
-      const spec: ChartSpec = many
-        ? {
-            kind: "time",
-            unit,
-            times: data.data.axis.times,
-            series: [],
-            distribution: distributionOf(group.map(valuesOf)),
-          }
-        : {
-            kind: "time",
-            unit,
-            times: data.data.axis.times,
-            series: group.map((info) => ({
-              name: info.label,
-              color: info.color,
-              values: valuesOf(info),
-            })),
-          };
+    body = plots.map(({ unit, group, many, spec }) => {
+      const shown = isDuration ? asDurationCurve(spec) : spec;
       return (
         <div key={unit} className={data.refreshing ? "opacity-60 transition-opacity" : ""}>
           {(units.length > 1 || many) && (
             <div className="text-surface-400 px-3 pt-2 text-[11px]">
-              {units.length > 1 && <span className="text-surface-200">{unit}</span>}
+              {units.length > 1 && <span className="text-surface-200">{unit || "No unit"}</span>}
               {units.length > 1 && many && " · "}
               {many &&
                 `Distribution of ${group.length} series: median line, P25–P75 band (darker) and min–max band (lighter). Unpick series, or clear them with ×, to get back to one line each.`}
             </div>
           )}
-          <SpecChart spec={spec} height={units.length > 1 ? 170 : 220} group="level-picked" />
+          <DurationNote spec={shown} />
+          <SpecChart spec={shown} height={units.length > 1 ? 170 : 220} group="level-picked" />
         </div>
       );
     });
@@ -154,11 +206,17 @@ export function PickedView({
     <DrawerFrame
       mode="attributes"
       statisticsOn={statisticsOn}
-      controls={controls}
+      controls={
+        <>
+          {controls}
+          {canSwitch && <DurationSwitch />}
+        </>
+      }
       actions={actions}
+      fill={shape === "table"}
     >
       {chips.length > 0 && (
-        <div className="flex flex-wrap gap-1.5 px-3 pt-2">
+        <div className="flex shrink-0 flex-wrap gap-1.5 px-3 pt-2">
           {chips.map((info) => (
             <span
               key={`${info.pick.entity}\n${info.pick.attribute}\n${info.pick.bus}`}
@@ -170,7 +228,7 @@ export function PickedView({
               />
               <span className="min-w-0 truncate">
                 <span className="font-medium">{info.pick.attribute}</span> ·{" "}
-                <span className="font-mono">{info.pick.entity}</span>
+                <span className="font-mono">{info.owner}</span>
               </span>
               <span className="text-surface-500 shrink-0">{info.unit}</span>
               <button

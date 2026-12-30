@@ -346,6 +346,38 @@ def test_list_my_runs_lists_the_users_runs_without_configs_or_paths() -> None:
     }
 
 
+def test_list_my_runs_names_a_renamed_run_as_its_user_named_it() -> None:
+    # Given a renamed run and one that was never renamed, both of the scenario "Base case"
+    renamed, unnamed = uuid4(), uuid4()
+    run_service = MagicMock(spec=RunService)
+    run_service.list_user_runs.return_value = ListUserRunsResult(
+        items=[
+            UserRunResult(
+                uuid=uuid,
+                project_uuid=uuid4(),
+                project_name="North Sea Wind",
+                name=name,
+                playbook="expand",
+                status="COMPLETED",
+                created_at=STARTED,
+                scenario="base",
+                scenario_label="Base case",
+                number=number,
+            )
+            for number, (uuid, name) in enumerate([(renamed, "Windy winter"), (unnamed, None)], 1)
+        ]
+    )
+
+    # When
+    result = _run(_service(run_service), "list_my_runs")
+
+    # Then
+    assert {run["run_id"]: run["name"] for run in _payload(result)["runs"]} == {
+        str(renamed): "Windy winter",
+        str(unnamed): f"Base case ({unnamed.hex[:8]})",
+    }, "a run goes by its user's name for it, and else by its scenario and short id"
+
+
 def test_list_my_runs_gives_each_runs_playbook_name_and_how_long_it_ran() -> None:
     # Given a finished and a running run of the library playbook `capacity-expansion`
     finished, running = uuid4(), uuid4()

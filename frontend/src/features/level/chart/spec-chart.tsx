@@ -3,12 +3,27 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useChartHeight } from "./use-chart-height";
-import { useMemo } from "react";
+import { useMemo, useRef } from "react";
+import { LuRotateCcw, LuZoomIn, LuZoomOut } from "react-icons/lu";
+import { IconButton } from "./controls";
 import { format } from "echarts";
-import type { EChartsOption, SeriesOption } from "echarts";
+import type { ECharts, EChartsOption, SeriesOption } from "echarts";
 import { EChart } from "../../project/components/echart";
-import { timeZoom, useChartColors } from "../../project/lib/use-element-chart";
-import { ACCENT, formatNumber, gapPoints, timeGaps, timeLabel, type ChartSpec } from "./spec";
+import {
+  canZoomTime,
+  timeWindow,
+  timeZoom,
+  useChartColors,
+} from "../../project/lib/use-element-chart";
+import {
+  ACCENT,
+  formatNumber,
+  gapPoints,
+  stepPoints,
+  timeGaps,
+  timeLabel,
+  type ChartSpec,
+} from "./spec";
 
 // Paints a ChartSpec: time series on a time axis (stacked areas, or a
 // distribution band), duration curves on a value axis, bars on categories.
@@ -45,6 +60,18 @@ export function SpecChart({
 }) {
   const shownHeight = useChartHeight(height);
   const colors = useChartColors();
+  const instance = useRef<ECharts | null>(null);
+  const canZoom = spec.kind === "time" && canZoomTime(spec.times);
+
+  function zoomTime(action: "in" | "out" | "reset") {
+    const chart = instance.current;
+    if (!chart || spec.kind !== "time") return;
+    const [range] = chart.getOption().dataZoom as { start: number; end: number }[];
+    chart.dispatchAction({
+      type: "dataZoom",
+      ...timeWindow(range.start, range.end, action, spec.times),
+    });
+  }
 
   const option = useMemo<EChartsOption>(() => {
     const axisLabel = { color: colors.text, fontSize: 10, hideOverlap: true };
@@ -60,7 +87,6 @@ export function SpecChart({
         formatter: (value: number) => formatNumber(value),
       },
       splitLine: { lineStyle: { color: colors.splitLine } },
-      scale: spec.kind !== "bar",
     };
     const showLegend =
       spec.series.length > 1 &&
@@ -95,7 +121,7 @@ export function SpecChart({
             type: "scroll",
             top: 0,
             left: 0,
-            right: 0,
+            right: canZoom ? 100 : 0,
             textStyle: { color: colors.text, fontSize: 11 },
             pageTextStyle: { color: colors.text },
             itemWidth: 10,
@@ -105,7 +131,7 @@ export function SpecChart({
     };
 
     if (spec.kind === "time") {
-      const zoom = timeZoom(colors, spec.times.length);
+      const zoom = timeZoom(colors, spec.times);
       const gaps = timeGaps(spec.times);
       const points = (values: (number | null)[]) => gapPoints(spec.times, values, gaps);
       const series: SeriesOption[] = [];
@@ -163,7 +189,7 @@ export function SpecChart({
         grid: {
           left: 8,
           right: 16,
-          top: showLegend ? 32 : 12,
+          top: showLegend || canZoom ? 32 : 12,
           bottom: zoom.gridBottom,
           outerBoundsMode: "same",
           outerBoundsContain: "all",
@@ -239,8 +265,11 @@ export function SpecChart({
         series: spec.series.map((item) => ({
           name: item.name,
           type: "line",
-          step: spec.xName === "Hours" ? "end" : undefined,
-          data: spec.x.map((x, index) => [x, item.values[index] ?? null]),
+          step: spec.xName === "Hours" ? "start" : undefined,
+          data:
+            spec.xName === "Hours"
+              ? stepPoints(spec.x, item.values)
+              : spec.x.map((x, index) => [x, item.values[index] ?? null]),
           symbol: spec.x.length <= 40 ? "circle" : "none",
           symbolSize: 4,
           lineStyle: { width: 1.5, color: item.color },
@@ -324,11 +353,30 @@ export function SpecChart({
         ),
       })),
     };
-  }, [spec, colors]);
+  }, [spec, colors, canZoom]);
 
   return (
-    <div style={{ height: shownHeight }} className="w-full min-w-0">
-      <EChart key={spec.kind} option={option} group={group} className="h-full w-full" />
+    <div style={{ height: shownHeight }} className="relative w-full min-w-0">
+      <EChart
+        key={spec.kind}
+        option={option}
+        group={group}
+        instanceRef={instance}
+        className="h-full w-full"
+      />
+      {canZoom && (
+        <div className="absolute top-0 right-0 flex gap-1">
+          <IconButton label="Zoom in on time series" onClick={() => zoomTime("in")}>
+            <LuZoomIn aria-hidden="true" size={14} />
+          </IconButton>
+          <IconButton label="Zoom out on time series" onClick={() => zoomTime("out")}>
+            <LuZoomOut aria-hidden="true" size={14} />
+          </IconButton>
+          <IconButton label="Reset time series zoom" onClick={() => zoomTime("reset")}>
+            <LuRotateCcw aria-hidden="true" size={14} />
+          </IconButton>
+        </div>
+      )}
     </div>
   );
 }

@@ -5,6 +5,7 @@
 import {
   allQueries,
   snapshotHasPeriods,
+  solvedPeriods,
   compileResultSql,
   runResultSql,
   runElementSql,
@@ -60,6 +61,13 @@ async function loadPeriods(handle: RecordHandle): Promise<string[]> {
   return rows.map((row) => row.period);
 }
 
+/** The periods one result solved, in order (cached by the caller, through SWR). */
+async function loadSolvedPeriods(handle: RecordHandle): Promise<string[]> {
+  await handle.register();
+  if (!(await snapshotHasPeriods(handle))) return [];
+  return solvedPeriods(handle);
+}
+
 /** The SQL an element's query runs for one result, in full, for anyone who wants to reproduce its table. */
 export async function reproducingSql(handle: RecordHandle, request: QueryRequest): Promise<string> {
   const source = allQueries().find((query) => query.name === request.query.table);
@@ -70,10 +78,6 @@ export async function reproducingSql(handle: RecordHandle, request: QueryRequest
     elementSql(source, request),
     request.roles ?? carrierRoles(handle.project),
   );
-}
-
-function roundValue(value: number) {
-  return Math.abs(value) >= 100 ? Math.round(value * 10) / 10 : Number(value.toPrecision(3));
 }
 
 /**
@@ -224,13 +228,12 @@ async function runQuery(handle: RecordHandle, request: QueryRequest): Promise<Qu
     );
   }
   if (query.limit !== null) shown = shown.slice(0, query.limit);
-  // Rounded last, so ordering and the limit don't tie values that only differ past the rounding.
-  const rounded = (value: number | null | undefined) =>
-    value === null || value === undefined ? null : roundValue(Number(value));
+  const asNumber = (cell: number | null | undefined) =>
+    cell === null || cell === undefined ? null : Number(cell);
   const series = names
     .map((name) => ({
       name: seriesColumn ? name : source.valueLabel,
-      values: shown.map((index) => rounded(columns.get(name)?.[index])),
+      values: shown.map((index) => asNumber(columns.get(name)?.[index])),
     }))
     .filter((item) => item.values.some((value) => value !== null));
   return {
@@ -243,4 +246,4 @@ async function runQuery(handle: RecordHandle, request: QueryRequest): Promise<Qu
   };
 }
 
-export const recordResultSource: ResultSource = { loadPeriods, runQuery };
+export const recordResultSource: ResultSource = { loadPeriods, loadSolvedPeriods, runQuery };

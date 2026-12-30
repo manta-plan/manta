@@ -14,6 +14,7 @@ export function useLastReady<T>(state: ShownData<T>): T | null {
   const [last, setLast] = useState<T | null>(null);
   const ready = state.status === "ready" ? state.data : null;
   // Derived state, set during render (React's documented pattern).
-  if (ready !== null && ready !== last) setLast(ready);
-  return ready ?? last;
+  const current = state.status === "error" ? null : (ready ?? last);
+  if (current !== last) setLast(current);
+  return current;
 }

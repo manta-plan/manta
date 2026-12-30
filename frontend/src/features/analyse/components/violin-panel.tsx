@@ -82,8 +82,8 @@ export function ViolinPanel({ result }: { result: QueryResult }) {
       },
       yAxis: {
         type: "value",
-        min: grid[0],
-        max: cap,
+        min: Math.min(0, ...grid),
+        max: Math.max(0, cap),
         name: result.table.unit,
         nameTextStyle: { color: colors.text, fontSize: 10 },
         axisLabel: { color: colors.text, fontSize: 10, formatter: (v: number) => formatAmount(v) },

@@ -18,11 +18,20 @@ import {
   type Aggregation,
 } from "./attributes";
 import { loadAttributeOptions } from "./chart-sql";
-import { Caption, ChartEmpty, ChartLoading, ChartSelect, CsvButton } from "./controls";
+import {
+  Caption,
+  ChartEmpty,
+  ChartLoading,
+  ChartSelect,
+  CsvButton,
+  DurationNote,
+  DurationSwitch,
+} from "./controls";
 import { DrawerFrame } from "./drawer-frame";
 import { PickedView } from "./picked-view";
 import { SpecChart } from "./spec-chart";
-import { sumUnit } from "./spec";
+import { hasDurationCurve, sumUnit } from "./spec";
+import { useShownSpec } from "./use-shown-spec";
 
 // Attributes mode: one series attribute of the level's members, summed,
 // averaged, every series, or the largest; or, once series are picked in the
@@ -61,9 +70,11 @@ export function AttributesView({ inspect }: { inspect: boolean }) {
     [optionsData, withBuses, manifest, inspect],
   );
 
-  const pickedId = picked.length > 0 ? optionId(picked[0].ctype, picked[0].attribute) : null;
+  const pickedIds = [...new Set(picked.map((item) => optionId(item.ctype, item.attribute)))];
+  const isMixed = pickedIds.length > 1;
+  const pickedId = isMixed ? `${pickedIds.length} attributes` : (pickedIds[0] ?? null);
   const option =
-    options.find((item) => item.id === (pickedId ?? chosenAttribute)) ??
+    options.find((item) => item.id === chosenAttribute) ??
     options.find((item) => item.available) ??
     null;
   const aggregations = option ? aggregationsFor(option.unit) : [];
@@ -80,6 +91,7 @@ export function AttributesView({ inspect }: { inspect: boolean }) {
     (context) => loadAttributeChart(context, option!, aggregation!, inspect),
   );
   const spec = chart.status === "ready" ? chart.data : null;
+  const shown = useShownSpec(spec);
 
   const attributeItems = options.map((item) => ({
     value: item.id,
@@ -88,12 +100,12 @@ export function AttributesView({ inspect }: { inspect: boolean }) {
     disabled: !item.available,
     hint: "Available in Inspect",
   }));
-  // A picked series of an attribute the level doesn't list (picked elsewhere) still shows as chosen.
+  // Picks of several attributes, or of one the level doesn't list (picked elsewhere), still show as chosen.
   if (pickedId && !options.some((item) => item.id === pickedId))
     attributeItems.unshift({
       value: pickedId,
       label: pickedId,
-      group: "Inputs",
+      group: isMixed ? "Picked in the table" : "Inputs",
       disabled: false,
       hint: "",
     });
@@ -121,6 +133,7 @@ export function AttributesView({ inspect }: { inspect: boolean }) {
           onChange={(value) => value !== PICKED && setAggregation(value)}
         />
       )}
+      {spec && hasDurationCurve(spec) && <DurationSwitch />}
     </>
   );
 
@@ -155,7 +168,7 @@ export function AttributesView({ inspect }: { inspect: boolean }) {
   else if (chart.status === "error")
     body = <ChartEmpty title="The chart couldn't be read" detail={chart.error} />;
   else if (chart.status === "loading") body = <ChartLoading height={PLOT_HEIGHT} />;
-  else if (!spec)
+  else if (!shown)
     body = <ChartEmpty title="Nothing to plot" detail="No values in this time window." />;
   else {
     const unit = aggregation === "sum" ? sumUnit(option.unit).unit : (option.unit ?? "");
@@ -165,7 +178,8 @@ export function AttributesView({ inspect }: { inspect: boolean }) {
           <span className="text-surface-200">{option.id}</span> [{unit}]
           {isGroup && ` · ${aggregationCaption(option, aggregation!)}`}
         </Caption>
-        <SpecChart spec={spec} height={PLOT_HEIGHT} />
+        <DurationNote spec={shown} />
+        <SpecChart spec={shown} height={PLOT_HEIGHT} />
       </div>
     );
   }
@@ -175,7 +189,7 @@ export function AttributesView({ inspect }: { inspect: boolean }) {
       mode="attributes"
       statisticsOn={isGroup}
       controls={controls}
-      actions={spec && option && <CsvButton spec={spec} name={option.id.replace(" · ", "-")} />}
+      actions={shown && option && <CsvButton spec={shown} name={option.id.replace(" · ", "-")} />}
     >
       {body}
     </DrawerFrame>

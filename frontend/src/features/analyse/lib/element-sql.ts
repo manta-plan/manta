@@ -14,6 +14,7 @@ import { CARRIER_GROUPS, type InspectFilters } from "./inspect-filters";
 import { sqlString } from "../../project/lib/record-server/client";
 import {
   followsPlacesInside,
+  SOLVED_PERIODS,
   withPlaceFilter,
   type BrowserTotal,
   type ResultQuery,
@@ -67,33 +68,28 @@ const sqlStrings = (values: string[]) => values.map(sqlString).join(", ");
 
 /** SQL for what an element's query looks up about the record, beyond the rows of its table. */
 interface RecordLookups {
-  /** The last of all the record's periods. */
-  latestPeriod: string;
-  /** How many periods the record has, in a query that aggregates. */
-  periodCount: string;
+  /** The periods the result solved, as a subquery of one `period` column (see SOLVED_PERIODS). */
+  solvedPeriods: string;
   /** Whether a row's location has a bus in one of `countries`, by the buses' own country property. */
   isInCountries: (countries: string[]) => string;
 }
 
 const SESSION_LOOKUPS: RecordLookups = {
-  latestPeriod: "(SELECT max(@period_text(snapshot)) FROM dimensions.snapshot)",
-  periodCount: "(SELECT count(DISTINCT @period_text(snapshot)) FROM dimensions.snapshot)",
+  solvedPeriods: `(${SOLVED_PERIODS})`,
   isInCountries: (countries) =>
     `bus IN (SELECT bl.location FROM manta.bus_location bl JOIN properties.bus b ON b.bus = bl.bus WHERE b.country IN (${sqlStrings(countries)}))`,
 };
 
 /** The lookups in the columns that each of BROWSER_TABLES has for them. */
 const tableLookups = (table: string): RecordLookups => ({
-  latestPeriod: `(SELECT any_value(latest_period) FROM ${table})`,
-  periodCount: `(SELECT any_value(period_count) FROM ${table})`,
+  solvedPeriods: `(SELECT unnest(solved_periods) AS period FROM (SELECT solved_periods FROM ${table} LIMIT 1))`,
   isInCountries: (countries) =>
     `bus IN (SELECT bus FROM ${table} WHERE list_has_any(countries, [${sqlStrings(countries)}]))`,
 });
 
 /** The lookups in TIME_STEPS, which has the periods without a result too. A query about places does not read it. */
 export const TIME_STEP_LOOKUPS: RecordLookups = {
-  latestPeriod: "(SELECT max(period) FROM time_step)",
-  periodCount: "(SELECT count(DISTINCT period) FROM time_step)",
+  solvedPeriods: "(SELECT DISTINCT period FROM time_step WHERE solved)",
   isInCountries: () => {
     throw new Error("The hourly series have no places.");
   },
@@ -119,12 +115,18 @@ const DAY_OF_YEAR =
 
 export const column = (name: string) => `"${name.replaceAll('"', '""')}"`;
 
+/** A value a condition picks, as SQL: the latest period is the last that the result solved. */
+const literalSql = (value: string, lookups: RecordLookups) =>
+  value === LATEST_PERIOD ? `(SELECT max(period) FROM ${lookups.solvedPeriods})` : sqlString(value);
+
+/** What keeps the rows of a query with periods to those the result solved; none for a query without. */
+export const solvedConditions = (source: ResultQuery, lookups: RecordLookups): string[] =>
+  source.columns.includes("period") ? [`period IN ${lookups.solvedPeriods}`] : [];
+
 export function conditions(
   request: QueryRequest,
   lookups: RecordLookups = SESSION_LOOKUPS,
 ): string[] {
-  const literalSql = (value: string) =>
-    value === LATEST_PERIOD ? lookups.latestPeriod : sqlString(value);
   const { query, filters } = request;
   return query.where.flatMap((condition): string[] => {
     // A condition with nothing picked yet keeps everything.
@@ -132,7 +134,7 @@ export function conditions(
       return condition.values.length === 0
         ? []
         : [
-            `CAST(${column(condition.column)} AS VARCHAR) IN (${condition.values.map(literalSql).join(", ")})`,
+            `CAST(${column(condition.column)} AS VARCHAR) IN (${condition.values.map((value) => literalSql(value, lookups)).join(", ")})`,
           ];
     if (condition.placeholder === "buses") return busConditions(filters, lookups);
     if (condition.placeholder === "bus_carriers")
@@ -163,15 +165,15 @@ export function conditions(
   });
 }
 
-/** How many periods the rows keep: 1 under the period filter, the values a period condition picks, else null (all of them). */
-function periodsKept(query: QueryRequest["query"], request: QueryRequest): number | null {
+/** The periods the rows keep: the one of the period filter, those every period condition picks, else null (all of them). */
+function periodsKept(query: QueryRequest["query"], request: QueryRequest): string[] | null {
   if (
     request.filters.period !== null &&
     query.where.some(
       (condition) => isPlaceholderCondition(condition) && condition.placeholder === "period",
     )
   )
-    return 1;
+    return [request.filters.period];
   const picked = query.where.filter(
     (condition): condition is { column: string; values: string[] } =>
       !isPlaceholderCondition(condition) &&
@@ -183,7 +185,7 @@ function periodsKept(query: QueryRequest["query"], request: QueryRequest): numbe
   const kept = picked
     .map((condition) => new Set(condition.values))
     .reduce((common, values) => new Set([...common].filter((value) => values.has(value))));
-  return Math.max(kept.size, 1);
+  return [...kept];
 }
 
 /**
@@ -245,7 +247,7 @@ function atPlaces(sql: string, request: QueryRequest, lookups: RecordLookups): s
   return withPlaceFilter(sql, isFollowing ? busConditions(request.filters, lookups) : []);
 }
 
-/** What turns a sum over several periods into an average period's (a year's): how many periods it is divided by. */
+/** What turns a sum over several periods into an average period's (a year's): how many of the periods it keeps the result solved. */
 export function perPeriodSql(
   source: ResultQuery,
   request: QueryRequest,
@@ -260,8 +262,12 @@ export function perPeriodSql(
     !groups.includes("period") &&
     // A snapshot belongs to one period, so its group is already a period's.
     !groups.includes("snapshot") &&
-    periods !== 1;
-  return isDivided ? ` / ${periods ?? lookups.periodCount}` : "";
+    (periods === null || periods.length > 1);
+  if (!isDivided) return "";
+  const kept = periods
+    ? ` WHERE period IN (${periods.map((value) => literalSql(value, lookups)).join(", ")})`
+    : "";
+  return ` / (SELECT count(*) FROM ${lookups.solvedPeriods}${kept})`;
 }
 
 /** The resolution of the time labels, which only a query over snapshots has. */
@@ -283,7 +289,7 @@ function selectSql(source: ResultQuery, request: QueryRequest, lookups: RecordLo
   const outside = followsPlacesInside(source)
     ? { ...request, query: { ...query, where: query.where.filter((one) => !followsBuses(one)) } }
     : request;
-  const where = conditions(outside, lookups);
+  const where = [...solvedConditions(source, lookups), ...conditions(outside, lookups)];
   const from = `${source.name}${where.length > 0 ? ` WHERE ${where.join(" AND ")}` : ""}`;
   const groups = query.groupBy;
   const keys = ["x", "s"].slice(0, groups.length);

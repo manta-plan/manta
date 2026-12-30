@@ -6,12 +6,13 @@ import { Checkbox } from "@base-ui/react/checkbox";
 import type { SubmitEvent } from "react";
 import { useState } from "react";
 import useSWR from "swr";
-import { FiAlertCircle, FiCheck, FiRefreshCw, FiUser } from "react-icons/fi";
+import { FiAlertCircle, FiCheck, FiClock, FiRefreshCw, FiUser } from "react-icons/fi";
 import { Link } from "wouter";
 import { getAuthConfig, login, loginAsGuest } from "../features/auth/api";
 import { AuthButton } from "../features/auth/components/auth-button";
 import { AuthTextField } from "../features/auth/components/auth-text-field";
 import { MantaLogo } from "../features/auth/components/manta-logo";
+import { isSessionExpired } from "../features/auth/session";
 import { getGuestSignInErrorMessage, getSignInErrorMessage } from "../features/auth/sign-in-errors";
 
 // The photo's average color, so the page never flashes from the app
@@ -22,6 +23,7 @@ const betaSignUpUrl =
   "https://docs.google.com/forms/d/1a3C9lAmR_fnGccWKxNfFPi3d55-S6RnhZavn2dKfPYA/viewform";
 
 export function LoginPage() {
+  const [passwordVisible, setPasswordVisible] = useState(false);
   const [isBackgroundLoaded, setIsBackgroundLoaded] = useState(false);
   // Which sign-in is in flight, so only its button shows a spinner while both
   // are disabled.
@@ -41,6 +43,7 @@ export function LoginPage() {
     event.preventDefault();
     const formData = new FormData(event.currentTarget);
 
+    setPasswordVisible(false);
     setPendingSignIn("password");
     setSignInError(null);
 
@@ -57,6 +60,7 @@ export function LoginPage() {
   }
 
   async function handleGuestSignIn() {
+    setPasswordVisible(false);
     setPendingSignIn("guest");
     setSignInError(null);
 
@@ -110,6 +114,8 @@ export function LoginPage() {
             label="Password"
             name="password"
             type="password"
+            visible={passwordVisible}
+            onToggle={() => setPasswordVisible((shown) => !shown)}
             autoComplete="current-password"
             placeholder="••••••••"
           />
@@ -136,6 +142,14 @@ export function LoginPage() {
             >
               <FiAlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
               {signInError}
+            </p>
+          ) : isSessionExpired() ? (
+            <p
+              className="flex items-start gap-2 rounded border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-800"
+              role="status"
+            >
+              <FiClock className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+              Your session expired. Log in again to continue.
             </p>
           ) : null}
 

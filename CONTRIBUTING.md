@@ -237,6 +237,11 @@ Structure test bodies as **Given/When/Then**, using plain comments.
 **TODO**: expand this with more guidance (fixtures, mocking conventions, what belongs in unit vs. integration) as we accumulate more tests to draw examples from.
 <!-- --8<-- [end:docs-backend] -->
 
+## Frontend (`frontend/`)
+
+Put a test in a `__tests__/` folder next to the code it tests, so `src/foo/bar.ts` is tested by `src/foo/__tests__/bar.test.ts`.
+[`frontend/README.md`](frontend/README.md) explains how to run the tests.
+
 ## Playbooks (`playbook/`, `playbook-library/`)
 <!-- --8<-- [start:docs-playbooks] -->
 

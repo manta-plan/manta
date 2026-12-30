@@ -9,7 +9,11 @@ from fastapi import APIRouter, Depends, Query, Security, status
 
 from manta.routes.v1.requests.datarecord_store_request import StoreName
 from manta.routes.v1.requests.list_runs_request import ListRunsRequest
-from manta.routes.v1.requests.run_request import CreateRunRequest, GetRunLogsRequest
+from manta.routes.v1.requests.run_request import (
+    CreateRunRequest,
+    GetRunLogsRequest,
+    UpdateRunRequest,
+)
 from manta.services.auth_service import authenticated_user
 from manta.services.datarecord_store_file_service import DatarecordStoreFileService
 from manta.services.datarecord_store_service import DatarecordStoreService
@@ -23,6 +27,7 @@ from manta.services.results.run_result import (
     GetRunSummaryResult,
     ListRunsResult,
     PublishRunResultsResult,
+    RenameRunResult,
 )
 from manta.services.run_service import RunService
 
@@ -86,6 +91,16 @@ def get_run(
     stores: DatarecordStoreService = Depends(),
 ) -> GetRunResult:
     return service.get_run(run_uuid, user=user, stores=stores)
+
+
+@router.patch("/{run_uuid}", response_model=RenameRunResult)
+def update_run(
+    run_uuid: UUID,
+    request: UpdateRunRequest,
+    user: AuthenticatedUserResult = Security(authenticated_user),
+    service: RunService = Depends(),
+) -> RenameRunResult:
+    return service.rename_run(run_uuid, name=request.name, user=user)
 
 
 @router.post("/{run_uuid}/cancel", response_model=GetRunResult)

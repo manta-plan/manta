@@ -189,6 +189,7 @@ export async function loadAttributeChart(
       kind: "time",
       unit: shown.unit,
       times: axis.times,
+      weights: axis.weights,
       series: [
         {
           name: aggregation === "sum" ? "Sum" : "Mean",
@@ -209,6 +210,7 @@ export async function loadAttributeChart(
       kind: "time",
       unit,
       times: axis.times,
+      weights: axis.weights,
       series: [],
       distribution: {
         count: option.n,
@@ -229,6 +231,7 @@ export async function loadAttributeChart(
     kind: "time",
     unit,
     times: axis.times,
+    weights: axis.weights,
     series: each.map((item, index) => ({
       name: item.key,
       color: PALETTE[index % PALETTE.length],
@@ -244,15 +247,20 @@ export interface PickInfo {
   query: PickQuery;
   unit: string;
   result: boolean;
+  /** The entity, and the bus where another pick differs in nothing else: "<entity> · <bus>". */
+  owner: string;
   /** "<attribute> · <owner>". */
   label: string;
   color: string;
 }
 
 export function pickInfos(picks: PickedSeries[], manifest: Manifest | undefined): PickInfo[] {
+  const units = picks.map((pick) => pick.unit ?? manifest?.attributes[pick.attribute]?.unit ?? "");
+  const colors = pickColors(units);
   return picks.map((pick, index) => {
-    const spec = manifest?.attributes[pick.attribute];
-    const dim: AttributeDim = pick.ctype === "Bus" ? "bus" : attributeDim(spec?.dims);
+    const dim: AttributeDim =
+      pick.ctype === "Bus" ? "bus" : attributeDim(manifest?.attributes[pick.attribute]?.dims);
+    const owner = pickOwner(pick, picks);
     return {
       pick,
       query: {
@@ -261,10 +269,43 @@ export function pickInfos(picks: PickedSeries[], manifest: Manifest | undefined)
         subject: pick.entity,
         bus: dim === "connection" ? pick.bus : null,
       },
-      unit: pick.unit ?? spec?.unit ?? "",
+      unit: units[index],
       result: RESULT_ATTRIBUTES.has(pick.attribute),
-      label: `${pick.attribute} · ${pick.entity}`,
-      color: PALETTE[index % PALETTE.length],
+      owner,
+      label: `${pick.attribute} · ${owner}`,
+      color: colors[index],
     };
   });
+}
+
+/** The pick's entity, with its bus where another of `picks` has the same attribute and entity. */
+function pickOwner(pick: PickedSeries, picks: PickedSeries[]): string {
+  const isShared = picks.some(
+    (item) => item !== pick && item.attribute === pick.attribute && item.entity === pick.entity,
+  );
+  return isShared && pick.bus !== null ? `${pick.entity} · ${pick.bus}` : pick.entity;
+}
+
+/**
+ * The palette's colours in pick order, one per pick of the unit `units` gives. A
+ * colour that a pick of the same unit has gives way to the next free one, so
+ * the lines of one plot (up to the line threshold) never share a colour.
+ */
+function pickColors(units: string[]): string[] {
+  const taken = new Map<string, Set<string>>();
+  return units.map((unit, index) => {
+    const used = taken.get(unit) ?? new Set<string>();
+    const start = index % PALETTE.length;
+    const order = [...PALETTE.slice(start), ...PALETTE.slice(0, start)];
+    const color = order.find((item) => !used.has(item)) ?? order[0];
+    taken.set(unit, used.add(color));
+    return color;
+  });
+}
+
+/** The CSV's name: the series itself for one, its attribute for several of one, neither for a mix. */
+export function pickedFileName(infos: PickInfo[]): string {
+  if (infos.length === 1) return infos[0].label.replace(" · ", "-");
+  const attributes = new Set(infos.map((info) => info.pick.attribute));
+  return `${attributes.size === 1 ? [...attributes][0] : "series"}-picked`;
 }

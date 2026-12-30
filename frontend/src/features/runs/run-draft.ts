@@ -2,11 +2,15 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { getPlaybookSteps, type PlaybookStep } from "../playbook-config/steps";
+import { getInitialInputs } from "../playbook-config/inputs";
+import { inputsReadBy } from "../playbook-config/overrides";
+import { getInitialSettings, getPlaybookSteps, type PlaybookStep } from "../playbook-config/steps";
 import { validateStep, type FieldError } from "../playbook-config/validation";
+import { isSameJson } from "../../utils/jsonObject";
 import { humanize } from "../../utils/jsonSchema";
 import type { PlaybookDetail, PlaybookIssue, RunSettings } from "../../utils/playbookTypes";
-import type { RunDraft, RunStep } from "./types";
+import type { GetRunResponse, RunDraft, RunStep } from "./types";
+import { storeNameOf } from "./utils";
 
 /**
  * The top-level steps that run, in step order: every step but the skipped ones. Which steps a
@@ -14,6 +18,48 @@ import type { RunDraft, RunStep } from "./types";
  */
 export function getActiveSteps(detail: PlaybookDetail, skippedStepIds: string[]): PlaybookStep[] {
   return getPlaybookSteps(detail).filter((step) => !skippedStepIds.includes(step.id));
+}
+
+const stepList = new Intl.ListFormat("en", { type: "conjunction" });
+
+/**
+ * Why an input does nothing with the draft's current inputs, by input name: every top-level step
+ * that reads it in its `with` or `select` is skipped. An input that any step's `if` reads always
+ * counts, as does every input for a step that runs a nested playbook with `inputs: inherit`.
+ */
+export function getUnusedInputReasons(
+  detail: PlaybookDetail,
+  skippedStepIds: string[],
+): Record<string, string> {
+  const readers = new Map<string, string[]>();
+  const used = new Set<string>();
+
+  for (const step of detail.doc.steps) {
+    inputsReadBy(step.if).forEach((name) => used.add(name));
+    const reads =
+      "inputs" in step && step.inputs === "inherit"
+        ? Object.keys(detail.inputs)
+        : inputsReadBy([step.with, step.select]);
+
+    for (const name of reads) {
+      if (skippedStepIds.includes(step.id)) {
+        readers.set(name, [...(readers.get(name) ?? []), humanize(step.id)]);
+      } else {
+        used.add(name);
+      }
+    }
+  }
+
+  return Object.fromEntries(
+    [...readers]
+      .filter(([name]) => !used.has(name) && name in detail.inputs)
+      .map(([name, steps]) => [
+        name,
+        steps.length > 1
+          ? `Not used: ${stepList.format(steps)}, the only blocks that read it, are skipped with these inputs.`
+          : `Not used: ${steps[0]}, the only block that reads it, is skipped with these inputs.`,
+      ]),
+  );
 }
 
 /** The top-level steps among the step paths a check says are skipped. */
@@ -119,6 +165,50 @@ export function draftMatchesSearch(draft: RunDraft, search: string): boolean {
 
   return [draft.playbook, draft.dataRecord.name, draft.scenarioLabel ?? ""].some((text) =>
     text.toLowerCase().includes(needle),
+  );
+}
+
+/**
+ * What a draft that copies `run` is created from: its playbook, data record, scenario, inputs
+ * and settings. `detail` is the run's playbook as the library has it now, and `scenarioLabel`
+ * the label of the run's scenario.
+ *
+ * Every block step of the playbook has an entry, as a new draft's settings do, and the run's
+ * own settings replace them by key. A key that is no top-level step, such as the nested step
+ * path `plan/expansion_myopic`, is kept as it is. The data record's revision is the one the
+ * run started from: Start replaces it with the scenario's current one when the run has a
+ * scenario.
+ */
+export function draftInputFromRun(
+  run: GetRunResponse,
+  detail: PlaybookDetail,
+  scenarioLabel: string | null,
+): Omit<RunDraft, "id" | "createdAt"> {
+  const storeUrl = run.data_record.store_url;
+
+  return {
+    projectId: run.project_uuid,
+    playbook: run.playbook,
+    dataRecord: {
+      name: storeNameOf(storeUrl) ?? storeUrl,
+      revision_uuid: run.data_record.revision_uuid,
+    },
+    scenarioId: run.scenario,
+    scenarioLabel: run.scenario === null ? null : (scenarioLabel ?? run.scenario),
+    inputs: structuredClone(run.inputs),
+    settings: structuredClone({ ...getInitialSettings(detail), ...run.settings }),
+  };
+}
+
+/**
+ * Whether the inputs or settings of `draft` differ from the defaults of its playbook, so another
+ * playbook would lose them. Without `detail`, when the playbook has not loaded or is gone, any
+ * input or setting counts.
+ */
+export function hasPlaybookEdits(draft: RunDraft, detail: PlaybookDetail | undefined): boolean {
+  return (
+    !isSameJson(draft.inputs, detail === undefined ? {} : getInitialInputs(detail)) ||
+    !isSameJson(draft.settings, detail === undefined ? {} : getInitialSettings(detail))
   );
 }
 

@@ -70,6 +70,11 @@ export function isRunFailed(status: string) {
   return ["FAILED", timedOutStatus, "CRASHED"].includes(normalizeRunStatus(status));
 }
 
+/** Whether a finished run is offered Re-run: it ended without a result. A completed run is not. */
+export function isRunRerunnable(status: string) {
+  return isRunFinished(status) && normalizeRunStatus(status) !== "COMPLETED";
+}
+
 /** A step the run leaves out, as its condition is false for the run's settings. */
 export function isStepSkipped(status: string) {
   return normalizeRunStatus(status) === skippedStatus;
@@ -94,19 +99,20 @@ export function formatRunStatus(status: string) {
 }
 
 const statusHints: Record<string, string> = {
-  [queuedStatus]: "Waiting for a free slot. The run starts once another run finishes.",
+  [queuedStatus]:
+    "Waiting for a free slot on the shared server. This run will start automatically once other runs finish.",
   [timedOutStatus]: "The run took longer than allowed, so Manta cancelled it.",
   CANCELLING: "Cancelling. It still counts toward your run limit until it is cancelled.",
   CANCELLED: "Cancelled before it finished.",
   [skippedStatus]: "Its condition is false for this run's settings, so it does not run.",
-  [notStartedStatus]: "Waiting for the steps before it, or left out because one of them failed.",
+  [notStartedStatus]: "Waiting for the blocks before it, or left out because one of them failed.",
 };
 
 const reusedStepHint =
   "Reused the output of an earlier run with the same block, settings and input, so no block ran.";
 
 function reusedStepSourceHint({ run_uuid, step }: CachedFrom) {
-  return `Reused the output of step ${step} in run ${run_uuid.slice(0, 8)}, which ran the same block on the same input with the same settings.`;
+  return `Reused the output of ${step} in run ${run_uuid.slice(0, 8)}, which ran the same block on the same input with the same settings.`;
 }
 
 /** What a status means, for the ones that are not clear from their name; null for the others. */

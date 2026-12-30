@@ -2,7 +2,14 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import { Window } from "happy-dom";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { streamChatReply, useChatStatus } from "../../../chat/api";
+import { ChatProvider } from "../ai-chat-view";
+import { useProjectStore } from "../../store/project-store";
 import { renderToString } from "react-dom/server";
+import { memoryLocation } from "wouter/memory-location";
 import { Route, Router } from "wouter";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NO_PERIOD } from "../../../level/level-sql";
@@ -12,7 +19,8 @@ import { ProjectLayout } from "../project-layout";
 vi.mock("../header", () => ({ Header: () => null }));
 vi.mock("../footer", () => ({ Footer: () => null }));
 vi.mock("../sidebar", () => ({ Sidebar: () => null }));
-vi.mock("../right-drawer", () => ({ RightDrawer: () => <aside /> }));
+vi.mock("../rai-mascot", () => ({ RaiAnimated: () => null, RaiMascot: () => null }));
+vi.mock("../../../chat/api", () => ({ streamChatReply: vi.fn(), useChatStatus: vi.fn() }));
 vi.mock("../../../analyse/components/analyse-sidebar", () => ({ AnalyseSidebar: () => null }));
 vi.mock("../../../level/scenarios/scenario-change-drawer", () => ({
   ScenarioChangeDrawer: () => null,
@@ -78,6 +86,69 @@ describe("Build period in the address", () => {
 });
 
 describe("ProjectLayout", () => {
+  it("keeps the answer without asking again when the chat reopens in another project", async () => {
+    const browser = new Window();
+    vi.stubGlobal("window", browser);
+    vi.stubGlobal("document", browser.document);
+    vi.stubGlobal("requestAnimationFrame", browser.requestAnimationFrame.bind(browser));
+    vi.stubGlobal("cancelAnimationFrame", browser.cancelAnimationFrame.bind(browser));
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    const initial = useProjectStore.getState();
+    useProjectStore.setState({ loadProjectDrafts: vi.fn(), loadProjectDashboards: vi.fn() });
+    vi.mocked(useChatStatus).mockReturnValue({
+      status: {
+        enabled: true,
+        model: "test",
+        max_messages: 12,
+        max_message_chars: 2000,
+        max_history_chars: 6000,
+        daily_message_limit: 20,
+        messages_used_today: 0,
+      },
+      isLoading: false,
+      hasFailed: false,
+      refresh: vi.fn(async () => undefined),
+    });
+    vi.mocked(streamChatReply).mockImplementation(async function* () {
+      yield { type: "text_delta", text: "The solver stopped." };
+      yield { type: "done", finish_reason: "stop" };
+    });
+    const visit = (project: string | null) =>
+      act(async () => {
+        root.render(
+          <ChatProvider userId="user">
+            {project && (
+              <Router hook={memoryLocation({ path: `/project/${project}/run` }).hook}>
+                <Route path="/project/:projectId/run">
+                  <ProjectLayout>content</ProjectLayout>
+                </Route>
+              </Router>
+            )}
+          </ChatProvider>,
+        );
+      });
+    try {
+      await visit("first");
+      await act(async () => {
+        initial.openAiChat({ run: { id: "run", name: "Run" }, question: "Why did this fail?" });
+      });
+      expect(container.textContent).toContain("The solver stopped.");
+      await visit(null);
+      await visit("second");
+      expect(streamChatReply).toHaveBeenCalledTimes(1);
+      await act(async () => initial.toggleUtilityDrawer("ai-chat"));
+      expect(container.textContent).toContain("The solver stopped.");
+      expect(streamChatReply).toHaveBeenCalledTimes(1);
+    } finally {
+      act(() => root.unmount());
+      useProjectStore.setState(initial);
+      vi.unstubAllGlobals();
+      await browser.close();
+    }
+  });
+
   it("clips the main area instead of hiding its overflow", () => {
     const html = renderToString(
       <Router ssrPath="/project/p/build">
