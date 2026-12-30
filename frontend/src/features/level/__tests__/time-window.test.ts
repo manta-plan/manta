@@ -15,6 +15,7 @@ import { useLevelStore } from "../level-store";
 import { loadPeriods, selectedSpan } from "../periods";
 import { gapPoints, timeGaps } from "../chart/spec";
 import { HOUR_MS, rangeLabel, seasonWindow, windowLabel, windowParts } from "../seasons";
+import { CustomRange } from "../time-window-button";
 import { RecordTree } from "../tree/record-tree";
 
 vi.mock("../../../api/manta", async (importOriginal) => ({
@@ -38,6 +39,32 @@ function seasonTimes(months: readonly number[]) {
     if (months.includes(new Date(ms).getUTCMonth())) times.push(ms);
   return times;
 }
+
+describe("the chart time editor", () => {
+  const start = Date.parse(YEAR_2030.start);
+  it.each([
+    [0, 1, true],
+    [0, 2, false],
+    [-1, 3, true],
+    [22, 25, true],
+    [22, 24, false],
+  ])("checks hours %i to %i against the period", (from, to, disabled) => {
+    const markup = renderToStaticMarkup(
+      createElement(CustomRange, {
+        spanStart: start,
+        spanEnd: start + 24 * HOUR_MS,
+        current: {
+          start: new Date(start + Number(from) * HOUR_MS).toISOString(),
+          end: new Date(start + Number(to) * HOUR_MS).toISOString(),
+          label: "Range",
+        },
+        onApply: vi.fn(),
+      }),
+    );
+    expect(markup.includes(' disabled=""')).toBe(disabled);
+    expect(markup).toContain('type="submit"');
+  });
+});
 
 describe("investment period selection", () => {
   beforeEach(() => {
