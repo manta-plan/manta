@@ -119,8 +119,9 @@ function expectReadable(text: string, background: Rgb, claim: string) {
   ).toBeGreaterThanOrEqual(AA_SMALL_TEXT);
 }
 
-/** The non-test sources under `src`, by path. */
+/** The non-test sources under `src`, by path, with `/` between folders on Windows too. */
 const sources = readdirSync(new URL("..", import.meta.url), { recursive: true, encoding: "utf8" })
+  .map((path) => path.replaceAll("\\", "/"))
   .filter((path) => /\.tsx?$/.test(path) && !/__tests__|\.test\./.test(path))
   .map((path) => ({ path, code: readFileSync(new URL(`../${path}`, import.meta.url), "utf8") }));
 
