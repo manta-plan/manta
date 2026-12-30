@@ -253,7 +253,7 @@ export function startRunWorkspaceTour(onStarted?: () => void) {
         ...tourStep(
           "run-flow",
           "Executed flow",
-          "The flow shows the steps of the playbook. Click any block to get more information about it.",
+          "The flow shows the blocks of the playbook. Click any block to get more information about it.",
         ),
         waitForElement: ACTION_SETTLE_MS,
       },

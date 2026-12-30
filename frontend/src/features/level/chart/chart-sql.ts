@@ -297,13 +297,19 @@ export interface PickQuery {
   bus: string | null;
 }
 
-/** Each picked series over the window, in pick order. */
+/**
+ * Each picked series over the window, in pick order. One whose attribute the
+ * revision doesn't declare has no values, so it can't fail the others' read.
+ */
 export async function loadPicked(
   context: QueryContext,
   picks: PickQuery[],
 ): Promise<(number | null)[][]> {
+  if (picks.length === 0) return [];
+  const declared = await context.handle.declaredAttributes();
   const groups = new Map<string, { attribute: string; dim: AttributeDim; rows: string[] }>();
   picks.forEach((pick, index) => {
+    if (!declared.has(pick.attribute)) return;
     const id = `${pick.attribute}\n${pick.dim}`;
     const group = groups.get(id) ?? { attribute: pick.attribute, dim: pick.dim, rows: [] };
     group.rows.push(
@@ -315,8 +321,10 @@ export async function loadPicked(
     (group) =>
       `SELECT key, snapshot, max(value) AS v FROM (${attributeValuesSql(context, group.attribute, group.dim, `SELECT * FROM (VALUES ${group.rows.join(", ")}) p(key, subject, bus)`)}) GROUP BY ALL`,
   );
-  if (sources.length === 0) return [];
-  const lists = await loadLists(context, [], sources.join(" UNION ALL "));
+  const lists =
+    sources.length === 0
+      ? new Map<string, (number | null)[]>()
+      : await loadLists(context, [], sources.join(" UNION ALL "));
   const empty = (await loadAxis(context)).times.map(() => null);
   return picks.map((_, index) => lists.get(String(index)) ?? empty);
 }

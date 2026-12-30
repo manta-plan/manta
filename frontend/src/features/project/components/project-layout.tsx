@@ -26,6 +26,7 @@ import {
 export function ProjectLayout({ children }: { children: ReactNode }) {
   const { projectId } = useParams<{ projectId: string }>();
   const setCurrentProjectId = useProjectStore((s) => s.setCurrentProjectId);
+  const closeUtilityDrawer = useProjectStore((s) => s.closeUtilityDrawer);
   const closePageDrawers = useProjectStore((s) => s.closePageDrawers);
   const loadProjectDrafts = useProjectStore((s) => s.loadProjectDrafts);
   const loadProjectDashboards = useProjectStore((s) => s.loadProjectDashboards);
@@ -37,7 +38,14 @@ export function ProjectLayout({ children }: { children: ReactNode }) {
     loadProjectDrafts(projectId);
     loadProjectDashboards(projectId);
     useLevelStore.getState().resetForProject();
-  }, [projectId, setCurrentProjectId, loadProjectDrafts, loadProjectDashboards]);
+    return closeUtilityDrawer;
+  }, [
+    projectId,
+    setCurrentProjectId,
+    loadProjectDrafts,
+    loadProjectDashboards,
+    closeUtilityDrawer,
+  ]);
 
   useEffect(() => {
     setReloadedHandler(({ dashboard }) => useProjectStore.getState().replaceDashboard(dashboard));

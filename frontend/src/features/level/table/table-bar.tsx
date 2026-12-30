@@ -51,7 +51,7 @@ export function TableBar({
   const setSideOpen = useLevelStore((s) => s.setMapGraphOpen);
   const inDialog = useInFullscreen();
   return (
-    <div className="border-surface-700 flex h-10 shrink-0 items-center gap-2 border-b px-3">
+    <div className="border-surface-700 flex min-h-10 shrink-0 flex-wrap items-center gap-2 border-b px-3 py-1">
       <h2 className="text-surface-100 shrink-0 text-[12px] font-medium">{title}</h2>
       {rowCountLabel && (
         <span
