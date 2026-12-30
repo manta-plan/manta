@@ -148,6 +148,7 @@ describe("chart SQL", () => {
   });
 
   it("makes a connection attribute's join pick the entity's own end", async () => {
+    declares(["p"]);
     await loadPicked(query, [{ attribute: "p", dim: "connection", subject: "G 1", bus: null }]);
     expect(queries[0]).toContain("c.connection.port = 0");
     expect(queries[0]).toContain("'G 1'");
