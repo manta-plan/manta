@@ -9,7 +9,8 @@ import { useRecordPageTab } from "../project/lib/use-record-page";
 import { sqlString } from "../project/lib/record-server/client";
 import type { RecordHandle } from "../project/lib/record-server/handle";
 import type { Level } from "./level";
-import { hasPeriodsSql, NO_PERIOD, type LevelQueryScope } from "./level-sql";
+import { HOUR_MS, MIN_HOURS, iso } from "./seasons";
+import { hasPeriodsSql, spanSql, NO_PERIOD, type LevelQueryScope } from "./level-sql";
 import { useCrossFilter, useLevelStore } from "./level-store";
 import { readSelectedPeriod, readSolvedPeriods } from "./solved-periods";
 
@@ -25,6 +26,28 @@ export interface PeriodSpan {
   end: string;
   /** Snapshots in the period. */
   snapshots: number;
+}
+
+export async function loadSnapshotWindows(handle: RecordHandle, span: PeriodSpan) {
+  const count = Math.min(4, Math.floor(span.snapshots / 2));
+  if (count < 2) return [];
+  const groups = await handle.serverQuery<{ first_ms: number; last_ms: number; size: number }>(`
+    WITH points AS (
+      SELECT snapshot.timestep AS t, ntile(${count}) OVER (ORDER BY snapshot.timestep) AS part
+      FROM (${spanSql(handle, span.period, null)})
+    )
+    SELECT epoch_ms(min(t))::DOUBLE AS first_ms, epoch_ms(max(t))::DOUBLE AS last_ms,
+           count(*)::INTEGER AS size
+    FROM points GROUP BY part ORDER BY part`);
+  let offset = 0;
+  return groups.flatMap(({ first_ms, last_ms, size }, index) => {
+    const first = offset + 1;
+    offset += size;
+    const next = groups[index + 1];
+    const end = next ? Math.min(last_ms + HOUR_MS, next.first_ms) : last_ms + HOUR_MS;
+    if (end - first_ms < MIN_HOURS * HOUR_MS) return [];
+    return [{ start: iso(first_ms), end: iso(end), label: `Snapshots ${first}–${offset}` }];
+  });
 }
 
 type PeriodOption = PeriodSpan & { disabled?: boolean };
