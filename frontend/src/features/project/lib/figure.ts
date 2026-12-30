@@ -19,7 +19,7 @@ export interface Drawing {
 
 export interface Figure {
   element: HTMLElement;
-  /** False while tiles load or an animation runs, when a picture would be incomplete. */
+  /** False while map tiles load, when a picture would be incomplete. */
   isReady: () => boolean;
   /** What it shows now, at FIGURE_SCALE or sharper. */
   draw: () => Drawing;
@@ -84,48 +84,62 @@ function inPixels(length: Length, height: number, added = 0) {
 }
 
 /**
- * A chart whose legend needs more than one row, with every entry of that legend; null when one
- * row holds them. It is a copy of the chart, off the page and taller by the room those rows need, so the
- * plot keeps its size and the chart on screen keeps its zoom and its legend page.
+ * Makes `chart` taller by the room its first legend needs beyond one row, so the plot keeps its size.
+ * Returns the pixels it added; `option` is the full option of the chart.
  */
-function drawWithWholeLegend(chart: ECharts): Drawing | null {
-  const option = chart.getOption() as FullOption;
-  const legend = option.legend?.[0];
-  if (legend?.orient !== "horizontal") return null;
+function growForLegend(chart: ECharts, { legend: legends, grid: grids = [] }: FullOption): number {
+  const legend = legends?.[0];
+  const rows = legendRows(chart);
+  if (legend?.orient !== "horizontal" || rows.height === 0) return 0;
   const height = chart.getHeight();
+  const isLegendAtTop = typeof legend.top === "number";
+  const plotTops = grids.flatMap((grid) => {
+    const top = inPixels(grid.top, height);
+    return typeof top === "number" ? [top] : [];
+  });
+  const needed = isLegendAtTop
+    ? Math.max(rows.height, rows.bottom + AXIS_NAME_ROOM - Math.min(...plotTops))
+    : rows.height;
+  const extraHeight = Math.ceil(needed);
+  chart.resize({ height: height + extraHeight });
+  chart.setOption({
+    grid: grids.map((grid) => ({
+      ...grid,
+      top: inPixels(grid.top, height, isLegendAtTop ? extraHeight : 0),
+      bottom: inPixels(grid.bottom, height, isLegendAtTop ? 0 : extraHeight),
+      height: inPixels(grid.height, height),
+    })),
+  });
+  return extraHeight;
+}
+
+/** Below FIGURE_SCALE: ECharts draws an image sharper than its chart in one go, others in slices of 15 ms. */
+const COPY_PIXEL_RATIO = 1;
+
+/**
+ * A chart as it looks once it has settled, with every entry of a horizontal legend. ECharts draws
+ * a long series on screen over many frames, so this draws a copy off the page in one go, without
+ * animation or progressive drawing. The copy is in ECharts' server mode, which paints nothing
+ * before the image is asked for. The chart on screen keeps its zoom and its legend page.
+ */
+function drawChart(chart: ECharts): Drawing {
+  const option = chart.getOption() as FullOption;
   const copy = init(document.createElement("div"), null, {
     width: chart.getWidth(),
-    height,
-    devicePixelRatio: FIGURE_SCALE,
+    height: chart.getHeight(),
+    devicePixelRatio: COPY_PIXEL_RATIO,
+    ssr: true,
   });
   try {
     copy.setOption({
       ...option,
       animation: false,
-      legend: { ...legend, type: "plain" },
+      legend: option.legend?.map((legend, index) =>
+        index === 0 && legend.orient === "horizontal" ? { ...legend, type: "plain" } : legend,
+      ),
       series: option.series?.map((series) => ({ ...series, progressive: 0 })),
     });
-    const rows = legendRows(copy);
-    if (rows.height === 0) return null;
-    const grids = option.grid ?? [];
-    const isLegendAtTop = typeof legend.top === "number";
-    const plotTops = grids.flatMap((grid) => {
-      const top = inPixels(grid.top, height);
-      return typeof top === "number" ? [top] : [];
-    });
-    const needed = isLegendAtTop
-      ? Math.max(rows.height, rows.bottom + AXIS_NAME_ROOM - Math.min(...plotTops))
-      : rows.height;
-    const extraHeight = Math.ceil(needed);
-    copy.resize({ height: height + extraHeight });
-    copy.setOption({
-      grid: grids.map((grid) => ({
-        ...grid,
-        top: inPixels(grid.top, height, isLegendAtTop ? extraHeight : 0),
-        bottom: inPixels(grid.bottom, height, isLegendAtTop ? 0 : extraHeight),
-        height: inPixels(grid.height, height),
-      })),
-    });
+    const extraHeight = growForLegend(copy, option);
     return { image: copy.renderToCanvas({ pixelRatio: FIGURE_SCALE }), extraHeight };
   } finally {
     copy.dispose();
@@ -135,12 +149,8 @@ function drawWithWholeLegend(chart: ECharts): Drawing | null {
 export function chartFigure(chart: ECharts, element: HTMLElement): Figure {
   return {
     element,
-    isReady: () => chart.getZr().animation.isFinished(),
-    draw: () =>
-      drawWithWholeLegend(chart) ?? {
-        image: chart.renderToCanvas({ pixelRatio: FIGURE_SCALE }),
-        extraHeight: 0,
-      },
+    isReady: () => true,
+    draw: () => drawChart(chart),
     credit: () => "",
   };
 }

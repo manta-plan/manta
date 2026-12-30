@@ -14,24 +14,29 @@ const names = (count: number) => Array.from({ length: count }, (_, index) => `ca
 
 /** What each canvas had written on it: the text and its colour. */
 const written = new Map<HTMLCanvasElement, { text: string; colour: string }[]>();
+/** How many rectangles each canvas had drawn on it. */
+const rectangles = new Map<HTMLCanvasElement, number>();
 let chart: ECharts;
 
-/** A drawing context that notes its text, as happy-dom has none; a character is 6 pixels wide. */
+/** A drawing context that notes texts and rectangles, as happy-dom has none; a character is 6 pixels wide. */
 function fakeContext(canvas: HTMLCanvasElement) {
   const texts: { text: string; colour: string }[] = [];
   written.set(canvas, texts);
   const state: Record<string, unknown> = { canvas, fillStyle: "" };
+  const addRectangles = (count: number) =>
+    rectangles.set(canvas, (rectangles.get(canvas) ?? 0) + count);
+  const methods: Record<string, unknown> = {
+    measureText: (text: string) => ({ width: text.length * 6 }),
+    fillText: (text: string) => texts.push({ text, colour: String(state.fillStyle) }),
+    rect: () => addRectangles(1),
+    drawImage: (source: HTMLCanvasElement) => {
+      texts.push(...(written.get(source) ?? []));
+      addRectangles(rectangles.get(source) ?? 0);
+    },
+  };
   return new Proxy(state, {
     get: (target, key: string) =>
-      key === "measureText"
-        ? (text: string) => ({ width: text.length * 6 })
-        : key === "fillText"
-          ? (text: string) => texts.push({ text, colour: String(target.fillStyle) })
-          : key === "drawImage"
-            ? (source: HTMLCanvasElement) => texts.push(...(written.get(source) ?? []))
-            : key in target
-              ? target[key]
-              : () => ({ addColorStop: () => {} }),
+      methods[key] ?? (key in target ? target[key] : () => ({ addColorStop: () => {} })),
   });
 }
 
@@ -79,6 +84,7 @@ beforeEach(() => {
 afterEach(() => {
   chart.dispose();
   written.clear();
+  rectangles.clear();
   vi.restoreAllMocks();
 });
 
@@ -153,10 +159,37 @@ describe("chartFigure", () => {
   it.each([
     ["its legend fits one row", 2, {}],
     ["it has no legend", 40, { legend: undefined }],
-  ])("draws the chart itself when %s", (_name, count, option) => {
+  ])("adds no room when %s", (_name, count, option) => {
     show(count, option);
-    const own = vi.spyOn(chart, "renderToCanvas");
-    expect(draw().extraHeight).toBe(0);
-    expect(own, "the picture is the one of the chart on screen").toHaveBeenCalledOnce();
+    const { plot, extraHeight } = draw();
+    expect(extraHeight).toBe(0);
+    expect(plot, "the plot stays where it is").toEqual(plotOnScreen());
+  });
+
+  it("draws every cell of a long heatmap right after its data is set, however slow the drawing", () => {
+    let now = 0;
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+    const days = 365;
+    const hours = 24;
+    chart.setOption({
+      xAxis: { type: "category", data: names(days) },
+      yAxis: { type: "category", data: names(hours) },
+      visualMap: { show: false, min: 0, max: hours },
+      series: {
+        type: "heatmap",
+        data: Array.from({ length: days * hours }, (_, index) => [
+          index % days,
+          Math.floor(index / days),
+          Math.floor(index / days),
+        ]),
+      },
+    });
+    clock.mockImplementation(() => now++);
+    const figure = chartFigure(chart, document.createElement("div"));
+    expect(figure.isReady(), "the button need not wait for the chart on screen").toBe(true);
+    expect(
+      rectangles.get(figure.draw().image),
+      "no cell is left to a frame the screen has yet to draw",
+    ).toBe(days * hours);
   });
 });
