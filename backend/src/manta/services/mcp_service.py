@@ -91,7 +91,7 @@ class McpService:
             name,
             result.ok,
             caller.user.uuid,
-            caller.token_uuid,
+            caller.token_uuid or "oauth",
         )
         record_usage("mcp_tool_call", tool=name)
         return CallToolResult(

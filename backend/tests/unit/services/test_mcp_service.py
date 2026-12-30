@@ -4,6 +4,7 @@
 
 import json
 from dataclasses import replace
+from pathlib import Path
 from unittest.mock import MagicMock
 from uuid import uuid4
 
@@ -16,7 +17,7 @@ from manta.services.results.authenticated_user_result import AuthenticatedUserRe
 from manta.services.results.mcp_result import McpCaller
 from manta.services.results.tool_result import ToolResult
 from manta.services.tool_service import RunArguments, Tool, ToolService
-from manta.services.worker_state import Slots
+from manta.services.worker_state import SharedHits, Slots
 
 
 class _Query(BaseModel):
@@ -136,3 +137,32 @@ def test_the_log_names_the_token_but_not_the_arguments(caplog: pytest.LogCapture
     # Then
     assert str(_CALLER.token_uuid) in caplog.text
     assert "private-argument" not in caplog.text
+
+
+def test_the_log_says_that_a_caller_signed_in_through_keycloak(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # Given
+    caplog.set_level("INFO")
+
+    # When
+    _service()[0].call_tool("get_run_status", {}, replace(_CALLER, token_uuid=None))
+
+    # Then
+    assert f"user={_CALLER.user.uuid} token=oauth" in caplog.text
+
+
+def test_the_call_limit_is_per_user_over_both_kinds_of_token(tmp_path: Path) -> None:
+    # Given
+    service, tool_service, _ = _service()
+    service.limiter = RateLimiter(1, 60, SharedHits(tmp_path / "hits"))
+
+    # When
+    answers = [
+        service.call_tool("get_run_status", {}, caller).is_error
+        for caller in (_CALLER, replace(_CALLER, token_uuid=None))
+    ]
+
+    # Then
+    assert answers == [False, True], "the second kind of token does not add calls"
+    tool_service.run_tool.assert_called_once()

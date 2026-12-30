@@ -20,6 +20,14 @@ def mcp_enabled() -> bool:
     return os.environ.get("MCP_ENABLED", "false").lower() == "true"
 
 
+def mcp_oauth_resource_url() -> str | None:
+    """The public address of the MCP server, such as `https://app.example.org/v1/mcp`. Set,
+    it lets users sign in to MCP through Keycloak. An access token must name exactly this
+    address as its audience, so it has to equal the one the realm was given."""
+    load_dotenv()
+    return os.environ.get("MCP_OAUTH_RESOURCE_URL") or None
+
+
 def mcp_calls_per_minute() -> int:
     """Tool calls one user may make in any 60 seconds, over all their tokens."""
     load_dotenv()

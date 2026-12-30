@@ -1358,13 +1358,38 @@
         ]
       }
     },
+    "/v1/mcp/oauth-protected-resource": {
+      "get": {
+        "tags": [
+          "mcp"
+        ],
+        "summary": "Get Mcp Protected Resource",
+        "description": "Tells an assistant where its user signs in. Public, since the assistant asks before\nit has a token.",
+        "operationId": "get_mcp_protected_resource_v1_mcp_oauth_protected_resource_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GetMcpProtectedResourceResult"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "MCP, or signing in to it through Keycloak, is disabled."
+          }
+        }
+      }
+    },
     "/v1/mcp": {
       "post": {
         "tags": [
           "mcp"
         ],
         "summary": "Answer Mcp Request",
-        "description": "Answers one message of the Model Context Protocol, for an outside AI assistant\nthat shows a personal token.",
+        "description": "Answers one message of the Model Context Protocol, for an outside AI assistant\nthat shows a personal token or the access token of a signed-in user.",
         "operationId": "answer_mcp_request_v1_mcp_post",
         "responses": {
           "200": {
@@ -4152,6 +4177,44 @@
         ],
         "title": "GetChatStatusResult"
       },
+      "GetMcpProtectedResourceResult": {
+        "properties": {
+          "resource": {
+            "type": "string",
+            "title": "Resource"
+          },
+          "authorization_servers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Authorization Servers"
+          },
+          "scopes_supported": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Scopes Supported"
+          },
+          "bearer_methods_supported": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Bearer Methods Supported"
+          }
+        },
+        "type": "object",
+        "required": [
+          "resource",
+          "authorization_servers",
+          "scopes_supported",
+          "bearer_methods_supported"
+        ],
+        "title": "GetMcpProtectedResourceResult",
+        "description": "What an assistant needs to sign a user in, with the field names of RFC 9728."
+      },
       "GetMcpStatusResult": {
         "properties": {
           "enabled": {
@@ -6341,7 +6404,7 @@
       },
       "PersonalToken": {
         "type": "http",
-        "description": "A personal token, from the Access tokens page.",
+        "description": "A personal token, from the Access tokens page, or an access token of a user who signed in to MCP through Keycloak, on an instance that offers it.",
         "scheme": "bearer"
       }
     }

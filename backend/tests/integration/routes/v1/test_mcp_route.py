@@ -9,11 +9,12 @@ from collections.abc import Callable
 import httpx2
 import psycopg
 import pytest
-from keycloak import KeycloakAdmin
+from keycloak import KeycloakAdmin, KeycloakOpenID
 from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
 
 # `mcp_app_server` is the app with the MCP server on and the chat off (see conftest.py).
+# `mcp_oauth_app_server` lets users sign in to MCP through Keycloak too.
 # `app_server` is the app as it is by default: MCP off.
 
 _LIST_TOOLS = {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}
@@ -225,3 +226,71 @@ def test_with_mcp_off_only_the_status_answers(
     assert listed.status_code == 404
     assert _create(app_server, new_user_headers).status_code == 404
     assert _post(app_server, {}).status_code == 404
+
+
+def test_a_user_who_signed_in_through_keycloak_calls_a_tool(
+    mcp_oauth_app_server: str, mcp_oauth_tokens: dict[str, str]
+) -> None:
+    # Given
+    async def use(client: Client):
+        return await client.call_tool("list_playbooks", {})
+
+    # When
+    playbooks = _with_client(mcp_oauth_app_server, mcp_oauth_tokens["access_token"], use)
+
+    # Then
+    assert not playbooks.is_error
+
+
+def test_with_oauth_on_each_token_opens_only_what_it_is_for(
+    mcp_oauth_app_server: str, mcp_oauth_tokens: dict[str, str], new_user_headers: dict[str, str]
+) -> None:
+    # Given
+    app = mcp_oauth_app_server
+    personal = _bearer(_create(app, new_user_headers).json()["token"])
+    signed_in = _bearer(mcp_oauth_tokens["access_token"])
+
+    # When
+    statuses = {
+        "mcp, access token": _post(app, signed_in).status_code,
+        "mcp, personal token": _post(app, personal).status_code,
+        "mcp, web app token": _post(app, new_user_headers).status_code,
+        "mcp, ID token": _post(app, _bearer(mcp_oauth_tokens["id_token"])).status_code,
+        "mcp, refresh token": _post(app, _bearer(mcp_oauth_tokens["refresh_token"])).status_code,
+        "projects, access token": httpx2.get(f"{app}/v1/projects", headers=signed_in).status_code,
+    }
+
+    # Then
+    assert statuses == {
+        "mcp, access token": 200,
+        "mcp, personal token": 200,
+        "mcp, web app token": 401,
+        "mcp, ID token": 401,
+        "mcp, refresh token": 401,
+        "projects, access token": 401,
+    }
+
+
+def test_a_401_leads_an_assistant_to_the_sign_in(
+    mcp_oauth_app_server: str, kc_oidc_client: KeycloakOpenID
+) -> None:
+    # When
+    challenge = _post(mcp_oauth_app_server, {}).headers["WWW-Authenticate"]
+    metadata = httpx2.get(f"{mcp_oauth_app_server}/v1/mcp/oauth-protected-resource").json()
+
+    # Then
+    metadata_url = f"{metadata['resource']}/oauth-protected-resource"
+    assert challenge == f'Bearer resource_metadata="{metadata_url}", scope="mcp:read"'
+    assert metadata["authorization_servers"] == [kc_oidc_client.well_known()["issuer"]]
+
+
+def test_with_oauth_off_an_access_token_for_mcp_is_refused(
+    mcp_app_server: str, mcp_oauth_tokens: dict[str, str]
+) -> None:
+    # When
+    response = _post(mcp_app_server, _bearer(mcp_oauth_tokens["access_token"]))
+    metadata = httpx2.get(f"{mcp_app_server}/v1/mcp/oauth-protected-resource")
+
+    # Then
+    assert (response.status_code, response.headers["WWW-Authenticate"]) == (401, "Bearer")
+    assert metadata.status_code == 404
