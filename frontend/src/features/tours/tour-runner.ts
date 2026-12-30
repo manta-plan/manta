@@ -29,6 +29,7 @@ let currentPage: TourPage | null = null;
 let scheduled: { page: TourPage; frame: number } | null = null;
 let running: { page: TourPage; tour: Driver } | null = null;
 let stopWaiting: (() => void) | null = null;
+let targetSize: ResizeObserver | null = null;
 const waitingSteps = new WeakSet<DriveStep>();
 
 /** Marks `page` as the one on screen, so tours scheduled for another page do not start. */
@@ -88,6 +89,53 @@ function keepArrowKeysOnPage(event: KeyboardEvent) {
     event.stopPropagation();
 }
 
+/** The gap between a target and its highlight, where the window has room for it. */
+const HIGHLIGHT_PADDING = 6;
+/** How far inside the window the highlight stays, so its outline shows on every side. */
+const HIGHLIGHT_INSET = 2;
+
+/**
+ * Pads the highlight of `element` as far as the window has room. A panel at the window's edge gets
+ * its outline just inside itself, rather than over its neighbours and cut off by the window.
+ */
+function fitHighlight(tour: Driver, element: Element) {
+  const { left, top, right, bottom } = element.getBoundingClientRect();
+  const room = Math.min(left, top, window.innerWidth - right, window.innerHeight - bottom);
+  const stagePadding = Math.min(HIGHLIGHT_PADDING, Math.max(room, 0) - HIGHLIGHT_INSET);
+  tour.setConfig({ ...tour.getConfig(), stagePadding });
+}
+
+/** `step`, with its highlight fitted once its own hook, or else the tour's, has run. */
+function fitted(step: DriveStep): DriveStep {
+  return {
+    ...step,
+    onHighlightStarted: (element, active, opts) => {
+      stopFollowingTarget();
+      (step.onHighlightStarted ?? stopWaitingForAction)(element, active, opts);
+      if (element) fitHighlight(opts.driver, element);
+    },
+  };
+}
+
+/**
+ * Moves the highlight and the popover along when the target changes size, as driver.js does so
+ * only when the window does. A target that is gone or hidden has no size, and leaves them in place.
+ */
+function followTarget(tour: Driver, element: Element) {
+  stopFollowingTarget();
+  targetSize = new ResizeObserver(() => {
+    if (element.getBoundingClientRect().width === 0) return;
+    fitHighlight(tour, element);
+    tour.refresh();
+  });
+  targetSize.observe(element);
+}
+
+function stopFollowingTarget() {
+  targetSize?.disconnect();
+  targetSize = null;
+}
+
 /** Gives a step that follows a waiting one time for its target to render. */
 function settleAfterWaits(steps: DriveStep[]): DriveStep[] {
   return steps.map((step, index) =>
@@ -116,7 +164,7 @@ export function startTour(
       animate: true,
       overlayColor: "rgb(5 7 11 / 35%)",
       overlayOpacity: 1,
-      stagePadding: 6,
+      stagePadding: HIGHLIGHT_PADDING,
       stageRadius: 4,
       showProgress: true,
       progressText: "{{current}} of {{total}}",
@@ -124,12 +172,13 @@ export function startTour(
       prevBtnText: "Back",
       doneBtnText: "Done",
       popoverClass: POPOVER_CLASS,
-      steps: settleAfterWaits(steps),
-      onHighlightStarted: stopWaitingForAction,
+      steps: settleAfterWaits(steps).map(fitted),
+      onHighlighted: (element) => element && followTarget(tour, element),
       onDestroyed: () => {
         stopWaitingForAction();
         window.removeEventListener("keyup", keepArrowKeysOnPage, true);
         if (running?.tour === tour) running = null;
+        stopFollowingTarget();
       },
     });
     running = { page, tour };
