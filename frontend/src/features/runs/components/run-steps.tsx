@@ -14,8 +14,8 @@ export function RunStepsWarning({ message, hasSteps }: { message: string; hasSte
   return (
     <p className="text-[12px] text-amber-300" role="alert">
       {hasSteps
-        ? `Could not refresh the steps, so they may be out of date: ${message}`
-        : `Could not load the steps: ${message}`}
+        ? `Could not refresh the blocks, so they may be out of date: ${message}`
+        : `Could not load the blocks: ${message}`}
     </p>
   );
 }
@@ -64,9 +64,9 @@ export function RunStepLogDetails({ step }: { step: RunStep }) {
 export function RunStepsSection({ steps }: { steps: RunStep[] }) {
   return (
     <section>
-      <h3 className="text-surface-400 text-[11px] font-semibold tracking-wide uppercase">Steps</h3>
+      <h3 className="text-surface-400 text-[11px] font-semibold tracking-wide uppercase">Blocks</h3>
       {steps.length === 0 ? (
-        <p className="text-surface-400 mt-2 text-[12px]">This playbook has no steps.</p>
+        <p className="text-surface-400 mt-2 text-[12px]">This playbook has no blocks.</p>
       ) : (
         <ol className="mt-2 grid gap-1.5">
           {steps.map((step) => (

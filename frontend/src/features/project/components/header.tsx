@@ -152,13 +152,13 @@ export function Header() {
 
   return (
     <>
-      <header className="border-surface-600 bg-surface-800 relative flex h-11 shrink-0 items-center gap-4 border-b px-2">
+      <header className="border-surface-600 bg-surface-800 relative grid min-h-11 shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 border-b px-2 py-1 max-lg:grid-cols-1 xl:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
         {/* Brand + Menubar */}
-        <div className="flex shrink-0 items-center gap-3">
-          <div className="flex items-center gap-1">
+        <div className="flex min-w-0 items-center gap-3 max-lg:flex-wrap max-lg:gap-y-1">
+          <div className="flex min-w-0 items-center gap-1 max-lg:contents">
             <Link
               href="/"
-              className="hover:bg-surface-700 focus-visible:bg-surface-700 flex h-7 items-center rounded px-2 outline-none"
+              className="hover:bg-surface-700 focus-visible:bg-surface-700 flex h-7 shrink-0 items-center rounded px-2 outline-none"
               title="Manta – back to home"
               aria-label="Manta – back to home"
             >
@@ -172,11 +172,11 @@ export function Header() {
             </Link>
             {project && (
               <>
-                <span aria-hidden className="text-surface-500">
+                <span aria-hidden className="text-surface-500 max-lg:hidden">
                   /
                 </span>
                 <span
-                  className="text-surface-50 max-w-[140px] truncate px-1 text-[13px] font-medium"
+                  className="text-surface-50 min-w-0 px-1 text-[13px] leading-4 font-medium wrap-anywhere max-lg:order-last max-lg:basis-full"
                   title={project.name}
                 >
                   {project.name}
@@ -185,18 +185,14 @@ export function Header() {
             )}
           </div>
           <div aria-hidden className="bg-surface-600 h-5 w-px" />
-          <Menubar className="flex items-center gap-0.5">
+          <Menubar className="flex shrink-0 items-center gap-0.5">
             {menus.map((menu) => (
               <MenuDropdown key={menu.label} label={menu.label} items={menu.items} />
             ))}
           </Menubar>
         </div>
 
-        {/* Center tab control — absolutely positioned so it's centered on the
-          full header width regardless of how wide the brand/menubar and
-          toolbar regions are, rather than centered within the leftover
-          flex space between two unequal-width siblings. */}
-        <div className="absolute top-0 left-1/2 flex h-full -translate-x-1/2 items-center">
+        <div className="flex min-w-0 justify-center max-xl:col-span-full max-xl:row-start-2">
           <Tabs.Root value={activeTab} className="relative">
             <Tabs.List
               data-tour="stage-tabs"
@@ -208,7 +204,7 @@ export function Header() {
                     data-tour={`${tab.id}-tab`}
                     value={tab.id}
                     onClick={() => goToTab(tab.id)}
-                    className="text-surface-300 rounded px-4 py-1 text-[12px] font-medium transition-colors outline-none aria-selected:text-white"
+                    className="text-surface-300 rounded px-4 py-1 text-[12px] font-medium transition-colors outline-none aria-selected:text-white max-sm:px-1.5"
                   >
                     {tab.label}
                   </Tabs.Tab>
@@ -227,7 +223,7 @@ export function Header() {
         </div>
 
         {/* Right toolbar */}
-        <Toolbar.Root className="ml-auto flex shrink-0 items-center gap-1 pr-1">
+        <Toolbar.Root className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-1 pr-1">
           {/* The open level's actions (Build) come first, then the project-wide ones. */}
           {activeTab === "analyse" && isDataPage && <InspectResultToolbar />}
 

@@ -25,7 +25,7 @@ const WORKSPACES: { label: string; description: string; icon: IconType }[] = [
   },
   {
     label: "Run",
-    description: "Pick a playbook, run it on a scenario, and follow each step as it runs.",
+    description: "Pick a playbook, run it on a scenario, and follow each block as it runs.",
     icon: LuHistory,
   },
   {
