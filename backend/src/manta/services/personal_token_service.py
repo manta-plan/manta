@@ -120,7 +120,7 @@ class PersonalTokenService:
         if entity is None:
             raise _invalid_token()
         user = self.db.query(User).filter(User.id == entity.user_id).one_or_none()
-        if user is None or not self._account_enabled(user.idp_subject):
+        if user is None or not self.account_enabled(user.idp_subject):
             raise _invalid_token()
         if entity.last_used_at is None or now - entity.last_used_at >= LAST_USED_PRECISION:
             entity.last_used_at = now
@@ -137,9 +137,9 @@ class PersonalTokenService:
             PersonalToken.expires_at > datetime.now(UTC),
         )
 
-    def _account_enabled(self, idp_subject: str) -> bool:
-        """Whether Keycloak still has the account and lets it sign in. A personal token
-        never passes through Keycloak, so nothing else would notice a disabled account."""
+    def account_enabled(self, idp_subject: str) -> bool:
+        """Whether Keycloak still has the account and lets it sign in. Keycloak is not asked
+        about a token that opens MCP, so nothing else would notice a disabled account."""
         with _enabled_accounts_lock:
             if idp_subject in _enabled_accounts:
                 return True
