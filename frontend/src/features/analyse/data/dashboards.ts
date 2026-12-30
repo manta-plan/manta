@@ -103,11 +103,10 @@ export const BUILT_IN_DASHBOARDS: BuiltInDashboard[] = [
         "Energy balance",
         [
           {
-            dimension: "week",
-            control: "slider",
-            label: "Week",
-            selection: ["1"],
-            required: true,
+            dimension: "time",
+            control: "range",
+            label: "Date range",
+            selection: ["1", "7"],
             cols: 6,
           },
           { dimension: "country", control: "multi", label: "Country", selection: null, cols: 6 },

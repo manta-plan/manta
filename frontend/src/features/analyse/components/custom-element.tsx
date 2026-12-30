@@ -221,7 +221,9 @@ function useChartOption(
     const hasLegend = seriesColumn !== null && comparison === null;
     const isTime = xColumn === "snapshot";
     const mainName = (name: string) => (comparison && !seriesColumn ? comparison.runLabel : name);
-    const barWidth = comparison ? "46%" : undefined;
+    const continuous =
+      isTime && chart === "stacked-bar" && table.name === "power_balance" && !comparison;
+    const barWidth = comparison ? "46%" : continuous ? "100%" : undefined;
     const comparedSeries: SeriesOption[] = comparison
       ? comparison.result.series.flatMap((item, index): SeriesOption[] => {
           const color = seriesColumn ? seriesColor(item.name, index, recordColors) : BAR_COLOR;
@@ -426,7 +428,7 @@ function useChartOption(
                       })
                     : item.values,
                 stack: isStacked ? "total" : undefined,
-                barMaxWidth: 120,
+                barMaxWidth: continuous ? undefined : 120,
                 barWidth,
                 barGap: comparison ? "12%" : undefined,
                 itemStyle: { color, borderRadius: isStacked ? 0 : [2, 2, 0, 0] },

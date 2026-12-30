@@ -297,11 +297,12 @@ describe("the week filter", () => {
   });
 });
 
-describe("the weekly electricity balance", () => {
+describe("the electricity balance over time", () => {
   const query = BUILT_IN_ELEMENT_SPECS["weekly-power-balance"].query;
 
-  it("follows the week, the countries and the carriers, and keeps the AC buses", () => {
-    expect(queryFilteredBy(query).sort()).toEqual(["carrier", "country", "period", "week"]);
+  it("follows the date range and still supports saved week filters", () => {
+    expect(queryFilteredBy(query).sort()).toEqual(["carrier", "country", "period", "time", "week"]);
+    expect(BUILT_IN_ELEMENT_SPECS["weekly-power-balance"].chart).toBe("stacked-bar");
     expect(query.where).toContainEqual({ column: "bus_carrier", values: ["AC"] });
   });
 });

@@ -188,7 +188,9 @@ The **Analyse** tab is useful for creating dashboards to communicate insights to
 1. Select the **Analyse** tab, then **Energy system** under **Built-in** in the **Dashboards** panel on the left.
    The dashboard defaults to showing the latest run of the base case.
 2. Select the **Energy balance** tab, which charts aggregated energy flows.
-   These are generally annual balances but the **Electricity balance in one week** chart, along with the **Week** slider at the top, shows how the base case gets through winter: solar supplies most of the electricity each day, batteries charge around midday and discharge overnight.
+   Most charts show annual balances.
+   **Electricity balance over time** starts with the first seven days of the year.
+   Move either end of **Date range** to see how solar generation, battery charging and overnight discharge change over a shorter or longer period.
    On the **Dispatch decisions** tab, **Curtailed share of available energy** shows how much of the available wind and solar generation the base case discards.
    This is the pattern that cheaper offshore wind could change.
 3. Open the **Result** dropdown at the top of the dashboard, which reads **Latest Base case**, and choose the latest result of **Cheaper Offshore Wind (DC)**.
