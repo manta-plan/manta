@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Popover } from "@base-ui/react/popover";
 import { LuArrowDown, LuArrowUp, LuFilter } from "react-icons/lu";
 import { formatNumber } from "../../project/lib/record-format";
@@ -33,9 +33,31 @@ export function ColumnMenu<R>({
   const filter = useLevelStore((s) => s.columnFilters[column.key]);
   const active = filter !== undefined;
   return (
+    <ColumnFilterPopover
+      header={column.header}
+      active={active}
+      label={`Sort and filter ${column.header}`}
+    >
+      <MenuBody column={column} rows={rows} filteredRows={filteredRows} filter={filter} />
+    </ColumnFilterPopover>
+  );
+}
+
+export function ColumnFilterPopover({
+  header,
+  active,
+  label,
+  children,
+}: {
+  header: string;
+  active: boolean;
+  label: string;
+  children: ReactNode;
+}) {
+  return (
     <Popover.Root>
       <Popover.Trigger
-        aria-label={`Filter ${column.header}`}
+        aria-label={`Filter ${header}`}
         title={active ? "Filtered" : "Filter"}
         onClick={(event) => event.stopPropagation()}
         className={`focus-visible:ring-accent-500 data-[popup-open]:bg-surface-700 flex h-5 w-5 shrink-0 items-center justify-center rounded outline-none focus-visible:ring-1 ${
@@ -53,10 +75,10 @@ export function ColumnMenu<R>({
           collisionPadding={8}
         >
           <Popover.Popup
-            aria-label={`Sort and filter ${column.header}`}
+            aria-label={label}
             className="border-surface-600 bg-surface-800 text-surface-100 flex max-h-[min(36rem,var(--available-height))] w-72 flex-col gap-2 overflow-auto rounded-md border p-3 text-[12px] font-normal shadow-2xl shadow-black/50 outline-none"
           >
-            <MenuBody column={column} rows={rows} filteredRows={filteredRows} filter={filter} />
+            {children}
           </Popover.Popup>
         </Popover.Positioner>
       </Popover.Portal>
@@ -219,13 +241,13 @@ function RangeFilter<R>({
   );
 }
 
-function ValuesFilter<R>({
+export function ValuesFilter({
   column,
   counts,
   filter,
   onChange,
 }: {
-  column: TableColumn<R>;
+  column: Pick<TableColumn<unknown>, "header" | "label">;
   counts: [string, number][];
   filter: ColumnFilter | undefined;
   onChange: (filter: ColumnFilter | null) => void;

@@ -16,6 +16,7 @@ import { RerunButton } from "./rerun-button";
 import { RunDetailsPanel } from "./run-details-panel";
 import { InspectRunButton, RunId } from "./run-id";
 import { RunNameEditor } from "./run-name-editor";
+import { RunStatusFilter } from "./run-filter-drawer";
 import { RunStatusBadge } from "./run-status-badge";
 import { StopRunButton } from "./stop-run-button";
 
@@ -77,7 +78,14 @@ export function RunsTable({
             <th className="px-4 py-2 font-semibold">Run</th>
             {visible.map((column) => (
               <th key={column} className="min-w-24 px-3 py-2 font-semibold">
-                {column}
+                {column === "Status" ? (
+                  <span className="flex items-center gap-1">
+                    {column}
+                    <RunStatusFilter />
+                  </span>
+                ) : (
+                  column
+                )}
               </th>
             ))}
             <th className="px-4 py-2 text-right font-semibold">Details</th>

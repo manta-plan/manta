@@ -8,6 +8,7 @@ import { FiChevronLeft, FiChevronRight, FiPlay, FiRefreshCw, FiSearch, FiX } fro
 import { runSearchMaxLength, runsPageSize, useRunsStore } from "../store/runs-store";
 import { OverviewSectionHeader } from "./workspace-overview-parts";
 import { CopyRunError } from "./rerun-button";
+import { formatRunStatus } from "../status";
 import { RunColumnPicker, RunsTable } from "./runs-table";
 import { useStoredHeaders } from "../../level/table/use-hidden-columns";
 import { StopRunError } from "./stop-run-button";
@@ -25,6 +26,7 @@ export function RecentRuns() {
   const runSummary = useRunsStore((s) => s.runSummary);
   const isRefreshingRuns = useRunsStore((s) => s.isRefreshingRuns);
   const selectedStatuses = useRunsStore((s) => s.selectedStatuses);
+  const setSelectedStatuses = useRunsStore((s) => s.setSelectedStatuses);
   const searchText = useRunsStore((s) => s.searchText);
   const activeSearch = useRunsStore((s) => s.activeSearch);
   const expandedRunId = useRunsStore((s) => s.expandedRunId);
@@ -85,6 +87,31 @@ export function RecentRuns() {
         </div>
       </OverviewSectionHeader>
 
+      {selectedStatuses.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1 px-4 py-2 text-[11px]">
+          <span className="text-surface-400">Status</span>
+          {selectedStatuses.map((status) => (
+            <button
+              type="button"
+              key={status}
+              aria-label={`Remove ${formatRunStatus(status)} filter`}
+              onClick={() =>
+                void setSelectedStatuses(selectedStatuses.filter((item) => item !== status))
+              }
+              className="bg-accent-600/20 text-accent-300 inline-flex items-center gap-1 rounded px-2 py-1"
+            >
+              {formatRunStatus(status)} <FiX aria-hidden="true" />
+            </button>
+          ))}
+          <button
+            type="button"
+            className="text-accent-300 px-2 hover:underline"
+            onClick={() => void setSelectedStatuses([])}
+          >
+            Clear filter
+          </button>
+        </div>
+      )}
       <StopRunError className="border-surface-700 border-b px-5 py-3" />
       <CopyRunError className="border-surface-700 border-b px-5 py-3" />
 
