@@ -11,6 +11,8 @@ import type { ElementSetItem } from "./element-sets";
 export interface ElementRunsValue {
   /** What the element's tab and dashboard give it. */
   inherited: { result: string | null; comparison: string | null };
+  /** True when the page's header names the run the element draws (see `isNamedByPage`). */
+  isNamedByPage: boolean;
   canCompare: boolean;
   onChange: (field: RefField, value: string | null | undefined) => void;
   /** Set on a frozen dashboard, where the runs are read-only labels instead of pickers. */

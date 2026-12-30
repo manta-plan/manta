@@ -67,6 +67,7 @@ import {
 } from "../lib/element-set-context";
 import { ResultContext } from "../lib/result-comparison";
 import {
+  isNamedByPage,
   resolveRef,
   resolveSelection,
   resultName,
@@ -339,6 +340,7 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
     const comparisonRun = compared && { id: compared.id, label: resultName(runs, compared) };
     const elementRuns = {
       inherited,
+      isNamedByPage: isNamedByPage(runs, inherited.result, selected.id),
       canCompare: true,
       onChange: (field: RefField, value: string | null | undefined) =>
         setRef({ tabId: tab.id, itemId: item.id }, field, value),
