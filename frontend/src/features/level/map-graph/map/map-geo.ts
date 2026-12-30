@@ -87,17 +87,75 @@ export function padBounds(
   ];
 }
 
-/** The far ends of the Lines at a location, which frame it as its level did. */
+/** The locations at the other end of each of `branches` at a location. */
 function neighboursOf(location: string, branches: readonly BranchRow[]): string[] {
   return branches.flatMap((branch) =>
-    branch.ctype !== "Line"
-      ? []
-      : branch.location0 === location
-        ? [branch.location1]
-        : branch.location1 === location
-          ? [branch.location0]
-          : [],
+    branch.location0 === location
+      ? [branch.location1]
+      : branch.location1 === location
+        ? [branch.location0]
+        : [],
   );
+}
+
+/** An asset's frame is at least this many degrees across, so a dense network still shows around it. */
+export const ASSET_MIN_SPAN = 0.5;
+
+/** How many of the nearest locations frame an asset with no connected location. */
+const NEAREST_LOCATIONS = 3;
+
+/**
+ * The points of the network near `from`, a point of an asset at `location`:
+ * the locations connected to its own, or the nearest ones when none is. Those
+ * more than twice as far as the median one are left out, so one long link
+ * doesn't zoom the map out.
+ */
+function nearNetwork(
+  from: LngLat,
+  location: string | undefined,
+  points: ReadonlyMap<string, LngLat>,
+  branches: readonly BranchRow[],
+): LngLat[] {
+  const byDistance = (names: Iterable<string>) =>
+    [...new Set(names)]
+      .flatMap((name) => {
+        const at = points.get(name);
+        return at && name !== location
+          ? [{ at, distance: Math.hypot(at[0] - from[0], at[1] - from[1]) }]
+          : [];
+      })
+      .sort((a, b) => a.distance - b.distance);
+  const connected = byDistance(location === undefined ? [] : neighboursOf(location, branches));
+  const near =
+    connected.length > 0 ? connected : byDistance(points.keys()).slice(0, NEAREST_LOCATIONS);
+  const median = near[Math.floor((near.length - 1) / 2)]?.distance ?? 0;
+  return near.filter(({ distance }) => distance <= 2 * median).map(({ at }) => at);
+}
+
+/**
+ * The box that frames an asset in its network: its site and its locations,
+ * and for an asset at one place the network near it. A line or link between
+ * locations is framed by its own ends. Null when the asset has no place.
+ */
+export function assetBounds(
+  locations: Iterable<string>,
+  sites: readonly LngLat[],
+  points: ReadonlyMap<string, LngLat>,
+  branches: readonly BranchRow[] | null,
+): Bounds | null {
+  const placed = [...locations].filter((location) => points.has(location));
+  const own: LngLat[] = [];
+  for (const location of placed) {
+    const at = points.get(location);
+    if (at) own.push(at);
+  }
+  own.push(...sites);
+  const near =
+    own.length === 0 || placed.length > 1
+      ? []
+      : nearNetwork(own[0], placed[0], points, branches ?? []);
+  const found = boundsOf([...own, ...near]);
+  return found && padBounds(found, LEVEL_PADDING, ASSET_MIN_SPAN);
 }
 
 /**
@@ -113,13 +171,14 @@ export function selectionBounds(
   routes: ReadonlyMap<string, LngLat[]> | null,
 ): Bounds | null {
   const at: LngLat[] = [];
+  const allLines = (branches ?? []).filter((branch) => branch.ctype === "Line");
   const add = (location: string) => {
     const point = points.get(location);
     if (point) at.push(point);
   };
   for (const location of selection.locations) {
     add(location);
-    for (const end of neighboursOf(location, branches ?? [])) add(end);
+    for (const end of neighboursOf(location, allLines)) add(end);
   }
   const lines = new Set(selection.lines);
   for (const branch of branches ?? []) {

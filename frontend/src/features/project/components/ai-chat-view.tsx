@@ -11,6 +11,7 @@ import {
   canRetry,
   createChatSession,
   questionsLeft,
+  scheduleRunQuestion,
   type ChatMessage,
   type ChatState,
 } from "../../chat/conversation";
@@ -20,7 +21,7 @@ import type { ChatRun, ChatStatus } from "../../chat/types";
 import { RaiAnimated, RaiMascot } from "./rai-mascot";
 import { COMMUNITY_URL, DOCUMENTATION_URL } from "../../../components/documentation-link";
 
-const GREETING = `Hi, I'm Rai, Manta's AI assistant. Ask me about Manta, such as "What is a playbook?", and I'll answer from the documentation and list the pages I used. Or ask about your runs, such as "Why did my last run fail?", and I'll read the run's steps and log and explain them.
+const GREETING = `Hi, I'm Rai, Manta's AI assistant. Ask me about Manta, such as "What is a playbook?", and I'll answer from the documentation and list the pages I used. Or ask about your runs, such as "Why did my last run fail?", and I'll read the run's blocks and log and explain them.
 
 In this beta I can only read and explain. We plan to expand my capabilities so that I can draft scenarios, fill in run settings, explain and debug results, and build custom charts for you. I can also integrate with your favorite AI provider, or run on a local model!`;
 
@@ -525,6 +526,7 @@ export function AiChatView({ run, question }: { run?: ChatRun; question?: string
   if (!session) throw new Error("AiChatView requires a ChatProvider");
   const { chat, run: runContext } = useStore(session.store);
   const [draft, setDraft] = useState(question ?? "");
+  const pendingQuestion = useRef(question);
 
   useEffect(() => {
     if (run === undefined && question === undefined) return;
@@ -533,6 +535,14 @@ export function AiChatView({ run, question }: { run?: ChatRun; question?: string
       if (session.store.getState().chat.messages.length === 0) session.reset();
     };
   }, [session, run, question]);
+
+  useEffect(
+    () =>
+      scheduleRunQuestion(pendingQuestion, draft, status, hasFailed, (text, ready) => {
+        if (session.send(text, ready, refresh)) setDraft("");
+      }),
+    [session, status, hasFailed, refresh, draft],
+  );
 
   const availability: ChatAvailability =
     status === undefined
@@ -550,7 +560,10 @@ export function AiChatView({ run, question }: { run?: ChatRun; question?: string
       chat={chat}
       draft={draft}
       run={runContext}
-      onDraftChange={setDraft}
+      onDraftChange={(value) => {
+        pendingQuestion.current = undefined;
+        setDraft(value);
+      }}
       onSend={(text) => {
         if (status !== undefined && session.send(text, status, refresh)) setDraft("");
       }}
@@ -558,7 +571,10 @@ export function AiChatView({ run, question }: { run?: ChatRun; question?: string
       onRetry={() => {
         if (status !== undefined) void session.retry(status, refresh);
       }}
-      onRemoveRun={() => session.reset()}
+      onRemoveRun={() => {
+        pendingQuestion.current = undefined;
+        session.reset();
+      }}
       onClear={() => session.reset()}
     />
   );

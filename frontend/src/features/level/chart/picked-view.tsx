@@ -2,14 +2,14 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import { LuChartLine, LuDownload, LuTable, LuX } from "react-icons/lu";
 import { Segmented, type SegmentedOption } from "../../../components/segmented";
 import { useProjectStore } from "../../project/store/project-store";
 import { useLevelPage } from "../level-page-context";
-import { useLevelStore } from "../level-store";
+import { useLevelStore, type PickedShape } from "../level-store";
 import { useLevelData } from "../use-level-data";
-import { pickInfos, type PickInfo } from "./attributes";
+import { pickedFileName, pickInfos, type PickInfo } from "./attributes";
 import { loadAxis, loadPicked } from "./chart-sql";
 import { ChartEmpty, ChartLoading, DurationNote, DurationSwitch, IconButton } from "./controls";
 import { DrawerFrame } from "./drawer-frame";
@@ -30,8 +30,6 @@ import {
 // (beyond the line threshold, that unit's plot is a distribution and its
 // chips hide), the Chart | Table switch, the duration curve switch and a wide CSV
 // of what shows.
-
-export type PickedShape = "chart" | "table";
 
 const SHAPES: SegmentedOption<PickedShape>[] = [
   { value: "chart", label: "Chart", icon: LuChartLine, title: "The picked series as lines" },
@@ -76,7 +74,8 @@ export function PickedView({
   const toggle = useLevelStore((s) => s.togglePickedSeries);
   const setPicked = useLevelStore((s) => s.setPickedSeries);
   const isDurationCurve = useLevelStore((s) => s.isDurationCurve);
-  const [shape, setShape] = useState<PickedShape>("chart");
+  const shape = useLevelStore((s) => s.pickedShape);
+  const setShape = useLevelStore((s) => s.setPickedShape);
   const infos = useMemo(() => pickInfos(picked, record?.info.manifest), [picked, record]);
   // Results aren't in a scenario's registration: in Build only inputs are read.
   const readable = useMemo(() => infos.filter((info) => inspect || !info.result), [infos, inspect]);
@@ -129,7 +128,8 @@ export function PickedView({
         };
     return { unit, group, many, spec };
   });
-  const canSwitch = plots.length > 0 && plots.every((plot) => hasDurationCurve(plot.spec));
+  const canSwitch =
+    plots.some((plot) => hasDurationCurve(plot.spec)) && !plots.some((plot) => plot.many);
   const isDuration = canSwitch && isDurationCurve;
 
   const download = () => {
@@ -137,9 +137,7 @@ export function PickedView({
     const lines = readable.map(valuesOf);
     const curves = isDuration ? durationCurves(lines, axis.weights) : null;
     downloadCsv(
-      readable.length === 1
-        ? readable[0].label.replace(" · ", "-")
-        : `${readable[0]?.pick.attribute ?? "series"}-picked`,
+      pickedFileName(readable),
       curves
         ? { header: "Hours", values: curves.x }
         : { header: "Time", values: axis.times.map(timeIso) },
@@ -192,7 +190,7 @@ export function PickedView({
         <div key={unit} className={data.refreshing ? "opacity-60 transition-opacity" : ""}>
           {(units.length > 1 || many) && (
             <div className="text-surface-400 px-3 pt-2 text-[11px]">
-              {units.length > 1 && <span className="text-surface-200">{unit}</span>}
+              {units.length > 1 && <span className="text-surface-200">{unit || "No unit"}</span>}
               {units.length > 1 && many && " · "}
               {many &&
                 `Distribution of ${group.length} series: median line, P25–P75 band (darker) and min–max band (lighter). Unpick series, or clear them with ×, to get back to one line each.`}
@@ -230,7 +228,7 @@ export function PickedView({
               />
               <span className="min-w-0 truncate">
                 <span className="font-medium">{info.pick.attribute}</span> ·{" "}
-                <span className="font-mono">{info.pick.entity}</span>
+                <span className="font-mono">{info.owner}</span>
               </span>
               <span className="text-surface-400 shrink-0">{info.unit}</span>
               <button

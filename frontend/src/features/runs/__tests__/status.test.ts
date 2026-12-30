@@ -42,6 +42,13 @@ describe("getRunStatusHint", () => {
     expect(getRunStatusHint("SCHEDULED")).toMatch(/free slot/);
   });
 
+  it("says a queued run starts once other runs finish", () => {
+    expect(
+      getRunStatusHint("SCHEDULED"),
+      "the slots are shared by every user, so the run it waits for doesn't have to be from the current user",
+    ).toMatch(/once other runs finish/);
+  });
+
   it("says a timed-out run took too long, so Manta cancelled it", () => {
     expect(getRunStatusHint("TIMED_OUT")).toBe(
       "The run took longer than allowed, so Manta cancelled it.",
@@ -156,7 +163,7 @@ describe("getStatusBadge", () => {
     });
     expect(reused.label).toBe("Reused");
     expect(reused.hint).toBe(
-      "Reused the output of step cluster in run 1a2b3c4d, which ran the same block on the same input with the same settings.",
+      "Reused the output of cluster in run 1a2b3c4d, which ran the same block on the same input with the same settings.",
     );
   });
 });

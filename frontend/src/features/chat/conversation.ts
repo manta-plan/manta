@@ -217,6 +217,29 @@ export function questionsLeft(status: ChatStatus) {
     : null;
 }
 
+export function scheduleRunQuestion(
+  pending: { current: string | undefined },
+  draft: string,
+  status: ChatStatus | undefined,
+  hasFailed: boolean,
+  send: (text: string, status: ChatStatus) => void,
+) {
+  const text = pending.current;
+  if (!text || (!status && !hasFailed)) return;
+  let active = true;
+  queueMicrotask(() => {
+    if (!active || pending.current !== text) return;
+    pending.current = undefined;
+    if (!status?.enabled || questionsLeft(status) === 0 || draft !== text) return;
+    const limit = Math.min(status.max_message_chars, status.max_history_chars);
+    if (limit > 0 && text.length > limit) return;
+    send(text, status);
+  });
+  return () => {
+    active = false;
+  };
+}
+
 type HistoryLimits = Pick<ChatStatus, "max_messages" | "max_message_chars" | "max_history_chars">;
 
 /**

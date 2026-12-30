@@ -7,8 +7,9 @@ import { Tabs } from "@base-ui/react/tabs";
 import { useEffect, useId, useRef, useState } from "react";
 import { FiRefreshCw } from "react-icons/fi";
 import { Segmented } from "../../../components/segmented";
+import { startAutoRefresh } from "../auto-refresh";
 import { getRunLogStepNames, getStepLogLines } from "../run-draft";
-import { isRunFinished } from "../status";
+import { formatRunStatus, isRunFailed, isRunFinished, normalizeRunStatus } from "../status";
 import type { ExpandedRunState } from "../types";
 import { RunStatusBadge } from "./run-status-badge";
 import { RunStepLogDetails, RunStepsWarning } from "./run-steps";
@@ -29,7 +30,7 @@ type RunLogsSectionProps = {
 
 // The tab of the playbook's own log. No step has this name: a step's name is never empty.
 const playbookTab = "";
-const playbookTitle = "The log of the playbook's own run, without the lines of its steps";
+const playbookTitle = "The log of the playbook's own run, without the lines of its blocks";
 const tabClassName =
   "text-surface-300 hover:bg-surface-800 focus-visible:outline-accent-400 aria-selected:border-accent-400 aria-selected:bg-surface-800 aria-selected:text-surface-50 flex shrink-0 items-center gap-2 border-b-2 border-transparent px-3 py-1.5 text-xs font-medium whitespace-nowrap focus-visible:-outline-offset-2 focus-visible:outline-2 aria-disabled:cursor-not-allowed aria-disabled:opacity-60";
 
@@ -41,11 +42,25 @@ function canRefresh(status: string | undefined, error: string | null) {
   return status === undefined || !isRunFinished(status) || error !== null;
 }
 
-type RunLogContentProps = Pick<RunLogsSectionProps, "state" | "layout"> & {
+function emptyLogMessage(status: string | undefined, stepStatus: string | undefined) {
+  const canExplain = stepStatus === "NOT_STARTED" && status !== undefined;
+  if (canExplain && isRunFailed(status)) {
+    return `This step did not run because the run ${formatRunStatus(status).toLowerCase()}.`;
+  }
+  if (canExplain && normalizeRunStatus(status) === "CANCELLED") {
+    return "This step did not run because the run was cancelled.";
+  }
+  return (status !== undefined && isRunFinished(status)) ||
+    (stepStatus !== undefined && isRunFinished(stepStatus))
+    ? "No logs were recorded."
+    : "No logs are available yet.";
+}
+
+type RunLogContentProps = Pick<RunLogsSectionProps, "state" | "layout" | "status"> & {
   selectedStep: string | null;
 };
 
-export function RunLogContent({ state, layout, selectedStep }: RunLogContentProps) {
+export function RunLogContent({ state, layout, selectedStep, status }: RunLogContentProps) {
   const step = state.steps?.find((item) => item.name === selectedStep);
   const lines =
     selectedStep === null
@@ -60,7 +75,7 @@ export function RunLogContent({ state, layout, selectedStep }: RunLogContentProp
             <RunStepsWarning hasSteps={state.steps !== null} message={state.stepsError} />
           )}
           {state.steps?.length === 0 ? (
-            <p className="text-surface-400 mt-2 text-[12px]">This playbook has no steps.</p>
+            <p className="text-surface-400 mt-2 text-[12px]">This playbook has no blocks.</p>
           ) : null}
           {step && <RunStepLogDetails step={step} />}
         </>
@@ -79,7 +94,9 @@ export function RunLogContent({ state, layout, selectedStep }: RunLogContentProp
           {lines.join("\n")}
         </pre>
       ) : state.error === null ? (
-        <p className="text-surface-400 mt-2 text-[12px]">No logs are available yet.</p>
+        <p className="text-surface-400 mt-2 text-[12px]">
+          {emptyLogMessage(status, state.stepsError === null ? step?.status : undefined)}
+        </p>
       ) : null}
     </>
   );
@@ -124,11 +141,10 @@ export function RunLogsSection({
   const shouldPoll = autoRefreshMs !== undefined && status !== undefined && !isRunFinished(status);
   useEffect(() => {
     if (!shouldPoll) return;
-    const timer = setInterval(() => {
+    return startAutoRefresh(() => {
       // Skip a tick while the previous refresh is still in flight.
       if (!isLoadingRef.current) refreshRef.current();
     }, autoRefreshMs);
-    return () => clearInterval(timer);
   }, [shouldPoll, autoRefreshMs]);
 
   const heading = (
@@ -150,7 +166,9 @@ export function RunLogsSection({
       </span>
     </Button>
   ) : null;
-  const log = <RunLogContent state={state} layout={layout} selectedStep={selectedStep} />;
+  const log = (
+    <RunLogContent state={state} layout={layout} selectedStep={selectedStep} status={status} />
+  );
 
   if (layout === "drawer") {
     const logSteps = new Set(stepNames);

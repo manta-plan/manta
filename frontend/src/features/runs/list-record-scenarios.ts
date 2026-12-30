@@ -22,3 +22,18 @@ export function listRecordScenarios(revisions: Revision[]): Revision[] {
     .filter((revision) => revision.kind === "scenario")
     .sort((a, b) => depth(a, new Set()) - depth(b, new Set()));
 }
+
+/**
+ * The count of the record's scenarios, or what stands in for it while the record is not there:
+ * `revisions` is null until the record has loaded.
+ */
+export function describeScenarioCount(
+  revisions: Revision[] | null,
+  status: "idle" | "loading" | "ready" | "error",
+): string {
+  if (revisions !== null) {
+    const count = listRecordScenarios(revisions).length;
+    return `${count} available ${count === 1 ? "scenario" : "scenarios"}`;
+  }
+  return status === "error" ? "Could not load the scenarios" : "Loading scenarios...";
+}

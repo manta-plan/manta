@@ -2,11 +2,19 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { clearSession, getValidAccessToken, refreshAccessToken } from "../features/auth/session";
+import {
+  expireSession,
+  getValidAccessToken,
+  keepSessionAfterReset,
+  refreshAccessToken,
+} from "../features/auth/session";
 import { checkInstance } from "../features/deployment/instance";
 import { noteRequestFailed } from "../features/deployment/restart";
 import { checkVersion } from "../features/deployment/version";
+import { ApiError } from "./api-error";
 import { readNdjson } from "./ndjson";
+
+export { ApiError };
 
 export function getJson<ResponseBody>(url: string) {
   return requestJson<ResponseBody>(url);
@@ -105,6 +113,7 @@ async function requestJson<ResponseBody>(url: string, init: RequestInit = {}) {
 // Throws an `ApiError` for any other status.
 async function authorisedFetch(url: string, init: RequestInit = {}) {
   const accessToken = await getValidAccessToken();
+  let sentAccessToken = accessToken;
   let response = await sendRequest(url, init, accessToken);
 
   // The backend rejected a token we thought was valid (e.g. revoked, or the
@@ -113,7 +122,12 @@ async function authorisedFetch(url: string, init: RequestInit = {}) {
     const refreshedAccessToken = await refreshAccessToken(accessToken);
 
     if (refreshedAccessToken !== null) {
+      sentAccessToken = refreshedAccessToken;
       response = await sendRequest(url, init, refreshedAccessToken);
+
+      if (response.status === 401) {
+        keepSessionAfterReset(refreshedAccessToken);
+      }
     }
   }
 
@@ -122,10 +136,10 @@ async function authorisedFetch(url: string, init: RequestInit = {}) {
     const error = new ApiError(response.status, message, getRetryAfterSeconds(response), code);
 
     // An authenticated request was still rejected after a refresh, so the
-    // user is no longer known to the backend. Clearing the session sends them
+    // user is no longer known to the backend. Ending the session sends them
     // back to the sign-in page.
-    if (response.status === 401 && accessToken !== null) {
-      clearSession();
+    if (response.status === 401 && sentAccessToken !== null) {
+      expireSession(sentAccessToken);
     }
 
     throw error;
@@ -200,24 +214,4 @@ function getRetryAfterSeconds(response: Response) {
   const retryAt = Date.parse(header);
 
   return Number.isNaN(retryAt) ? null : Math.max(0, Math.ceil((retryAt - Date.now()) / 1000));
-}
-
-export class ApiError extends Error {
-  readonly status: number;
-  /** Seconds the server asks to wait before trying again (`Retry-After`), when it says so. */
-  readonly retryAfterSeconds: number | null;
-  /** The server's own name for the failure (`detail.code`), when it gives one. */
-  readonly code: string | null;
-
-  constructor(
-    status: number,
-    message: string,
-    retryAfterSeconds: number | null = null,
-    code: string | null = null,
-  ) {
-    super(message);
-    this.status = status;
-    this.retryAfterSeconds = retryAfterSeconds;
-    this.code = code;
-  }
 }

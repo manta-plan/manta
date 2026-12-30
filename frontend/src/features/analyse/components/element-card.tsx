@@ -98,6 +98,7 @@ export function ElementCard({
               <ElementDataButton
                 title={title}
                 data={data}
+                loadState={loadState}
                 source={dataSource ? { ...dataSource, filteredBy } : null}
               />
               {elementItem && (

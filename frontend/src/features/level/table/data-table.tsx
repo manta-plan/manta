@@ -424,10 +424,11 @@ function ChangeColumn<R>({
 }
 
 /** "Chart all" on a series column with more than one series of one attribute in view; "Unchart all" while it's charted. */
-function ChartAll<R>({ column, rows }: { column: TableColumn<R>; rows: readonly R[] }) {
+export function ChartAll<R>({ column, rows }: { column: TableColumn<R>; rows: readonly R[] }) {
   const { count, attribute } = useMemo(() => columnSeries(column, rows), [column, rows]);
   const isOn = useLevelStore(
     (s) =>
+      s.pickedSeries.length === 0 &&
       s.chartMode === "attributes" &&
       s.chartAttribute === attribute &&
       s.chartAggregation === "all",
