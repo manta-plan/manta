@@ -79,7 +79,9 @@ We plan for both to work with Manta directly.
 Manta has a server for the Model Context Protocol (MCP), the open standard through which an AI assistant uses the tools of other software.
 An administrator can turn it on for an instance.
 You then [connect your own assistant](../howto/connect-your-ai-assistant.md) with an access token that you create.
-Currently it can only read, as Rai does, and we plan for you to sign in through Keycloak instead.
+Currently it can only read, as Rai does.
+On a Manta that runs on your own computer, you can also sign in from the assistant through Keycloak instead of creating a token.
+We plan to offer this on deployed instances once Keycloak can be reached there ([#331](https://github.com/manta-plan/manta/issues/331)).
 Your assistant gets the same tools as Rai, under the same rules, and can combine Manta with your other sources, such as your organisation's own data and documents.
 
 Manta also keeps models, playbooks, and blocks in open formats, so an AI coding tool can read and write them.

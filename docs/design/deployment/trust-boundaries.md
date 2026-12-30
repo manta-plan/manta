@@ -64,6 +64,12 @@ It assumes you have read [The parts of Manta](../parts.md).
 - With `MCP_ENABLED` on, a user can connect an AI assistant of their own at `/v1/mcp`.
     - The assistant shows a personal token, which only reads, works only there, and lasts 7 days.
       The backend stores its hash, and checks with Keycloak at most 5 minutes apart that the account is still enabled.
+    - With `MCP_OAUTH_RESOURCE_URL` set as well, Keycloak has a client `manta-mcp`, through which the user can sign in from the assistant instead.
+      Its access token lasts 5 minutes and names only the MCP server as its audience, so the other routes refuse it.
+      The client has no secret, so any program can start a sign-in with its ID.
+      Keycloak therefore requires PKCE, asks the user for consent the first time, and returns the user only to their own computer or to Claude on the web.
+    - Currently nobody can sign in this way on a deployed instance, because Keycloak runs in development mode there and is not reachable from outside.
+      We plan to change both in [#331](https://github.com/manta-plan/manta/issues/331).
     - The assistant sends what it reads, such as run names and logs, to a provider that the user picks and Manta does not know.
     - A log or a name can hold text that tries to instruct the assistant, so no tool changes anything.
 - With the chat on, the docs ingest downloads the PyPSA user guide from docs.pypsa.org on every deployment and stores it in the docs index.

@@ -492,8 +492,19 @@ Before you turn it on, check that the privacy policy covers it, because a user's
 
 `MCP_CALLS_PER_MINUTE` is the number of tool calls that one user may make per minute, 60 by default.
 `MCP_MAX_CONCURRENT` is the number of tool calls that the instance runs at once, 4 by default.
-A change to any of the three takes effect with the next deployment.
+A change to any of these settings takes effect with the next deployment.
 Turning the server off keeps the tokens, so those that have not expired work again when it is back on.
+
+`MCP_OAUTH_RESOURCE_URL` lets users sign in from their assistant through Keycloak, in addition to the personal tokens.
+Its value is the public address of the MCP server with no slash at the end, such as `https://app.example.org/v1/mcp`.
+Each start of the stack then creates or updates the Keycloak client `manta-mcp`, and disables it again when the setting is empty.
+If that step fails, the deployment goes on and the log of the `keycloak` container has a line that starts with `WARNING:`.
+
+!!! warning "Leave `MCP_OAUTH_RESOURCE_URL` unset on a deployed instance"
+
+    Signing in cannot work there yet: Keycloak is not reachable from outside the VM, runs in development mode, and names `localhost` as its own address.
+    [Issue #331](https://github.com/manta-plan/manta/issues/331) tracks the work.
+    Until then, users connect with a personal token.
 
 ## Summary
 
