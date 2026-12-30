@@ -39,6 +39,12 @@ function howRunsWork() {
 }
 
 describe("RunOverview", () => {
+  it("shows the scenarios as loading before the record is there", () => {
+    const section = howRunsWork();
+    expect(section).toContain("Loading scenarios...");
+    expect(section, "no count before the record loaded").not.toMatch(/\d+ available scenarios/);
+  });
+
   it("offers shortcuts only for the two inputs of a run", () => {
     const section = howRunsWork();
     expect(section.match(/<button\b/g)).toHaveLength(2);
