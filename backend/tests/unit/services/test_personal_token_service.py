@@ -88,7 +88,7 @@ def test_a_token_lasts_one_day(mock_db_class) -> None:
 
     # Then
     remaining = created.expires_at - datetime.now(UTC)
-    assert timedelta(hours=23, minutes=59) < remaining <= timedelta(days=1)
+    assert timedelta(days=6, hours=23, minutes=59) < remaining <= timedelta(days=7)
 
 
 def test_a_guest_cannot_create_a_token(mock_db_class) -> None:

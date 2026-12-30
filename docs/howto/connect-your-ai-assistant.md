@@ -30,7 +30,8 @@ When MCP is off, the home screen has no **Access tokens** page.
 
 Treat the token like a password: whoever has it can read your runs until it stops working.
 It cannot change anything in Manta.
-A token lasts one day, so you create a new one for the next day.
+A token lasts 7 days.
+After that, create a new one and enter it in your assistant.
 
 ## Add Manta to your assistant
 

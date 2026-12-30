@@ -33,7 +33,7 @@ logger = logging.getLogger(__name__)
 TOKEN_PREFIX = "manta_pat_"  # noqa: S105 - the public start of every token
 """Lets a secret scanner, and the redaction of the tools, recognise a token."""
 
-TOKEN_LIFETIME = timedelta(days=1)
+TOKEN_LIFETIME = timedelta(days=7)
 MAX_ACTIVE_TOKENS = 10
 LAST_USED_PRECISION = timedelta(hours=1)
 _TOKEN_END_LENGTH = 4

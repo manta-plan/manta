@@ -15,7 +15,7 @@ import { usePersonalTokens } from "../lib/home-data";
 
 const MAX_TOKEN_NAME_LENGTH = 100;
 /** Follows the lifetime the backend gives a token. */
-const TOKEN_LIFETIME_NOTE = "A token lasts one day, then it stops working.";
+const TOKEN_LIFETIME_NOTE = "A token lasts 7 days, then it stops working.";
 
 const secondaryButton =
   "border-surface-600 bg-surface-800 text-surface-200 hover:bg-surface-700 focus-visible:border-accent-500 flex h-8 shrink-0 items-center gap-1.5 rounded border px-3 text-[12px] font-medium outline-none";

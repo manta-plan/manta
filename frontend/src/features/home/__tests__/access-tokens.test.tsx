@@ -214,7 +214,7 @@ describe("the tokens", () => {
   it("says how long a token lasts before it is created", async () => {
     await open("/access-tokens");
 
-    expect(document.querySelector("form")?.textContent).toContain("A token lasts one day");
+    expect(document.querySelector("form")?.textContent).toContain("A token lasts 7 days");
   });
 
   it("asks for a name before it sends anything", async () => {
