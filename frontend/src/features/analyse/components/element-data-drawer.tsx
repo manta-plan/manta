@@ -15,6 +15,7 @@ import {
   LuTable,
   LuX,
 } from "react-icons/lu";
+import type { LoadState } from "../lib/use-result-data";
 import { useElementDataDrawer } from "../lib/element-set-context";
 import { ElementTooltipPopup } from "./element-icon-button";
 import {
@@ -327,11 +328,13 @@ function DataDrawerContent({
   title,
   data,
   source,
+  isRefreshing,
   onClose,
 }: {
   title: string;
   data: ElementData;
   source: ElementDataSource | null;
+  isRefreshing: boolean;
   onClose: () => void;
 }) {
   const [tab, setTab] = useState<(typeof TABS)[number]["id"]>("table");
@@ -376,21 +379,23 @@ function DataDrawerContent({
             <>
               <button
                 type="button"
+                disabled={isRefreshing}
                 onClick={() => void copy(elementDataTsv(shownData), "the table")}
-                className="text-surface-300 hover:text-surface-50 flex items-center gap-1 text-[11px] outline-none"
+                className="text-surface-300 hover:text-surface-50 flex items-center gap-1 text-[11px] outline-none disabled:opacity-50"
               >
                 <LuCopy size={12} />
                 Copy
               </button>
               <button
                 type="button"
+                disabled={isRefreshing}
                 onClick={() =>
                   download(
                     dataFileName(element, source?.run.label ?? ""),
                     elementDataCsv(shownData),
                   )
                 }
-                className="text-surface-300 hover:text-surface-50 flex items-center gap-1 text-[11px] outline-none"
+                className="text-surface-300 hover:text-surface-50 flex items-center gap-1 text-[11px] outline-none disabled:opacity-50"
               >
                 <LuDownload size={12} />
                 CSV
@@ -449,11 +454,13 @@ export function ElementDataButton({
   title,
   data,
   source = null,
+  loadState,
 }: {
   title: string;
   /** The table behind the element; null while it loads. */
   data: ElementData | null;
   source?: ElementDataSource | null;
+  loadState?: LoadState;
 }) {
   const drawer = useElementDataDrawer();
   if (!drawer) return null;
@@ -479,8 +486,18 @@ export function ElementDataButton({
       {drawer.isOpen &&
         drawer.target &&
         createPortal(
-          data ? (
-            <DataDrawerContent title={title} data={data} source={source} onClose={drawer.close} />
+          loadState?.status === "error" ? (
+            <div role="alert" className="text-danger-400 px-3 text-[12px]">
+              {loadState.error}
+            </div>
+          ) : data && loadState?.status !== "loading" ? (
+            <DataDrawerContent
+              title={title}
+              data={data}
+              source={source}
+              isRefreshing={loadState?.isRefreshing ?? false}
+              onClose={drawer.close}
+            />
           ) : (
             <div className="text-surface-400 px-3 text-[12px]">Loading…</div>
           ),

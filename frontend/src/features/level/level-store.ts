@@ -59,6 +59,9 @@ export type MapFocus = { kind: "entity"; entity: string } | { kind: "route"; ent
 
 export type ChartDrawerMode = "statistics" | "attributes";
 
+/** How the picked series show: as lines or as a table of values. */
+export type PickedShape = "chart" | "table";
+
 /** The limits a drag of the split's height keeps to (px). */
 export const SPLIT_HEIGHT_MIN = 200;
 export const SPLIT_HEIGHT_MAX = 900;
@@ -116,7 +119,11 @@ interface LevelState {
   mapFocus: MapFocus | null;
   setMapFocus: (focus: MapFocus | null) => void;
 
-  /** Series picked in the table for the chart drawer, in pick order. */
+  /** The page id whose row the record tree shows instead of the open level's. A new object shows it again. Cleared on navigation. */
+  treeTarget: { pageId: string } | null;
+  revealInTree: (pageId: string) => void;
+
+  /** Series picked in the table for the chart drawer, in pick order, of any attributes and component types. */
   pickedSeries: PickedSeries[];
   togglePickedSeries: (series: PickedSeries) => void;
   setPickedSeries: (series: PickedSeries[]) => void;
@@ -128,6 +135,9 @@ interface LevelState {
   /** Whether time series that can (hasDurationCurve) show as duration curves; kept like the statistic. */
   isDurationCurve: boolean;
   setDurationCurve: (isDurationCurve: boolean) => void;
+  /** Whether the picked series show as a chart or a table; kept like the statistic. */
+  pickedShape: PickedShape;
+  setPickedShape: (pickedShape: PickedShape) => void;
   chartAttribute: string | null;
   setChartAttribute: (attribute: string | null) => void;
   chartAggregation: string | null;
@@ -141,6 +151,14 @@ interface LevelState {
 
 const sameSeries = (a: PickedSeries, b: PickedSeries) =>
   a.entity === b.entity && a.attribute === b.attribute && a.bus === b.bus;
+
+/** The picks, with the last one's attribute as the chosen one: what the drawer goes back to once they are cleared. */
+function withPicks(pickedSeries: PickedSeries[]): Partial<LevelState> {
+  const last = pickedSeries.at(-1);
+  return last
+    ? { pickedSeries, chartAttribute: `${last.ctype} · ${last.attribute}` }
+    : { pickedSeries };
+}
 
 export const useLevelStore = create<LevelState>((set) => ({
   period: null,
@@ -197,29 +215,29 @@ export const useLevelStore = create<LevelState>((set) => ({
   setMapFocus: (mapFocus) =>
     set(mapFocus ? { mapFocus, isMapGraphOpen: true, mapGraphTab: "map" } : { mapFocus }),
 
+  treeTarget: null,
+  revealInTree: (pageId) => set({ treeTarget: { pageId } }),
+
   pickedSeries: [],
   togglePickedSeries: (series) =>
     set((state) => {
       if (state.pickedSeries.some((item) => sameSeries(item, series)))
-        return { pickedSeries: state.pickedSeries.filter((item) => !sameSeries(item, series)) };
-      // A series of another attribute starts the picks afresh.
-      const kept = state.pickedSeries.filter(
-        (item) => item.attribute === series.attribute && item.ctype === series.ctype,
-      );
+        return withPicks(state.pickedSeries.filter((item) => !sameSeries(item, series)));
       return {
-        pickedSeries: [...kept, series],
+        ...withPicks([...state.pickedSeries, series]),
         isChartOpen: true,
         chartMode: "attributes",
-        chartAttribute: `${series.ctype} · ${series.attribute}`,
       };
     }),
-  setPickedSeries: (pickedSeries) => set({ pickedSeries }),
+  setPickedSeries: (pickedSeries) => set(withPicks(pickedSeries)),
   chartMode: null,
   setChartMode: (chartMode) => set({ chartMode }),
   chartStatistic: null,
   setChartStatistic: (chartStatistic) => set({ chartStatistic }),
   isDurationCurve: false,
   setDurationCurve: (isDurationCurve) => set({ isDurationCurve }),
+  pickedShape: "chart",
+  setPickedShape: (pickedShape) => set({ pickedShape }),
   chartAttribute: null,
   setChartAttribute: (chartAttribute) => set({ chartAttribute, pickedSeries: [] }),
   chartAggregation: null,
@@ -232,6 +250,7 @@ export const useLevelStore = create<LevelState>((set) => ({
       graphFilterPage: graphFilterPage === page ? page : null,
       columnSort: null,
       mapFocus: null,
+      treeTarget: null,
       pickedSeries: [],
       expandedBlock: null,
     })),
@@ -246,6 +265,7 @@ export const useLevelStore = create<LevelState>((set) => ({
       columnFilters: {},
       columnSort: null,
       mapFocus: null,
+      treeTarget: null,
       pickedSeries: [],
       expandedBlock: null,
     }),

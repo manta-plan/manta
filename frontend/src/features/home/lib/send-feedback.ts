@@ -2,7 +2,10 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { postJson } from "../../../api/manta";
+import { ApiError, postJson } from "../../../api/manta";
+
+/** The backend's limit on a message. */
+export const MAX_MESSAGE_LENGTH = 2000;
 
 export type FeedbackCategory = "bug_report" | "feature_request" | "pain_point" | "question";
 
@@ -29,4 +32,20 @@ export async function sendFeedback(input: FeedbackInput): Promise<void> {
     window_size: `${window.innerWidth}×${window.innerHeight}`,
     app_version: __APP_VERSION__,
   });
+}
+
+/**
+ * What to tell the user when sending feedback failed. The backend answers 503 only when this
+ * server has no feedback sheet set up, which no retry fixes.
+ */
+export function feedbackErrorMessage(err: unknown): string {
+  if (err instanceof ApiError && err.status === 503) {
+    return "Feedback isn't available on this server.";
+  }
+  if (err instanceof ApiError && err.status === 422) {
+    return /screenshot/i.test(err.message)
+      ? "The screenshot couldn't be sent. Remove it or take another."
+      : `Your feedback was not submitted. Messages must be under ${MAX_MESSAGE_LENGTH} characters.`;
+  }
+  return "Your feedback could not be sent. Check your connection and try again.";
 }
