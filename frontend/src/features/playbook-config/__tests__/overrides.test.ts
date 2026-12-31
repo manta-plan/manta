@@ -100,6 +100,16 @@ describe("describeOverride", () => {
     expect(describeOverride(value)).toBe(expected);
   });
 
+  it.each<[unknown, string]>([
+    ["${{ inputs.solver_name }}", "Set by the input solver_name of this run."],
+    [written.optimize_config, "Set by the inputs solver_name and threads of this run."],
+    ["seg_730", playbookSets],
+  ])("says what set %o in a started run", (value, expected) => {
+    const note = describeOverride(value, true);
+    expect(note, "once a run has started its inputs cannot change").not.toMatch(/Change the/);
+    expect(note).toBe(expected);
+  });
+
   it.each<[string, string[]]>([
     ["${{ inputs.b == 1 && inputs.a.low < inputs.b }}", ["a", "b"]],
     ["${{ inputs.mode == 'inputs.fake' }}", ["mode"]],

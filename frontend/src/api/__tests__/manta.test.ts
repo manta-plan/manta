@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   expireSession,
   getValidAccessToken,
+  keepSessionAfterReset,
   refreshAccessToken,
 } from "../../features/auth/session";
 import { forgetInstance } from "../../features/deployment/instance";
@@ -15,6 +16,7 @@ import { ApiError, getJson, postNdjson, postStream, putNdjson } from "../manta";
 vi.mock("../../features/auth/session", () => ({
   expireSession: vi.fn(),
   getValidAccessToken: vi.fn(),
+  keepSessionAfterReset: vi.fn(),
   refreshAccessToken: vi.fn(),
 }));
 
@@ -117,6 +119,7 @@ describe("postStream", () => {
     });
 
     expect(getDeploymentNotice()).toBe("instance-reset");
+    expect(keepSessionAfterReset).toHaveBeenCalledWith("token-2");
     expect(expireSession).toHaveBeenCalledTimes(1);
   });
 

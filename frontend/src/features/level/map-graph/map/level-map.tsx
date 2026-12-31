@@ -65,6 +65,7 @@ import { NO_BORDERS, countryBorders } from "./country-borders";
 import { fliesTo, mapClick, selectionClick, type ClickLayer } from "./location-click";
 import {
   LEVEL_PADDING,
+  assetBounds,
   boundsOf,
   cameraBounds,
   locationPoints,
@@ -78,14 +79,22 @@ import { MapLayersPopover } from "./map-layers-popover";
 import { MapLegend, type LegendSpec } from "./map-legends";
 import { needsResults, rampColor, regionShadingLabel, useMapLayerStore } from "./map-layer-store";
 import { useLineColouring, useRegionShading, type LayerValues } from "./map-shading";
-import { COLORS, basemapStyle, branchWidth, diamondIcon, drawDiamond } from "./map-style";
+import {
+  COLORS,
+  basemapStyle,
+  branchWidth,
+  diamondIcon,
+  drawDiamond,
+  unlitLineOpacity,
+} from "./map-style";
 import { useBoxSelect } from "./use-box-select";
 
 // Map & graph's map: bus regions (onshore solid, offshore dashed and
 // fainter) under each country's border, location points, lines between
 // locations and located entities, over a CARTO or Esri basemap. The level
 // highlights its members' buses and lines (the far ends grey); at a
-// location, bus or entity the map zooms to them. A click selects a
+// location, bus or entity the map zooms to them, and to an entity with the
+// network near it. A click selects a
 // location or a line (lit like the level, and what the table, tiles and
 // chart show), Ctrl/⌘+click adds or removes one, a click on a site opens
 // it and one on empty map clears the selection; Shift+drag and "Select
@@ -359,7 +368,7 @@ export function LevelMap() {
             : null;
         const width = branchWidth(on, capacity, t);
         let color = on ? COLORS.line : COLORS.muted;
-        let opacity = on ? 0.95 : 0.45;
+        let opacity = on ? 0.95 : unlitLineOpacity(level.kind);
         if (t !== null) {
           color = value === undefined ? COLORS.muted : rampColor(t);
           opacity = 0.95;
@@ -374,7 +383,7 @@ export function LevelMap() {
       }),
     );
     // isLit reads highlight.
-  }, [branches, points, routes, highlight, colouring, lineScale]);
+  }, [branches, points, routes, highlight, colouring, lineScale, level.kind]);
 
   const pointFeatures = useMemo(
     () =>
@@ -508,17 +517,21 @@ export function LevelMap() {
     if (!zoomable) return null;
     if (!levelHighlight || levelSitesData.status === "loading" || branchesData.status === "loading")
       return "loading" as const;
-    const lit: LngLat[] = [];
+    const siteAt = (levelSites ?? []).map((site): LngLat => [site.lon, site.lat]);
+    if (level.kind === "entity")
+      return assetBounds(levelHighlight.locations, siteAt, points, branches);
+    const lit: LngLat[] = [...siteAt];
     for (const location of [...levelHighlight.locations, ...lineEndsOf(levelHighlight, lines)]) {
       const at = points.get(location);
       if (at) lit.push(at);
     }
-    for (const site of levelSites ?? []) lit.push([site.lon, site.lat]);
     const found = boundsOf(lit);
     return found && padBounds(found, LEVEL_PADDING);
   }, [
     zoomable,
+    level.kind,
     levelHighlight,
+    branches,
     lines,
     points,
     levelSites,

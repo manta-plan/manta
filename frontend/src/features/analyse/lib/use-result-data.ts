@@ -2,10 +2,18 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { createContext, useContext, useMemo } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { isPlaceholderCondition, type CustomQuery, type QueryResult } from "./custom-query";
 import { useCarrierRoles } from "./carrier-roles";
-import { useInspectFilters, type InspectFilters } from "./inspect-filters";
+import { createFilterBatch, useInspectFilters, type InspectFilters } from "./inspect-filters";
 import { resultSource, type QueryRequest, type ResultCatalogue } from "./result-source";
 import type { InspectResult } from "../../project/lib/record-results";
 import { loadColumnValues, loadBusCarriers, loadCountries } from "./column-values";
@@ -103,6 +111,7 @@ export function useLoadResultCatalogue(): CatalogueState {
 }
 
 export const ResultCatalogueContext = createContext<ResultCatalogue | null>(null);
+const ungrouped = createFilterBatch();
 
 /** The loaded catalogue; only for components inside the Analyse page. */
 export function useResultCatalogue(): ResultCatalogue {
@@ -172,7 +181,7 @@ export function useResultQuery(
   resultId: string | null,
   thinnedFor?: QueryRequest["thinnedFor"],
 ): QueryState {
-  const { filters } = useInspectFilters();
+  const { filters, batch } = useInspectFilters();
   const result = useCatalogueResult(resultId);
   const roles = useCarrierRoles(useProjectStore((s) => s.record?.handle.project ?? null));
   const isNear = useIsElementNear();
@@ -191,16 +200,35 @@ export function useResultQuery(
     result,
     args,
     (handle) => resultSource.runQuery(handle, request!),
-    true,
+    false,
     request ? queryWeight(request) : null,
   );
+  const group = batch ?? ungrouped;
+  const busy = useSyncExternalStore(group.subscribe, group.busy, group.busy);
+  const loading = isLoading && error === undefined && args !== null && result !== null;
+  const revision = result?.revision;
+  const [published, setPublished] = useState({ batch, resultId, revision, data });
+  const sameResult = published.resultId === resultId && published.revision === revision;
+  const previous = sameResult && args && result ? published.data : undefined;
+  useLayoutEffect(() => {
+    if (batch && loading) return batch.start();
+  }, [batch, loading]);
+  useEffect(() => {
+    if (loading || (previous && batch && (busy || batch.busy()))) return;
+    const answer = error === undefined ? data : undefined;
+    if (sameResult && published.batch === batch && published.data === answer) return;
+    setPublished({ batch, resultId, revision, data: answer });
+  }, [batch, busy, loading, resultId, revision, data, error, previous, sameResult, published]);
+  const held =
+    previous !== undefined && (loading || (batch !== undefined && published.batch !== batch));
+  const shown = held ? previous : data;
+  const isRefreshing = isLoading || shown !== data;
   return useMemo((): QueryState => {
-    // This request's failure comes first: `data` may be the previous query's, kept while this one loaded.
     if (error !== undefined)
       return { status: "error", error: errorMessage(error), retry: () => void mutate() };
-    if (data) return { status: "ready", data, isRefreshing: isLoading };
+    if (shown) return { status: "ready", data: shown, isRefreshing };
     return { status: "loading" };
-  }, [data, error, isLoading, mutate]);
+  }, [shown, error, isRefreshing, mutate]);
 }
 
 /** The full SQL one result's query runs under the page's filters; undefined while it loads. */

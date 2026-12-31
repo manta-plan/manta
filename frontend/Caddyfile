@@ -49,15 +49,27 @@
 		}
 	}
 
+	# The files under /assets have a hash in their name and never change, so the
+	# browser keeps them for a year. A missing one is a 404 and not the SPA shell,
+	# which would otherwise be kept for a year under the asset's name.
+	handle /assets/* {
+		root * /srv
+		# Only here and below: compressing /v1 would hold back the NDJSON progress lines.
+		encode zstd gzip
+		@hashed file
+		header @hashed Cache-Control "public, max-age=31536000, immutable"
+		@missing not file
+		header @missing Cache-Control no-cache
+		file_server
+	}
+
 	# Everything else is the static build; client-side routes fall back to the
-	# SPA shell.
+	# SPA shell. Every page, index.html above all, is checked again on each load,
+	# so a refresh after a deployment loads the new bundle and not a cached one.
 	handle {
 		root * /srv
-		# The files under /assets have a hash in their name and never change. Every
-		# other page, index.html above all, is checked again on each load, so a
-		# refresh after a deployment loads the new bundle and not a cached one.
-		@revalidated not path /assets/*
-		header @revalidated Cache-Control no-cache
+		encode zstd gzip
+		header Cache-Control no-cache
 		try_files {path} /index.html
 		file_server
 	}

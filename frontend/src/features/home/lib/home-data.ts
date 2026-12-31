@@ -4,10 +4,13 @@
 
 import { useEffect } from "react";
 import useSWR, { useSWRConfig } from "swr";
+import { PREVIEW_ROWS } from "../../../components/table-preview";
 import { isGuestSession, useSessionUser } from "../../auth/session";
+import { sqlName } from "../../project/lib/record-server/client";
+import { RecordHandle } from "../../project/lib/record-server/handle";
 import { listStores } from "../../project/lib/record-server/api";
 import type { StoreSummary } from "../../project/lib/record-server/api";
-import { loadProjectRecordInfo } from "../../project/lib/record-server/record-info";
+import { loadProjectRecordInfo, loadRecordInfo } from "../../project/lib/record-server/record-info";
 import { getMcpStatus, listPersonalTokens, listProjects } from "../api";
 import type { PersonalToken, ProjectResponse } from "../api";
 import { useAppStore } from "../store";
@@ -187,4 +190,53 @@ export function useProjectsCache() {
     remove: (uuid: string) =>
       change((projects) => projects.filter((project) => project.uuid !== uuid)),
   };
+}
+
+export async function previewRows(handle: RecordHandle, schema: string, table: string) {
+  const view =
+    schema === "static" || schema === "summary"
+      ? handle.name(sqlName(table))
+      : handle.name(`${sqlName(schema)}.${sqlName(table)}`);
+  const [columns, rows] = await Promise.all([
+    handle.serverQuery<{ name: string; type: string }>(
+      `SELECT column_name AS name, column_type AS type FROM (DESCRIBE ${view})`,
+    ),
+    handle.serverQuery<Record<string, unknown>>(`SELECT * FROM ${view} LIMIT ${PREVIEW_ROWS}`),
+  ]);
+  return { columns, rows };
+}
+
+export function useStorePreview(project: string, store: StoreSummary, selected: string) {
+  const user = useUserId();
+  const key = ["store-preview", user, project, store.name];
+  const info = useSWR(
+    user ? key : null,
+    () => loadRecordInfo(project, store, new AbortController().signal),
+    { revalidateOnFocus: false, shouldRetryOnError: false },
+  );
+  const record = info.data;
+  const revision = record?.revisions.find((item) => item.name === record.defaultScenario);
+  const tables = Object.entries(record?.views ?? {}).flatMap(([schema, names]) =>
+    names.map((table) => ({ schema, table, id: JSON.stringify([schema, table]) })),
+  );
+  const active = selected ? tables.find((item) => item.id === selected) : tables[0];
+  const preview = useSWR(
+    user && revision && active
+      ? ([
+          "store-preview-rows",
+          {
+            user,
+            project,
+            store: store.name,
+            revision: revision.id,
+            schema: active.schema,
+            table: active.table,
+          },
+        ] as const)
+      : null,
+    ([, { project, store, revision, schema, table }]) =>
+      previewRows(new RecordHandle(project, store, revision, new Map()), schema, table),
+    { revalidateOnFocus: false, shouldRetryOnError: false },
+  );
+  return { info, record, revision, tables, active, preview };
 }

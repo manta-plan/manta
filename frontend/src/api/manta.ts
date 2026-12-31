@@ -2,11 +2,19 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { expireSession, getValidAccessToken, refreshAccessToken } from "../features/auth/session";
+import {
+  expireSession,
+  getValidAccessToken,
+  keepSessionAfterReset,
+  refreshAccessToken,
+} from "../features/auth/session";
 import { checkInstance } from "../features/deployment/instance";
 import { noteRequestFailed } from "../features/deployment/restart";
 import { checkVersion } from "../features/deployment/version";
+import { ApiError } from "./api-error";
 import { readNdjson } from "./ndjson";
+
+export { ApiError };
 
 export function getJson<ResponseBody>(url: string) {
   return requestJson<ResponseBody>(url);
@@ -116,6 +124,10 @@ async function authorisedFetch(url: string, init: RequestInit = {}) {
     if (refreshedAccessToken !== null) {
       sentAccessToken = refreshedAccessToken;
       response = await sendRequest(url, init, refreshedAccessToken);
+
+      if (response.status === 401) {
+        keepSessionAfterReset(refreshedAccessToken);
+      }
     }
   }
 
@@ -202,24 +214,4 @@ function getRetryAfterSeconds(response: Response) {
   const retryAt = Date.parse(header);
 
   return Number.isNaN(retryAt) ? null : Math.max(0, Math.ceil((retryAt - Date.now()) / 1000));
-}
-
-export class ApiError extends Error {
-  readonly status: number;
-  /** Seconds the server asks to wait before trying again (`Retry-After`), when it says so. */
-  readonly retryAfterSeconds: number | null;
-  /** The server's own name for the failure (`detail.code`), when it gives one. */
-  readonly code: string | null;
-
-  constructor(
-    status: number,
-    message: string,
-    retryAfterSeconds: number | null = null,
-    code: string | null = null,
-  ) {
-    super(message);
-    this.status = status;
-    this.retryAfterSeconds = retryAfterSeconds;
-    this.code = code;
-  }
 }

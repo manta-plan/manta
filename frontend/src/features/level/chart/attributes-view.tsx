@@ -70,9 +70,11 @@ export function AttributesView({ inspect }: { inspect: boolean }) {
     [optionsData, withBuses, manifest, inspect],
   );
 
-  const pickedId = picked.length > 0 ? optionId(picked[0].ctype, picked[0].attribute) : null;
+  const pickedIds = [...new Set(picked.map((item) => optionId(item.ctype, item.attribute)))];
+  const isMixed = pickedIds.length > 1;
+  const pickedId = isMixed ? `${pickedIds.length} attributes` : (pickedIds[0] ?? null);
   const option =
-    options.find((item) => item.id === (pickedId ?? chosenAttribute)) ??
+    options.find((item) => item.id === chosenAttribute) ??
     options.find((item) => item.available) ??
     null;
   const aggregations = option ? aggregationsFor(option.unit) : [];
@@ -98,12 +100,12 @@ export function AttributesView({ inspect }: { inspect: boolean }) {
     disabled: !item.available,
     hint: "Available in Inspect",
   }));
-  // A picked series of an attribute the level doesn't list (picked elsewhere) still shows as chosen.
+  // Picks of several attributes, or of one the level doesn't list (picked elsewhere), still show as chosen.
   if (pickedId && !options.some((item) => item.id === pickedId))
     attributeItems.unshift({
       value: pickedId,
       label: pickedId,
-      group: "Inputs",
+      group: isMixed ? "Picked in the table" : "Inputs",
       disabled: false,
       hint: "",
     });

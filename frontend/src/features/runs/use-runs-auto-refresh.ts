@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useEffect } from "react";
+import { startAutoRefresh } from "./auto-refresh";
 import { hasUnfinishedRun } from "./status";
 import { useRunsStore } from "./store/runs-store";
 
@@ -20,10 +21,9 @@ export function useRunsAutoRefresh() {
 
   useEffect(() => {
     if (!shouldPoll) return;
-    const timer = setInterval(() => {
+    return startAutoRefresh(() => {
       // Skip a tick while a load is still in flight, so it is not replaced by this one.
       if (!useRunsStore.getState().isRefreshingRuns) void refresh();
     }, runsRefreshMs);
-    return () => clearInterval(timer);
   }, [shouldPoll, refresh]);
 }
