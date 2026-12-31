@@ -107,7 +107,7 @@ async function fetchRecord(
   store: string | null,
   signal: AbortSignal,
 ): Promise<LoadedRecord> {
-  prepareSession(project);
+  prepareSession(project, signal);
   const opened = await loadProjectRecordInfo(project, store, signal);
   signal.throwIfAborted();
   const diffs = scenarioDiffs(opened);
