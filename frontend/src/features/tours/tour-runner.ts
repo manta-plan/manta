@@ -119,11 +119,16 @@ function fitted(step: DriveStep): DriveStep {
 
 /**
  * Moves the highlight and the popover along when the target changes size, as driver.js does so
- * only when the window does. A target that is gone or hidden has no size, and leaves them in place.
+ * only when the window does. A target that is gone or hidden has no size, and leaves them in place,
+ * unless `onGone` says what to do once it has left the page.
  */
-function followTarget(tour: Driver, element: Element) {
+function followTarget(tour: Driver, element: Element, onGone?: () => void) {
   stopFollowingTarget();
   targetSize = new ResizeObserver(() => {
+    if (onGone && !element.isConnected) {
+      onGone();
+      return;
+    }
     if (element.getBoundingClientRect().width === 0) return;
     fitHighlight(tour, element);
     tour.refresh();
@@ -261,28 +266,26 @@ function exploreArea(tour: Driver, area: string) {
   const step = tour.getActiveStep();
   if (!step) return;
   let showNote = () => {};
-  tour.highlight({
-    ...step,
-    element: `[data-tour="${area}"]`,
-    popover: {
-      ...step.popover,
-      showButtons: ["next", "previous", "close"],
-      onPopoverRender: (popover) => {
-        keepFocusOnPage(popover);
-        showNote = addExploreNote(popover);
+  tour.highlight(
+    fitted({
+      ...step,
+      element: `[data-tour="${area}"]`,
+      popover: {
+        ...step.popover,
+        showButtons: ["next", "previous", "close"],
+        onPopoverRender: (popover) => {
+          keepFocusOnPage(popover);
+          showNote = addExploreNote(popover);
+        },
       },
-    },
-    onHighlightStarted: stopWaitingForAction,
-    onHighlighted: (element) => {
-      showNote();
-      const observer = new ResizeObserver(() => {
-        if (element?.isConnected) tour.refresh();
-        else exploreArea(tour, area);
-      });
-      if (element) observer.observe(element);
-      stopWaiting = () => observer.disconnect();
-    },
-  });
+      onHighlightStarted: stopWaitingForAction,
+      onHighlighted: (element) => {
+        showNote();
+        if (element) followTarget(tour, element, () => exploreArea(tour, area));
+        stopWaiting = stopFollowingTarget;
+      },
+    }),
+  );
 }
 
 /**

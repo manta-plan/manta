@@ -119,7 +119,10 @@ describe("a step that lets the user explore", () => {
     await click(nextButton());
 
     expect(title()).toBe("Tree");
-    expect(resizes, "the explored area is no longer watched").toHaveLength(0);
+    expect(
+      resizes.map((item) => item.element),
+      "only the new step's target is watched, not the explored area",
+    ).toEqual([byTour("tree")]);
   });
 
   it("asks for the action again when the user goes back and returns", async () => {
