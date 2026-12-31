@@ -131,7 +131,7 @@ function WindowOption({
   );
 }
 
-function CustomRange({
+export function CustomRange({
   spanStart,
   spanEnd,
   current,
@@ -146,14 +146,19 @@ function CustomRange({
     inputValue(current ? Date.parse(current.start) : spanStart),
   );
   const [to, setTo] = useState(() => inputValue(current ? Date.parse(current.end) : spanEnd));
-  const start = Math.max(spanStart, fromInput(from));
-  const end = Math.min(spanEnd, fromInput(to));
-  const valid =
-    Number.isFinite(start) && Number.isFinite(end) && end - start >= MIN_HOURS * HOUR_MS;
+  const start = fromInput(from);
+  const end = fromInput(to);
+  const valid = start >= spanStart && end <= spanEnd && end - start >= MIN_HOURS * HOUR_MS;
   const inputClass =
     "h-7 w-full rounded border border-surface-600 bg-surface-950 px-1.5 text-[11px] text-surface-100 outline-none focus:border-accent-500 [color-scheme:dark]";
   return (
-    <div className="border-surface-700 mt-1 flex flex-col gap-1.5 border-t px-2 pt-2">
+    <form
+      className="border-surface-700 mt-1 flex flex-col gap-1.5 border-t px-2 pt-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (valid) onApply({ start: iso(start), end: iso(end), label: rangeLabel(start, end) });
+      }}
+    >
       <div className="text-surface-500 text-[10px] font-medium tracking-wide uppercase">
         Custom range
       </div>
@@ -182,9 +187,8 @@ function CustomRange({
         />
       </label>
       <button
-        type="button"
+        type="submit"
         disabled={!valid}
-        onClick={() => onApply({ start: iso(start), end: iso(end), label: rangeLabel(start, end) })}
         className="bg-accent-600 hover:bg-accent-500 focus-visible:ring-accent-300 h-7 self-end rounded px-3 text-[11px] font-medium text-white outline-none focus-visible:ring-1 disabled:opacity-40"
       >
         Apply
@@ -194,6 +198,6 @@ function CustomRange({
           At least {MIN_HOURS} hours, inside the period.
         </span>
       )}
-    </div>
+    </form>
   );
 }

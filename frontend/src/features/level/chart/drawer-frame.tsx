@@ -2,11 +2,15 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import { Popover } from "@base-ui/react/popover";
+import { usePeriods } from "../periods";
+import { CustomRange } from "../time-window-button";
+import { HOUR_MS } from "../seasons";
 import { Segmented } from "../../../components/segmented";
 import { FullscreenButton } from "../fullscreen/fullscreen-button";
 import { useInFullscreen } from "../fullscreen/fullscreen-context";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { LuChartLine, LuMousePointerClick } from "react-icons/lu";
+import { LuChartLine, LuChevronDown, LuMousePointerClick } from "react-icons/lu";
 import { useLevelPage } from "../level-page-context";
 import { NO_PERIOD, baseScope } from "../level-sql";
 import { useLevelData } from "../use-level-data";
@@ -149,7 +153,9 @@ function ModeSwitch({ mode, statisticsOn }: { mode: ChartDrawerMode; statisticsO
 /** "Period 2030 · Winter, hourly": what every chart reads. */
 function PeriodNote() {
   const { scope } = useLevelPage();
+  const [editing, setEditing] = useState(false);
   const timeWindow = useLevelStore((s) => s.timeWindow);
+  const setTimeWindow = useLevelStore((s) => s.setTimeWindow);
   const axis = useLevelData("level-chart-axis", scope && baseScope(scope), [], loadAxis);
   if (!scope) return null;
   const hourly = axis.status === "ready" && axis.data.weights.every((weight) => weight === 1);
@@ -162,8 +168,68 @@ function PeriodNote() {
   return (
     <span className="text-surface-400 text-[11px]">
       {scope.period === NO_PERIOD ? "" : `Period ${scope.period} · `}
-      {timeWindow?.label ?? "Full span"}
+      <Popover.Root open={editing} onOpenChange={setEditing}>
+        <Popover.Trigger
+          className="text-accent-300 hover:bg-surface-700 focus-visible:ring-accent-500 inline-flex items-center gap-1 rounded px-1 py-1 font-medium outline-none focus-visible:ring-1"
+          title="Edit time window"
+        >
+          {timeWindow?.label ?? "Full span"} <LuChevronDown size={12} />
+        </Popover.Trigger>
+        <Popover.Portal>
+          <Popover.Positioner
+            className="z-50"
+            side="top"
+            align="end"
+            sideOffset={6}
+            collisionPadding={8}
+          >
+            <Popover.Popup
+              aria-label="Edit time window"
+              className="border-surface-600 bg-surface-800 text-surface-100 max-h-[var(--available-height)] w-72 overflow-auto rounded-md border p-2 text-[12px] shadow-2xl outline-none"
+            >
+              <div className="flex items-center justify-between px-2 py-1">
+                <span className="font-medium">Time window (UTC)</span>
+                <button
+                  type="button"
+                  className="text-accent-300 disabled:text-surface-500 hover:underline"
+                  disabled={!timeWindow}
+                  onClick={() => {
+                    setTimeWindow(null);
+                    setEditing(false);
+                  }}
+                >
+                  Full span
+                </button>
+              </div>
+              <ChartRange close={() => setEditing(false)} />
+              <p className="text-surface-400 px-2 pt-2 text-[11px]">
+                Applies to all time series. The end time is excluded.
+              </p>
+            </Popover.Popup>
+          </Popover.Positioner>
+        </Popover.Portal>
+      </Popover.Root>
       {resolution}
     </span>
+  );
+}
+
+function ChartRange({ close }: { close: () => void }) {
+  const { span, error } = usePeriods();
+  const timeWindow = useLevelStore((s) => s.timeWindow);
+  const setTimeWindow = useLevelStore((s) => s.setTimeWindow);
+  if (error) return <p role="alert">{error}</p>;
+  if (!span) return <p>Loading time window…</p>;
+  return (
+    <CustomRange
+      key={JSON.stringify([span, timeWindow])}
+      spanStart={Date.parse(span.start)}
+      spanEnd={Date.parse(span.end) + HOUR_MS}
+      current={timeWindow}
+      onApply={(window) => {
+        setTimeWindow(window);
+        close();
+      }}
+    />
   );
 }
