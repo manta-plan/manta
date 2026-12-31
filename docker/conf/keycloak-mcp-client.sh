@@ -152,6 +152,19 @@ configure_client() {
   fi
 }
 
+# Takes the scope offline_access out of what Keycloak advertises. An assistant
+# such as Claude Code asks for it when it is listed, and Keycloak then refuses the
+# whole sign-in, because the client may not have it: with it, an assistant could
+# stay signed in for longer than the user's session.
+hide_offline_access() {
+  local scope
+  scope=$(id_of offline_access client-scopes name) || return 1
+  if [ -n "$scope" ]; then
+    kcadm update "client-scopes/$scope" \
+      -s 'attributes."include.in.openid.provider.metadata"=false'
+  fi
+}
+
 main() {
   local client scope wanted=false
   if [ "${MCP_ENABLED,,}" = true ] && [ -n "$MCP_OAUTH_RESOURCE_URL" ]; then
@@ -165,7 +178,8 @@ main() {
   client=$(id_of "$CLIENT_ID" "clients?clientId=$CLIENT_ID" clientId) || return 1
   if [ "$wanted" = true ]; then
     scope=$(configure_scope) || return 1
-    configure_client "$client" "$scope"
+    configure_client "$client" "$scope" || return 1
+    hide_offline_access
   elif [ -n "$client" ]; then
     kcadm update "clients/$client" -s enabled=false
   fi
