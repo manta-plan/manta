@@ -9,7 +9,9 @@ import { baseScope, type QueryContext } from "../../level-sql";
 import { busCarrierOrder } from "../graph/graph-data";
 import { graphViewBox, labelLines } from "../graph/graph-look";
 import {
+  ASSET_MIN_SPAN,
   LEVEL_PADDING,
+  assetBounds,
   boundsOf,
   cameraBounds,
   locationPoints,
@@ -27,7 +29,7 @@ import {
   regionShadingLabel,
 } from "../map/map-layer-store";
 import { lineSql, regionSql } from "../map/map-shading";
-import { branchWidth } from "../map/map-style";
+import { branchWidth, unlitLineOpacity } from "../map/map-style";
 import {
   highlightOf,
   isMissingRelation,
@@ -282,6 +284,90 @@ describe("the box a click flies to", () => {
         0.05,
       ),
     );
+  });
+});
+
+describe("the box that frames an asset", () => {
+  const points = new Map<string, LngLat>([
+    ["Home", [10, 50]],
+    ["West", [9, 50]],
+    ["North", [10, 51.5]],
+    ["Far", [10, 70]],
+    ["Unconnected", [10.2, 49.8]],
+  ]);
+  const branch = (entity: string, ctype: string, location0: string, location1: string) =>
+    ({ entity, ctype, location0, location1 }) as BranchRow;
+  const network = [
+    branch("L1", "Line", "Home", "West"),
+    branch("L2", "Line", "Home", "West"),
+    branch("K1", "Link", "North", "Home"),
+  ];
+  const site: LngLat = [10.05, 50.02];
+  const framed = (...at: LngLat[]) => padBounds(boundsOf(at)!, LEVEL_PADDING, ASSET_MIN_SPAN);
+
+  it("frames the site, its bus and the locations its lines and links go to", () => {
+    expect(assetBounds(["Home"], [site], points, network)).toEqual(
+      framed([10, 50], site, [9, 50], [10, 51.5]),
+    );
+    expect(assetBounds(["Home"], [], points, network), "an asset without a site").toEqual(
+      framed([10, 50], [9, 50], [10, 51.5]),
+    );
+  });
+
+  it("leaves out the end of a link far longer than the others", () => {
+    const withFar = [...network, branch("K2", "Link", "Home", "Far")];
+    expect(assetBounds(["Home"], [site], points, withFar)).toEqual(
+      assetBounds(["Home"], [site], points, network),
+    );
+    expect(
+      assetBounds(["Home"], [], points, [branch("K2", "Link", "Home", "Far")]),
+      "the only connection is kept, however long",
+    ).toEqual(framed([10, 50], [10, 70]));
+  });
+
+  it("frames the nearest locations when nothing is connected or the bus is virtual", () => {
+    const nearest = framed([10, 50], [10.2, 49.8], [9, 50], [10, 51.5]);
+    const isolated = new Map([...points].filter(([name]) => name !== "North"));
+    expect(
+      assetBounds(["Home"], [], isolated, []),
+      "Far is over twice as far as the median of the three nearest",
+    ).toEqual(framed([10, 50], [10.2, 49.8], [9, 50]));
+    expect(assetBounds(["Home"], [], points, null), "branches that failed to load").toEqual(
+      nearest,
+    );
+    expect(assetBounds(["EU"], [[10, 50]], points, network), "a virtual bus has no point").toEqual(
+      framed([10, 50], [10.2, 49.8]),
+    );
+  });
+
+  it("is never narrower than the minimum, so a dense network shows around it", () => {
+    const [[west, south], [east, north]] = assetBounds(
+      ["Home"],
+      [],
+      new Map<string, LngLat>([
+        ["Home", [10, 50]],
+        ["Near", [10.01, 50]],
+      ]),
+      [branch("L1", "Line", "Home", "Near")],
+    )!;
+    expect(east - west).toBeGreaterThanOrEqual(ASSET_MIN_SPAN);
+    expect(north - south).toBeGreaterThanOrEqual(ASSET_MIN_SPAN);
+  });
+
+  it("frames a line or link between locations by its own ends", () => {
+    expect(assetBounds(["Home", "West"], [], points, network)).toEqual(framed([10, 50], [9, 50]));
+  });
+
+  it("is null for an asset with no place", () => {
+    expect(assetBounds(["EU"], [], points, network)).toBeNull();
+    expect(assetBounds([], [], new Map(), null)).toBeNull();
+  });
+});
+
+describe("unlitLineOpacity", () => {
+  it("draws the unlit network stronger for an entity than at the other levels", () => {
+    expect(unlitLineOpacity("entity")).toBeGreaterThan(unlitLineOpacity("location"));
+    expect(unlitLineOpacity("bus")).toBe(unlitLineOpacity("location"));
   });
 });
 

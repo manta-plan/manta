@@ -40,6 +40,7 @@ export function RecentRuns() {
   const hasRuns = runs.length > 0;
   const hasProjectRuns = runSummary.total > 0;
   const hasRunSearch = activeSearch.length > 0;
+  const isSearchPending = searchText.trim() !== activeSearch;
   const shouldShowTableArea = hasProjectRuns || selectedStatuses.length > 0 || hasRunSearch;
   const pageStart = runsTotal > 0 ? runsOffset + 1 : 0;
   const pageEnd = Math.min(runsOffset + runs.length, runsTotal);
@@ -55,7 +56,7 @@ export function RecentRuns() {
         <div className="flex min-w-0 items-center gap-2">
           {shouldShowTableArea && <RunColumnPicker hidden={hidden} onChange={setHidden} />}
           <form
-            className="border-surface-600 bg-surface-800 text-surface-400 flex h-7 w-64 min-w-0 items-center gap-2 rounded border px-2 text-[12px]"
+            className="border-surface-600 bg-surface-800 text-surface-400 flex h-7 w-80 min-w-0 items-center gap-2 rounded border px-2 text-[12px]"
             onSubmit={handleSearchSubmit}
           >
             <FiSearch className="size-3.5" aria-hidden="true" />
@@ -63,7 +64,9 @@ export function RecentRuns() {
               Search runs by name, playbook, scenario, data record or UUID
             </label>
             <input
+              aria-describedby="run-search-hint"
               className="placeholder:text-surface-500 text-surface-50 min-w-0 flex-1 bg-transparent outline-none"
+              enterKeyHint="search"
               id="run-search"
               maxLength={runSearchMaxLength}
               onChange={(event) => setSearchText(event.target.value)}
@@ -71,6 +74,12 @@ export function RecentRuns() {
               type="search"
               value={searchText}
             />
+            <span
+              className={`text-surface-400 shrink-0 text-[11px] ${isSearchPending ? "" : "sr-only"}`}
+              id="run-search-hint"
+            >
+              Press Enter to search
+            </span>
             {searchText.length > 0 ? (
               <Button
                 aria-label="Clear run search"

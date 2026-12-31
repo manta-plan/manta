@@ -3,7 +3,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, describe, expect, it } from "vitest";
-import { SPLIT_HEIGHT_MAX, SPLIT_HEIGHT_MIN, useLevelStore } from "../level-store";
+import {
+  SPLIT_HEIGHT_MAX,
+  SPLIT_HEIGHT_MIN,
+  useLevelStore,
+  type PickedSeries,
+} from "../level-store";
 
 afterEach(() => {
   useLevelStore.setState(useLevelStore.getInitialState());
@@ -88,5 +93,69 @@ describe("splitHeight", () => {
     setSplitHeight(431.6);
     expect(useLevelStore.getState().splitHeight, "inside the limits, rounded").toBe(432);
     expect([SPLIT_HEIGHT_MIN, SPLIT_HEIGHT_MAX], "the limits are 200 and 900").toEqual([200, 900]);
+  });
+});
+
+describe("picked series", () => {
+  const series = (attribute: string, entity: string, ctype = "Generator"): PickedSeries => ({
+    entity,
+    ctype,
+    attribute,
+    bus: null,
+    unit: null,
+  });
+  const wind = series("p_max_pu", "wind");
+  const solar = series("p_max_pu", "solar");
+  const load = series("p_set", "town", "Load");
+  const pick = (...picks: PickedSeries[]) =>
+    picks.forEach(useLevelStore.getState().togglePickedSeries);
+
+  it("keeps series of different attributes and component types together, in pick order", () => {
+    pick(wind, load, solar);
+    expect(useLevelStore.getState().pickedSeries, "no pick drops another").toEqual([
+      wind,
+      load,
+      solar,
+    ]);
+    pick(load);
+    expect(useLevelStore.getState().pickedSeries, "a second click drops that series alone").toEqual(
+      [wind, solar],
+    );
+  });
+
+  it("chooses the attribute of the last series that is still picked", () => {
+    const { setPickedSeries } = useLevelStore.getState();
+    const attribute = () => useLevelStore.getState().chartAttribute;
+    pick(wind, load);
+    expect(attribute()).toBe("Load · p_set");
+    pick(load);
+    expect(attribute(), "not that of the dropped series").toBe("Generator · p_max_pu");
+    pick(load);
+    setPickedSeries([wind]);
+    expect(attribute(), "the same when picks are set at once").toBe("Generator · p_max_pu");
+    setPickedSeries([]);
+    expect(attribute(), "clearing all leaves the attribute shown").toBe("Generator · p_max_pu");
+  });
+
+  it.each<[string, () => void]>([
+    ["another attribute", () => useLevelStore.getState().setChartAttribute("Load · p_set")],
+    ["another aggregation", () => useLevelStore.getState().setChartAggregation("mean")],
+    ["another level", () => useLevelStore.getState().resetForLevel("component:Load")],
+    ["another project", () => useLevelStore.getState().resetForProject()],
+  ])("clears a mix of picks on %s", (_, change) => {
+    pick(wind, load);
+    change();
+    expect(useLevelStore.getState().pickedSeries).toEqual([]);
+  });
+
+  it("keeps the Chart | Table choice across full screen, levels and projects", () => {
+    const store = useLevelStore.getState();
+    expect(store.pickedShape, "picks show as a chart at first").toBe("chart");
+    store.setPickedShape("table");
+    store.setExpandedBlock("chart");
+    store.setExpandedBlock(null);
+    store.resetForLevel("component:Load");
+    store.resetForProject();
+    expect(useLevelStore.getState().pickedShape).toBe("table");
   });
 });

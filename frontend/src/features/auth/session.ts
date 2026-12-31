@@ -4,8 +4,10 @@
 
 import { useSyncExternalStore } from "react";
 
+import { ApiError } from "../../api/api-error";
 import { clearStoredChats } from "../chat/storage";
-import { checkInstance } from "../deployment/instance";
+import { checkInstance, getInstanceId } from "../deployment/instance";
+import { getDeploymentNotice } from "../deployment/notice";
 import { checkVersion } from "../deployment/version";
 import { clearPersistedResults } from "../project/lib/persisted-results";
 import type { RefreshResponse, TokenResponse } from "./types";
@@ -37,6 +39,8 @@ type SignInMethod = "password" | "guest";
 
 type StoredSession = {
   signInMethod?: SignInMethod;
+  /** The instance the user signed in to; absent from a session stored before this was kept. */
+  instanceId?: string | null;
   accessToken: string;
   refreshToken: string;
   accessExpiresAt: number;
@@ -70,12 +74,17 @@ export function decodeTokenClaims(accessToken: string): TokenClaims | null {
 // Returns an access token that isn't about to expire, refreshing it first if
 // needed. Returns null when there is no session or it can no longer be
 // refreshed. Throws if the refresh fails for any other reason (network, 5xx),
-// leaving the session in place.
+// leaving the session in place, and for a session that keepSessionAfterReset
+// kept, without asking the backend again.
 export async function getValidAccessToken(): Promise<string | null> {
   const stored = readStoredSession();
 
   if (stored === null) {
     return null;
+  }
+
+  if (isSessionRefused()) {
+    throw resetError();
   }
 
   const { accessToken, accessExpiresAt } = stored.session;
@@ -145,7 +154,10 @@ export function isGuestSession() {
 
 export function startSession(tokens: TokenResponse, remember: boolean, signInMethod: SignInMethod) {
   clearSession();
-  writeStoredSession(remember ? window.localStorage : window.sessionStorage, tokens, signInMethod);
+  writeStoredSession(remember ? window.localStorage : window.sessionStorage, tokens, {
+    signInMethod,
+    instanceId: getInstanceId(),
+  });
 }
 
 const signOutListeners = new Set<() => void>();
@@ -196,14 +208,59 @@ function endSession(expired: boolean) {
   notifyListeners();
 }
 
+// The refresh token of the session that keepSessionAfterReset kept.
+let refusedRefreshToken: string | null = null;
+
+/**
+ * Keeps the session whose access token the backend refused, when a reset of the instance is
+ * the reason: throws the error for the refused request, so the caller does not end the session
+ * and the user stays on the page until they click Refresh. The page then loads without a
+ * notice, and the next refusal ends the session. Returns for any other session, for the caller
+ * to end.
+ */
+export function keepSessionAfterReset(refusedAccessToken: string) {
+  const session = readStoredSession()?.session;
+
+  if (session?.accessToken !== refusedAccessToken || !isFromBeforeReset(session)) {
+    return;
+  }
+
+  refusedRefreshToken = session.refreshToken;
+  throw resetError();
+}
+
+/** Whether the session is one that keepSessionAfterReset kept, so that every request fails. */
+export function isSessionRefused() {
+  return refusedRefreshToken !== null && getRefreshToken() === refusedRefreshToken;
+}
+
+/**
+ * Whether the reset that the banner tells of came after the user signed in. A session started
+ * since then, in this tab or another, ends like any other.
+ */
+function isFromBeforeReset(session: StoredSession) {
+  return getDeploymentNotice() === "instance-reset" && session.instanceId !== getInstanceId();
+}
+
+function resetError() {
+  return new ApiError(
+    401,
+    "Manta was reset, so this page can no longer load or save anything. Refresh the page.",
+  );
+}
+
 // The user counts as signed in while the refresh token is live, even if the
-// access token has expired: the next request refreshes it. Returns the access
+// access token has expired: the next request refreshes it. After a reset they
+// count as signed in until they refresh the page. Returns the access
 // token only so callers can read the user from its claims; to send a request,
 // use getValidAccessToken.
 export function getSignedInAccessToken() {
   const stored = readStoredSession();
 
-  if (stored === null || isRefreshTokenExpired(stored.session)) {
+  if (
+    stored === null ||
+    (isRefreshTokenExpired(stored.session) && !isFromBeforeReset(stored.session))
+  ) {
     return null;
   }
 
@@ -222,6 +279,7 @@ async function runRefresh(staleAccessToken: string): Promise<string | null> {
   }
 
   if (isRefreshTokenExpired(stored.session)) {
+    keepSessionAfterReset(staleAccessToken);
     endSession(true);
     return null;
   }
@@ -236,6 +294,8 @@ async function runRefresh(staleAccessToken: string): Promise<string | null> {
   checkVersion(response);
 
   if (response.status === 401) {
+    keepSessionAfterReset(staleAccessToken);
+
     // The refresh token is invalid, expired or revoked. Only end the session
     // if it's still the one we tried: the user may have signed in again in
     // another tab while this request was in flight.
@@ -253,7 +313,7 @@ async function runRefresh(staleAccessToken: string): Promise<string | null> {
   // Keycloak issues a new refresh token on every refresh; the old one may stop
   // working once used, so the whole set is replaced. Writing to the storage
   // the session already lives in keeps the "stay signed in" choice.
-  writeStoredSession(stored.storage, tokens, stored.session.signInMethod);
+  writeStoredSession(stored.storage, tokens, stored.session);
 
   return tokens.access_token;
 }
@@ -300,13 +360,14 @@ function readStoredSession(): { session: StoredSession; storage: Storage } | nul
 function writeStoredSession(
   storage: Storage,
   tokens: TokenResponse,
-  signInMethod: SignInMethod | undefined,
+  { signInMethod, instanceId }: Pick<StoredSession, "signInMethod" | "instanceId">,
 ) {
   // Expiries come from the relative lifetimes Keycloak returns, measured from
   // when the response arrived.
   const now = Date.now();
   const session: StoredSession = {
     signInMethod,
+    instanceId,
     accessToken: tokens.access_token,
     refreshToken: tokens.refresh_token,
     accessExpiresAt: now + tokens.expires_in * 1000,
