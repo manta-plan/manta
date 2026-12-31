@@ -239,7 +239,7 @@ describe("the week and country conditions", () => {
 
   it("count the days of a time range in the leap-year-2000 calendar of the labels", () => {
     const sql = conditions({
-      query: { ...query, where: follow("time_range") },
+      query,
       filters: { ...EMPTY_FILTERS, timeRange: [60, 120] },
     });
     expect(sql.join(" "), "a 1 March of any year is day 61").toContain(

@@ -298,18 +298,18 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
     "area",
   ),
   "weekly-power-balance": spec(
-    "Electricity balance in one week",
+    "Electricity balance over time",
     "GW · supply above zero, consumption below",
     {
       table: "power_balance",
       aggregate: "sum",
       groupBy: ["snapshot", "carrier"],
       where: [
-        ...follow("period", "week", "countries", "carriers"),
+        ...follow("period", "time_range", "week", "countries", "carriers"),
         { column: "bus_carrier", values: ["AC"] },
       ],
     },
-    "area",
+    "stacked-bar",
   ),
   "capacity-factor-over-time": spec(
     "Capacity factor of generators",

@@ -50,23 +50,23 @@ describe("the Energy balance tab", () => {
 
   it("shows the first week and all countries until a visitor picks others", () => {
     const filters = tabFilters(tab?.items ?? [], {});
-    expect(filters.week).toBe(1);
+    expect(filters.timeRange).toEqual([1, 7]);
     expect(filters.countries).toEqual([]);
   });
 
-  it("has a week slider with no All choice, and a country selector", () => {
+  it("has a date range, and a country selector", () => {
     const filters = tab?.items.filter((item) => item.kind === "filter");
     expect(filters).toMatchObject([
-      { dimension: "week", control: "slider", required: true },
+      { dimension: "time", control: "range" },
       { dimension: "country", control: "multi", selection: null },
     ]);
   });
 
-  it("has the weekly time series, which follows the week", () => {
+  it("applies the date range to the electricity balance", () => {
     const weekly = tab?.items.find(
       (item) => item.kind === "preset" && item.elementId === "weekly-power-balance",
     );
-    expect(weekly && itemFilteredBy(weekly)).toContain("week");
+    expect(weekly && itemFilteredBy(weekly)).toContain("time");
   });
 });
 
