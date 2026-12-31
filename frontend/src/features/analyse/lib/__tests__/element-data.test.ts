@@ -59,6 +59,7 @@ describe("dataFileName", () => {
 
   it("falls back to data when both are empty", () => {
     expect(dataFileName("", "")).toBe("data.csv");
+    expect(dataFileName("", "", "png")).toBe("data.png");
   });
 });
 

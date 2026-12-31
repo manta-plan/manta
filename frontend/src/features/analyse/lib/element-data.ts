@@ -58,9 +58,9 @@ export function elementDataTsv(data: ElementData) {
 }
 
 /** `Installed_capacity_by_carrier_Base_14.csv`: the element, then the run, joined by underscores. */
-export function dataFileName(element: string, run: string) {
+export function dataFileName(element: string, run: string, extension = "csv") {
   const part = (text: string) => text.replaceAll(/[^\p{L}\p{N}]+/gu, "_").replaceAll(/^_|_$/g, "");
-  return `${[part(element), part(run)].filter(Boolean).join("_") || "data"}.csv`;
+  return `${[part(element), part(run)].filter(Boolean).join("_") || "data"}.${extension}`;
 }
 
 export type DataSort = { column: number; direction: "asc" | "desc" } | null;
