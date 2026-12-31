@@ -96,6 +96,8 @@ Set `QUACK_PROXY_URL` if the frontend is published on another port.
 - **prefect-server** — workflow orchestration, backed by its own Postgres database (not SQLite).
   UI at [localhost:4200](http://localhost:4200), which asks for the login in `PREFECT_API_AUTH_STRING` (`prefect:prefect` in [`backend/.env`](../backend/.env)).
 - **keycloak** - identity provider, you can access it with bootstrap credentials via [localhost:8080](http://localhost:8080)
+  To let an AI assistant sign in to the MCP server through it, set `MCP_ENABLED=true` and `MCP_OAUTH_RESOURCE_URL=http://localhost/v1/mcp` in [`backend/.env`](../backend/.env), then start the stack again.
+  [`conf/keycloak-mcp-client.sh`](conf/keycloak-mcp-client.sh) then creates the client `manta-mcp`.
 - **datarecord-session-image-builder** (in `compose-dev-backend.yaml`) builds the image `${DATARECORD_SESSION_IMAGE}` of the [datarecord session](../datarecord-session/README.md) and exits.
   From that image the backend container starts a session per user and project on `${DATARECORD_SESSION_NETWORK}`, through the Docker socket.
   A backend on the host cannot reach those containers by name, so its attempt to open a session ends with `The datarecord session did not become healthy`.

@@ -445,6 +445,16 @@ def chat_app_server(
 
 
 @pytest.fixture(scope="session")
+def mcp_app_server(app_env: dict[str, str], app_server: str) -> Iterator[str]:
+    """An app subprocess with the MCP server on, two workers and the chat off.
+    `app_server` keeps MCP off, which is the default. Started after it, so migrations and
+    example data are already in place."""
+    env = {**app_env, "EXAMPLE_DATA_SEED": "false", "MCP_ENABLED": "true", "APP_WORKERS": "2"}
+    with run_app(env) as base_url:
+        yield base_url
+
+
+@pytest.fixture(scope="session")
 def app_server_with_example_projects(app_env: dict[str, str], app_server: str) -> Iterator[str]:
     """An app subprocess that gives each new user an example project, as a deployment does.
     Started after `app_server`, so migrations and example data are already in place."""

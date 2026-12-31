@@ -14,6 +14,34 @@ export type ListProjectsResponse = {
   offset: number;
 };
 
+export type PersonalToken = {
+  uuid: string;
+  name: string;
+  token_end: string;
+  created_at: string;
+  expires_at: string;
+  last_used_at: string | null;
+};
+
+/** A token as its creation returns it, the only time the backend sends `token` itself. */
+export type CreatedPersonalToken = PersonalToken & { token: string };
+
+export function getMcpStatus() {
+  return getJson<{ enabled: boolean }>("/v1/mcp/status");
+}
+
+export function listPersonalTokens() {
+  return getJson<{ items: PersonalToken[] }>("/v1/personal-tokens");
+}
+
+export function createPersonalToken(name: string) {
+  return postJson<CreatedPersonalToken>("/v1/personal-tokens", { name });
+}
+
+export function revokePersonalToken(tokenUuid: string) {
+  return deleteRequest(`/v1/personal-tokens/${encodeURIComponent(tokenUuid)}`);
+}
+
 export function getProject(projectUuid: string) {
   return getJson<ProjectResponse>(`/v1/projects/${encodeURIComponent(projectUuid)}`);
 }

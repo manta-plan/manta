@@ -252,11 +252,16 @@ services:
       # value needs a deployment with reset_data and reset_accounts.
       MANTA_ADMIN_USERNAME: ${MANTA_ADMIN_USERNAME:-manta-admin}
       MANTA_ADMIN_PASSWORD: ${MANTA_ADMIN_PASSWORD:-manta-admin}
+      # Read by keycloak-mcp-client.sh. Substituted, so that a deployed instance
+      # takes them from its instance.env, which only the backend reads directly.
+      MCP_ENABLED: ${MCP_ENABLED:-false}
+      MCP_OAUTH_RESOURCE_URL: ${MCP_OAUTH_RESOURCE_URL:-}
     ports:
       - "${KEYCLOAK_PORT}:8080"
     volumes:
       - ./conf/user_profile.json:/tmp/user_profile.json:ro
       - ./conf/manta-realm.json:/opt/keycloak/data/import/manta-realm.json:ro
+      - ./conf/keycloak-mcp-client.sh:/tmp/keycloak-mcp-client.sh:ro
     healthcheck:
       # No curl/wget/nc in this image — /dev/tcp is the only thing available.
       # the default management interface for Keycloak is port 9000
@@ -343,6 +348,9 @@ services:
             -s 'config."included.client.audience"=${IDP_CLIENT_ID}'
             -s 'config."id.token.claim"=false' -s 'config."access.token.claim"=true'
             -s 'config."introspection.token.claim"=true' || true
+      # The client that AI assistants sign in with, when MCP_OAUTH_RESOURCE_URL is
+      # set. Idempotent, and never fails.
+      - command: ["bash", "/tmp/keycloak-mcp-client.sh"]
 
 volumes:
   postgres-data:
