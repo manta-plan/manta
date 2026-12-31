@@ -5,7 +5,7 @@
 // @vitest-environment happy-dom
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { endTour, enterTourPage, startTour, tourStep } from "../tour-runner";
+import { clickOn, endTour, enterTourPage, startTour, tourStep, waitsFor } from "../tour-runner";
 
 /** Longer than driver.js takes to move its highlight to a step. */
 const HIGHLIGHT_MS = 600;
@@ -125,6 +125,35 @@ describe("the highlight of a tour step", () => {
       resizes.map((item) => item.element),
       "the last target is let go",
     ).toEqual([byTour("other")]);
+  });
+
+  it("fits and follows the area the user explores", async () => {
+    place("target", { left: 300, top: 96, right: 400, bottom: 130 });
+    place("other", { left: 288, top: 217, right: 1440, bottom: 473 });
+    enterTourPage("run");
+    startTour("run", [
+      waitsFor(tourStep("target", "First", "Click."), clickOn('[data-tour="target"]'), "other"),
+    ]);
+    await settle();
+
+    byTour("target").click();
+    await settle();
+
+    expect(highlight(), "the outline stays inside the window").toEqual({
+      left: 290,
+      top: 219,
+      right: 1438,
+      bottom: 471,
+    });
+
+    await resize("other", { left: 300, top: 96, right: 1400, bottom: 204 });
+
+    expect(highlight(), "the gap is back once there is room").toEqual({
+      left: 294,
+      top: 90,
+      right: 1406,
+      bottom: 210,
+    });
   });
 
   it("follows a target that grows once its content has loaded", async () => {

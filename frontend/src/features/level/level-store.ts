@@ -119,6 +119,10 @@ interface LevelState {
   mapFocus: MapFocus | null;
   setMapFocus: (focus: MapFocus | null) => void;
 
+  /** The page id whose row the record tree shows instead of the open level's. A new object shows it again. Cleared on navigation. */
+  treeTarget: { pageId: string } | null;
+  revealInTree: (pageId: string) => void;
+
   /** Series picked in the table for the chart drawer, in pick order, of any attributes and component types. */
   pickedSeries: PickedSeries[];
   togglePickedSeries: (series: PickedSeries) => void;
@@ -211,6 +215,9 @@ export const useLevelStore = create<LevelState>((set) => ({
   setMapFocus: (mapFocus) =>
     set(mapFocus ? { mapFocus, isMapGraphOpen: true, mapGraphTab: "map" } : { mapFocus }),
 
+  treeTarget: null,
+  revealInTree: (pageId) => set({ treeTarget: { pageId } }),
+
   pickedSeries: [],
   togglePickedSeries: (series) =>
     set((state) => {
@@ -243,6 +250,7 @@ export const useLevelStore = create<LevelState>((set) => ({
       graphFilterPage: graphFilterPage === page ? page : null,
       columnSort: null,
       mapFocus: null,
+      treeTarget: null,
       pickedSeries: [],
       expandedBlock: null,
     })),
@@ -257,6 +265,7 @@ export const useLevelStore = create<LevelState>((set) => ({
       columnFilters: {},
       columnSort: null,
       mapFocus: null,
+      treeTarget: null,
       pickedSeries: [],
       expandedBlock: null,
     }),

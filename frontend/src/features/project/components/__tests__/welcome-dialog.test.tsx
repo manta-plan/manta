@@ -28,6 +28,17 @@ vi.mock("../../../../components/dialog-support-actions", () => ({
 }));
 
 describe("WelcomeDialog", () => {
+  it("names the four stages without explaining them, as the tour does", () => {
+    const html = renderToString(
+      <Router ssrPath="/project/p/build">
+        <WelcomeDialog />
+      </Router>,
+    );
+
+    expect(html).toContain("Build, Run, Inspect and Analyse");
+    expect(html, "no list of the stages").not.toContain("<li");
+  });
+
   it("points to the feedback button and the community forum", () => {
     const html = renderToString(
       <Router ssrPath="/project/p/build">

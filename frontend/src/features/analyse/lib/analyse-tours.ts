@@ -73,6 +73,7 @@ export function startAnalyseWorkspaceTour(onStarted?: () => void) {
           ),
         ),
         storeGrows(selectedElementCount),
+        "dashboard-main",
       ),
       waitsFor(
         tourStep("edit-layout", "Done", "Click <strong>Done</strong> to stop editing the layout."),

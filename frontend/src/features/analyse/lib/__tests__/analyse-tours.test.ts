@@ -77,9 +77,16 @@ function waits(step: DriveStep) {
 /** Opens `step` as driver.js does, on a tour that is still on it. */
 function open(step: DriveStep, index: number) {
   const moveNext = vi.fn();
-  const tour = { isActive: () => true, getActiveIndex: () => index, moveNext };
+  const highlight = vi.fn<(step: DriveStep) => void>();
+  const tour = {
+    isActive: () => true,
+    getActiveIndex: () => index,
+    getActiveStep: () => step,
+    moveNext,
+    highlight,
+  };
   step.onHighlightStarted?.(undefined, step, { driver: tour, index } as never);
-  return moveNext;
+  return Object.assign(moveNext, { highlight });
 }
 
 const dashboard = (id: string, items = 0) => ({ id, tabs: [{ items: Array(items).fill({}) }] });
@@ -124,7 +131,7 @@ describe("Analyse tour", () => {
     expect(moveNext).toHaveBeenCalledOnce();
   });
 
-  it("opens the element library, and moves on once an element is added", () => {
+  it("opens the element library, and shows the dashboard once an element is added", () => {
     projectStore.setState({
       dashboards: [dashboard("new")],
       selectedDashboardId: "new",
@@ -134,7 +141,8 @@ describe("Analyse tour", () => {
     expect(projectStore.setElementsPanelOpen).toHaveBeenCalledWith(true);
 
     projectStore.setState({ dashboards: [dashboard("new", 1)] });
-    expect(moveNext).toHaveBeenCalledOnce();
+    expect(moveNext, "the user may add more elements").not.toHaveBeenCalled();
+    expect(moveNext.highlight.mock.calls[0]?.[0].element).toBe('[data-tour="dashboard-main"]');
   });
 
   it("moves on once the user is done editing, and once Energy system is open", () => {
