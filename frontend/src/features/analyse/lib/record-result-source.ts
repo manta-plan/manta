@@ -8,7 +8,6 @@ import {
   solvedPeriods,
   compileResultSql,
   runResultSql,
-  runElementSql,
 } from "./result-sql";
 import { isTotal, elementSql, browserTotalSql, conditionsOn } from "./element-sql";
 import { type ElementRow, hourlyTerms, type Answer, gathered, readHourly } from "./hourly-answer";
@@ -150,7 +149,7 @@ SELECT ${hasSeries ? "s" : "''"}, NULL,
 FROM answer JOIN label USING (x)
 GROUP BY ALL`;
 
-/** The answer to a query over snapshots from the session, in a request of its own: sharing one would turn its lists into text. */
+/** The answer to a query over snapshots from the session, as lists (see listedSql). */
 async function readListed(
   handle: RecordHandle,
   source: ResultQuery,
@@ -191,7 +190,7 @@ async function readAnswer(
   return gathered(
     total !== undefined && isBrowserTotal(source, request)
       ? await readBrowserTotal(handle, source, total, request)
-      : await runElementSql<ElementRow>(handle, elementSql(source, request), request.roles),
+      : await runResultSql<ElementRow>(handle, elementSql(source, request), request.roles),
   );
 }
 

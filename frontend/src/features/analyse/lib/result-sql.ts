@@ -4,7 +4,6 @@
 
 import { carrierRoles, type CarrierRoles } from "./carrier-roles";
 import { ApiError } from "../../../api/manta";
-import { coalescer, type Coalescer } from "../../project/lib/record-server/coalesce";
 import type { RecordHandle } from "../../project/lib/record-server/handle";
 import { hasPeriodsSql } from "../../level/level-sql";
 import { readSelectedPeriod, readSolvedPeriods } from "../../level/solved-periods";
@@ -95,42 +94,6 @@ export async function runResultSql<T>(
   roles: CarrierRoles = carrierRoles(handle.project),
 ): Promise<T[]> {
   return handle.serverQuery<T>(await compileResultSql(handle, sql, roles));
-}
-
-const elementQueries = new Map<string, Coalescer>();
-
-const identities = new WeakMap<object, number>();
-
-let identityCount = 0;
-
-function identityOf(value: object | undefined): number {
-  if (value === undefined) return 0;
-  if (!identities.has(value)) identities.set(value, ++identityCount);
-  return identities.get(value)!;
-}
-
-/** Which element queries can share a request: those of one revision, with the same diffs registered and the same stop signal. */
-function requestGroup(handle: RecordHandle): string {
-  return `${handle.project}\n${handle.revision}\n${identityOf(handle.diffs)}\n${identityOf(handle.signal)}`;
-}
-
-/** Like runResultSql, in a request shared with the element queries of the same result asked in the same turn. */
-export async function runElementSql<T>(
-  handle: RecordHandle,
-  sql: string,
-  roles: CarrierRoles = carrierRoles(handle.project),
-): Promise<T[]> {
-  const group = requestGroup(handle);
-  let queries = elementQueries.get(group);
-  if (!queries) {
-    queries = coalescer(
-      (sqls) => handle.serverQueries(sqls),
-      (one) => handle.serverQuery(one),
-      () => elementQueries.delete(group),
-    );
-    elementQueries.set(group, queries);
-  }
-  return (await queries.ask(await compileResultSql(handle, sql, roles))) as T[];
 }
 
 /** The columns `sql` returns, and their types, without reading its rows. */

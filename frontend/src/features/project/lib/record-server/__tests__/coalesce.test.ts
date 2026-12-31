@@ -19,6 +19,19 @@ describe("coalescer", () => {
     expect(one).not.toHaveBeenCalled();
   });
 
+  it("sends at most `limit` queries in one request, and the rest in more", async () => {
+    const many = vi.fn(async (sqls: string[]) => sqls.map(rowsOf));
+    const one = vi.fn(async (sql: string) => rowsOf(sql));
+    const { ask } = coalescer(many, one, () => {}, 2);
+    const answers = await Promise.all(["a", "b", "c", "d", "e"].map(ask));
+    expect(answers, "each still gets its own rows").toEqual(["a", "b", "c", "d", "e"].map(rowsOf));
+    expect(many.mock.calls.map(([sqls]) => sqls)).toEqual([
+      ["a", "b"],
+      ["c", "d"],
+    ]);
+    expect(one, "the fifth went alone").toHaveBeenCalledWith("e");
+  });
+
   it("asks a lone query on its own, not as a combined statement", async () => {
     const many = vi.fn(async (sqls: string[]) => sqls.map(rowsOf));
     const one = vi.fn(async (sql: string) => rowsOf(sql));
