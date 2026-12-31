@@ -35,7 +35,7 @@ function PendingProposals({ proposals, inToolbar }: { proposals: Proposal[]; inT
           aria-haspopup="dialog"
           title={label}
           onClick={() => setIsOpen(true)}
-          className="bg-accent-600 hover:bg-accent-500 focus-visible:outline-accent-400 flex h-7 items-center gap-1.5 rounded px-2 text-[12px] font-medium text-white tabular-nums outline-none focus-visible:outline-2 focus-visible:outline-offset-2"
+          className="bg-accent-600 hover:bg-accent-700 focus-visible:outline-accent-400 flex h-7 items-center gap-1.5 rounded px-2 text-[12px] font-medium text-white tabular-nums outline-none focus-visible:outline-2 focus-visible:outline-offset-2"
         >
           <LuBellRing size={14} aria-hidden />
           {pendingCount}

@@ -146,7 +146,7 @@ function AnswerButtons({ proposal }: { proposal: Proposal }) {
               if (event.detail > 1) return;
               void answer("accept");
             }}
-            className={`${buttonClassName} bg-accent-600 hover:bg-accent-500 text-white`}
+            className={`${buttonClassName} bg-accent-600 hover:bg-accent-700 text-white`}
           >
             {sending === "accept" ? "Accepting…" : "Accept"}
           </Button>
