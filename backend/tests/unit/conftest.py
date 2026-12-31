@@ -69,6 +69,7 @@ class _MockSession:
         self.execute = MagicMock()
         self.add = MagicMock(side_effect=self._assign_generated_fields)
         self.commit = MagicMock()
+        self.rollback = MagicMock()
         self.flush = MagicMock()
         self.refresh = MagicMock()
         self.delete = MagicMock()

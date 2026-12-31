@@ -673,12 +673,9 @@ class RunService:
         # Before a run is minted or anything is dispatched, so inputs and settings that
         # cannot work are refused here with every reason, rather than failing minutes
         # later inside a block's container.
-        self.playbook_service.raise_for_config_issues(playbook, inputs, settings)
-        self._raise_for_record_issues(project, store_url, revision_uuid)
-        if scenario is not None:
-            self._raise_for_scenario_issues(
-                project, store_url, revision_uuid, scenario, user, stores
-            )
+        self._raise_for_run_issues(
+            project, playbook, inputs, settings, store_url, revision_uuid, user, scenario, stores
+        )
 
         self._raise_if_at_run_limit(user)
 
@@ -729,6 +726,46 @@ class RunService:
             playbook=run.playbook,
             created_at=run.created_at,
         )
+
+    def check_run(
+        self,
+        project_uuid: UUID,
+        playbook: str,
+        inputs: dict,
+        settings: dict[str, dict],
+        store_url: str,
+        revision_uuid: UUID,
+        user: AuthenticatedUserResult,
+        scenario: str | None = None,
+        stores: DatarecordStoreService | None = None,
+    ) -> None:
+        """Refuses what `create_run` would refuse now, with the same errors, and starts
+        nothing. It holds no place for the run, which can still be refused later, and it
+        does not count as a run request in flight."""
+        project = self.user_service.get_owned_project(project_uuid, user)
+        self._raise_for_run_issues(
+            project, playbook, inputs, settings, store_url, revision_uuid, user, scenario, stores
+        )
+        self._raise_if_too_many_active_runs(user)
+
+    def _raise_for_run_issues(
+        self,
+        project: Project,
+        playbook: str,
+        inputs: dict,
+        settings: dict[str, dict],
+        store_url: str,
+        revision_uuid: UUID,
+        user: AuthenticatedUserResult,
+        scenario: str | None,
+        stores: DatarecordStoreService | None,
+    ) -> None:
+        self.playbook_service.raise_for_config_issues(playbook, inputs, settings)
+        self._raise_for_record_issues(project, store_url, revision_uuid)
+        if scenario is not None:
+            self._raise_for_scenario_issues(
+                project, store_url, revision_uuid, scenario, user, stores
+            )
 
     def _raise_for_record_issues(
         self, project: Project, store_url: str, revision_uuid: UUID
@@ -790,7 +827,9 @@ class RunService:
         theirs passes only once this one has committed its run or been refused. Otherwise
         both could pass at once."""
         self._raise_if_run_request_in_flight(user)
+        self._raise_if_too_many_active_runs(user)
 
+    def _raise_if_too_many_active_runs(self, user: AuthenticatedUserResult) -> None:
         limit = max_concurrent_runs_per_user()
         if self._count_user_active_runs(user) >= limit:
             raise HTTPException(

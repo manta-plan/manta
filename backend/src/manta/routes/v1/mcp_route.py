@@ -7,6 +7,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from starlette.types import Receive, Scope, Send
 
+from manta.config.ai_changes_config import ai_changes_enabled
 from manta.config.mcp_config import mcp_enabled
 from manta.services.auth_service import authenticated_user
 from manta.services.mcp_service import McpService
@@ -49,7 +50,7 @@ class _McpResponse(Response):
 def get_mcp_status(
     _: AuthenticatedUserResult = Security(authenticated_user),
 ) -> GetMcpStatusResult:
-    return GetMcpStatusResult(enabled=mcp_enabled())
+    return GetMcpStatusResult(enabled=mcp_enabled(), changes_enabled=ai_changes_enabled())
 
 
 @router.post(

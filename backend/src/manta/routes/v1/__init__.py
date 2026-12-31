@@ -19,6 +19,7 @@ from manta.routes.v1.mcp_route import router as mcp_router
 from manta.routes.v1.personal_token_route import router as personal_token_router
 from manta.routes.v1.playbook_route import router as playbook_router
 from manta.routes.v1.project_route import router as project_router
+from manta.routes.v1.proposal_route import router as proposal_router
 from manta.routes.v1.run_route import project_runs_router
 from manta.routes.v1.run_route import router as run_router
 from manta.routes.v1.saved_element_route import router as saved_element_router
@@ -37,6 +38,7 @@ router.include_router(mcp_router)
 router.include_router(personal_token_router)
 router.include_router(playbook_router)
 router.include_router(project_router)
+router.include_router(proposal_router)
 router.include_router(run_router)
 router.include_router(saved_element_router)
 router.include_router(project_runs_router)

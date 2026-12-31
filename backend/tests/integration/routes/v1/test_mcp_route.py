@@ -13,8 +13,8 @@ from keycloak import KeycloakAdmin
 from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
 
-# `mcp_app_server` is the app with the MCP server on and the chat off (see conftest.py).
-# `app_server` is the app as it is by default: MCP off.
+# `mcp_app_server` is the app with the MCP server and AI changes on and the chat off (see
+# conftest.py). `app_server` is the app as it is by default: MCP off.
 
 _LIST_TOOLS = {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}
 _ACCEPT = {"Accept": "application/json, text/event-stream"}
@@ -69,6 +69,7 @@ def test_an_assistant_connects_and_calls_a_tool(
         "get_run_logs",
         "list_playbooks",
         "get_config_schema",
+        "list_my_projects",
     ]
     assert not runs.is_error
     assert _payload(runs)["runs"] == []
@@ -87,7 +88,7 @@ def test_many_calls_at_once_are_answered_by_every_worker(
     answers = _with_client(mcp_app_server, token, use)
 
     # Then
-    assert {len(answer.tools) for answer in answers} == {6}
+    assert {len(answer.tools) for answer in answers} == {7}
 
 
 def test_only_a_personal_token_opens_mcp_and_it_opens_nothing_else(
@@ -221,7 +222,10 @@ def test_with_mcp_off_only_the_status_answers(
     listed = httpx2.get(f"{app_server}/v1/personal-tokens", headers=new_user_headers)
 
     # Then
-    assert (status.status_code, status.json()) == (200, {"enabled": False})
+    assert (status.status_code, status.json()) == (
+        200,
+        {"enabled": False, "changes_enabled": False},
+    )
     assert listed.status_code == 404
     assert _create(app_server, new_user_headers).status_code == 404
     assert _post(app_server, {}).status_code == 404

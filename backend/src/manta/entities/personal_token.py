@@ -4,7 +4,7 @@
 
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey
+from sqlalchemy import DateTime, ForeignKey, false
 from sqlalchemy.orm import Mapped, mapped_column
 
 from manta.entities.base import Base
@@ -22,6 +22,8 @@ class PersonalToken(Base):
     """The SHA-256 of the token. The token itself is not stored."""
     token_end: Mapped[str]
     """The last characters of the token, by which its owner tells it from the others."""
+    can_propose: Mapped[bool] = mapped_column(default=False, server_default=false())
+    """Whether an assistant with this token may propose changes for the user to accept."""
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     """At most `LAST_USED_PRECISION` behind the token's last use."""

@@ -12,6 +12,8 @@ from manta.services.results.authenticated_user_result import AuthenticatedUserRe
 
 class GetMcpStatusResult(BaseModel):
     enabled: bool
+    changes_enabled: bool
+    """Whether an AI may propose changes on this instance. A token must allow it too."""
 
 
 @dataclass(frozen=True)
@@ -20,3 +22,5 @@ class McpCaller:
 
     user: AuthenticatedUserResult
     token_uuid: UUID
+    token_name: str | None = None
+    can_propose: bool = False

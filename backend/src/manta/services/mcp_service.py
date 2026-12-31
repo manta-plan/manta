@@ -43,6 +43,10 @@ logger = logging.getLogger(__name__)
 
 _MAX_REQUEST_BYTES = 64 * 1024
 _RUN_ID_DESCRIPTION = "The run's ID, from list_my_runs."
+_MAY_NOT_PROPOSE = (
+    "This access token may only read. To propose changes, the user has to create a token "
+    "that may, on the Access tokens page in Manta."
+)
 
 
 class McpService:
@@ -62,15 +66,18 @@ class McpService:
             if docs_indexed or not tool.searches_docs
         }
 
-    def list_tools(self) -> ListToolsResult:
-        return ListToolsResult(tools=[_to_mcp_tool(tool) for tool in self.tools.values()])
+    def list_tools(self, caller: McpCaller) -> ListToolsResult:
+        return ListToolsResult(tools=[_to_mcp_tool(tool) for tool in self._offered(caller)])
 
     def call_tool(self, name: str, arguments: dict, caller: McpCaller) -> CallToolResult:
         """Runs one tool as the caller. A refusal is a result too, so that the assistant
         can read why and try again."""
         tool = self.tools.get(name)
         if tool is None:
-            return _refused(f"Unknown tool. The tools are: {', '.join(self.tools)}.")
+            offered = ", ".join(tool.name for tool in self._offered(caller))
+            return _refused(f"Unknown tool. The tools are: {offered}.")
+        if tool.proposes and not caller.can_propose:
+            return _refused(_MAY_NOT_PROPOSE)
         retry_after = self.limiter.hit(str(caller.user.uuid))
         if retry_after is not None:
             return _refused(f"Too many calls. Try again in {math.ceil(retry_after)} seconds.")
@@ -83,6 +90,7 @@ class McpService:
                 user=caller.user,
                 run_uuid=None,
                 max_chars=tool.max_chars,
+                source_name=caller.token_name,
             )
         finally:
             self.slots.release()
@@ -98,13 +106,17 @@ class McpService:
             content=[TextContent(type="text", text=result.content)], is_error=not result.ok
         )
 
+    def _offered(self, caller: McpCaller) -> list[Tool]:
+        """The tools the caller's token may use."""
+        return [tool for tool in self.tools.values() if caller.can_propose or not tool.proposes]
+
 
 def _to_mcp_tool(tool: Tool) -> McpTool:
     return McpTool(
         name=tool.name,
         description=tool.description,
         input_schema=_input_schema(tool),
-        annotations=ToolAnnotations(read_only_hint=True),
+        annotations=ToolAnnotations(read_only_hint=not tool.proposes, destructive_hint=False),
     )
 
 
@@ -129,7 +141,7 @@ def _refused(message: str) -> CallToolResult:
 async def _list_tools(
     context: ServerRequestContext, _: PaginatedRequestParams | None
 ) -> ListToolsResult:
-    return context.request.state.mcp_service.list_tools()
+    return context.request.state.mcp_service.list_tools(context.request.state.mcp_caller)
 
 
 async def _call_tool(

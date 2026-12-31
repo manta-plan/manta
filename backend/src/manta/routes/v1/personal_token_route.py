@@ -48,7 +48,7 @@ def create_personal_token(
 ) -> CreatePersonalTokenResult:
     """Creates a token for an outside AI assistant. This answer is the only one that
     has the token itself."""
-    return service.create_token(request.name, user=current_user)
+    return service.create_token(request.name, user=current_user, can_propose=request.can_propose)
 
 
 @router.delete("/{token_uuid}", status_code=status.HTTP_204_NO_CONTENT)

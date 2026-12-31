@@ -42,6 +42,7 @@ def _token(last_used_at: datetime | None = None) -> PersonalToken:
         name="Laptop",
         token_hash="hash",  # noqa: S106 - not a password
         token_end="wxyz",  # noqa: S106 - not a password
+        can_propose=False,
         expires_at=datetime.now(UTC) + TOKEN_LIFETIME,
         last_used_at=last_used_at,
     )
@@ -51,7 +52,7 @@ def _token(last_used_at: datetime | None = None) -> PersonalToken:
     return token
 
 
-def _service(mock_db_class, tokens=None, account=None) -> tuple:
+def _service(mock_db_class, tokens=None, account=None, changes_enabled=False) -> tuple:
     user = User(username="alice", idp_subject="sub-1", idp_source="idp")
     user.id = 1
     user.uuid = uuid4()
@@ -61,7 +62,8 @@ def _service(mock_db_class, tokens=None, account=None) -> tuple:
         kc_admin.get_user.side_effect = account
     else:
         kc_admin.get_user.return_value = account or {"enabled": True}
-    return PersonalTokenService(db=db, kc_admin=kc_admin), db, kc_admin
+    service = PersonalTokenService(db=db, kc_admin=kc_admin, changes_enabled=changes_enabled)
+    return service, db, kc_admin
 
 
 def test_a_new_token_is_returned_once_and_stored_only_as_a_hash(mock_db_class) -> None:
@@ -130,7 +132,41 @@ def test_authenticating_names_the_owner_and_the_token(mock_db_class) -> None:
 
     # Then
     assert (caller.user.id, caller.user.username) == (1, "alice")
-    assert caller.token_uuid == token.uuid
+    assert (caller.token_uuid, caller.token_name) == (token.uuid, "Laptop")
+    assert caller.can_propose is False
+
+
+def test_a_token_may_propose_only_when_asked_for_and_ai_changes_are_on(mock_db_class) -> None:
+    # Given
+    on, _, _ = _service(mock_db_class, changes_enabled=True)
+    off, off_db, _ = _service(mock_db_class)
+
+    # When
+    created = [
+        on.create_token("Laptop", _user()).can_propose,
+        on.create_token("Laptop", _user(), can_propose=True).can_propose,
+        off.create_token("Laptop", _user()).can_propose,
+    ]
+    off_db.add.reset_mock()
+    with pytest.raises(HTTPException) as error:
+        off.create_token("Laptop", _user(), can_propose=True)
+
+    # Then
+    assert created == [False, True, False]
+    assert error.value.status_code == 422
+    off_db.add.assert_not_called()
+
+
+def test_authenticating_says_that_the_token_may_propose(mock_db_class) -> None:
+    # Given
+    token = _token()
+    token.can_propose = True
+
+    # When
+    caller = _service(mock_db_class, token)[0].authenticate("any")
+
+    # Then
+    assert caller.can_propose is True
 
 
 def test_an_unknown_token_is_a_401_and_does_not_ask_keycloak(mock_db_class) -> None:

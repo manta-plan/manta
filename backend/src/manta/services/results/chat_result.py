@@ -6,6 +6,7 @@ from typing import ClassVar, Literal
 
 from pydantic import BaseModel
 
+from manta.services.results.proposal_result import ProposalResult
 from manta.services.results.tool_result import CitationResult
 
 
@@ -66,6 +67,12 @@ class ChatToolResultSummaryResult(BaseModel):
     ok: bool
 
 
+class ChatProposalResult(ProposalResult):
+    """A change the tool that just ended proposed, for the user to accept or reject."""
+
+    event: ClassVar[str] = "proposal"
+
+
 class ChatUsageResult(BaseModel):
     event: ClassVar[str] = "usage"
 
@@ -90,6 +97,7 @@ ChatEventResult = (
     ChatTextDeltaResult
     | ChatToolCallResult
     | ChatToolResultSummaryResult
+    | ChatProposalResult
     | ChatCitedSourceResult
     | ChatUsageResult
     | ChatErrorResult

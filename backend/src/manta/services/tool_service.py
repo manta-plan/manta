@@ -2,8 +2,9 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-"""The read-only tools an AI model may call, and the one way to call them. The chat
-and the MCP server share them.
+"""The tools an AI model may call, and the one way to call them. The chat and the MCP
+server share them. They only read, except those that propose a change, which its user then
+accepts or rejects in Manta (see ProposalService).
 
 A tool name and its arguments come from the model, so they are untrusted: only a
 tool in the registry runs, its arguments are checked against a typed shape, and
@@ -14,35 +15,48 @@ quoted data.
 
 import json
 import logging
-import re
 from collections import deque
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Any, Literal, Self
 from uuid import UUID
 
 from fastapi import Depends, HTTPException
 from playbook.playbooks import BlockStepDoc, PlaybookDoc, PlaybookStepDoc
-from pydantic import AfterValidator, BaseModel, Field, ValidationError
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    ValidationError,
+    model_validator,
+)
 
+from manta.config.ai_changes_config import ai_changes_enabled
 from manta.config.chat_config import (
     chat_pypsa_docs_version,
     chat_rag_min_score,
     chat_rag_top_k,
 )
-from manta.config.s3_config import s3_bucket_name
 from manta.entities.doc_chunk import MANTA_SOURCE, PYPSA_SOURCE
 from manta.services.datarecord_store_service import DatarecordStoreService
 from manta.services.doc_ingest_service import DocIngestService
+from manta.services.errors import ProposalRefusedError
 from manta.services.playbook_service import PlaybookService
+from manta.services.project_service import ProjectService
+from manta.services.proposal_service import DASHBOARD_ELEMENTS, ProposalService
+from manta.services.redaction_service import RedactionService
 from manta.services.results.authenticated_user_result import AuthenticatedUserResult
 from manta.services.results.doc_ingest_result import DocSearchHit
 from manta.services.results.playbook_result import GetPlaybookResult
+from manta.services.results.project_result import ProjectResult
+from manta.services.results.proposal_result import ProposalResult
 from manta.services.results.run_result import GetRunResult, ListUserRunsResult
 from manta.services.results.tool_result import CitationResult, ToolResult
-from manta.services.run_service import RUN_ID_LENGTH, RUN_LOG_PAGE_SIZE, RunService
+from manta.services.run_service import RESULT_KIND, RUN_ID_LENGTH, RUN_LOG_PAGE_SIZE, RunService
 
 logger = logging.getLogger(__name__)
 
@@ -50,40 +64,22 @@ RUN_NOT_FOUND_MESSAGE = "Run not found"
 """The answer for a run that does not exist and for one that is not the user's, so
 a guessed ID does not show whether a run exists."""
 
+PROPOSED_NOTE = "Waiting for the user to accept it in Manta. Nothing has changed yet."
+
 _MAX_LISTED_RUNS = 20
 _MAX_LOG_LINES = 200
 _MAX_LOG_PAGES = 50
 """How many pages of a log a tool reads to reach its end: 10,000 lines."""
+
+_MAX_LISTED_PROJECTS = 20
+_MAX_LISTED_RECORDS = 40
+"""Over all projects. Naming the scenarios of a data record reads every revision of it."""
 
 _MAX_DOC_QUERY_CHARS = 300
 _MAX_DOC_HITS = 8
 _TRUNCATED = "\n[truncated]"
 # Below this, a result is too short to be of use to the model.
 _MIN_OUTPUT_CHARS = 200
-
-_REDACTED = "[redacted]"
-_STORAGE_PATH = "[storage path]"
-_SENSITIVE_NAME = (
-    r"[\w-]*(?:password|passwd|secret[_-]?key|private[_-]?key|access[_-]?key|api[_-]?key"
-    r"|secret|token|credentials?)(?:[_-]id)?"
-)
-# Applied in order to every string a tool returns.
-_REDACTIONS: tuple[tuple[re.Pattern[str], str], ...] = (
-    (re.compile(r"\bs3a?://[^\s\"'<>)\]]+", re.IGNORECASE), _STORAGE_PATH),
-    # `scheme://user:password@host`
-    (re.compile(r"\b([a-z][a-z0-9+.-]*://)[^/\s:@]+:[^/\s@]+@", re.IGNORECASE), rf"\1{_REDACTED}@"),
-    (re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"), _REDACTED),
-    # A JSON web token: three base64url parts, the first starting with `{"`.
-    (re.compile(r"\beyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,}"), _REDACTED),
-    # A personal token of Manta's own (see personal_token_service.py).
-    (re.compile(r"\bmanta_pat_[\w-]+"), _REDACTED),
-    (re.compile(r"\b(bearer|basic)\s+[\w.~+/=-]{8,}", re.IGNORECASE), rf"\1 {_REDACTED}"),
-    # `password=...`, `"api_key": "..."`, `S3_SECRET_KEY: ...`
-    (
-        re.compile(rf"\b({_SENSITIVE_NAME})([\"']?\s*[=:]\s*[\"']?)([^\s\"',;&]+)", re.IGNORECASE),
-        rf"\1\2{_REDACTED}",
-    ),
-)
 
 
 def _clamp(low: int, high: int) -> Callable[[int], int]:
@@ -152,6 +148,75 @@ class _SearchDocsArguments(BaseModel):
     )
 
 
+class _ProposalArguments(BaseModel):
+    # An argument that would be dropped is refused, so the model does not tell the user
+    # about something that is not in the proposal.
+    model_config = ConfigDict(extra="forbid")
+
+    project_id: UUID = Field(description="The project's ID, from list_my_projects.")
+
+    @model_validator(mode="after")
+    def _check_no_nul(self) -> Self:
+        """Refuses a U+0000 anywhere, which Postgres cannot store."""
+        if "\\u0000" in self.model_dump_json():
+            raise ValueError("a text holds a U+0000 character, which cannot be stored")
+        return self
+
+
+class _ProposeRunArguments(_ProposalArguments):
+    playbook_id: str = Field(description="The playbook's id, from list_playbooks.")
+    store: str = Field(description="The `store` of the data record, from list_my_projects.")
+    scenario: str | None = Field(
+        default=None,
+        description=(
+            "The scenario to start from, from list_my_projects. Leave out for the data "
+            "record's base scenario."
+        ),
+    )
+    inputs: dict[str, Any] = Field(
+        default_factory=dict,
+        description=(
+            "The playbook's inputs to set, by name, from get_config_schema. The others take "
+            "their defaults."
+        ),
+    )
+    settings: dict[str, dict[str, Any]] = Field(
+        default_factory=dict,
+        description=(
+            "The settings to change, by step, from get_config_schema with `step`. Join the "
+            "ids of nested steps with `/`. The others keep the playbook's values."
+        ),
+    )
+
+
+_Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+
+
+class _DashboardTab(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    label: _Label
+    elements: list[Literal[*DASHBOARD_ELEMENTS]] = Field(min_length=1, max_length=12)
+
+
+class _ProposeDashboardArguments(_ProposalArguments):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=256)] = (
+        Field(description="The dashboard's name.")
+    )
+    tabs: list[_DashboardTab] = Field(
+        description="The tabs, each with a label and the ids of its elements in order.",
+        min_length=1,
+        max_length=5,
+    )
+    result: str | None = Field(
+        default=None,
+        description=(
+            "The run to show: `latest:<scenario>` for the newest run of a scenario, or a "
+            "run's ID. Leave out for the newest run of the base scenario."
+        ),
+    )
+
+
 @dataclass(frozen=True)
 class _ToolCall:
     arguments: BaseModel
@@ -161,6 +226,8 @@ class _ToolCall:
 
     max_chars: int
     citation_offset: int
+    source_name: str | None
+    """The name of the personal token an outside assistant showed. None for the chat."""
 
 
 @dataclass(frozen=True)
@@ -169,6 +236,7 @@ class _ToolOutput:
     """Anything `json.dumps` takes."""
 
     citations: list[CitationResult] = field(default_factory=list)
+    proposal: ProposalResult | None = None
 
 
 class _ToolFailedError(Exception):
@@ -194,32 +262,39 @@ class Tool:
     searches_docs: bool = False
     """Whether it reads the docs index, which only an instance with the chat on has."""
 
+    proposes: bool = False
+    """Whether it stores a change for the user to accept. The others only read."""
+
 
 def parameters(arguments: type[BaseModel]) -> dict:
     """The arguments as the JSON schema sent to the model, without what a small
     model does not need: titles, defaults and the `null` half of an optional."""
     schema = arguments.model_json_schema()
+    definitions = schema.get("$defs", {})
     properties = {}
     for name, original in schema.get("properties", {}).items():
         prop = {key: value for key, value in original.items() if key not in ("title", "default")}
         if "anyOf" in prop:
             [value_schema] = [option for option in prop.pop("anyOf") if option != {"type": "null"}]
             prop = {**value_schema, **prop}
-        properties[name] = prop
+        properties[name] = _inlined(prop, definitions)
     return {"type": "object", "properties": properties, "required": schema.get("required", [])}
 
 
-def _redact(value: object, patterns: tuple[tuple[re.Pattern[str], str], ...]) -> object:
-    """A copy of a tool's payload with every string in it redacted."""
-    if isinstance(value, str):
-        for pattern, replacement in patterns:
-            value = pattern.sub(replacement, value)
-        return value
-    if isinstance(value, dict):
-        return {key: _redact(item, patterns) for key, item in value.items()}
-    if isinstance(value, list):
-        return [_redact(item, patterns) for item in value]
-    return value
+def _inlined(schema: object, definitions: dict) -> object:
+    """A part of a JSON schema with each `$ref` replaced by what it refers to, and without the
+    titles of that: not every model follows a `$ref`."""
+    if isinstance(schema, list):
+        return [_inlined(item, definitions) for item in schema]
+    if not isinstance(schema, dict):
+        return schema
+    if "$ref" in schema:
+        schema = definitions[schema["$ref"].removeprefix("#/$defs/")]
+    return {
+        key: _inlined(item, definitions)
+        for key, item in schema.items()
+        if not (key == "title" and isinstance(item, str))
+    }
 
 
 def _playbook_name(step: PlaybookStepDoc) -> str:
@@ -278,6 +353,26 @@ def _quote(name: str, text: str) -> str:
     return f'<tool_result name="{name}">\n{text}\n</tool_result>'
 
 
+def _proposed(proposal: ProposalResult, summary: str) -> _ToolOutput:
+    return _ToolOutput(
+        {
+            "proposal_id": proposal.uuid,
+            "summary": summary,
+            "note": PROPOSED_NOTE,
+        },
+        proposal=proposal,
+    )
+
+
+@contextmanager
+def _proposal_refused() -> Iterator[None]:
+    """Hands the model the reason a change may not be proposed, so it can correct it."""
+    try:
+        yield
+    except ProposalRefusedError as error:
+        raise _ToolFailedError(error.detail) from None
+
+
 @contextmanager
 def _run_not_found() -> Iterator[None]:
     """Turns the 404 of a missing run and the 403 of someone else's into one answer."""
@@ -296,10 +391,13 @@ class ToolService:
         playbook_service: PlaybookService = Depends(),
         doc_ingest_service: DocIngestService = Depends(),
         stores: DatarecordStoreService = Depends(),
-        bucket: str = Depends(s3_bucket_name),
+        project_service: ProjectService = Depends(),
+        proposal_service: ProposalService = Depends(),
+        redaction_service: RedactionService = Depends(),
         rag_top_k: int = Depends(chat_rag_top_k),
         rag_min_score: float = Depends(chat_rag_min_score),
         pypsa_docs_version: str | None = Depends(chat_pypsa_docs_version),
+        changes_enabled: bool = Depends(ai_changes_enabled),
     ) -> None:
         self.run_service = run_service
         self.playbook_service = playbook_service
@@ -307,14 +405,9 @@ class ToolService:
         self.stores = stores
         self.rag_top_k = rag_top_k
         self.rag_min_score = rag_min_score
-        # An object's HTTP address on the object store, which names the bucket first.
-        self._redactions = (
-            *_REDACTIONS,
-            (
-                re.compile(rf"https?://[^\s/\"']+/{re.escape(bucket)}/[^\s\"'<>)\]]*"),
-                _STORAGE_PATH,
-            ),
-        )
+        self.project_service = project_service
+        self.proposal_service = proposal_service
+        self.redaction_service = redaction_service
         # search_docs comes first: a small model leans towards the first tool, and
         # the tools about runs are only right when the user asks about their own runs.
         tools = [
@@ -415,6 +508,20 @@ class ToolService:
                 failure_message="Schema unavailable",
                 handler=self._get_config_schema,
             ),
+            Tool(
+                name="list_my_projects",
+                label="Listing your projects",
+                description=(
+                    "Lists the user's projects, newest first: ID, name, and the data records "
+                    "of each with their scenarios, as names and as the labels the app shows. "
+                    "Use it to find the project, data record or scenario the user means."
+                ),
+                arguments=_NoArguments,
+                max_chars=6_000,
+                failure_message="Projects unavailable",
+                handler=self._list_my_projects,
+            ),
+            *(self._proposing_tools() if changes_enabled else []),
         ]
         self.tools = {tool.name: tool for tool in tools}
 
@@ -446,12 +553,14 @@ class ToolService:
         run_uuid: UUID | None,
         max_chars: int,
         citation_offset: int = 0,
+        source_name: str | None = None,
     ) -> ToolResult:
         """Runs one tool as `user` and returns what the model may read.
 
         `max_chars` is what is left of the answer's budget for tool output; the
         tool's own cap applies as well. `citation_offset` is how many documentation
-        passages this answer has numbered so far. Never raises: a tool that fails
+        passages this answer has numbered so far. `source_name` is the name of the personal
+        token an outside assistant showed, None for the chat. Never raises: a tool that fails
         answers with its failure message.
         """
         tool = self.tools.get(name)
@@ -472,7 +581,9 @@ class ToolService:
             return self._failed(name, f"The arguments are not valid. {issues}"[:max_chars])
 
         try:
-            output = tool.handler(_ToolCall(arguments, user, run_uuid, max_chars, citation_offset))
+            output = tool.handler(
+                _ToolCall(arguments, user, run_uuid, max_chars, citation_offset, source_name)
+            )
         except _ToolFailedError as failure:
             return self._failed(name, str(failure))
         except Exception as error:
@@ -481,16 +592,21 @@ class ToolService:
             logger.warning("Tool %s failed with %s", name, type(error).__name__)
             return self._failed(name, tool.failure_message)
 
-        payload = _redact(output.payload, self._redactions) if tool.redact else output.payload
+        payload = self.redaction_service.redact(output.payload) if tool.redact else output.payload
         text = _dump(payload)
         if len(text) > max_chars:
             text = text[: max_chars - len(_TRUNCATED)] + _TRUNCATED
         return ToolResult(
-            name=name, ok=True, content=_quote(name, text), citations=output.citations
+            name=name,
+            ok=True,
+            content=_quote(name, text),
+            citations=output.citations,
+            proposal=output.proposal,
         )
 
     def _failed(self, name: str, message: str) -> ToolResult:
-        return ToolResult(name=name, ok=False, content=_quote(name, _dump({"error": message})))
+        payload = self.redaction_service.redact({"error": message})
+        return ToolResult(name=name, ok=False, content=_quote(name, _dump(payload)))
 
     def _run_uuid(self, call: _ToolCall) -> UUID:
         run_uuid = call.arguments.run_id or call.run_uuid
@@ -597,7 +713,7 @@ class ToolService:
         lines: list[str] = []
         room = call.max_chars - _MIN_OUTPUT_CHARS
         for line in reversed(tail):
-            room -= len(_dump(_redact(line, self._redactions))) + 2
+            room -= len(_dump(self.redaction_service.redact(line))) + 2
             if room < 0:
                 break
             lines.append(line)
@@ -736,6 +852,117 @@ class ToolService:
                 "with": step.with_,
                 "settings_schema": block.config_schema,
             }
+        )
+
+    def _list_my_projects(self, call: _ToolCall) -> _ToolOutput:
+        result = self.project_service.list_projects(
+            limit=_MAX_LISTED_PROJECTS, offset=0, user=call.user
+        )
+        if not result.items:
+            return _ToolOutput({"projects": [], "note": "The user has no projects."})
+        projects = []
+        room = _MAX_LISTED_RECORDS
+        for project in result.items:
+            records = self._data_records(project, room, call.user)
+            room -= len(records or [])
+            projects.append(
+                {"project_id": project.uuid, "name": project.name, "data_records": records}
+            )
+        payload: dict = {"projects": projects}
+        if result.total > len(projects) or room <= 0:
+            payload["note"] = "The user has more than is listed here. Say so."
+        return _ToolOutput(payload)
+
+    def _data_records(
+        self, project: ProjectResult, limit: int, user: AuthenticatedUserResult
+    ) -> list[dict] | None:
+        """The first `limit` data records of the project with their scenarios, or None when
+        they cannot be read, so that one broken data record does not hide every project."""
+        try:
+            return [
+                {
+                    "store": store.name,
+                    "label": store.label,
+                    "scenarios": [
+                        {"scenario": reference.name, "label": reference.label}
+                        for reference in self.stores.list_revisions(
+                            project.uuid, store.name, user
+                        ).references
+                        if reference.kind != RESULT_KIND
+                    ],
+                }
+                for store in self.stores.list_stores(project.uuid, user).items[:limit]
+            ]
+        except Exception as error:
+            logger.warning("The tools could not read data records: %s", type(error).__name__)
+            return None
+
+    def _proposing_tools(self) -> list[Tool]:
+        elements = ", ".join(f"{id_} ({title})" for id_, title in DASHBOARD_ELEMENTS.items())
+        return [
+            Tool(
+                name="propose_run",
+                label="Preparing a run",
+                description=(
+                    "Proposes a new run of a playbook. It does not start the run: the user has "
+                    "to accept it in Manta first. Use it only when the user asks for a run."
+                ),
+                arguments=_ProposeRunArguments,
+                max_chars=4_000,
+                failure_message="The run could not be proposed",
+                handler=self._propose_run,
+                proposes=True,
+            ),
+            Tool(
+                name="propose_dashboard",
+                label="Preparing a dashboard",
+                description=(
+                    "Proposes a new dashboard of a run's results. It does not create the "
+                    "dashboard: the user has to accept it in Manta first. Use it only when the "
+                    f"user asks for a dashboard. The elements are: {elements}."
+                ),
+                arguments=_ProposeDashboardArguments,
+                max_chars=4_000,
+                failure_message="The dashboard could not be proposed",
+                handler=self._propose_dashboard,
+                proposes=True,
+            ),
+        ]
+
+    def _propose_run(self, call: _ToolCall) -> _ToolOutput:
+        arguments = call.arguments
+        with _proposal_refused():
+            proposal = self.proposal_service.propose_run(
+                arguments.project_id,
+                playbook=arguments.playbook_id,
+                store=arguments.store,
+                scenario=arguments.scenario,
+                inputs=arguments.inputs,
+                settings=arguments.settings,
+                user=call.user,
+                source_name=call.source_name,
+            )
+        change = proposal.change
+        return _proposed(
+            proposal,
+            f"Start a run of {change.playbook_name} from scenario {change.scenario} of "
+            f"{change.store} in project {proposal.project_name}",
+        )
+
+    def _propose_dashboard(self, call: _ToolCall) -> _ToolOutput:
+        arguments = call.arguments
+        with _proposal_refused():
+            proposal = self.proposal_service.propose_dashboard(
+                arguments.project_id,
+                name=arguments.name,
+                tabs=[(tab.label, tab.elements) for tab in arguments.tabs],
+                result=arguments.result,
+                user=call.user,
+                source_name=call.source_name,
+            )
+        return _proposed(
+            proposal,
+            f"Create the dashboard {proposal.change.name} in project {proposal.project_name}",
         )
 
     def _pypsa_docs_tools(self, version: str | None) -> list[Tool]:

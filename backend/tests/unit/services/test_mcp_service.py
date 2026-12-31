@@ -33,14 +33,19 @@ _STATUS = Tool(
     handler=MagicMock(),
 )
 _SEARCH = replace(_STATUS, name="search_docs", arguments=_Query, searches_docs=True)
+_PROPOSE = replace(_STATUS, name="propose_run", arguments=_Query, proposes=True)
 _CALLER = McpCaller(
-    user=AuthenticatedUserResult(id=1, uuid=uuid4(), username="alice"), token_uuid=uuid4()
+    user=AuthenticatedUserResult(id=1, uuid=uuid4(), username="alice"),
+    token_uuid=uuid4(),
+    token_name="Laptop",  # noqa: S106 - not a password
+    can_propose=False,
 )
+_PROPOSING_CALLER = replace(_CALLER, can_propose=True)
 
 
 def _service(docs_indexed: bool = True, retry_after: float | None = None, free: bool = True):
     tool_service = MagicMock(spec=ToolService)
-    tool_service.tools = {tool.name: tool for tool in (_STATUS, _SEARCH)}
+    tool_service.tools = {tool.name: tool for tool in (_STATUS, _SEARCH, _PROPOSE)}
     tool_service.run_tool.return_value = ToolResult(name=_STATUS.name, ok=True, content="answer")
     limiter = MagicMock(spec=RateLimiter)
     limiter.hit.return_value = retry_after
@@ -52,7 +57,7 @@ def _service(docs_indexed: bool = True, retry_after: float | None = None, free: 
 def test_the_docs_searches_are_offered_only_with_a_docs_index() -> None:
     # When
     offered = {
-        indexed: [tool.name for tool in _service(docs_indexed=indexed)[0].list_tools().tools]
+        indexed: [tool.name for tool in _service(docs_indexed=indexed)[0].list_tools(_CALLER).tools]
         for indexed in (True, False)
     }
 
@@ -74,7 +79,7 @@ def test_a_docs_search_without_an_index_is_refused_even_when_called_by_name() ->
 
 def test_a_run_tool_requires_the_run_and_does_not_mention_a_screen() -> None:
     # When
-    status = _service()[0].list_tools().tools[0]
+    status = _service()[0].list_tools(_CALLER).tools[0]
 
     # Then
     assert status.input_schema["required"] == ["run_id"]
@@ -91,10 +96,45 @@ def test_a_tool_runs_as_the_owner_of_the_token_with_no_run_on_screen() -> None:
 
     # Then
     tool_service.run_tool.assert_called_once_with(
-        "get_run_status", '{"run_id": "abc"}', user=_CALLER.user, run_uuid=None, max_chars=6_000
+        "get_run_status",
+        '{"run_id": "abc"}',
+        user=_CALLER.user,
+        run_uuid=None,
+        max_chars=6_000,
+        source_name="Laptop",
     )
     assert (result.is_error, result.content[0].text) == (False, "answer")
     slots.release.assert_called_once_with()
+
+
+def test_only_a_token_that_may_propose_sees_the_proposing_tools() -> None:
+    # Given
+    service, _, _ = _service()
+
+    # When
+    reader = {tool.name: tool for tool in service.list_tools(_CALLER).tools}
+    proposer = {tool.name: tool for tool in service.list_tools(_PROPOSING_CALLER).tools}
+
+    # Then
+    assert set(proposer) - set(reader) == {"propose_run"}
+    hints = proposer["propose_run"].annotations
+    assert (hints.read_only_hint, hints.destructive_hint) == (False, False)
+    unknown = service.call_tool("made_up", {}, _CALLER).content[0].text
+    assert "propose_run" not in unknown, "the list of tools names only those the token may use"
+
+
+def test_a_token_that_may_not_propose_is_refused_and_told_how_to_get_one() -> None:
+    # Given
+    service, tool_service, _ = _service()
+
+    # When
+    refused = service.call_tool("propose_run", {"query": "x"}, _CALLER)
+    allowed = service.call_tool("propose_run", {"query": "x"}, _PROPOSING_CALLER)
+
+    # Then
+    assert (refused.is_error, allowed.is_error) == (True, False)
+    assert "Access tokens page" in refused.content[0].text
+    assert tool_service.run_tool.call_count == 1, "only the allowed call reaches the tool"
 
 
 @pytest.mark.parametrize(

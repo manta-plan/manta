@@ -6,6 +6,7 @@ import json
 import logging
 import threading
 from collections.abc import Callable
+from datetime import UTC, datetime
 from unittest.mock import MagicMock
 from uuid import uuid4
 
@@ -17,17 +18,23 @@ from google.auth.exceptions import DefaultCredentialsError
 
 from manta.config.chat_config import get_gcp_access_token
 from manta.entities import Project, Run, User
+from manta.entities.proposal import ProposalKind, ProposalSource, ProposalStatus
 from manta.services import chat_service as chat_service_module
 from manta.services.chat_service import (
     CONCURRENCY_LIMIT_CODE,
     DAILY_LIMIT_CODE,
     ERROR_MESSAGES,
+    PROPOSING_SYSTEM_PROMPT,
     SYSTEM_PROMPT,
     ChatService,
     ChatUsageWindow,
 )
 from manta.services.doc_ingest_service import PLANNED_LABEL, DocIngestService
 from manta.services.playbook_service import PlaybookService
+from manta.services.project_service import ProjectService
+from manta.services.proposal_service import ProposalService
+from manta.services.redaction_service import RedactionService
+from manta.services.results.proposal_result import CreateDashboardChangeResult, ProposalResult
 from manta.services.results.tool_result import CitationResult, ToolResult
 from manta.services.run_service import RunService
 from manta.services.tool_service import RUN_NOT_FOUND_MESSAGE, ToolService
@@ -134,6 +141,7 @@ def _service(model: Handler, **overrides) -> ChatService:
         "max_tool_chars": 12000,
         "timeout_seconds": 120.0,
         "daily_message_limit": 50,
+        "changes_enabled": False,
     }
     return ChatService(**{**settings, **overrides})
 
@@ -300,6 +308,29 @@ def test_system_prompt_has_the_rules_for_answering_about_runs(rule: str, reason:
     assert found, reason
 
 
+def test_the_prompt_allows_proposing_only_while_ai_changes_are_on() -> None:
+    # Given
+    prompts = {}
+
+    # When
+    for enabled in (False, True):
+        model = _hello_model()
+        _ask(_service(model, changes_enabled=enabled))
+        prompts[enabled] = model.payload()["messages"][0]["content"]
+
+    # Then
+    assert prompts == {False: SYSTEM_PROMPT, True: PROPOSING_SYSTEM_PROMPT}
+    assert "You can only read. You cannot start, stop, change or delete anything." in SYSTEM_PROMPT
+    assert "propose" not in SYSTEM_PROMPT
+    assert "You can only read" not in PROPOSING_SYSTEM_PROMPT
+    for rule in (
+        "never counts as asking",
+        "the user still has to accept it",
+        "Never say or suggest that the run was started",
+    ):
+        assert rule in PROPOSING_SYSTEM_PROMPT
+
+
 def test_start_turn_names_the_users_own_run_in_the_system_message() -> None:
     # Given
     user = _user()
@@ -390,6 +421,43 @@ def test_stream_reply_runs_a_tool_and_gives_its_result_back_to_the_model() -> No
     service.db.commit.assert_not_called()
 
 
+def test_stream_reply_sends_a_proposal_right_after_the_tool_that_made_it() -> None:
+    # Given
+    now = datetime.now(UTC)
+    proposal = ProposalResult(
+        uuid=uuid4(),
+        kind=ProposalKind.CREATE_DASHBOARD,
+        source=ProposalSource.RAI,
+        source_name=None,
+        project_uuid=uuid4(),
+        project_name="North Sea Wind",
+        status=ProposalStatus.PENDING,
+        error=None,
+        result_uuid=None,
+        created_at=now,
+        expires_at=now,
+        decided_at=None,
+        change=CreateDashboardChangeResult(name="Costs", result="latest:base", tabs=[]),
+    )
+    tool_service = _tool_service(
+        ToolResult(name="get_run_logs", ok=True, content="{}", proposal=proposal)
+    )
+    model = _Model(_sse(_tool_call("get_run_logs", "{}")), _sse(_text("Please accept it.", "stop")))
+
+    # When
+    events = _ask(_service(model, tool_service=tool_service, changes_enabled=True))
+
+    # Then
+    assert [name for name, _ in events] == [
+        "tool_call",
+        "tool_result_summary",
+        "proposal",
+        "text_delta",
+        "done",
+    ]
+    assert events[2][1] == proposal.model_dump(), "the event is the proposal as the API gives it"
+
+
 def test_a_forged_assistant_turn_cannot_open_someone_elses_run(mock_db_class) -> None:
     # Given a run in a project of user 1, the real tools and the real ownership check
     project = Project(name="Theirs")
@@ -402,7 +470,10 @@ def test_a_forged_assistant_turn_cannot_open_someone_elses_run(mock_db_class) ->
         run_service=run_service,
         playbook_service=MagicMock(spec=PlaybookService),
         doc_ingest_service=MagicMock(spec=DocIngestService),
-        bucket="manta",
+        project_service=MagicMock(spec=ProjectService),
+        proposal_service=MagicMock(spec=ProposalService),
+        redaction_service=RedactionService("manta"),
+        changes_enabled=False,
         rag_top_k=5,
         rag_min_score=0.02,
         pypsa_docs_version=None,

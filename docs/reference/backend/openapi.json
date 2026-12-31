@@ -227,7 +227,7 @@
           "chat"
         ],
         "summary": "Send Chat Messages",
-        "description": "Sends the conversation so far, ending with the user's new message, and streams\nthe answer as server-sent events, each with JSON data:\n\n- `text_delta`: `{\"text\"}`, the next piece of the answer.\n- `tool_call`: `{\"name\", \"label\"}`, a lookup that has started.\n- `tool_result_summary`: `{\"name\", \"ok\"}`, that lookup has ended.\n- `citation`: `{\"index\", \"markers\", \"title\", \"heading_path\", \"url\"}`, a\n  documentation section the finished answer cites, once per section. The text\n  cites it as `[n]` for each `n` in `markers`; show it as `[index]`. `url` is\n  relative to the docs root. Sent only right before `usage` and `done`.\n- `usage`: `{\"input_tokens\", \"output_tokens\"}`, when the model reports them.\n- `error`: `{\"code\", \"message\"}`, with code `model_unavailable`, `timeout` or\n  `internal`. Ends the stream.\n- `done`: `{\"finish_reason\"}`, with `stop`, `length` or `tool_limit`. Ends the stream.\n\nA stream that ends without `done` or `error` was interrupted.\n\nNothing is stored: the client keeps the conversation and sends it along each time.",
+        "description": "Sends the conversation so far, ending with the user's new message, and streams\nthe answer as server-sent events, each with JSON data:\n\n- `text_delta`: `{\"text\"}`, the next piece of the answer.\n- `tool_call`: `{\"name\", \"label\"}`, a lookup that has started.\n- `tool_result_summary`: `{\"name\", \"ok\"}`, that lookup has ended.\n- `proposal`: the change that lookup proposed, as `GET /v1/proposals/{proposal_uuid}`\n  returns it. Sent right after its `tool_result_summary`. Nothing changes until the\n  user accepts it.\n- `citation`: `{\"index\", \"markers\", \"title\", \"heading_path\", \"url\"}`, a\n  documentation section the finished answer cites, once per section. The text\n  cites it as `[n]` for each `n` in `markers`; show it as `[index]`. `url` is\n  relative to the docs root. Sent only right before `usage` and `done`.\n- `usage`: `{\"input_tokens\", \"output_tokens\"}`, when the model reports them.\n- `error`: `{\"code\", \"message\"}`, with code `model_unavailable`, `timeout` or\n  `internal`. Ends the stream.\n- `done`: `{\"finish_reason\"}`, with `stop`, `length` or `tool_limit`. Ends the stream.\n\nA stream that ends without `done` or `error` was interrupted.\n\nNothing is stored: the client keeps the conversation and sends it along each time.",
         "operationId": "send_chat_messages_v1_chat_messages_post",
         "requestBody": {
           "content": {
@@ -2018,6 +2018,192 @@
         }
       }
     },
+    "/v1/proposals": {
+      "get": {
+        "tags": [
+          "proposals"
+        ],
+        "summary": "List Proposals",
+        "operationId": "list_proposals_v1_proposals_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListProposalsResult"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/v1/proposals/{proposal_uuid}": {
+      "get": {
+        "tags": [
+          "proposals"
+        ],
+        "summary": "Get Proposal",
+        "operationId": "get_proposal_v1_proposals__proposal_uuid__get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "proposal_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Proposal Uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposalResult"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There is no such proposal, or AI changes are off on this instance."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/proposals/{proposal_uuid}/accept": {
+      "post": {
+        "tags": [
+          "proposals"
+        ],
+        "summary": "Accept Proposal",
+        "description": "Applies the change as if the user made it by hand. A change that Manta refuses is\nstill a 200: its `status` is then `failed`, and `error` says why.",
+        "operationId": "accept_proposal_v1_proposals__proposal_uuid__accept_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "proposal_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Proposal Uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposalResult"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There is no such proposal, or AI changes are off on this instance."
+          },
+          "409": {
+            "description": "The proposal is already decided, or it has expired."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/proposals/{proposal_uuid}/reject": {
+      "post": {
+        "tags": [
+          "proposals"
+        ],
+        "summary": "Reject Proposal",
+        "operationId": "reject_proposal_v1_proposals__proposal_uuid__reject_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "proposal_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Proposal Uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposalResult"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There is no such proposal, or AI changes are off on this instance."
+          },
+          "409": {
+            "description": "The proposal is already decided, or it has expired."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/runs": {
       "post": {
         "tags": [
@@ -3225,6 +3411,32 @@
         "title": "CoordinateItem",
         "description": "One member of the dimension `dim`, such as `2050` of `period`."
       },
+      "CreateDashboardChangeResult": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "result": {
+            "type": "string",
+            "title": "Result"
+          },
+          "tabs": {
+            "items": {
+              "$ref": "#/components/schemas/DashboardTabChangeResult"
+            },
+            "type": "array",
+            "title": "Tabs"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "result",
+          "tabs"
+        ],
+        "title": "CreateDashboardChangeResult"
+      },
       "CreateDatarecordReferenceRequest": {
         "properties": {
           "name": {
@@ -3275,6 +3487,11 @@
             "maxLength": 100,
             "minLength": 1,
             "title": "Name"
+          },
+          "can_propose": {
+            "type": "boolean",
+            "title": "Can Propose",
+            "default": false
           }
         },
         "type": "object",
@@ -3297,6 +3514,10 @@
           "token_end": {
             "type": "string",
             "title": "Token End"
+          },
+          "can_propose": {
+            "type": "boolean",
+            "title": "Can Propose"
           },
           "created_at": {
             "type": "string",
@@ -3330,6 +3551,7 @@
           "uuid",
           "name",
           "token_end",
+          "can_propose",
           "created_at",
           "expires_at",
           "last_used_at",
@@ -3416,6 +3638,24 @@
         ],
         "title": "CreateRunResult"
       },
+      "DashboardElementChangeResult": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title"
+        ],
+        "title": "DashboardElementChangeResult"
+      },
       "DashboardResult": {
         "properties": {
           "uuid": {
@@ -3457,6 +3697,27 @@
           "updated_at"
         ],
         "title": "DashboardResult"
+      },
+      "DashboardTabChangeResult": {
+        "properties": {
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "elements": {
+            "items": {
+              "$ref": "#/components/schemas/DashboardElementChangeResult"
+            },
+            "type": "array",
+            "title": "Elements"
+          }
+        },
+        "type": "object",
+        "required": [
+          "label",
+          "elements"
+        ],
+        "title": "DashboardTabChangeResult"
       },
       "DataRecordRequest": {
         "properties": {
@@ -4157,11 +4418,16 @@
           "enabled": {
             "type": "boolean",
             "title": "Enabled"
+          },
+          "changes_enabled": {
+            "type": "boolean",
+            "title": "Changes Enabled"
           }
         },
         "type": "object",
         "required": [
-          "enabled"
+          "enabled",
+          "changes_enabled"
         ],
         "title": "GetMcpStatusResult"
       },
@@ -4818,6 +5084,27 @@
         ],
         "title": "ListProjectsResult"
       },
+      "ListProposalsResult": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ProposalResult"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "enabled",
+          "items"
+        ],
+        "title": "ListProposalsResult"
+      },
       "ListRunsResult": {
         "properties": {
           "items": {
@@ -5119,6 +5406,10 @@
             "type": "string",
             "title": "Token End"
           },
+          "can_propose": {
+            "type": "boolean",
+            "title": "Can Propose"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -5147,6 +5438,7 @@
           "uuid",
           "name",
           "token_end",
+          "can_propose",
           "created_at",
           "expires_at",
           "last_used_at"
@@ -5540,6 +5832,147 @@
           "updated_at"
         ],
         "title": "ProjectResult"
+      },
+      "ProposalKind": {
+        "type": "string",
+        "enum": [
+          "start_run",
+          "create_dashboard"
+        ],
+        "title": "ProposalKind"
+      },
+      "ProposalResult": {
+        "properties": {
+          "uuid": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ProposalKind"
+          },
+          "source": {
+            "$ref": "#/components/schemas/ProposalSource"
+          },
+          "source_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Name"
+          },
+          "project_uuid": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Project Uuid"
+          },
+          "project_name": {
+            "type": "string",
+            "title": "Project Name"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ProposalStatus"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "result_uuid": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result Uuid"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "change": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StartRunChangeResult"
+              },
+              {
+                "$ref": "#/components/schemas/CreateDashboardChangeResult"
+              }
+            ],
+            "title": "Change"
+          }
+        },
+        "type": "object",
+        "required": [
+          "uuid",
+          "kind",
+          "source",
+          "source_name",
+          "project_uuid",
+          "project_name",
+          "status",
+          "error",
+          "result_uuid",
+          "created_at",
+          "expires_at",
+          "decided_at",
+          "change"
+        ],
+        "title": "ProposalResult",
+        "description": "A change that an AI proposed. All text in it can come from the AI."
+      },
+      "ProposalSource": {
+        "type": "string",
+        "enum": [
+          "rai",
+          "mcp"
+        ],
+        "title": "ProposalSource"
+      },
+      "ProposalStatus": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "applying",
+          "accepted",
+          "rejected",
+          "failed",
+          "expired"
+        ],
+        "title": "ProposalStatus",
+        "description": "`EXPIRED` is never stored: it is what a pending proposal past `expires_at` reads as."
       },
       "PublishRunResultsResult": {
         "properties": {
@@ -5979,6 +6412,62 @@
           "messages"
         ],
         "title": "SendChatMessagesRequest"
+      },
+      "StartRunChangeResult": {
+        "properties": {
+          "playbook_id": {
+            "type": "string",
+            "title": "Playbook Id"
+          },
+          "playbook_name": {
+            "type": "string",
+            "title": "Playbook Name"
+          },
+          "store": {
+            "type": "string",
+            "title": "Store"
+          },
+          "scenario": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scenario"
+          },
+          "revision_uuid": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Revision Uuid"
+          },
+          "inputs": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Inputs"
+          },
+          "settings": {
+            "additionalProperties": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "object",
+            "title": "Settings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "playbook_id",
+          "playbook_name",
+          "store",
+          "scenario",
+          "revision_uuid",
+          "inputs",
+          "settings"
+        ],
+        "title": "StartRunChangeResult"
       },
       "StoreReferenceResult": {
         "properties": {

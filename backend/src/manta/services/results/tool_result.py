@@ -4,6 +4,8 @@
 
 from pydantic import BaseModel
 
+from manta.services.results.proposal_result import ProposalResult
+
 
 class CitationResult(BaseModel):
     """A documentation section the model was given for this answer."""
@@ -26,3 +28,5 @@ class ToolResult(BaseModel):
     ok: bool
     content: str
     citations: list[CitationResult] = []
+    proposal: ProposalResult | None = None
+    """The change the tool proposed, for the user to accept or reject."""

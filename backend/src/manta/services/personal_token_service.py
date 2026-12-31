@@ -15,6 +15,7 @@ from keycloak import KeycloakAdmin
 from keycloak.exceptions import KeycloakError, KeycloakGetError
 from sqlalchemy.orm import Query, Session
 
+from manta.config.ai_changes_config import ai_changes_enabled
 from manta.config.database_config import get_db_session
 from manta.config.keycloak_config import get_keycloak_admin
 from manta.entities import PersonalToken, User
@@ -62,13 +63,22 @@ class PersonalTokenService:
         self,
         db: Session = Depends(get_db_session),
         kc_admin: KeycloakAdmin = Depends(get_keycloak_admin),
+        changes_enabled: bool = Depends(ai_changes_enabled),
     ) -> None:
         self.db = db
         self.kc_admin = kc_admin
+        self.changes_enabled = changes_enabled
 
-    def create_token(self, name: str, user: AuthenticatedUserResult) -> CreatePersonalTokenResult:
+    def create_token(
+        self, name: str, user: AuthenticatedUserResult, can_propose: bool = False
+    ) -> CreatePersonalTokenResult:
         if is_guest(user.username):
             raise AuthorizationError(detail="Guests cannot create access tokens.")
+        if can_propose and not self.changes_enabled:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="AI changes are off here, so an access token cannot propose changes.",
+            )
         if self._active_tokens(user).count() >= MAX_ACTIVE_TOKENS:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
@@ -80,6 +90,7 @@ class PersonalTokenService:
             name=name,
             token_hash=_hash(token),
             token_end=token[-_TOKEN_END_LENGTH:],
+            can_propose=can_propose,
             expires_at=datetime.now(UTC) + TOKEN_LIFETIME,
         )
         self.db.add(entity)
@@ -128,6 +139,8 @@ class PersonalTokenService:
         return McpCaller(
             user=AuthenticatedUserResult(id=user.id, uuid=user.uuid, username=user.username),
             token_uuid=entity.uuid,
+            token_name=entity.name,
+            can_propose=entity.can_propose,
         )
 
     def _active_tokens(self, user: AuthenticatedUserResult) -> Query[PersonalToken]:
@@ -169,6 +182,7 @@ def _to_result(token: PersonalToken) -> PersonalTokenResult:
         uuid=token.uuid,
         name=token.name,
         token_end=token.token_end,
+        can_propose=token.can_propose,
         created_at=token.created_at,
         expires_at=token.expires_at,
         last_used_at=token.last_used_at,

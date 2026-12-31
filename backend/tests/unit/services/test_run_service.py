@@ -3243,6 +3243,61 @@ def test_create_run_refuses_a_scenario_it_did_not_start_from(
     assert exc_info.value.status_code == 422
 
 
+def test_check_run_refuses_what_create_run_refuses_and_starts_nothing(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class, mock_s3_client
+) -> None:
+    # Given a run that can start, and four that cannot
+    project = _existing_project()
+    db = mock_db_class(query_results={Project: project})
+    dispatch = MagicMock()
+    active = MagicMock(return_value=0)
+    monkeypatch.setattr(run_service_module, "run_deployment", dispatch)
+    monkeypatch.setattr(run_service_module, "_count_active_flow_runs", active)
+    monkeypatch.setenv("MANTA_MAX_CONCURRENT_RUNS_PER_USER", "2")
+    service = _dispatching_service(db, mock_s3_client)
+    valid = {
+        "project_uuid": project.uuid,
+        "playbook": _LIBRARY_PLAYBOOK,
+        "inputs": {},
+        "settings": {},
+        "store_url": _store_url(project),
+        "revision_uuid": _REVISION_UUID,
+        "user": _existing_user(),
+        "scenario": "base",
+        "stores": _FakeStoreService(_store_json(_OTHER_REVISION), {}),
+    }
+
+    def refused(**change) -> list[int]:
+        """The status of the check and of the start, which have to be the same."""
+        statuses = []
+        for method in (service.check_run, service.create_run):
+            with pytest.raises(HTTPException) as error:
+                method(**{**valid, **change})
+            statuses.append(error.value.status_code)
+        return statuses
+
+    # When
+    service.check_run(**valid)
+    db.execute.assert_not_called()
+    refusals = {
+        "inputs": refused(inputs=_UNOFFERED_INPUTS),
+        "store": refused(store_url=_STORE_URL),
+        "scenario": refused(revision_uuid=_OTHER_REVISION),
+    }
+    active.return_value = 2
+    refusals["limit"] = refused()
+
+    # Then
+    assert refusals == {
+        "inputs": [422, 422],
+        "store": [403, 403],
+        "scenario": [422, 422],
+        "limit": [429, 429],
+    }
+    dispatch.assert_not_called()
+    db.add.assert_not_called()
+
+
 def test_list_runs_gives_each_run_its_scenario_and_its_number_in_that_scenario(
     monkeypatch: pytest.MonkeyPatch, mock_db_class
 ) -> None:

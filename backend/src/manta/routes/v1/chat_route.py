@@ -69,6 +69,9 @@ def send_chat_messages(
     - `text_delta`: `{"text"}`, the next piece of the answer.
     - `tool_call`: `{"name", "label"}`, a lookup that has started.
     - `tool_result_summary`: `{"name", "ok"}`, that lookup has ended.
+    - `proposal`: the change that lookup proposed, as `GET /v1/proposals/{proposal_uuid}`
+      returns it. Sent right after its `tool_result_summary`. Nothing changes until the
+      user accepts it.
     - `citation`: `{"index", "markers", "title", "heading_path", "url"}`, a
       documentation section the finished answer cites, once per section. The text
       cites it as `[n]` for each `n` in `markers`; show it as `[index]`. `url` is

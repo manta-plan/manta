@@ -12,6 +12,9 @@ class PersonalTokenResult(BaseModel):
     uuid: UUID
     name: str
     token_end: str
+    can_propose: bool
+    """Whether an assistant with this token may propose changes for the user to accept."""
+
     created_at: datetime
     expires_at: datetime
     last_used_at: datetime | None
