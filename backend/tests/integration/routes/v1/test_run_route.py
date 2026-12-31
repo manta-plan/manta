@@ -55,6 +55,10 @@ _RUN_COMPLETION_TIMEOUT = 60.0
 # the flow's state already reports COMPLETED. Poll for logs to actually show
 # up rather than assuming they're there the instant the run finishes.
 _LOGS_AVAILABLE_TIMEOUT = 15.0
+_CANCELLATION_TIMEOUT = 120.0
+"""How long a cancelled run gets to end. The playbook worker misses a cancellation that
+arrives while it starts the run's process, and an automation then ends the run after
+runner.deploy.CANCELLATION_TIMEOUT_SECONDS, which is all of _RUN_COMPLETION_TIMEOUT."""
 _LEFTOVER_RUNS_TIMEOUT = 120.0
 """How long the runs a test leaves behind get to end: the test stack's block timeout
 (MANTA_BLOCK_TIMEOUT_SECONDS in docker/.env.test), after which a block is stopped anyway."""
@@ -234,6 +238,11 @@ def _wait_for_terminal_status(
         f"Run {run_uuid} did not reach a terminal status within {timeout}s "
         f"(last status: {last_status})"
     )
+
+
+def _wait_until_cancelled(app_server: str, run_uuid: str, headers: dict[str, str]) -> None:
+    status = _wait_for_terminal_status(app_server, run_uuid, headers, _CANCELLATION_TIMEOUT)
+    assert status == "CANCELLED", f"run {run_uuid} was cancelled, but ended {status}"
 
 
 def _wait_for_completion(app_server: str, run_uuid: str, headers: dict[str, str]) -> None:
@@ -616,7 +625,7 @@ def test_create_run_beyond_the_users_active_run_limit_returns_429(
     run_uuid = accepted[0].json()["uuid"]
     cancel = httpx2.post(f"{app_server}/v1/runs/{run_uuid}/cancel", headers=new_user_headers)
     assert cancel.status_code == 200, cancel.text
-    assert _wait_for_terminal_status(app_server, run_uuid, new_user_headers) == "CANCELLED"
+    _wait_until_cancelled(app_server, run_uuid, new_user_headers)
     _create_run(app_server, projects[0], example_store, new_user_headers)
 
 
@@ -674,7 +683,7 @@ def test_cancel_run_stops_the_users_active_runs_and_frees_their_slots(
 
     # And every run ends as cancelled, with no step left running
     for run_uuid in run_uuids:
-        assert _wait_for_terminal_status(app_server, run_uuid, headers) == "CANCELLED"
+        _wait_until_cancelled(app_server, run_uuid, headers)
         statuses = _wait_for_no_active_step(app_server, run_uuid, headers)
         assert "COMPLETED" not in statuses[-1:], "a stopped run does not finish its last step"
 
@@ -960,7 +969,7 @@ def test_delete_project_with_an_active_run_is_a_409_until_the_run_finishes(
     # And once the run has been cancelled, the delete goes through
     cancel = httpx2.post(f"{app_server}/v1/runs/{run_uuid}/cancel", headers=headers)
     assert cancel.status_code == 200, cancel.text
-    assert _wait_for_terminal_status(app_server, run_uuid, headers) == "CANCELLED"
+    _wait_until_cancelled(app_server, run_uuid, headers)
     response = httpx2.delete(f"{app_server}/v1/projects/{project_uuid}", headers=headers)
     assert response.status_code == 204
 
