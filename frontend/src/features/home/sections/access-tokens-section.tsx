@@ -131,13 +131,13 @@ function CreateTokenForm({
               setName(event.target.value);
               setError(null);
             }}
-            className="border-surface-600 bg-surface-900 text-surface-50 placeholder:text-surface-500 focus:border-accent-500 h-8 rounded border px-2 text-[13px] outline-none"
+            className="border-surface-600 bg-surface-900 text-surface-50 placeholder:text-surface-400 focus:border-accent-500 h-8 rounded border px-2 text-[13px] outline-none"
           />
         </label>
         <button
           type="submit"
           disabled={isCreating}
-          className="bg-accent-600 hover:bg-accent-500 focus-visible:ring-accent-300 h-8 shrink-0 rounded px-3 text-[12px] font-medium text-white outline-none focus-visible:ring-2 disabled:opacity-50"
+          className="bg-accent-600 hover:bg-accent-700 focus-visible:ring-accent-300 h-8 shrink-0 rounded px-3 text-[12px] font-medium text-white outline-none focus-visible:ring-2 disabled:opacity-50"
         >
           {isCreating ? "Creating…" : "Create token"}
         </button>
