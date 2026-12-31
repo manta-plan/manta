@@ -12,7 +12,7 @@ import { RecordHandle } from "../../project/lib/record-server/handle";
 import * as recordData from "../../project/lib/record-data";
 import { NO_PERIOD } from "../level-sql";
 import { useLevelStore } from "../level-store";
-import { loadPeriods, selectedSpan } from "../periods";
+import { loadSnapshotWindows, loadPeriods, selectedSpan } from "../periods";
 import { gapPoints, timeGaps } from "../chart/spec";
 import { HOUR_MS, rangeLabel, seasonWindow, windowLabel, windowParts } from "../seasons";
 import { RecordTree } from "../tree/record-tree";
@@ -229,6 +229,45 @@ describe("record tree without investment periods", () => {
     expect(html).not.toContain("No run selected");
     expect(reads).toContainEqual(["tree-counts", [NO_PERIOD]]);
     expect(reads).toContainEqual(["tree-locations", [NO_PERIOD]]);
+  });
+});
+
+describe("model snapshot windows", () => {
+  const span = { ...YEAR_2030, snapshots: 5 };
+  it("uses the selected period and the actual bounds of uneven snapshot groups", async () => {
+    const handle = new RecordHandle("project", "store", "revision", new Map());
+    const first = Date.parse("2030-04-14T03:00:00Z");
+    const last = Date.parse("2030-10-28T15:00:00Z");
+    const query = vi.spyOn(handle, "serverQuery").mockResolvedValue([
+      { first_ms: first, last_ms: first + 6 * HOUR_MS, size: 3 },
+      { first_ms: last - 3 * HOUR_MS, last_ms: last, size: 2 },
+    ]);
+    const windows = await loadSnapshotWindows(handle, span);
+    expect(query).toHaveBeenCalledWith(expect.stringContaining("ntile(2)"));
+    expect(query).toHaveBeenCalledWith(
+      expect.stringContaining("snapshot.period::VARCHAR = '2030'"),
+    );
+    expect(windows).toEqual([
+      { start: "2030-04-14T03:00:00Z", end: "2030-04-14T10:00:00Z", label: "Snapshots 1–3" },
+      { start: "2030-10-28T12:00:00Z", end: "2030-10-28T16:00:00Z", label: "Snapshots 4–5" },
+    ]);
+    query.mockRejectedValueOnce(new Error("Cannot read snapshots"));
+    await expect(loadSnapshotWindows(handle, span)).rejects.toThrow("Cannot read snapshots");
+  });
+
+  it("ends before the next group even when snapshots are less than an hour apart", async () => {
+    const handle = new RecordHandle("project", "store", "revision", new Map());
+    vi.spyOn(handle, "serverQuery").mockResolvedValue([
+      { first_ms: 0, last_ms: HOUR_MS * 1.5, size: 3 },
+      { first_ms: HOUR_MS * 2, last_ms: HOUR_MS * 3, size: 2 },
+    ]);
+    const windows = await loadSnapshotWindows(handle, span);
+    expect(windows[0].end).toBe(windows[1].start);
+  });
+
+  it("needs at least two snapshots per group", async () => {
+    const handle = new RecordHandle("project", "store", "revision", new Map());
+    expect(await loadSnapshotWindows(handle, { ...span, snapshots: 3 })).toEqual([]);
   });
 });
 

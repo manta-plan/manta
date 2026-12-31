@@ -6,19 +6,9 @@ import { useState } from "react";
 import { Popover } from "@base-ui/react/popover";
 import { LuClock3, LuX } from "react-icons/lu";
 import { useLevelStore, type TimeWindow } from "./level-store";
-import { usePeriods } from "./periods";
-import { HOUR_MS, MIN_HOURS, iso, rangeLabel, seasonWindow, windowLabel } from "./seasons";
-
-// The time window inside the investment period: its full span, a
-// meteorological season, or a custom range of at least two hours. It slices
-// every time series and what's summed over hours. Global, like the period.
-
-const SEASONS = [
-  { label: "Winter", months: [11, 0, 1] },
-  { label: "Spring", months: [2, 3, 4] },
-  { label: "Summer", months: [5, 6, 7] },
-  { label: "Autumn", months: [8, 9, 10] },
-] as const;
+import { loadSnapshotWindows, usePeriods } from "./periods";
+import { useShownData } from "../project/lib/record-data";
+import { HOUR_MS, MIN_HOURS, iso, rangeLabel, windowLabel } from "./seasons";
 
 /** For a datetime-local input (UTC shown as is). */
 const inputValue = (ms: number) => new Date(ms).toISOString().slice(0, 16);
@@ -29,14 +19,16 @@ export function TimeWindowButton() {
   const timeWindow = useLevelStore((s) => s.timeWindow);
   const setTimeWindow = useLevelStore((s) => s.setTimeWindow);
   const [open, setOpen] = useState(false);
+  const suggestions = useShownData(
+    "snapshot-windows",
+    open && span ? [span.period, span.snapshots] : null,
+    (handle) => loadSnapshotWindows(handle, span!),
+    { keepPreviousData: false },
+  );
   if (!span) return null;
   const spanStart = Date.parse(span.start);
   const spanEnd = Date.parse(span.end) + HOUR_MS;
   const label = timeWindow?.label ?? rangeLabel(spanStart, spanEnd);
-  const seasons = SEASONS.map((season) => seasonWindow(span, season.months, season.label)).filter(
-    (item): item is TimeWindow => item !== null,
-  );
-
   return (
     <div className="flex items-center">
       <Popover.Root open={open} onOpenChange={setOpen}>
@@ -58,27 +50,48 @@ export function TimeWindowButton() {
             align="start"
             sideOffset={6}
           >
-            <Popover.Popup className="border-surface-600 bg-surface-800 text-surface-100 flex w-72 flex-col gap-1 rounded-md border p-2 text-[12px] shadow-2xl shadow-black/50 outline-none">
+            <Popover.Popup className="border-surface-600 bg-surface-800 text-surface-100 flex max-h-[var(--available-height)] w-72 flex-col gap-1 overflow-y-auto rounded-md border p-2 text-[12px] shadow-2xl shadow-black/50 outline-none">
               <WindowOption
                 label="Full span"
                 detail={rangeLabel(spanStart, spanEnd)}
                 active={!timeWindow}
                 onSelect={() => (setTimeWindow(null), setOpen(false))}
               />
-              {seasons.length > 0 && (
-                <div className="text-surface-500 px-2 pt-2 pb-0.5 text-[10px] font-medium tracking-wide uppercase">
-                  Meteorological season
+              <div className="text-surface-400 px-2 pt-2 pb-0.5 text-[10px] font-medium tracking-wide uppercase">
+                Model snapshots
+              </div>
+              {suggestions.status === "loading" ? (
+                <p className="px-2 py-1">Reading snapshots…</p>
+              ) : suggestions.status === "error" ? (
+                <div role="alert" className="px-2 py-1 break-words">
+                  {suggestions.error}{" "}
+                  <button
+                    type="button"
+                    className="text-accent-300 underline"
+                    onClick={suggestions.retry}
+                  >
+                    Retry
+                  </button>
                 </div>
+              ) : suggestions.data.length === 0 ? (
+                <p className="text-surface-400 px-2 py-1">
+                  Too few snapshots to split this period.
+                </p>
+              ) : (
+                suggestions.data.map((window) => (
+                  <WindowOption
+                    key={window.start}
+                    label={window.label}
+                    detail={windowLabel(window)}
+                    active={
+                      timeWindow?.start === window.start &&
+                      timeWindow.end === window.end &&
+                      !timeWindow.months
+                    }
+                    onSelect={() => (setTimeWindow(window), setOpen(false))}
+                  />
+                ))
               )}
-              {seasons.map((season) => (
-                <WindowOption
-                  key={season.label}
-                  label={season.label}
-                  detail={windowLabel(season)}
-                  active={timeWindow?.label === season.label}
-                  onSelect={() => (setTimeWindow(season), setOpen(false))}
-                />
-              ))}
               <CustomRange
                 spanStart={spanStart}
                 spanEnd={spanEnd}
