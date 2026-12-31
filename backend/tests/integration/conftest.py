@@ -60,6 +60,7 @@ from manta.services.quack_upstreams import QuackUpstreams
 from manta.services.worker_state import worker_state_path
 
 DATARECORD_SESSION_IMAGE = "manta-datarecord-session:test"
+MCP_RESOURCE_URL = "https://manta.example.org/v1/mcp"
 
 
 @pytest.fixture(scope="session")
@@ -442,6 +443,76 @@ def chat_app_server(
     }
     with run_app(env) as base_url:
         yield base_url
+
+
+@pytest.fixture(scope="session")
+def mcp_app_server(app_env: dict[str, str], app_server: str) -> Iterator[str]:
+    """An app subprocess with the MCP server on, two workers and the chat off.
+    `app_server` keeps MCP off, which is the default. Started after it, so migrations and
+    example data are already in place."""
+    env = {**app_env, "EXAMPLE_DATA_SEED": "false", "MCP_ENABLED": "true", "APP_WORKERS": "2"}
+    with run_app(env) as base_url:
+        yield base_url
+
+
+@pytest.fixture(scope="session")
+def mcp_oauth_app_server(app_env: dict[str, str], app_server: str) -> Iterator[str]:
+    """`mcp_app_server`, with users able to sign in to MCP through Keycloak too."""
+    env = {
+        **app_env,
+        "EXAMPLE_DATA_SEED": "false",
+        "MCP_ENABLED": "true",
+        "MCP_OAUTH_RESOURCE_URL": MCP_RESOURCE_URL,
+    }
+    with run_app(env) as base_url:
+        yield base_url
+
+
+@pytest.fixture(scope="session")
+def mcp_oauth_tokens(
+    kc_admin_client: KeycloakAdmin,
+    keycloak_service: dict[str, str],
+    second_user: tuple[str, str],
+) -> dict[str, str]:
+    """The tokens Keycloak issues `second_user` for MCP. They come from a client of the
+    tests' own, with a password login in place of the browser that `manta-mcp` needs."""
+    kc_admin_client.create_client_scope(
+        {
+            "name": "mcp:read",
+            "protocol": "openid-connect",
+            "attributes": {"include.in.token.scope": "true"},
+        },
+        skip_exists=True,
+    )
+    client_id = f"mcp-test-{uuid4()}"
+    kc_admin_client.create_client(
+        {
+            "clientId": client_id,
+            "publicClient": True,
+            "standardFlowEnabled": False,
+            "directAccessGrantsEnabled": True,
+            "fullScopeAllowed": False,
+            "defaultClientScopes": ["basic", "mcp:read"],
+            "protocolMappers": [
+                {
+                    "name": "mcp-audience",
+                    "protocol": "openid-connect",
+                    "protocolMapper": "oidc-audience-mapper",
+                    "config": {
+                        "included.custom.audience": MCP_RESOURCE_URL,
+                        "access.token.claim": "true",
+                        "id.token.claim": "false",
+                    },
+                }
+            ],
+        }
+    )
+    client = KeycloakOpenID(
+        server_url=f"http://{keycloak_service['host']}:{keycloak_service['port']}",
+        realm_name=keycloak_service["realm"],
+        client_id=client_id,
+    )
+    return client.token(*second_user, scope="openid")
 
 
 @pytest.fixture(scope="session")

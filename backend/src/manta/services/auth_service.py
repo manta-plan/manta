@@ -4,6 +4,7 @@
 
 import hashlib
 import logging
+import re
 import secrets
 import threading
 import time
@@ -47,11 +48,19 @@ GUEST_USERNAME_PREFIX = "guest-"
 # (RFC 2606), so no mail can ever be delivered to a guest's made-up address.
 GUEST_EMAIL_DOMAIN = "guest.manta.invalid"
 
+_GUEST_USERNAME = re.compile(rf"{GUEST_USERNAME_PREFIX}[0-9a-f]{{16}}")
+
+
+def is_guest(username: str) -> bool:
+    """Whether `username` is one that `AuthService.login_as_guest` makes."""
+    return _GUEST_USERNAME.fullmatch(username) is not None
+
+
 # User fields that cache an IdP claim, refreshed on login and on token refresh.
 _SYNCED_CLAIMS = {"username": "preferred_username"}
 
 
-def _find_user_by_credentials(db: Session, idp_subject: str, idp_source: str) -> User | None:
+def find_user_by_credentials(db: Session, idp_subject: str, idp_source: str) -> User | None:
     return (
         db.query(User)
         .filter(User.idp_subject == idp_subject, User.idp_source == idp_source)
@@ -115,11 +124,15 @@ def _check_session_active(kc_client: KeycloakOpenID, token: str) -> None:
     _remember_active(token, expires_at)
 
 
-def _authenticate(
-    db: Session, kc_client: KeycloakOpenID, signing_keys: SigningKeyCache, token: str
-) -> AuthenticatedUserResult:
+def decode_realm_token(
+    kc_client: KeycloakOpenID, signing_keys: SigningKeyCache, token: str, **jwt_options: Any
+) -> dict[str, Any]:
+    """The claims of a token our realm signed, that is not expired and names the realm as
+    its issuer. The audience is left to the caller. `jwt_options` go to jwcrypto's `JWT`."""
     try:
-        claims = kc_client.decode_token(token, validate=True, key=signing_keys.keys_for(token))
+        claims = kc_client.decode_token(
+            token, validate=True, key=signing_keys.keys_for(token), **jwt_options
+        )
     except (KeycloakAuthenticationError, ValueError, JWException) as e:
         # ValueError: jwcrypto raises this (not a KeycloakError) for input
         # that isn't even well-formed JWT/JWS, e.g. a garbage bearer token.
@@ -132,18 +145,25 @@ def _authenticate(
 
     # decode_token(validate=True) checks the signature (via JWKS) and exp/nbf,
     # but NOT iss or aud - check iss explicitly against our single known realm.
-    # aud isn't checked here: manta-client's audience mapper (manta-realm.json)
-    # puts the client in every access token's aud, and the introspection in
-    # _check_session_active reports a token active only when its aud names
-    # manta-client, so that check covers it.
     expected_issuer = well_known(kc_client)["issuer"]
     if claims.get("iss") != expected_issuer:
         raise AuthenticationError(
             detail=f"unexpected issuer: got {claims.get('iss')!r}, expected {expected_issuer!r}"
         )
+    return claims
+
+
+def _authenticate(
+    db: Session, kc_client: KeycloakOpenID, signing_keys: SigningKeyCache, token: str
+) -> AuthenticatedUserResult:
+    claims = decode_realm_token(kc_client, signing_keys, token)
+    # aud isn't checked here: manta-client's audience mapper (manta-realm.json)
+    # puts the client in every access token's aud, and the introspection in
+    # _check_session_active reports a token active only when its aud names
+    # manta-client, so that check covers it.
     _check_session_active(kc_client, token)
 
-    user = _find_user_by_credentials(db, claims["sub"], claims["iss"])
+    user = find_user_by_credentials(db, claims["sub"], claims["iss"])
     if user is None:
         raise AuthenticationError(detail="user is not registered")
 
@@ -212,7 +232,7 @@ class AuthService:
         # picked up here too. Only login creates users: an unknown one is left
         # for the authenticated routes to reject.
         try:
-            user = _find_user_by_credentials(self.db, claims["sub"], claims["iss"])
+            user = find_user_by_credentials(self.db, claims["sub"], claims["iss"])
             if user is not None:
                 self._sync_with_idp_and_mark_seen(user, claims, signed_in=False)
         except SQLAlchemyError:
@@ -286,7 +306,7 @@ class AuthService:
         )
 
     def _find_or_create_user(self, username: str, idp_subject: str, idp_source: str) -> User:
-        user = _find_user_by_credentials(self.db, idp_subject, idp_source)
+        user = find_user_by_credentials(self.db, idp_subject, idp_source)
         if user is None:
             # Access is gated in Keycloak alone: every identity it authenticates
             # gets a Manta user.
