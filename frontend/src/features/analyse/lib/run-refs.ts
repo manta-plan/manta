@@ -66,6 +66,15 @@ export function resolveRun(runs: Run[], ref: string | null): Run | null {
   return finished(runs).find((run) => run.id === ref) ?? null;
 }
 
+/**
+ * Whether the page's header names the run an element draws, so the element need not repeat it.
+ * `pageRef` is what the element's tab gives it. A reference with no finished run names none,
+ * though its elements still draw the first result (see `resolveSelection`).
+ */
+export function isNamedByPage(runs: Run[], pageRef: string | null, resultId: string): boolean {
+  return resolveRun(runs, pageRef)?.id === resultId;
+}
+
 /** The references that name no finished run, so nothing can be drawn for them. */
 export function unresolvedRefs(runs: Run[], refs: (string | null)[]): string[] {
   return refs.filter((ref): ref is string => ref !== null && resolveRun(runs, ref) === null);

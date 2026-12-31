@@ -34,6 +34,7 @@ function renderFrozenCard() {
           title: "Installed capacity",
           runs: {
             inherited: { result: "result-ref", comparison: "comparison-ref" },
+            isNamedByPage: true,
             canCompare: true,
             onChange: () => {},
             labelOf: (ref) => (ref === "result-ref" ? RESULT : COMPARISON),

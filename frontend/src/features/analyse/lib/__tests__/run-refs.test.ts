@@ -7,6 +7,7 @@ import type { Dashboard } from "../../data/dashboards";
 import {
   countOverrides,
   describeRef,
+  isNamedByPage,
   latestRun,
   newerRun,
   resolveRef,
@@ -179,6 +180,18 @@ describe("resolveSelection", () => {
 
   it("falls back to the first result for a reference with no run", () => {
     expect(resolveSelection(RUNS, results, "latest:none", null).selected.id).toBe("base/run-1");
+  });
+});
+
+describe("isNamedByPage", () => {
+  it.each([
+    ["the run the page follows", "latest:base", "base/run-2", true],
+    ["the run the page is locked to", "base/run-1", "base/run-1", true],
+    ["another run of the page's scenario", "latest:base", "base/run-1", false],
+    ["a run of another scenario", "latest:base", "wind/run-1", false],
+    ["the first result, drawn for a reference with no run", "latest:none", "base/run-1", false],
+  ])("for %s", (_case, pageRef, resultId, expected) => {
+    expect(isNamedByPage(RUNS, pageRef, resultId)).toBe(expected);
   });
 });
 

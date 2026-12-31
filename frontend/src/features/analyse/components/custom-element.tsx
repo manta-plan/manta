@@ -83,7 +83,7 @@ import { ViolinPanel } from "./violin-panel";
 import { CustomElementEditor } from "./custom-element-editor";
 import { canThin } from "../lib/hourly-answer";
 import { effectiveAggregate } from "../lib/element-sql";
-import { useElementDataDrawer } from "../lib/element-set-context";
+import { useElementDataDrawer, useElementItem } from "../lib/element-set-context";
 import { durationPoints } from "../lib/duration-points";
 import { SHEDDING_QUANTITIES } from "../lib/result-queries";
 import { EChart } from "../../project/components/echart";
@@ -759,6 +759,7 @@ function ResultTablePanel({
   );
 }
 
+/** One number, with its change from the compared run. While that change is not known it names its own run, as the card's title does not in a comparison. */
 function NumberPanel({
   result,
   aggregate,
@@ -770,6 +771,7 @@ function NumberPanel({
   aggregate: string;
   runName: string;
   comparison: QueryResult | null;
+  /** Empty when the element compares with no run. */
   comparisonName: string;
 }) {
   const colors = useChartColors();
@@ -789,7 +791,7 @@ function NumberPanel({
           {signedAmount(delta)} vs {comparisonName}
         </div>
       ) : (
-        <div className="text-surface-400 text-[12px]">Results of {runName}</div>
+        comparisonName && <div className="text-surface-400 text-[12px]">Results of {runName}</div>
       )}
     </div>
   );
@@ -1351,6 +1353,7 @@ export function CustomElement({
       : own;
   }, [results, item.chart, item.mapScale, overlays]);
   const title = customElementTitle(item, table?.valueLabel ?? "Custom chart");
+  const isNamedByPage = useElementItem()?.runs?.isNamedByPage ?? false;
 
   const everyHour = everyHourState.status === "ready" ? everyHourState.data : null;
   // After a change the thinned hours stay on screen until the new answer is there.
@@ -1388,7 +1391,7 @@ export function CustomElement({
 
   return (
     <ElementCard
-      title={comparisonRun ? title : `${title}: ${selectedRun.label}`}
+      title={comparisonRun || isNamedByPage ? title : `${title}: ${selectedRun.label}`}
       subtitle={subtitle}
       filteredBy={queryFilteredBy(item.query)}
       data={data}
