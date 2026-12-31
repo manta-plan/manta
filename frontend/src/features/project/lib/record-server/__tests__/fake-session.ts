@@ -33,10 +33,10 @@ const match = (sql: string, pattern: RegExp) => {
  * `session.rows` as if it went alone; null for any other statement.
  */
 function combinedQueries(sql: string): string[] | null {
-  if (!sql.includes(" AS q, coalesce(to_json(list(")) return null;
-  return [...sql.matchAll(/ AS r FROM \(\n([\s\S]*?)\n\) t\)(?=\nUNION ALL\n|\$\$)/g)].map(
-    (found) => found[1],
-  );
+  if (!sql.includes(" AS manta_order, manta_row FROM (")) return null;
+  return [
+    ...sql.matchAll(/ AS manta_order, manta_row FROM \(\n([\s\S]*?)\n\) manta_row\)\) AS q\d+/g),
+  ].map((found) => found[1]);
 }
 
 const connection = {
@@ -57,11 +57,10 @@ const connection = {
     } else if (sql !== "LOAD quack") {
       session.queries.push({ sql, attached: session.attached });
     }
-    const rows =
-      combinedQueries(sql)?.map((query, q) => ({
-        q,
-        rows: JSON.stringify(session.rows(query)),
-      })) ?? session.rows(sql);
+    const combined = combinedQueries(sql);
+    const rows = combined
+      ? [Object.fromEntries(combined.map((query, q) => [`q${q}`, session.rows(query)]))]
+      : session.rows(sql);
     return { toArray: () => rows.map((row) => ({ toJSON: () => row })) };
   },
 };

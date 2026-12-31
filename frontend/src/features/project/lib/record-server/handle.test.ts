@@ -19,7 +19,9 @@ vi.mock("./registrations", async (original) => ({
 
 /** The queries a request to the session carried: one for a lone query, several for a combined one. */
 function queriesIn(sql: string): string[] {
-  const combined = [...sql.matchAll(/ AS r FROM \(\n([\s\S]*?)\n\) t\)/g)];
+  const combined = [
+    ...sql.matchAll(/ AS manta_order, manta_row FROM \(\n([\s\S]*?)\n\) manta_row\)/g),
+  ];
   return combined.length > 0 ? combined.map((found) => found[1]) : [sql];
 }
 
@@ -27,7 +29,7 @@ function queriesIn(sql: string): string[] {
 async function answer(_project: string, sql: string) {
   const queries = queriesIn(sql);
   if (queries.length === 1 && queries[0] === sql) return [{ sql }];
-  return queries.map((query, q) => ({ q, rows: JSON.stringify([{ sql: query }]) }));
+  return [Object.fromEntries(queries.map((query, q) => [`q${q}`, [{ sql: query }]]))];
 }
 
 const requests = () => client.serverQuery.mock.calls.map(([, sql]) => queriesIn(sql as string));

@@ -107,8 +107,7 @@ export class RecordHandle {
 
   /**
    * The rows of `sql`, in a request shared with the other queries of this revision asked in the
-   * same turn (see coalesce.ts). Rows that went in a shared request were sent as JSON, so a query
-   * returns plain values: text for a time, for example, rather than a date.
+   * same turn (see coalesce.ts and batch.ts). They read the same as in a request of their own.
    */
   serverQuery<T>(sql: string): Promise<T[]> {
     const group = requestGroup(this);

@@ -2,45 +2,53 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
+import { duckdb, openDuckDb } from "../../../../analyse/lib/fake-record";
 import { combinedSql, splitRows } from "../batch";
 
+beforeAll(openDuckDb);
+
+/** Each of `sqls` answered in one combined statement on a real DuckDB-Wasm. */
+const combined = (sqls: string[]) =>
+  splitRows(duckdb.run(combinedSql(sqls)) as Record<string, unknown>[], sqls.length);
+
 describe("combinedSql", () => {
-  it("answers each query in a row of its own, numbered in order", () => {
-    const sql = combinedSql(["SELECT 1 AS a;", "FROM t ORDER BY x"]);
-    expect(sql).toContain("SELECT 0 AS q");
-    expect(sql).toContain("SELECT 1 AS q");
-    expect(sql.match(/UNION ALL/g), "one UNION ALL between two queries").toHaveLength(1);
-    expect(sql, "a trailing semicolon would end the subquery early").not.toContain(";");
+  it("answers each query with the rows it gives alone, whatever its columns are called", () => {
+    const sqls = [
+      "SELECT 1356998400000.0 AS t, 2.5 AS w",
+      "SELECT 1 AS r, 2 AS n, 3 AS q0, 4 AS manta_order",
+      "SELECT 'x' AS t;",
+    ];
+    expect(combined(sqls), "a column t is not read as the row").toEqual(
+      sqls.map((sql) => duckdb.run(sql)),
+    );
+  });
+
+  it("keeps the type of each value, as a query that goes alone does", () => {
+    const sql = `SELECT TIMESTAMP '2013-01-01 00:00:00' AS timestep, DATE '2013-01-02' AS day,
+      42::BIGINT AS count, [1, 2] AS list, {'a': 1} AS struct, NULL::DOUBLE AS missing,
+      'NaN'::DOUBLE AS nan, 'inf'::DOUBLE AS inf`;
+    const [rows] = combined([sql]);
+    expect(rows, "a time is a number of milliseconds, not text").toEqual(duckdb.run(sql));
+    expect(rows[0]).toMatchObject({ timestep: 1356998400000, count: 42 });
   });
 
   it("collects each query's rows in the order the query returns them", () => {
-    const sql = combinedSql(["FROM t ORDER BY x", "FROM u"]);
-    expect(
-      sql.match(/row_number\(\) OVER \(\) AS n/g),
-      "each query's rows are numbered",
-    ).toHaveLength(2);
-    expect(
-      sql.match(/list\(r ORDER BY n\)/g),
-      "and collected by their number, which several threads would not keep otherwise",
-    ).toHaveLength(2);
+    const sql = "SELECT i FROM range(5000) r(i) ORDER BY i DESC";
+    expect(combined([sql, sql])).toEqual([duckdb.run(sql), duckdb.run(sql)]);
+  });
+
+  it("gives a query with no rows none, and ends no subquery early at a comment", () => {
+    expect(combined(["SELECT 1 AS a WHERE false", "SELECT 1 AS a -- last"])).toEqual([
+      [],
+      [{ a: 1 }],
+    ]);
   });
 });
 
 describe("splitRows", () => {
-  it("gives each query its rows, whatever order the result came in", () => {
-    const result = [
-      { q: 1, rows: '[{"b":2}]' },
-      { q: 0, rows: '[{"a":1},{"a":3}]' },
-    ];
-    expect(splitRows(result, 2)).toEqual([[{ a: 1 }, { a: 3 }], [{ b: 2 }]]);
-  });
-
-  it("reads a query numbered as a bigint-turned-number", () => {
-    expect(splitRows([{ q: Number(0n), rows: "[]" }], 1)).toEqual([[]]);
-  });
-
   it("fails when a query has no answer", () => {
-    expect(() => splitRows([{ q: 0, rows: "[]" }], 2)).toThrow("answered no query 1");
+    expect(() => splitRows([{ q0: [] }], 2)).toThrow("answered no query 1");
+    expect(() => splitRows([], 1)).toThrow("answered no query 0");
   });
 });

@@ -149,7 +149,7 @@ SELECT ${hasSeries ? "s" : "''"}, NULL,
 FROM answer JOIN label USING (x)
 GROUP BY ALL`;
 
-/** The answer to a query over snapshots from the session, in a request of its own: sharing one would turn its lists into text. */
+/** The answer to a query over snapshots from the session, as lists (see listedSql). */
 async function readListed(
   handle: RecordHandle,
   source: ResultQuery,
