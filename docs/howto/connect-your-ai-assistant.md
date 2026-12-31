@@ -29,7 +29,7 @@ When MCP is off, the home screen has no **Access tokens** page.
    Manta shows it only once.
 
 Treat the token like a password: whoever has it can read your runs until it stops working.
-It cannot change anything in Manta.
+It cannot change anything in Manta by itself.
 A token lasts 7 days.
 After that, create a new one and enter it in your assistant.
 
@@ -49,14 +49,28 @@ An assistant that runs on its provider's servers can only reach an instance that
 
 ## What the assistant can do
 
-The assistant can only read, and only what you can see yourself:
+The assistant reads only what you can see yourself:
 
+- your projects, with their data records and scenarios
 - your runs, with their status, steps, and logs
 - the playbooks and their settings
 - the documentation of Manta and PyPSA, when the instance has the AI chat on
 
 Manta removes storage addresses and text that looks like a password or a key from what it returns about a run or a playbook.
 It also limits how many calls you can make in a minute.
+
+## Let the assistant propose changes
+
+When the administrator has turned this on, the **Access tokens** page has a box **May propose changes**, which is off unless you tick it.
+An assistant with such a token can propose a run or a dashboard, but nothing changes until you accept the proposal in Manta:
+
+1. Open the proposals from the number at the top of the page.
+   It is there while a proposal waits for you.
+2. Review the whole change, with every input and setting.
+3. Accept or reject it.
+
+A proposal expires after 24 hours.
+What you confirm in the assistant itself does not count, so accept only a change that you asked for and have read.
 
 ## Disconnect the assistant
 

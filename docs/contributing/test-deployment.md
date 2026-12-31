@@ -495,6 +495,13 @@ Before you turn it on, check that the privacy policy covers it, because a user's
 A change to any of the three takes effect with the next deployment.
 Turning the server off keeps the tokens, so those that have not expired work again when it is back on.
 
+## Changes proposed by AI
+
+With the [instance setting](#instance-settings) `AI_CHANGES_ENABLED` set to `true`, Rai and the assistants that connect through MCP can propose a run or a dashboard.
+It is off by default.
+Nothing changes until the user accepts the proposal in the web app, and an outside assistant also needs a token that its user allowed to propose changes.
+A change to the setting takes effect with the next deployment.
+
 ## Summary
 
 This is still a prototype: one VM, no backups, and development credentials.
