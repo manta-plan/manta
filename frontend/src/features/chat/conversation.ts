@@ -32,6 +32,8 @@ export type ChatMessage = {
   status: ChatMessageStatus;
   tools: ChatToolStep[];
   citations: ChatCitation[];
+  /** The ids of the changes the reply proposed, whose state only the backend knows. */
+  proposals: string[];
   /** Why the reply stopped, failed or was cut short, in plain words; null when it just ended. */
   note: string | null;
 };
@@ -68,6 +70,7 @@ function openReply(id: string): ChatMessage {
     status: "streaming",
     tools: [],
     citations: [],
+    proposals: [],
     note: null,
   };
 }
@@ -100,6 +103,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
           status: "complete",
           tools: [],
           citations: [],
+          proposals: [],
           note: null,
         },
         openReply(action.assistantId),
@@ -184,6 +188,10 @@ function applyToReply(
         citations: [...reply.citations, citation].sort((a, b) => a.index - b.index),
       };
     }
+    case "proposal":
+      return reply.proposals.includes(event.uuid)
+        ? reply
+        : { ...reply, proposals: [...reply.proposals, event.uuid] };
     case "usage":
       return reply;
     case "error":
@@ -246,7 +254,7 @@ type HistoryLimits = Pick<ChatStatus, "max_messages" | "max_message_chars" | "ma
  * What to send for `question`: the exchanges before it that the server can use, then the question.
  * An exchange is a question with the answer it got. One whose reply failed, was interrupted or
  * has no text is left out, question included, so that the roles alternate; a stopped reply that
- * has text counts as an answer. Tool activity, sources and notes never go out. To fit the limits,
+ * has text counts as an answer. Tool activity, sources, proposals and notes never go out. To fit the limits,
  * whole exchanges are dropped from the oldest on, and text is never cut: the history ends at the
  * first exchange, counted back from the newest, that does not fit. The question always goes out.
  */

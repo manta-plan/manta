@@ -9,7 +9,13 @@ import {
   MAX_NAME_LENGTH,
   newDashboard,
 } from "../../../../analyse/data/dashboards";
-import { listDashboards, listSavedElements } from "../../../../analyse/lib/dashboards-api";
+import {
+  deleteDashboard,
+  listDashboards,
+  listSavedElements,
+  putDashboard,
+} from "../../../../analyse/lib/dashboards-api";
+import { dashboardSync } from "../../../../analyse/lib/dashboard-sync";
 import type { Run } from "../../../../analyse/lib/run-source";
 import { itemOfSaved } from "../../../../analyse/lib/element-library";
 import {
@@ -390,6 +396,43 @@ describe("loading a project", () => {
     expect(store.getState().dashboards.map((dashboard) => dashboard.name)).toEqual([
       "Second project",
     ]);
+  });
+
+  it("adds a dashboard made on the backend without touching unsaved edits", async () => {
+    vi.mocked(putDashboard).mockReset().mockResolvedValue(2);
+    vi.mocked(deleteDashboard).mockReset();
+    vi.mocked(listDashboards).mockResolvedValueOnce([saved("d1", "Mine")]);
+    await store.getState().loadProjectDashboards("project-1");
+    const stop = store.subscribe((state) => dashboardSync.update(state.dashboards, "project-1"));
+    store.getState().renameDashboard("d1", "Mine, edited");
+
+    store.getState().addLoadedDashboard("project-1", saved("d2", "From Rai"));
+    store.getState().addLoadedDashboard("project-1", saved("d2", "From Rai"));
+    await dashboardSync.flush();
+
+    expect(store.getState().dashboards.map((dashboard) => dashboard.name)).toEqual([
+      "From Rai",
+      "Mine, edited",
+    ]);
+    expect(
+      vi.mocked(putDashboard).mock.calls.map(([, dashboard]) => dashboard.name),
+      "only the edit is saved, not the dashboard the backend made",
+    ).toEqual(["Mine, edited"]);
+    expect(deleteDashboard).not.toHaveBeenCalled();
+
+    store.getState().renameDashboard("d2", "Renamed");
+    await dashboardSync.flush();
+    stop();
+    expect(
+      vi.mocked(putDashboard).mock.lastCall?.[2],
+      "a later save quotes the version the backend gave",
+    ).toBe(saved("d2", "From Rai").version);
+  });
+
+  it("does not add a dashboard to another project", () => {
+    store.getState().addLoadedDashboard("project-2", saved("d2", "From Rai"));
+
+    expect(store.getState().dashboards).toEqual([]);
   });
 
   it("puts the backend's copy in place of a dashboard, and forgets its undo steps", () => {

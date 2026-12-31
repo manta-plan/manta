@@ -20,6 +20,7 @@ import { RenameProjectDrawer } from "./rename-project-drawer";
 import { useHomeRoutes } from "../routes";
 import { useProjects } from "../lib/home-data";
 import { startHomeTour } from "../lib/tours";
+import { ProposalsButton } from "../../proposals/components/proposals-button";
 import { useBetaLimitsDue } from "../../beta/beta-limits-seen";
 import { firstUnseenTour, markTourSeen, useTourUserId } from "../../tours/first-use";
 import { enterTourPage, isTourRunning, leaveTourPage } from "../../tours/tour-runner";
@@ -74,6 +75,7 @@ export function HomeLayout({ children }: HomeLayoutProps) {
       <header className="border-surface-600 bg-surface-800 flex h-11 shrink-0 items-center justify-between border-b px-4">
         <MantaLogo />
         <div className="flex items-center gap-1">
+          <ProposalsButton />
           <DocumentationLink />
           <button
             onClick={() => startHomeTour()}

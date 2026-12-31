@@ -73,7 +73,7 @@ describe("AiChatPanel", () => {
     const html = render({ draft: "Hello" });
 
     expect(html).toContain("Hi, I&#x27;m Rai, Manta&#x27;s AI assistant.");
-    expect(html).toContain("In this beta I can only read and explain.");
+    expect(html).toContain("In this beta I read and explain, and I never change anything myself.");
     expect(html).toContain('role="log"');
     expect(html).toContain('aria-live="polite"');
     expect(html.match(/Rai is AI and can make mistakes./g)).toHaveLength(1);

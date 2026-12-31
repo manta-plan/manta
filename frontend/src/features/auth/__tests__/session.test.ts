@@ -51,6 +51,7 @@ const chat = {
       status: "complete" as const,
       tools: [],
       citations: [],
+      proposals: [],
       note: null,
     },
   ],

@@ -29,7 +29,7 @@ export function startHomeTour(onStarted?: () => void) {
       tourStep(
         "home-rai",
         "Rai, the AI assistant",
-        "Ask Rai about Manta and your runs. In this beta, Rai can only read and explain. Later, Rai will also help you draft scenarios, set up runs and explain results.",
+        "Ask Rai about Manta and your runs. In this beta, Rai reads and explains, and never changes anything itself. Later, Rai will also help you draft scenarios, set up runs and explain results.",
       ),
       document.querySelector('[data-tour="example-project"]')
         ? tourStep(
