@@ -5,6 +5,7 @@
 import {
   connectionStatus,
   onConnectionStatus,
+  prepareSession,
   reconnectRecord,
 } from "../../lib/record-server/client";
 import {
@@ -106,6 +107,7 @@ async function fetchRecord(
   store: string | null,
   signal: AbortSignal,
 ): Promise<LoadedRecord> {
+  prepareSession(project, signal);
   const opened = await loadProjectRecordInfo(project, store, signal);
   signal.throwIfAborted();
   const diffs = scenarioDiffs(opened);

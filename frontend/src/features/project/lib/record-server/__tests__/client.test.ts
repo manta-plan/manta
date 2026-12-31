@@ -13,7 +13,7 @@ vi.mock("../../../../auth/session", async (importOriginal) => ({
   getValidAccess: async () => (await import("./fake-session")).access(),
 }));
 
-import { query } from "../client";
+import { connectionStatus, prepareSession, query } from "../client";
 
 stubBrowser();
 
@@ -99,5 +99,85 @@ describe("the session client", () => {
     );
     expect(session.attaches.map((secret) => secret.token)).toEqual(["quack-c-1", "quack-c-2"]);
     expect(session.queries.at(-1)).toEqual({ sql: "SELECT 'c' AS project", attached: "c" });
+  });
+
+  it("attaches a prepared session before the first query, which then runs without attaching again", async () => {
+    prepareSession("f", new AbortController().signal);
+    await settle();
+    expect(
+      session.attaches.map((secret) => secret.project),
+      "attached before any query",
+    ).toEqual(["f"]);
+
+    await query("f", "SELECT 'f' AS first");
+
+    expect(session.attaches.map((secret) => secret.project)).toEqual(["f"]);
+    expect(session.queries).toEqual([{ sql: "SELECT 'f' AS first", attached: "f" }]);
+  });
+
+  it("leaves a failed preparation to the first query, which opens the session again", async () => {
+    openSession.mockRejectedValueOnce(new Error("HTTP 503: the session did not become healthy"));
+    openSession.mockRejectedValueOnce(new Error("HTTP 503: the session did not become healthy"));
+    prepareSession("g", new AbortController().signal);
+    await settle();
+    expect(session.attaches, "nothing attached after the failed open").toEqual([]);
+
+    await query("g", "SELECT 'g' AS first");
+
+    expect(session.queries).toEqual([{ sql: "SELECT 'g' AS first", attached: "g" }]);
+  });
+
+  it("gives up a prepared attach when its load is left, so another project's query need not wait for that session", async () => {
+    await query("k", "SELECT 'k' AS before");
+    const opening = deferred<void>();
+    const open = openSession.getMockImplementation()!;
+    openSession.mockImplementation(async (project: string) => {
+      if (project === "h") await opening.promise;
+      return open(project);
+    });
+    const load = new AbortController();
+    prepareSession("h", load.signal);
+    await settle();
+    load.abort();
+
+    await expect(query("i", "SELECT 'i' AS first")).resolves.toEqual([]);
+
+    expect(
+      session.attaches.map((secret) => secret.project),
+      "h's session never opened, so only i was attached after k",
+    ).toEqual(["k", "i"]);
+    expect(connectionStatus()).toBe("connected");
+    opening.resolve();
+  });
+
+  it("attaches the project again for its own query when the load that prepared it was left", async () => {
+    const opening = deferred<void>();
+    const open = openSession.getMockImplementation()!;
+    openSession.mockImplementation(async (project: string) => {
+      if (project === "j") await opening.promise;
+      return open(project);
+    });
+    const load = new AbortController();
+    prepareSession("j", load.signal);
+    await settle();
+    const read = query("j", "SELECT 'j' AS first");
+    await settle();
+    load.abort();
+    opening.resolve();
+
+    await expect(read, "the query outlives the load that prepared its session").resolves.toEqual(
+      [],
+    );
+    expect(session.queries.at(-1)).toEqual({ sql: "SELECT 'j' AS first", attached: "j" });
+  });
+
+  it("skips the attach when the load was left before DuckDB-Wasm was ready", async () => {
+    const before = session.attaches.length;
+    const load = new AbortController();
+    load.abort();
+    prepareSession("l", load.signal);
+    await settle();
+
+    expect(session.attaches.length, "nothing attached for a load already left").toBe(before);
   });
 });

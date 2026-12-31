@@ -136,9 +136,23 @@ export function onSessionOpened(
   return () => openedListeners.delete(listener);
 }
 
-// Starts the session, restarts it, or reuses it: safe to call at any time. The
-// one way a session is opened, so no restart goes unnoticed.
-export async function openSession(project: string): Promise<OpenedSession> {
+const openings = new Map<string, Promise<OpenedSession>>();
+
+/**
+ * Starts the session, restarts it, or reuses it: safe to call at any time. The one way a session
+ * is opened, so no restart goes unnoticed. A call while an open of the project is in flight joins
+ * it, so a load that opens the session early and a registration that finds none ask the backend
+ * once.
+ */
+export function openSession(project: string): Promise<OpenedSession> {
+  const inFlight = openings.get(project);
+  if (inFlight) return inFlight;
+  const opening = requestOpen(project).finally(() => openings.delete(project));
+  openings.set(project, opening);
+  return opening;
+}
+
+async function requestOpen(project: string): Promise<OpenedSession> {
   const lines = await postNdjson(session(project), {});
   const opened = await readCall<OpenedSession>(lines, {
     kind: "session",

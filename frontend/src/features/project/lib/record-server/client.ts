@@ -68,7 +68,8 @@ interface Attached {
 }
 
 let attached: Attached | null = null;
-let attaching: { project: string; promise: Promise<void> } | null = null;
+/** The attach in flight, with the signal of the load that started it early, if one did. */
+let attaching: { project: string; promise: Promise<void>; signal?: AbortSignal } | null = null;
 // Queries running on the connection. An attach waits for them, and new ones
 // wait for an attach (a readers-writer gate): no query runs between DETACH
 // and ATTACH, nor against another project's session.
@@ -114,26 +115,48 @@ async function attach(
 // Opens the project's session (starting it if it isn't running), then attaches
 // it. A session that started again has no registrations: openSession tells the
 // registrations, which forget theirs, and each reader registers again.
-async function openAndAttach(connection: duckdb.AsyncDuckDBConnection, project: string) {
-  const opened = await openSession(project);
+async function openAndAttach(
+  connection: duckdb.AsyncDuckDBConnection,
+  project: string,
+  signal?: AbortSignal,
+) {
+  const opened = await untilAborted(openSession(project), signal);
   await attach(connection, project, opened.quack.token);
+}
+
+/**
+ * `promise`, or its rejection with the reason of `signal` as soon as `signal` aborts. The work
+ * behind `promise` goes on: an open of the session finishes and is joined by the next open.
+ */
+function untilAborted<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return promise;
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    if (signal.aborted) return abort();
+    signal.addEventListener("abort", abort, { once: true });
+    promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+  });
 }
 
 /**
  * Attaches `project`'s session once the queries running have finished. With
  * the current Quack token, only the secret's access token is replaced and the
  * session kept; if that fails (the session stopped while idle), the session
- * is opened again, once.
+ * is opened again, once. When `signal` aborts before the attach itself starts,
+ * the attach is given up and `r` stays as it was, so the next project's attach
+ * need not wait for this one's session to open.
  */
 function startAttach(
   connection: duckdb.AsyncDuckDBConnection,
   project: string,
   refreshing: string | null,
+  signal?: AbortSignal,
 ): void {
+  const before = status;
   setStatus("connecting");
   const run = async () => {
-    await idle();
-    if (refreshing === null) return openAndAttach(connection, project);
+    await untilAborted(idle(), signal);
+    if (refreshing === null) return openAndAttach(connection, project, signal);
     try {
       await attach(connection, project, refreshing);
     } catch (error) {
@@ -145,19 +168,33 @@ function startAttach(
     .then(
       () => setStatus("connected"),
       (error: unknown) => {
-        setStatus("disconnected");
+        setStatus(signal?.aborted ? before : "disconnected");
         throw error;
       },
     )
     .finally(() => {
       attaching = null;
     });
-  attaching = { project, promise };
+  attaching = { project, promise, signal };
 }
 
 /** An attach for another project, awaited: its failure is reported to that project's readers. */
 function settled(promise: Promise<void>): Promise<void> {
   return promise.catch(() => undefined);
+}
+
+/**
+ * An attach of the caller's own project, awaited: true once it attached, false when it was given
+ * up because the load that started it early was left, so the caller attaches the project itself.
+ */
+function joined(promise: Promise<void>, signal: AbortSignal | undefined): Promise<boolean> {
+  return promise.then(
+    () => true,
+    (error: unknown) => {
+      if (signal?.aborted) return false;
+      throw error;
+    },
+  );
 }
 
 /**
@@ -173,7 +210,8 @@ async function acquire(
   for (;;) {
     signal?.throwIfAborted();
     if (attaching) {
-      await (attaching.project === project ? attaching.promise : settled(attaching.promise));
+      const { project: target, promise, signal: started } = attaching;
+      await (target === project ? joined(promise, started) : settled(promise));
     } else if (attached?.project !== project) {
       startAttach(connection, project, null);
     } else if (tokenDue(attached.tokenExpiresAt)) {
@@ -189,9 +227,9 @@ async function acquire(
 async function reopen(connection: duckdb.AsyncDuckDBConnection, project: string): Promise<void> {
   for (;;) {
     if (!attaching) startAttach(connection, project, null);
-    const { project: target, promise } = attaching!;
-    if (target === project) return promise;
-    await settled(promise);
+    const { project: target, promise, signal } = attaching!;
+    if (target !== project) await settled(promise);
+    else if (await joined(promise, signal)) return;
   }
 }
 
@@ -224,6 +262,25 @@ function connection(): Promise<duckdb.AsyncDuckDBConnection> {
     throw error;
   });
   return connecting;
+}
+
+/**
+ * Starts what the first query of `project` waits for, without waiting for it: the project's
+ * session, the browser's DuckDB and the attach of the session. A record load calls it before it
+ * lists the stores, so the session starts and DuckDB-Wasm loads while the store is read. A failure
+ * is left to that first query, which meets it again and reports it. When `signal`, the load's,
+ * aborts because another project was opened, the attach is skipped, or given up if it hasn't
+ * attached yet, so that project's attach doesn't wait for this one.
+ */
+export function prepareSession(project: string, signal: AbortSignal): void {
+  openSession(project).catch(() => undefined);
+  connection()
+    .then((db) => {
+      if (signal.aborted || attaching || attached?.project === project) return;
+      startAttach(db, project, null, signal);
+      return settled(attaching!.promise);
+    })
+    .catch(() => undefined);
 }
 
 // Restores the link to the project's session: the browser's DuckDB keeps
