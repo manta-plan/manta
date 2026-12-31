@@ -14,6 +14,8 @@ import {
   ratioTitle,
 } from "../../project/lib/record-format";
 import { useShownData } from "../../project/lib/record-data";
+import { useOpenLevel } from "../use-open-level";
+import { LinkButton } from "../table/cells";
 import { getScenarioChange } from "../../project/lib/record-server/queries";
 import type { ScenarioChange } from "../../project/lib/record-server/types";
 import { skeletonWidth } from "../../project/lib/skeleton";
@@ -62,6 +64,9 @@ function TableSkeleton({ columns = 4 }: { columns?: number }) {
 // changed instead, with their median ratio.
 function ScenarioChangeTable({ scenario, attribute }: { scenario: string; attribute: string }) {
   const record = useProjectStore((s) => s.record);
+  const openLevel = useOpenLevel();
+  const showScenario = useProjectStore((s) => s.showScenario);
+  const close = useProjectStore((s) => s.closeScenarioChange);
   const state = useShownData<ScenarioChange[]>("scenario-change", [scenario, attribute], (handle) =>
     getScenarioChange(handle, scenario, attribute),
   );
@@ -127,7 +132,25 @@ function ScenarioChangeTable({ scenario, attribute }: { scenario: string; attrib
                     className={`bg-surface-800 sticky left-0 max-w-[320px] truncate font-mono ${cell}`}
                     title={name}
                   >
-                    {isBus ? row.label : entityLabel(row.label, row.location)}
+                    {row.dim === "entity" || row.dim === "bus" ? (
+                      <LinkButton
+                        mono
+                        title={name}
+                        onClick={() => {
+                          showScenario(scenario);
+                          openLevel(
+                            row.dim === "bus"
+                              ? { kind: "bus", bus: row.label, location: row.location }
+                              : { kind: "entity", entity: row.label },
+                          );
+                          close();
+                        }}
+                      >
+                        {row.dim === "bus" ? row.label : entityLabel(row.label, row.location)}
+                      </LinkButton>
+                    ) : (
+                      row.label
+                    )}
                     {row.bus && <span className="text-surface-500"> → {row.bus}</span>}
                   </td>
                   <td className={`text-surface-400 ${cell}`}>{row.location ?? "—"}</td>
