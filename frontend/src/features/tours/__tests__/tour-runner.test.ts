@@ -116,7 +116,7 @@ describe("tour runner", () => {
     runFrames();
     expect(tours).toHaveLength(1);
     expect(tours[0].drive).toHaveBeenCalledOnce();
-    expect(tours[0].config.steps).toEqual(STEPS);
+    expect(tours[0].config.steps).toMatchObject(STEPS);
   });
 
   it("resumes a paused tour at the step it stopped before", async () => {

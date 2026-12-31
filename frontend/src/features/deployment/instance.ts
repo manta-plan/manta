@@ -7,6 +7,7 @@ import { showDeploymentNotice } from "./notice";
 const instanceIdHeader = "X-Manta-Instance-Id";
 
 let knownInstanceId: string | null = null;
+let latestInstanceId: string | null = null;
 
 /**
  * Compares the instance that answered with the one that answered first in this tab.
@@ -21,6 +22,8 @@ export function checkInstance(response: Response) {
     return;
   }
 
+  latestInstanceId = instanceId;
+
   if (knownInstanceId === null) {
     knownInstanceId = instanceId;
   } else if (instanceId !== knownInstanceId) {
@@ -28,7 +31,13 @@ export function checkInstance(response: Response) {
   }
 }
 
+/** The instance that answered last, null when none has named itself yet. */
+export function getInstanceId(): string | null {
+  return latestInstanceId;
+}
+
 /** Forgets the instance this tab knows, for tests. */
 export function forgetInstance() {
   knownInstanceId = null;
+  latestInstanceId = null;
 }

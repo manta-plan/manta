@@ -14,7 +14,7 @@ import {
 } from "../status-groups";
 import { useRunsStore } from "../store/runs-store";
 import { useOpenNewRun } from "../use-open-new-run";
-import { listRecordScenarios } from "../list-record-scenarios";
+import { describeScenarioCount } from "../list-record-scenarios";
 import { RecentRuns } from "./recent-runs";
 import {
   OverviewEmptyStats,
@@ -32,10 +32,11 @@ function HowRunsWork() {
   const openNewRun = useOpenNewRun();
   const isOpen = useProjectStore((s) => s.isNewRunDrawerOpen);
   const record = useProjectStore((s) => s.record);
+  const recordStatus = useProjectStore((s) => s.recordStatus);
   const playbooksCount = useRunsStore((s) => s.playbooks.length);
   const playbooksStatus = useRunsStore((s) => s.playbooksStatus);
   const runsCount = useRunsStore((s) => s.runSummary.total);
-  const scenariosCount = record === null ? 0 : listRecordScenarios(record.info.revisions).length;
+  const scenariosText = describeScenarioCount(record?.info.revisions ?? null, recordStatus);
 
   return (
     <section className="border-surface-700 border-b">
@@ -55,7 +56,7 @@ function HowRunsWork() {
           <p className={conceptTextClassName}>
             A scenario is a variant of the record. It is the input a run starts from.
           </p>
-          <div className={conceptCountClassName}>{scenariosCount} available scenarios</div>
+          <div className={conceptCountClassName}>{scenariosText}</div>
         </div>
         <div className={conceptClassName}>
           <div className={conceptTitleClassName}>

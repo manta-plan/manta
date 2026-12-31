@@ -83,7 +83,7 @@ describe("RunLogsSection", () => {
   it("shows a step warning alongside the available playbook log", () => {
     const markup = html("RUNNING", { stepsError: "Backend is down" });
 
-    expect(markup).toContain("Could not load the steps: Backend is down");
+    expect(markup).toContain("Could not load the blocks: Backend is down");
     expect(markup).toContain("12:00:00 started");
   });
 
