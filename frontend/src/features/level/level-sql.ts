@@ -213,6 +213,14 @@ export function entitiesSql(handle: RecordHandle, period: string): string {
 }
 
 /**
+ * The active entities as a relation with one row for each entry of their list `column`, named
+ * `place` (needs `entities`). A join on `place` hashes the places, where one on list_contains
+ * compares every place with every entity.
+ */
+export const entitiesAtSql = (column: "locations" | "buses"): string =>
+  `(SELECT *, unnest(${column}) AS place FROM entities WHERE in_period)`;
+
+/**
  * What the level and the cross-tree filter narrow by. A selection (of
  * locations or lines) replaces their location rather than adding to it: on
  * location A, selecting B shows the entities at B, not only the lines from A
