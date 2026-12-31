@@ -1328,6 +1328,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Database unavailable"
           }
         }
       }

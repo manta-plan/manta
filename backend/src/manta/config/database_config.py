@@ -10,8 +10,12 @@ from dotenv import load_dotenv
 from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import NullPool
 
 from manta.config.app_config import request_threads
+
+HEALTH_TIMEOUT_SECONDS = 3
+HEALTH_CONNECT_SECONDS = 2
 
 SWEEP_CONNECTIONS = 1
 """The connections a worker uses outside its request threads: the sweep of unused
@@ -43,6 +47,23 @@ def get_engine() -> Engine:
         database_url(),
         pool_size=kept_open,
         max_overflow=threads - kept_open + SWEEP_CONNECTIONS,
+    )
+
+
+@lru_cache
+def get_health_engine() -> Engine:
+    query_ms = (HEALTH_TIMEOUT_SECONDS - HEALTH_CONNECT_SECONDS) * 1000
+    return create_engine(
+        database_url(),
+        poolclass=NullPool,
+        connect_args={
+            "connect_timeout": HEALTH_CONNECT_SECONDS,
+            "options": f"-c statement_timeout={query_ms}",
+            "tcp_user_timeout": HEALTH_TIMEOUT_SECONDS * 1000,
+            "keepalives_idle": HEALTH_TIMEOUT_SECONDS,
+            "keepalives_interval": 1,
+            "keepalives_count": 3,
+        },
     )
 
 

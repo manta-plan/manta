@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { checkInstance } from "./instance";
-import { clearDeploymentNotice, showDeploymentNotice } from "./notice";
+import { clearDeploymentNotice, getDeploymentNotice, showDeploymentNotice } from "./notice";
 import { checkVersion } from "./version";
 
 const firstWaitMs = 2_000;
@@ -37,9 +37,9 @@ async function waitForBackend() {
     try {
       const response = await fetch("/v1/health", { cache: "no-store" });
 
-      if (response.ok) {
-        checkInstance(response);
-        checkVersion(response);
+      checkInstance(response);
+      checkVersion(response);
+      if (response.ok || getDeploymentNotice() !== "restarting") {
         clearDeploymentNotice("restarting");
 
         return;

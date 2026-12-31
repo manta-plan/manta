@@ -77,7 +77,8 @@ The workers also share their answers to the Quack check in this directory, as [A
 
 **Threads and database connections.**
 The workers share 40 request threads: each worker gets `40 // APP_WORKERS`.
-Each worker has a connection pool for its own threads, so four workers open 44 connections at most, of the 100 that Postgres allows.
+The connection pools of four workers use at most 44 of the 100 connections that Postgres allows.
+Each worker can open one more connection outside its pool to check database readiness.
 
 ## Consequences
 
