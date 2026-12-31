@@ -25,10 +25,12 @@ const laptop: PersonalToken = {
   created_at: "2026-01-01T10:00:00Z",
   expires_at: "2026-01-02T10:00:00Z",
   last_used_at: null,
+  can_propose: false,
 };
 
 const server = {
-  status: () => Response.json({ enabled: true }) as Response | Promise<Response>,
+  status: () =>
+    Response.json({ enabled: true, changes_enabled: false }) as Response | Promise<Response>,
   create: () => Response.json({}, { status: 201 }),
   revoke: () => new Response(null, { status: 204 }),
   tokens: [] as PersonalToken[],
@@ -37,6 +39,7 @@ const server = {
 const answer = vi.fn(async (url: string, init?: RequestInit) => {
   const method = init?.method ?? "GET";
   if (url === "/v1/mcp/status") return server.status();
+  if (url === "/v1/proposals") return Response.json({ enabled: false, items: [] });
   if (url.startsWith("/v1/projects")) return Response.json({ items: [] });
   if (url === "/v1/personal-tokens" && method === "GET")
     return Response.json({ items: server.tokens });
@@ -117,7 +120,7 @@ const menu = () => document.querySelector("nav")?.textContent ?? "";
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("fetch", answer);
-  server.status = () => Response.json({ enabled: true });
+  server.status = () => Response.json({ enabled: true, changes_enabled: false });
   server.create = () =>
     Response.json(
       { ...laptop, uuid: "token-b", token_end: "wxyz", token: SECRET },
@@ -236,6 +239,42 @@ describe("the tokens", () => {
     expect(document.querySelector('[role="alert"]')?.textContent).toBe(
       "Couldn't create the token: You already have 10 active tokens.",
     );
+  });
+
+  it("does not offer proposing where the instance does not allow it", async () => {
+    await open("/access-tokens");
+
+    expect(document.querySelector('form input[type="checkbox"]')).toBeNull();
+    expect(pageText()).not.toContain("propose");
+  });
+
+  it("lets a token propose changes only when the user ticks the box", async () => {
+    server.status = () => Response.json({ enabled: true, changes_enabled: true });
+    await open("/access-tokens");
+    const box = () => document.querySelector<HTMLInputElement>('form input[type="checkbox"]')!;
+    expect(box().labels?.[0].textContent).toBe("May propose changes");
+    expect(box().checked, "off by default").toBe(false);
+
+    await createToken("Reader");
+    await act(async () => box().click());
+    await createToken("Writer");
+
+    expect(requests("POST").map(([, init]) => init?.body)).toEqual([
+      '{"name":"Reader"}',
+      '{"name":"Writer","can_propose":true}',
+    ]);
+    expect(box().checked, "off again for the next token").toBe(false);
+  });
+
+  it("marks the tokens that may propose changes", async () => {
+    server.tokens = [
+      { ...laptop, can_propose: true },
+      { ...laptop, uuid: "token-b", name: "Reader" },
+    ];
+    await open("/access-tokens");
+
+    const rows = [...document.querySelectorAll("tbody tr")].map((row) => row.textContent);
+    expect(rows.map((row) => row?.includes("May propose changes"))).toEqual([true, false]);
   });
 
   it("asks before it revokes a token, then removes it from the list", async () => {

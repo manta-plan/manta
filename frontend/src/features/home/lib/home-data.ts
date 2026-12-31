@@ -121,11 +121,7 @@ export function useProjectReadiness(projectUuid: string): HomeData<true> {
   return homeData(data, error, () => void mutate());
 }
 
-/**
- * Whether the signed-in user can connect an assistant through MCP: the instance has it on and
- * the user is not a guest. A status that cannot be read counts as off.
- */
-export function useMcpAccess(): "loading" | "available" | "unavailable" {
+function useMcpStatus() {
   const user = useUserId();
   const canAsk = user !== null && !isGuestSession();
   const { data, error } = useSWR(
@@ -133,9 +129,23 @@ export function useMcpAccess(): "loading" | "available" | "unavailable" {
     getMcpStatus,
     CACHE_FIRST,
   );
+  return { canAsk, data, error };
+}
+
+/**
+ * Whether the signed-in user can connect an assistant through MCP: the instance has it on and
+ * the user is not a guest. A status that cannot be read counts as off.
+ */
+export function useMcpAccess(): "loading" | "available" | "unavailable" {
+  const { canAsk, data, error } = useMcpStatus();
   if (!canAsk) return "unavailable";
   if (data !== undefined) return data.enabled ? "available" : "unavailable";
   return error === undefined ? "loading" : "unavailable";
+}
+
+/** Whether a token can let an assistant propose changes. A status that cannot be read counts as no. */
+export function useMcpChangesEnabled(): boolean {
+  return useMcpStatus().data?.changes_enabled === true;
 }
 
 /**

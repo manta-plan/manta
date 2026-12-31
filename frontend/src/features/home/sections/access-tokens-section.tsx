@@ -11,7 +11,7 @@ import { createPersonalToken, revokePersonalToken } from "../api";
 import type { CreatedPersonalToken, PersonalToken } from "../api";
 import { HomeCard, HomeSectionFrame } from "../components/home-primitives";
 import { SectionHeader } from "../components/section-header";
-import { usePersonalTokens } from "../lib/home-data";
+import { useMcpChangesEnabled, usePersonalTokens } from "../lib/home-data";
 
 const MAX_TOKEN_NAME_LENGTH = 100;
 /** Follows the lifetime the backend gives a token. */
@@ -82,8 +82,15 @@ function NewToken({ created }: { created: CreatedPersonalToken }) {
   );
 }
 
-function CreateTokenForm({ onCreated }: { onCreated: (created: CreatedPersonalToken) => void }) {
+function CreateTokenForm({
+  canOfferChanges,
+  onCreated,
+}: {
+  canOfferChanges: boolean;
+  onCreated: (created: CreatedPersonalToken) => void;
+}) {
   const [name, setName] = useState("");
+  const [canPropose, setCanPropose] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isCreating, setIsCreating] = useState(false);
 
@@ -98,8 +105,9 @@ function CreateTokenForm({ onCreated }: { onCreated: (created: CreatedPersonalTo
     setError(null);
     setIsCreating(true);
     try {
-      onCreated(await createPersonalToken(trimmedName));
+      onCreated(await createPersonalToken(trimmedName, canOfferChanges && canPropose));
       setName("");
+      setCanPropose(false);
     } catch (error) {
       setError(`Couldn't create the token: ${errorMessage(error)}`);
     } finally {
@@ -134,6 +142,28 @@ function CreateTokenForm({ onCreated }: { onCreated: (created: CreatedPersonalTo
           {isCreating ? "Creating…" : "Create token"}
         </button>
       </div>
+      {canOfferChanges && (
+        <div className="mt-3 flex items-start gap-2">
+          <input
+            id="create-token-can-propose"
+            type="checkbox"
+            checked={canPropose}
+            disabled={isCreating}
+            aria-describedby="create-token-can-propose-note"
+            onChange={(event) => setCanPropose(event.target.checked)}
+            className="accent-accent-600 mt-0.5 shrink-0"
+          />
+          <div className="min-w-0 text-[12px]">
+            <label htmlFor="create-token-can-propose" className="text-surface-100 font-medium">
+              May propose changes
+            </label>
+            <p id="create-token-can-propose-note" className="text-surface-400 mt-0.5">
+              An assistant with this token can propose a run or a dashboard. Nothing changes until
+              you accept it in Manta.
+            </p>
+          </div>
+        </div>
+      )}
       <p id="create-token-lifetime" className="text-surface-400 mt-2 text-[12px]">
         {TOKEN_LIFETIME_NOTE}
       </p>
@@ -180,6 +210,11 @@ function TokenTable({
             >
               <td className="text-surface-50 min-w-40 px-4 py-2 wrap-anywhere whitespace-normal">
                 {token.name}
+                {token.can_propose && (
+                  <span className="border-surface-600 text-surface-200 ml-2 inline-block rounded border px-1.5 text-[11px] whitespace-nowrap">
+                    May propose changes
+                  </span>
+                )}
               </td>
               <td className="px-4 py-2 font-mono">…{token.token_end}</td>
               <td className="px-4 py-2">{shownDate(token.created_at)}</td>
@@ -211,6 +246,7 @@ function TokenTable({
  */
 export function AccessTokensSection() {
   const { tokens, refresh, remove } = usePersonalTokens();
+  const canOfferChanges = useMcpChangesEnabled();
   const [created, setCreated] = useState<CreatedPersonalToken | null>(null);
   const [tokenToRevoke, setTokenToRevoke] = useState<PersonalToken | null>(null);
   const [isRevoking, setIsRevoking] = useState(false);
@@ -257,6 +293,8 @@ export function AccessTokensSection() {
         <CopyableValue value={`${window.location.origin}/v1/mcp`} what="the MCP address" />
         <p className="text-surface-300 mt-3 text-[12px] leading-5">
           An assistant with your token can read your runs, but it cannot change anything.{" "}
+          {canOfferChanges &&
+            "If the token allows it, the assistant can also propose a change, which only you can accept, in Manta. "}
           <strong className="text-surface-50 font-medium">
             It sends what it reads to its own AI provider.
           </strong>
@@ -267,6 +305,7 @@ export function AccessTokensSection() {
 
       <HomeCard className="mb-4">
         <CreateTokenForm
+          canOfferChanges={canOfferChanges}
           onCreated={(token) => {
             setCreated(token);
             refresh();
