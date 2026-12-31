@@ -23,7 +23,7 @@ function Group({ title, note, children }: { title: string; note: string; childre
     <div className="border-surface-700 flex flex-col gap-1 border-t pt-2">
       <div className="flex items-baseline gap-2">
         <span className="text-surface-100 text-[11px] font-semibold">{title}</span>
-        <span className="text-surface-500 text-[10px]">{note}</span>
+        <span className="text-surface-400 text-[10px]">{note}</span>
       </div>
       {children}
     </div>
@@ -178,7 +178,7 @@ export function MapLayersPopover({ withResults }: { withResults: boolean }) {
                 ))}
               </div>
             </Group>
-            <p className="text-surface-500 text-[10px]">
+            <p className="text-surface-400 text-[10px]">
               Highlights and the focused entity always draw on top. Greyed-out options need run
               results, so they work only in Inspect.
             </p>

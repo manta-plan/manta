@@ -21,6 +21,16 @@ export function deltaColor(delta: number | null): string | undefined {
   return delta > 0 ? HIGHER_COLOR : LOWER_COLOR;
 }
 
+/** The colour of a difference written as text: `deltaColor`'s hue, dark enough to read in the light theme. */
+export function deltaTextColor(
+  delta: number | null,
+  colors: { higherText: string; lowerText: string },
+): string | undefined {
+  const color = deltaColor(delta);
+  if (color === undefined) return undefined;
+  return color === HIGHER_COLOR ? colors.higherText : colors.lowerText;
+}
+
 /** The first value minus the second, unrounded; null when either is missing. */
 export function deltaOf(value: number | null, other: number | null): number | null {
   return value === null || other === null ? null : value - other;

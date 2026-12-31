@@ -11,7 +11,7 @@ interface SidebarEmptyStateProps {
 
 export function SidebarEmptyState({ icon: Icon, text }: SidebarEmptyStateProps) {
   return (
-    <div className="text-surface-500 flex h-full flex-col items-center justify-center gap-1.5 text-center">
+    <div className="text-surface-400 flex h-full flex-col items-center justify-center gap-1.5 text-center">
       <Icon size={20} />
       <span className="text-[12px]">{text}</span>
     </div>

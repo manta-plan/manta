@@ -66,7 +66,7 @@ export function TimeWindowButton() {
                 onSelect={() => (setTimeWindow(null), setOpen(false))}
               />
               {seasons.length > 0 && (
-                <div className="text-surface-500 px-2 pt-2 pb-0.5 text-[10px] font-medium tracking-wide uppercase">
+                <div className="text-surface-400 px-2 pt-2 pb-0.5 text-[10px] font-medium tracking-wide uppercase">
                   Meteorological season
                 </div>
               )}
@@ -85,7 +85,7 @@ export function TimeWindowButton() {
                 current={timeWindow}
                 onApply={(window) => (setTimeWindow(window), setOpen(false))}
               />
-              <p className="text-surface-500 px-2 pt-1 text-[10px] leading-snug">
+              <p className="text-surface-400 px-2 pt-1 text-[10px] leading-snug">
                 The window slices every time series, and figures summed over hours are scaled to a
                 year.
               </p>
@@ -154,7 +154,7 @@ function CustomRange({
     "h-7 w-full rounded border border-surface-600 bg-surface-950 px-1.5 text-[11px] text-surface-100 outline-none focus:border-accent-500 [color-scheme:dark]";
   return (
     <div className="border-surface-700 mt-1 flex flex-col gap-1.5 border-t px-2 pt-2">
-      <div className="text-surface-500 text-[10px] font-medium tracking-wide uppercase">
+      <div className="text-surface-400 text-[10px] font-medium tracking-wide uppercase">
         Custom range
       </div>
       <label className="text-surface-400 flex items-center gap-2 text-[11px]">
@@ -185,12 +185,12 @@ function CustomRange({
         type="button"
         disabled={!valid}
         onClick={() => onApply({ start: iso(start), end: iso(end), label: rangeLabel(start, end) })}
-        className="bg-accent-600 hover:bg-accent-500 focus-visible:ring-accent-300 h-7 self-end rounded px-3 text-[11px] font-medium text-white outline-none focus-visible:ring-1 disabled:opacity-40"
+        className="bg-accent-600 hover:bg-accent-700 focus-visible:ring-accent-300 h-7 self-end rounded px-3 text-[11px] font-medium text-white outline-none focus-visible:ring-1 disabled:opacity-40"
       >
         Apply
       </button>
       {!valid && (
-        <span className="text-surface-500 text-[10px]">
+        <span className="text-surface-400 text-[10px]">
           At least {MIN_HOURS} hours, inside the period.
         </span>
       )}

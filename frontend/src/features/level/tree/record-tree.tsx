@@ -101,7 +101,7 @@ function TreeRow({ node, style }: NodeRendererProps<TreeNode>) {
         title={node.data.title}
         style={{ ...style, paddingLeft: paddingLeft + 20 }}
         onClick={() => open?.()}
-        className="text-surface-500 hover:bg-surface-700/60 hover:text-surface-300 flex h-full cursor-pointer items-center pr-2 text-[11px]"
+        className="text-surface-400 hover:bg-surface-700/60 hover:text-surface-300 flex h-full cursor-pointer items-center pr-2 text-[11px]"
       >
         {node.data.name}
       </div>
@@ -153,7 +153,7 @@ function TreeRow({ node, style }: NodeRendererProps<TreeNode>) {
       )}
       {node.data.detail && (
         <span
-          className={`ml-auto shrink-0 text-[10px] tabular-nums ${isMarked ? "text-surface-50" : "text-surface-500"}`}
+          className={`ml-auto shrink-0 text-[10px] tabular-nums ${isMarked ? "text-surface-50" : "text-surface-400"}`}
         >
           {node.data.detail}
         </span>

@@ -166,7 +166,7 @@ function PeriodContent() {
   return (
     <div
       role="alert"
-      className="border-danger-500/40 bg-danger-500/10 text-danger-300 shrink-0 border px-3 py-2 text-[12px]"
+      className="border-danger-500/40 bg-danger-500/10 text-danger-400 shrink-0 border px-3 py-2 text-[12px]"
     >
       Couldn't read the record's investment periods, so this page can't load:{" "}
       <span className="font-mono text-[11px]">{error}</span>
@@ -188,7 +188,7 @@ function PeriodControl() {
   return (
     <div className="flex max-w-full min-w-0 items-center gap-2">
       {/* The group is named by its aria-label; this caption only shows it. */}
-      <span aria-hidden className="text-surface-500 flex shrink-0 items-center gap-1.5">
+      <span aria-hidden className="text-surface-400 flex shrink-0 items-center gap-1.5">
         <LuLayers size={13} />
         <span className="text-[10px] leading-none font-medium tracking-wide uppercase max-sm:hidden">
           Investment period
@@ -442,7 +442,7 @@ function SourceNote() {
   const shown = record.info.revisions.find((revision) => revision.name === record.scenario);
   return (
     <span
-      className={`text-surface-500 grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-1.5 text-[11px] leading-tight ${shown?.aggregation ? "flex-1" : ""}`}
+      className={`text-surface-400 grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-1.5 text-[11px] leading-tight ${shown?.aggregation ? "flex-1" : ""}`}
     >
       <span className="whitespace-nowrap">Inputs from:</span>
       <SourceValue value={shownScenarioLabel(record)} />

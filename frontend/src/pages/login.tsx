@@ -98,7 +98,7 @@ export function LoginPage() {
           <MantaLogo markHeight={28} />
         </div>
 
-        <h1 className="mb-4 text-center text-[13px] font-medium text-slate-500">
+        <h1 className="mb-4 text-center text-[13px] font-medium text-slate-600">
           Log in to your account
         </h1>
 
@@ -120,7 +120,7 @@ export function LoginPage() {
             placeholder="••••••••"
           />
 
-          <label className="flex w-fit cursor-pointer items-center gap-2 text-[12px] text-slate-500">
+          <label className="flex w-fit cursor-pointer items-center gap-2 text-[12px] text-slate-600">
             {/* value="on" because Base UI's hidden input otherwise submits an empty string. */}
             <Checkbox.Root
               name="remember"
@@ -170,7 +170,7 @@ export function LoginPage() {
 
         {isGuestLoginEnabled ? (
           <div className="auth-guest-enter">
-            <div className="my-4 flex items-center gap-3 text-[11px] tracking-wide text-slate-400 uppercase">
+            <div className="my-4 flex items-center gap-3 text-[11px] tracking-wide text-slate-600 uppercase">
               <span className="h-px flex-1 bg-slate-200" aria-hidden="true" />
               or
               <span className="h-px flex-1 bg-slate-200" aria-hidden="true" />
@@ -193,7 +193,7 @@ export function LoginPage() {
           </div>
         ) : null}
 
-        <p className="mt-4 text-center text-[12px] text-slate-500">
+        <p className="mt-4 text-center text-[12px] text-slate-600">
           No account yet?{" "}
           <a
             href={betaSignUpUrl}
@@ -207,7 +207,7 @@ export function LoginPage() {
 
         <Link
           href="/privacy"
-          className="mt-2 block text-center text-[11px] text-slate-500 hover:text-slate-700 hover:underline"
+          className="mt-2 block text-center text-[11px] text-slate-600 hover:text-slate-700 hover:underline"
         >
           Privacy policy
         </Link>

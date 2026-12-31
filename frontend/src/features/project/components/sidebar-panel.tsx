@@ -38,7 +38,7 @@ export function SidebarPanel({
           title={qualifier ? `${label} · ${qualifier}` : label}
         >
           {label}
-          {qualifier && <span className="text-surface-500 font-normal"> · {qualifier}</span>}
+          {qualifier && <span className="text-surface-400 font-normal"> · {qualifier}</span>}
         </span>
         {action}
       </div>

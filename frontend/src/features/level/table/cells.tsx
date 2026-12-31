@@ -78,13 +78,13 @@ export function CarrierCell({
 }
 
 const STATUS_COLOR: Record<string, string> = {
-  existing: "text-emerald-400",
-  estimate: "text-amber-400",
+  existing: "text-ok-500",
+  estimate: "text-warn-500",
   candidate: "text-surface-400",
 };
 
 export function StatusCell({ status }: { status: string | null }) {
-  if (!status) return <span className="text-surface-500">—</span>;
+  if (!status) return <span className="text-surface-400">—</span>;
   return (
     <span
       className={`flex min-w-0 items-center gap-1.5 ${STATUS_COLOR[status] ?? "text-surface-300"}`}
@@ -137,7 +137,7 @@ export function CopyId({ text }: { text: string }) {
       title={copied ? "Copied" : "Copy the id"}
       aria-label={`Copy ${text}`}
       onClick={stop(() => copy(text))}
-      className="text-surface-500 hover:text-surface-100 focus-visible:ring-accent-500 shrink-0 rounded p-0.5 opacity-0 outline-none group-hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-1"
+      className="text-surface-400 hover:text-surface-100 focus-visible:ring-accent-500 shrink-0 rounded p-0.5 opacity-0 outline-none group-hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-1"
     >
       {copied ? <LuCheck size={11} /> : <LuCopy size={11} />}
     </button>
@@ -167,7 +167,7 @@ export function SeriesChip({ series, hours }: { series: PickedSeries; hours: num
       onClick={stop(() => toggle(series))}
       className={`focus-visible:ring-accent-500 inline-flex h-5 max-w-full items-center gap-1 rounded border px-1.5 text-[11px] whitespace-nowrap not-italic outline-none focus-visible:ring-1 ${
         picked
-          ? "border-accent-500 bg-accent-600/25 text-accent-100"
+          ? "border-accent-500 bg-accent-600/25 text-accent-200"
           : "border-surface-600 text-accent-300 hover:border-accent-500"
       }`}
     >

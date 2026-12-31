@@ -35,7 +35,7 @@ export function MapLoadingOverlay() {
           <WaveBand className="text-secondary-500/35" durationSeconds={11} />
         </div>
         <div className="absolute inset-x-0 bottom-0 h-3/4">
-          <WaveBand className="text-accent-400/55" durationSeconds={7} />
+          <WaveBand className="text-(--color-accent-400)/55" durationSeconds={7} />
         </div>
       </div>
     </div>

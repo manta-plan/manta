@@ -12,7 +12,7 @@ import { RunStatusBadge } from "./run-status-badge";
 /** The warning shown when a run's steps did not load although its detail and logs did. */
 export function RunStepsWarning({ message, hasSteps }: { message: string; hasSteps: boolean }) {
   return (
-    <p className="text-[12px] text-amber-300" role="alert">
+    <p className="text-warn-500 text-[12px]" role="alert">
       {hasSteps
         ? `Could not refresh the blocks, so they may be out of date: ${message}`
         : `Could not load the blocks: ${message}`}
@@ -25,7 +25,7 @@ function RunStepResult({ step }: { step: RunStep }) {
     <>
       {isRunFailed(step.status) && step.message !== null ? (
         <pre
-          className="mt-2 font-mono text-[11px] leading-5 break-words whitespace-pre-wrap text-red-300"
+          className="text-danger-400 mt-2 font-mono text-[11px] leading-5 break-words whitespace-pre-wrap"
           role="alert"
         >
           {step.message}
@@ -73,7 +73,7 @@ export function RunStepsSection({ steps }: { steps: RunStep[] }) {
             <li
               className={clsx(
                 "border-surface-700 bg-surface-800 rounded border px-3 py-2",
-                isStepSkipped(step.status) && "border-dashed opacity-60",
+                isStepSkipped(step.status) && "border-dashed",
               )}
               key={step.name}
             >

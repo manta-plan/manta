@@ -37,7 +37,7 @@ interface AttributeRow {
 const SOURCE_CLASS: Record<AttributeRow["source"], string> = {
   "entity dim": "text-surface-400",
   input: "text-surface-300",
-  default: "text-surface-500 italic",
+  default: "text-surface-400 italic",
   result: "text-accent-300",
 };
 
@@ -104,7 +104,7 @@ export function AttributesTable({
             {own.geometry}
           </span>
         ) : (
-          <span className="text-surface-500">none</span>
+          <span className="text-surface-400">none</span>
         ),
         unit: "",
         source: "entity dim",
@@ -190,7 +190,7 @@ export function AttributesTable({
             onChange={(event) => setSearch(event.target.value)}
             placeholder="Filter attributes"
             aria-label="Filter attributes"
-            className="text-surface-50 placeholder:text-surface-500 min-w-0 flex-1 bg-transparent text-[12px] outline-none"
+            className="text-surface-50 placeholder:text-surface-400 min-w-0 flex-1 bg-transparent text-[12px] outline-none"
           />
         </div>
       </TableBar>
@@ -225,7 +225,7 @@ export function AttributesTable({
                 <tr key={row.key} className="text-surface-200 hover:bg-surface-800 h-[27px]">
                   <td className="border-surface-800 text-surface-100 border-b px-3 py-0 font-mono text-[11.5px] whitespace-nowrap">
                     {row.attribute}
-                    {row.bus && <span className="text-surface-500 ml-1.5">{row.bus}</span>}
+                    {row.bus && <span className="text-surface-400 ml-1.5">{row.bus}</span>}
                     {onChange && row.changeable && (
                       <button
                         type="button"
@@ -258,7 +258,7 @@ export function AttributesTable({
                           ? "Default: not set for this entity"
                           : undefined
                     }
-                    className={`border-surface-800 max-w-[28rem] border-b px-3 py-0 text-right whitespace-nowrap tabular-nums ${row.change ? "bg-accent-600/15 text-accent-200" : row.source === "default" ? "text-surface-500 italic" : ""}`}
+                    className={`border-surface-800 max-w-[28rem] border-b px-3 py-0 text-right whitespace-nowrap tabular-nums ${row.change ? "bg-accent-600/15 text-accent-200" : row.source === "default" ? "text-surface-400 italic" : ""}`}
                   >
                     <div className="flex min-w-0 justify-end">{row.value}</div>
                   </td>

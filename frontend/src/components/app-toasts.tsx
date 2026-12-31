@@ -23,7 +23,7 @@ function ToastList() {
         {(toast.actionProps || (toast.data?.extraActions?.length ?? 0) > 0) && (
           <div className="mt-2 flex gap-1.5">
             {toast.actionProps && (
-              <Toast.Action className="bg-accent-600 hover:bg-accent-500 focus-visible:ring-accent-300 h-6 rounded px-2 text-[11px] font-medium text-white outline-none focus-visible:ring-1" />
+              <Toast.Action className="bg-accent-600 hover:bg-accent-700 focus-visible:ring-accent-300 h-6 rounded px-2 text-[11px] font-medium text-white outline-none focus-visible:ring-1" />
             )}
             {toast.data?.extraActions?.map((action) => (
               <button

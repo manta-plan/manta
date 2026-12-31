@@ -27,7 +27,7 @@ export function RunDetailsPanel({ state, onRefresh }: RunDetailsPanelProps) {
   if (state.error !== null && (state.detail === null || state.logs === null)) {
     return (
       <div className="flex items-center justify-between gap-3">
-        <div className="text-[12px] text-red-300" role="alert">
+        <div className="text-danger-400 text-[12px]" role="alert">
           {state.error}
         </div>
         <Button

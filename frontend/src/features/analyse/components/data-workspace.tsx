@@ -373,7 +373,7 @@ function ComputedPage({
               <pre className="border-surface-600 bg-surface-900 text-surface-200 max-h-[32rem] overflow-auto rounded border p-2 font-mono text-[12px] leading-5 whitespace-pre select-text">
                 {query.sql}
               </pre>
-              <p className="text-surface-500 mt-1.5 text-[11px] leading-4">
+              <p className="text-surface-400 mt-1.5 text-[11px] leading-4">
                 Plain record names (<code className="font-mono">attributes.p</code>,{" "}
                 <code className="font-mono">dimensions.snapshot</code>) read the result shown in the
                 toolbar.
@@ -411,7 +411,7 @@ function ComputedPage({
                     key={assumption}
                     className="text-surface-200 flex gap-1.5 text-[12px] leading-5"
                   >
-                    <LuInfo size={12} className="text-surface-500 mt-1 shrink-0" />
+                    <LuInfo size={12} className="text-surface-400 mt-1 shrink-0" />
                     {assumption}
                   </li>
                 ))}

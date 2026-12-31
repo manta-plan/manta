@@ -62,7 +62,7 @@ export function ProjectStoresList({ project }: { project: string }) {
             {store.label}
           </h3>
           {store.label !== store.name && (
-            <p className="text-surface-500 ml-6 font-mono text-[11px]">{store.name}</p>
+            <p className="text-surface-400 ml-6 font-mono text-[11px]">{store.name}</p>
           )}
           <p className="text-surface-300 mt-1.5 ml-6 text-[12px] leading-5 wrap-break-word">
             {store.description ? <StoreDescription description={store.description} /> : "—"}

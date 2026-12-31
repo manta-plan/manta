@@ -162,7 +162,7 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
           scenarios={scenarios}
           value={scenarioName}
         >
-          <span className="text-surface-500 text-[11px]">
+          <span className="text-surface-400 text-[11px]">
             {scenarioName === record?.info.defaultScenario
               ? "Starts from the base case."
               : "Starts from the saved scenario, with its changes."}
@@ -178,7 +178,7 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
             <p className="text-surface-400 text-[11px]">{detail.description}</p>
           )}
           {detailError === undefined ? null : (
-            <p className="text-[12px] text-red-300" role="alert">
+            <p className="text-danger-400 text-[12px]" role="alert">
               {detailError}
             </p>
           )}
@@ -197,7 +197,7 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
         <div className="border-surface-600 bg-surface-900 rounded border p-2">
           <div className={labelClassName}>Execution</div>
           <div className="text-surface-100 mt-1 text-[12px]">Queued on shared compute pool</div>
-          <div className="text-surface-500 mt-1 text-[11px]">
+          <div className="text-surface-400 mt-1 text-[11px]">
             The run is created as a draft. Review its blocks, then Start it.
           </div>
         </div>
@@ -205,7 +205,7 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
 
       <div className="border-surface-600/60 flex shrink-0 flex-col gap-2 border-t p-3">
         {submitError === null ? null : (
-          <p className="text-[12px] text-red-300" role="alert">
+          <p className="text-danger-400 text-[12px]" role="alert">
             {submitError}
           </p>
         )}
@@ -224,7 +224,7 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
           </button>
           <button
             aria-describedby={blockedReason === null ? undefined : "new-run-blocked"}
-            className="bg-accent-600 hover:bg-accent-500 flex items-center gap-1.5 rounded px-3 py-1.5 text-[12px] font-medium text-white outline-none disabled:pointer-events-none disabled:opacity-50"
+            className="bg-accent-600 hover:bg-accent-700 flex items-center gap-1.5 rounded px-3 py-1.5 text-[12px] font-medium text-white outline-none disabled:pointer-events-none disabled:opacity-50"
             disabled={blockedReason !== null || isResolvingRecord}
             type="submit"
           >

@@ -13,7 +13,7 @@ import {
 } from "../lib/carrier-roles";
 
 const fieldClassName =
-  "border-surface-600 bg-surface-950 text-surface-50 placeholder:text-surface-500 focus-visible:border-accent-500 mt-1 w-full rounded border px-2 text-[12px] outline-none";
+  "border-surface-600 bg-surface-950 text-surface-50 placeholder:text-surface-400 focus-visible:border-accent-500 mt-1 w-full rounded border px-2 text-[12px] outline-none";
 
 function CarrierRolesForm({ project, onDone }: { project: string; onDone: () => void }) {
   const roles = useCarrierRoles(project);
@@ -44,7 +44,7 @@ function CarrierRolesForm({ project, onDone }: { project: string; onDone: () => 
           placeholder="onwind, solar, ror"
           className={`${fieldClassName} resize-none py-1.5 leading-5`}
         />
-        <span className="text-surface-500 font-normal">
+        <span className="text-surface-400 font-normal">
           Separated by commas. Their output follows the weather: residual load, curtailment, the
           renewable share.
         </span>
@@ -56,13 +56,13 @@ function CarrierRolesForm({ project, onDone }: { project: string; onDone: () => 
           onChange={(event) => setShedding(event.target.value)}
           className={`${fieldClassName} h-8`}
         />
-        <span className="text-surface-500 font-normal">
+        <span className="text-surface-400 font-normal">
           The carrier of the generators that stand for unserved energy. Their output counts as load
           shed.
         </span>
       </label>
       {error && (
-        <p role="alert" className="mt-3 text-[11px] text-red-400">
+        <p role="alert" className="text-danger-400 mt-3 text-[11px]">
           {error}
         </p>
       )}
@@ -85,7 +85,7 @@ function CarrierRolesForm({ project, onDone }: { project: string; onDone: () => 
               shedding: shedding.trim() || DEFAULT_CARRIER_ROLES.shedding,
             })
           }
-          className="bg-accent-600 hover:bg-accent-500 h-8 rounded px-3 text-[12px] font-medium text-white outline-none"
+          className="bg-accent-600 hover:bg-accent-700 h-8 rounded px-3 text-[12px] font-medium text-white outline-none"
         >
           Save
         </button>

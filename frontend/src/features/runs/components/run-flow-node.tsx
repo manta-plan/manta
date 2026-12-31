@@ -39,7 +39,7 @@ export function RunFlowNode({ data, selected }: NodeProps<RunFlowNodeType>) {
     <div
       className={clsx(
         "bg-surface-800 border-surface-600 w-56 cursor-pointer overflow-hidden rounded-lg border shadow-md transition-all duration-150",
-        data.status === "skipped" && "border-dashed opacity-60",
+        data.status === "skipped" && "border-dashed",
         selected &&
           "ring-accent-400 ring-offset-surface-900 shadow-accent-600/25 scale-[1.02] shadow-xl ring-2 ring-offset-2",
       )}

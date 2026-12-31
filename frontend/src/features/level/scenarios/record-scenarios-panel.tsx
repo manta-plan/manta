@@ -231,7 +231,7 @@ export function RecordScenariosPanel({
                 <LuGitCommitVertical size={13} className="text-accent-400 shrink-0" />
                 <span className="truncate">{scenario.label}</span>
                 <span
-                  className={`ml-auto shrink-0 truncate text-[11px] ${hiddenRunResult ? "text-accent-300 max-w-1/2" : "text-surface-500"}`}
+                  className={`ml-auto shrink-0 truncate text-[11px] ${hiddenRunResult ? "text-accent-300 max-w-1/2" : isShown ? "text-surface-200" : "text-surface-400"}`}
                 >
                   {meta}
                 </span>
@@ -278,7 +278,9 @@ export function RecordScenariosPanel({
                       }`}
                     >
                       <span className="truncate font-mono">{change.attribute}</span>
-                      <span className="text-surface-500 ml-auto shrink-0">
+                      <span
+                        className={`ml-auto shrink-0 ${isSelected ? "text-surface-200" : "text-surface-400"}`}
+                      >
                         {change.subjects} {noun}
                         {change.seriesRows > 0 && " · series"}
                       </span>
@@ -381,7 +383,7 @@ function ScenarioResults({
               {run ? formatRunStartedAt(run.created_at) : group.run}
             </span>
             <span
-              className={`ml-auto min-w-0 truncate text-[11px] ${hiddenBlock ? "text-accent-300" : "text-surface-500"}`}
+              className={`ml-auto min-w-0 truncate text-[11px] ${hiddenBlock ? "text-accent-300" : "text-surface-400"}`}
             >
               {hiddenBlock ? `› ${hiddenBlock.label}` : detail}
             </span>
@@ -410,7 +412,9 @@ function ScenarioResults({
                 <LuCircleCheck size={12} className="text-ok-500 shrink-0" />
                 <span className="truncate">{label}</span>
                 {runResult.name === switchingScenario && (
-                  <span className="text-surface-500 ml-auto shrink-0 text-[11px]">
+                  <span
+                    className={`ml-auto shrink-0 text-[11px] ${isShownResult ? "text-surface-200" : "text-surface-400"}`}
+                  >
                     {runResult.open ? "Loading…" : "Opening…"}
                   </span>
                 )}
@@ -443,7 +447,7 @@ function SaveNote() {
         aria-label="Dismiss"
         title="Dismiss"
         onClick={dismiss}
-        className="text-surface-500 hover:text-surface-50 shrink-0 rounded p-0.5 outline-none"
+        className="text-surface-400 hover:text-surface-50 shrink-0 rounded p-0.5 outline-none"
       >
         <LuX size={11} />
       </button>
@@ -537,7 +541,9 @@ function DraftRows({
         <span className="border-warn-500/40 text-warn-500 shrink-0 rounded border px-1 text-[9px] font-semibold tracking-wide uppercase">
           Draft
         </span>
-        <span className="text-surface-500 ml-auto shrink-0 text-[11px] group-focus-within:hidden group-hover:hidden">
+        <span
+          className={`ml-auto shrink-0 text-[11px] group-focus-within:hidden group-hover:hidden ${isShown ? "text-surface-200" : "text-surface-400"}`}
+        >
           {saving ? "Saving…" : plural(count, "change", "changes")}
         </span>
         <span className="ml-auto hidden shrink-0 items-center gap-0.5 group-focus-within:flex group-hover:flex">
@@ -694,7 +700,7 @@ function DraftChangeRow({
       <>
         <span className="text-ok-500 shrink-0 font-mono">+</span>
         <span className="min-w-0 truncate font-mono">{change.entity}</span>
-        <span className="text-surface-500 ml-auto shrink-0">added</span>
+        <span className="text-surface-400 ml-auto shrink-0">added</span>
       </>
     );
   } else if (change.target.kind === "entity") {
@@ -724,7 +730,7 @@ function DraftChangeRow({
         <span className="text-warn-500 shrink-0 font-mono">~</span>
         <span className="min-w-0 truncate">{group}</span>
         {matched !== undefined && (
-          <span className="text-surface-500 ml-auto shrink-0 tabular-nums">
+          <span className="text-surface-400 ml-auto shrink-0 tabular-nums">
             {plural(matched, "entity", "entities")}
           </span>
         )}
@@ -743,7 +749,7 @@ function DraftChangeRow({
         event.stopPropagation();
         onClick();
       }}
-      className="text-surface-500 hover:bg-surface-600 hover:text-surface-50 focus-visible:text-surface-50 shrink-0 rounded p-0.5 outline-none disabled:cursor-not-allowed disabled:opacity-40"
+      className="text-surface-400 hover:bg-surface-600 hover:text-surface-50 focus-visible:text-surface-50 shrink-0 rounded p-0.5 outline-none disabled:cursor-not-allowed disabled:opacity-40"
     >
       <Icon size={11} />
     </button>

@@ -29,7 +29,7 @@ export function AuthTextField(props: AuthTextFieldProps) {
 
   return (
     <div className="flex flex-col gap-1">
-      <label htmlFor={id} className="text-[11px] font-medium text-slate-500">
+      <label htmlFor={id} className="text-[11px] font-medium text-slate-600">
         {label}
       </label>
       <div className="relative">
@@ -50,7 +50,7 @@ export function AuthTextField(props: AuthTextFieldProps) {
           autoComplete={autoComplete}
           required
           placeholder={placeholder}
-          className={`focus:border-secondary w-full rounded border border-slate-300 bg-white px-2.5 py-2 text-[13px] text-slate-900 outline-none ${password ? "pr-10" : ""}`}
+          className={`focus:border-secondary w-full rounded border border-slate-300 bg-white px-2.5 py-2 text-[13px] text-slate-900 outline-none placeholder:text-slate-500 ${password ? "pr-10" : ""}`}
         />
         {password && (
           <button

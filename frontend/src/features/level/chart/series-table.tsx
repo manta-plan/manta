@@ -63,7 +63,7 @@ export function SeriesTable({ times, columns }: { times: number[]; columns: Seri
                     className="h-2 w-2 shrink-0 rounded-sm"
                     style={{ backgroundColor: column.color }}
                   />
-                  {column.label} <span className="text-surface-500">[{column.unit}]</span>
+                  {column.label} <span className="text-surface-400">[{column.unit}]</span>
                 </span>
               </th>
             ))}

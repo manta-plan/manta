@@ -89,7 +89,7 @@ export function NewProjectDrawer() {
               if (event.key === "Enter") handleCreate();
             }}
             placeholder="Project name"
-            className="border-surface-600 bg-surface-900 text-surface-50 placeholder:text-surface-500 focus:border-accent-500 h-8 rounded border px-2 text-[13px] outline-none"
+            className="border-surface-600 bg-surface-900 text-surface-50 placeholder:text-surface-400 focus:border-accent-500 h-8 rounded border px-2 text-[13px] outline-none"
           />
         </label>
         <label className="flex flex-col gap-1.5">
@@ -99,7 +99,7 @@ export function NewProjectDrawer() {
             onChange={(event) => setDescription(event.target.value)}
             placeholder="What is this project for? (optional)"
             rows={3}
-            className="border-surface-600 bg-surface-900 text-surface-50 placeholder:text-surface-500 focus:border-accent-500 resize-none rounded border px-2 py-1.5 text-[13px] outline-none"
+            className="border-surface-600 bg-surface-900 text-surface-50 placeholder:text-surface-400 focus:border-accent-500 resize-none rounded border px-2 py-1.5 text-[13px] outline-none"
           />
         </label>
       </div>
@@ -114,7 +114,7 @@ export function NewProjectDrawer() {
         <button
           onClick={handleCreate}
           disabled={!canCreate}
-          className="bg-accent-600 hover:bg-accent-500 flex h-8 items-center gap-1.5 rounded px-3 text-[12px] font-medium text-white disabled:pointer-events-none disabled:opacity-50"
+          className="bg-accent-600 hover:bg-accent-700 flex h-8 items-center gap-1.5 rounded px-3 text-[12px] font-medium text-white disabled:pointer-events-none disabled:opacity-50"
         >
           <LuFolderPlus size={14} />
           Create Project

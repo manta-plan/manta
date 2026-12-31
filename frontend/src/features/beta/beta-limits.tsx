@@ -77,7 +77,7 @@ export function BetaLimitsDialog() {
             </Dialog.Description>
           </div>
           <div className="mt-5 flex justify-end">
-            <Dialog.Close className="bg-accent-600 hover:bg-accent-500 focus-visible:outline-accent-400 h-8 rounded px-3 text-[12px] font-medium text-white outline-none focus-visible:outline-2 focus-visible:outline-offset-2">
+            <Dialog.Close className="bg-accent-600 hover:bg-accent-700 focus-visible:outline-accent-400 h-8 rounded px-3 text-[12px] font-medium text-white outline-none focus-visible:outline-2 focus-visible:outline-offset-2">
               Got it
             </Dialog.Close>
           </div>

@@ -84,7 +84,7 @@ export function StopRunError({ runId, className = "" }: { runId?: string; classN
   }
 
   return (
-    <div className={`bg-red-500/10 text-[12px] text-red-300 ${className}`} role="alert">
+    <div className={`bg-danger-500/10 text-danger-400 text-[12px] ${className}`} role="alert">
       {stopError.message}
     </div>
   );

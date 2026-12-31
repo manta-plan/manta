@@ -10,6 +10,7 @@ import {
   byMagnitude,
   comparisonData,
   deltaColor,
+  deltaTextColor,
   HIGHER_COLOR,
   LOWER_COLOR,
   deltaOf,
@@ -41,6 +42,17 @@ const result = (xLabels: string[], series: Record<string, (number | null)[]>): Q
   seriesColumn: null,
   xLabels,
   series: Object.entries(series).map(([name, values]) => ({ name, values })),
+});
+
+describe("deltaTextColor", () => {
+  const colors = { higherText: "#111111", lowerText: "#222222" };
+
+  it("takes the theme's text colour of the sign, and none where deltaColor has none", () => {
+    expect(deltaTextColor(0.5, colors), "higher").toBe(colors.higherText);
+    expect(deltaTextColor(-0.5, colors), "lower").toBe(colors.lowerText);
+    expect(deltaTextColor(null, colors), "missing").toBeUndefined();
+    expect(deltaTextColor(0, colors), "no difference").toBeUndefined();
+  });
 });
 
 describe("deltaColor", () => {

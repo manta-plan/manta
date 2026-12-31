@@ -66,7 +66,7 @@ export function PlaybookSelect({
         </div>
       ) : playbooksStatus === "error" ? (
         <div
-          className="rounded border border-red-500/40 bg-red-500/10 px-2 py-1.5 text-[12px] text-red-300"
+          className="border-danger-500/40 bg-danger-500/10 text-danger-400 rounded border px-2 py-1.5 text-[12px]"
           role="alert"
         >
           {playbooksError}{" "}

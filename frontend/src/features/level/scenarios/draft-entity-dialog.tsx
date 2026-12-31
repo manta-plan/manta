@@ -415,7 +415,7 @@ export function DraftEntityDialog() {
       </Field>
 
       {connections.status === "loading" && (
-        <span className="text-surface-500 text-[11px]">Loading how {ctype} entities connect…</span>
+        <span className="text-surface-400 text-[11px]">Loading how {ctype} entities connect…</span>
       )}
       {roles.map(({ role }) => {
         const location = locationOf(role);
@@ -518,7 +518,7 @@ export function DraftEntityDialog() {
           <LuPlus size={12} />
           Add a value
         </button>
-        <span className="text-surface-500 text-[11px] leading-4">
+        <span className="text-surface-400 text-[11px] leading-4">
           {stored.status === "loading"
             ? "Loading its attributes…"
             : "Values not given take the defaults the record declares."}

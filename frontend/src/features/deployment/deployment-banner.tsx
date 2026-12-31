@@ -52,7 +52,7 @@ export function DeploymentBanner() {
         <button
           type="button"
           onClick={() => window.location.reload()}
-          className="bg-accent-600 hover:bg-accent-500 focus-visible:ring-accent-300 h-6 shrink-0 rounded px-2 text-[11px] font-medium text-white outline-none focus-visible:ring-1"
+          className="bg-accent-600 hover:bg-accent-700 focus-visible:ring-accent-300 h-6 shrink-0 rounded px-2 text-[11px] font-medium text-white outline-none focus-visible:ring-1"
         >
           Refresh
         </button>

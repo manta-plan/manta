@@ -240,6 +240,18 @@
   --color-warn-500: #d9a521;
   --color-danger-400: #e86a6a;
   --color-danger-500: #dc4545;
+  /* 600 and 700 carry white text, as accent-600 and accent-700 do. */
+  --color-danger-600: #bb2d2d;
+  --color-danger-700: #9b2323;
+
+  /* What text-* reads instead of --color-*, so text can meet WCAG AA while
+     fills, borders, rings and charts keep the brand colour. */
+  --text-color-accent-400: var(--color-accent-400);
+  --text-color-accent-300: var(--color-accent-300);
+  --text-color-ok-500: var(--color-ok-500);
+  --text-color-warn-500: var(--color-warn-500);
+  --text-color-danger-400: var(--color-danger-400);
+  --text-color-danger-500: var(--color-danger-400);
 }
 
 /* Redefining the custom properties re-themes every component with no class
@@ -278,6 +290,14 @@
 
   /* Accent text on a tinted fill (the active toggles) needs the dark end. */
   --color-accent-200: #1846ab;
+  --color-navigation: var(--text-color-accent-400);
+
+  --text-color-accent-400: #1d51c2;
+  --text-color-accent-300: #1846ab;
+  --text-color-ok-500: #25752e;
+  --text-color-warn-500: #755500;
+  --text-color-danger-400: var(--color-danger-600);
+  --text-color-danger-500: var(--color-danger-600);
 }
 
 /* The Manta wordmark ships as dark-on-transparent; flip it for dark surfaces. */
@@ -573,7 +593,7 @@ body {
 
 .maplibregl-ctrl-attrib {
   font-size: 10px !important;
-  background: color-mix(in srgb, var(--color-surface-950) 70%, transparent) !important;
+  background: color-mix(in srgb, var(--color-surface-950) 90%, transparent) !important;
   color: var(--color-surface-300) !important;
 }
 

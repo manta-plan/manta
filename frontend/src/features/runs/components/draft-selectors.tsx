@@ -11,7 +11,7 @@ import type { RunDraft } from "../types";
 import { PlaybookSelect, ScenarioSelect } from "./run-selectors";
 
 const noteClassName = "text-surface-400 text-[11px]";
-const errorClassName = "text-[12px] text-red-300";
+const errorClassName = "text-danger-400 text-[12px]";
 
 type DraftSelectProps = {
   draft: RunDraft;

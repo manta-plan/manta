@@ -92,7 +92,7 @@ export function CoordinatePicker({
         <Combobox.Portal>
           <Combobox.Positioner align="start" className="z-50" side="bottom" sideOffset={4}>
             <Combobox.Popup className="border-surface-600 bg-surface-800 max-h-64 w-[var(--anchor-width)] overflow-y-auto rounded border p-1 shadow-xl outline-none">
-              <Combobox.Empty className="text-surface-500 px-2 py-1.5 text-[12px] empty:hidden">
+              <Combobox.Empty className="text-surface-400 px-2 py-1.5 text-[12px] empty:hidden">
                 No label matches.
               </Combobox.Empty>
               <Combobox.List>
@@ -106,9 +106,9 @@ export function CoordinatePicker({
           </Combobox.Positioner>
         </Combobox.Portal>
       </Combobox.Root>
-      {message === null ? null : <p className="text-surface-500 text-[11px]">{message}</p>}
+      {message === null ? null : <p className="text-surface-400 text-[11px]">{message}</p>}
       {error === undefined ? null : (
-        <p className="text-[11px] text-red-300" role="alert">
+        <p className="text-danger-400 text-[11px]" role="alert">
           The labels of {dim} could not be read:{" "}
           {error instanceof Error ? error.message : String(error)}
         </p>

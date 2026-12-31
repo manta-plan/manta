@@ -98,7 +98,7 @@ export function NetworkGraph() {
   }, [buses]);
 
   if (busesData.status === "loading")
-    return <p className="text-surface-500 p-4 text-[11px]">Loading the buses…</p>;
+    return <p className="text-surface-400 p-4 text-[11px]">Loading the buses…</p>;
   if (busesData.status === "error")
     return (
       <p className="text-danger-400 p-4 text-[11px]">Can't read the buses: {busesData.error}</p>

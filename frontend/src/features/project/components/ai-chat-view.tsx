@@ -443,7 +443,7 @@ export function AiChatPanel({
             rows={1}
             disabled={availability === "disabled" || isOutOfQuestions}
             aria-invalid={isTooLong || undefined}
-            className="text-surface-100 placeholder:text-surface-500 max-h-24 flex-1 resize-none bg-transparent px-1.5 py-1 text-[12px] outline-none disabled:cursor-not-allowed"
+            className="text-surface-100 placeholder:text-surface-400 max-h-24 flex-1 resize-none bg-transparent px-1.5 py-1 text-[12px] outline-none disabled:cursor-not-allowed"
           />
           {/* One button for both, so the keyboard focus stays put when Send turns into Stop. */}
           <button

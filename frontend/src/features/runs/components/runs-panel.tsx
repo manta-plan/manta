@@ -108,7 +108,7 @@ export function RunsPanel() {
       <div className="min-h-0 flex-1 overflow-y-auto py-1">
         {runsError ? (
           <div
-            className="mx-3 my-2 rounded border border-red-500/40 bg-red-500/10 px-2 py-1.5 text-[12px] text-red-300"
+            className="border-danger-500/40 bg-danger-500/10 text-danger-400 mx-3 my-2 rounded border px-2 py-1.5 text-[12px]"
             role="alert"
           >
             {runsError}
@@ -176,7 +176,9 @@ export function RunsPanel() {
                 <div className="text-surface-50 truncate font-medium">
                   {runDisplayName(run, playbookName(run.playbook))}
                 </div>
-                <div className="text-surface-400 truncate text-[11px]">
+                <div
+                  className={`truncate text-[11px] ${isSelected ? "text-surface-200" : "text-surface-400"}`}
+                >
                   <span className="sr-only">{formatRunStatus(run.status)}. </span>
                   {subLine(run, scenarioText(run))}
                 </div>

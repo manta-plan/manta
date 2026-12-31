@@ -71,7 +71,7 @@ function Step({
 }
 
 const Arrow = () => (
-  <div className="text-surface-500 hidden items-center justify-center px-3 lg:flex">
+  <div className="text-surface-400 hidden items-center justify-center px-3 lg:flex">
     <LuArrowRight size={15} />
   </div>
 );
@@ -164,7 +164,7 @@ function RunResults({
           <span className="shrink-0 tabular-nums">
             {run ? formatRunStartedAt(run.created_at) : group.run}
           </span>
-          <span className="text-surface-500 min-w-0 truncate text-[11px]">
+          <span className="text-surface-400 min-w-0 truncate text-[11px]">
             {run ? `${playbookNameOf(run.playbook)} · ${shortRunId(run.uuid)}` : group.description}
           </span>
         </button>
@@ -281,7 +281,7 @@ function Yours() {
             >
               <LuLayoutDashboard size={14} className="text-surface-400 shrink-0" />
               <span className="min-w-0 flex-1 truncate">{dashboard.name}</span>
-              <span className="text-surface-500 shrink-0 text-[11px]">
+              <span className="text-surface-400 shrink-0 text-[11px]">
                 {plural(dashboard.tabs.length, "tab", "tabs")} ·{" "}
                 {plural(
                   dashboard.tabs.reduce((sum, tab) => sum + tab.items.length, 0),

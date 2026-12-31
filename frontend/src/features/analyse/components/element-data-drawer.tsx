@@ -214,7 +214,7 @@ function TablePanel({
             onChange={(event) => onFilter(event.target.value)}
             placeholder="Filter rows"
             aria-label="Filter rows"
-            className="bg-surface-900 border-surface-600 text-surface-100 placeholder:text-surface-500 focus:border-accent-500 h-6 w-40 rounded border px-2 text-[11px] outline-none"
+            className="bg-surface-900 border-surface-600 text-surface-100 placeholder:text-surface-400 focus:border-accent-500 h-6 w-40 rounded border px-2 text-[11px] outline-none"
           />
         </div>
       </div>

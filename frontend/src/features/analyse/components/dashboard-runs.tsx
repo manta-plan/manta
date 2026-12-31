@@ -171,7 +171,7 @@ export function NewerRunBanner({ dashboard, setRef }: { dashboard: Dashboard; se
       <button
         type="button"
         onClick={() => setRef({}, "result", latestRef(newer.scenario))}
-        className="bg-accent-600 hover:bg-accent-500 h-6 shrink-0 rounded px-2.5 text-[11px] font-medium text-white outline-none"
+        className="bg-accent-600 hover:bg-accent-700 h-6 shrink-0 rounded px-2.5 text-[11px] font-medium text-white outline-none"
       >
         Follow latest {newer.scenarioLabel}
       </button>

@@ -4,7 +4,7 @@
 
 import { useMemo } from "react";
 import type { EChartsOption } from "echarts";
-import { useAppStore } from "../../home/store";
+import { useAppStore, type Theme } from "../../home/store";
 
 // Shared look for the inspection elements. Literal hex, not CSS vars —
 // echarts paints to canvas (see ChartCard.tsx).
@@ -45,18 +45,22 @@ export function formatValue(value: number) {
   return ONE_DECIMAL.format(value);
 }
 
+/** The chart colours of a theme. Its text colours reach WCAG AA on every panel. */
+export function chartColors(theme: Theme) {
+  return {
+    text: theme === "dark" ? "#a0b6ca" : "#475569",
+    axisLine: theme === "dark" ? "#2c4763" : "#cbd5e1",
+    splitLine: theme === "dark" ? "#16253a" : "#f1f5f9",
+    tooltipBackground: theme === "dark" ? "#0b1522" : "#ffffff",
+    strongText: theme === "dark" ? "#e6eef6" : "#0f172a",
+    higherText: theme === "dark" ? "#5699ff" : "#1d51c2",
+    lowerText: theme === "dark" ? "#f2a541" : "#8a4b00",
+  };
+}
+
 export function useChartColors() {
   const theme = useAppStore((s) => s.theme);
-  return useMemo(
-    () => ({
-      text: theme === "dark" ? "#a0b6ca" : "#475569",
-      axisLine: theme === "dark" ? "#2c4763" : "#cbd5e1",
-      splitLine: theme === "dark" ? "#16253a" : "#f1f5f9",
-      tooltipBackground: theme === "dark" ? "#0b1522" : "#ffffff",
-      strongText: theme === "dark" ? "#e6eef6" : "#0f172a",
-    }),
-    [theme],
-  );
+  return useMemo(() => chartColors(theme), [theme]);
 }
 
 type ChartColors = ReturnType<typeof useChartColors>;

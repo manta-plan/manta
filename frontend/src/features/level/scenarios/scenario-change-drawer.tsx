@@ -128,7 +128,7 @@ function ScenarioChangeTable({ scenario, attribute }: { scenario: string; attrib
                     title={name}
                   >
                     {isBus ? row.label : entityLabel(row.label, row.location)}
-                    {row.bus && <span className="text-surface-500"> → {row.bus}</span>}
+                    {row.bus && <span className="text-surface-400"> → {row.bus}</span>}
                   </td>
                   <td className={`text-surface-400 ${cell}`}>{row.location ?? "—"}</td>
                   {!isBus && (

@@ -46,7 +46,7 @@ export function StorePreview({ store }: { store: ProjectStore }) {
         </select>
       )}
       {info.error || preview.error ? (
-        <p role="alert" className="text-danger-300 text-xs">
+        <p role="alert" className="text-danger-400 text-xs">
           Could not read the data. {String(info.error ?? preview.error)}{" "}
           <button
             type="button"
@@ -97,7 +97,7 @@ function StoreRow({ store }: { store: ProjectStore }) {
           </Dialog.Portal>
         </Dialog.Root>
         {store.label !== store.name && (
-          <span className="text-surface-500 ml-6 block font-mono text-[11px]">{store.name}</span>
+          <span className="text-surface-400 ml-6 block font-mono text-[11px]">{store.name}</span>
         )}
       </td>
       <td className="text-surface-300 px-4 py-2.5">{store.project}</td>

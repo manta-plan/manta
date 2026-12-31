@@ -290,7 +290,7 @@ export function ScreenshotEditor({
             type="button"
             onClick={() => void save()}
             disabled={isSaving}
-            className="bg-accent-600 hover:bg-accent-500 h-8 rounded px-3 text-[12px] font-medium text-white outline-none disabled:opacity-50"
+            className="bg-accent-600 hover:bg-accent-700 h-8 rounded px-3 text-[12px] font-medium text-white outline-none disabled:opacity-50"
           >
             Done
           </button>
