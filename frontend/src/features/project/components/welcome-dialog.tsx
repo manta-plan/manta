@@ -6,39 +6,13 @@ import { DialogSupportActions } from "../../../components/dialog-support-actions
 import { Dialog } from "@base-ui/react/dialog";
 import { useLocation, useParams } from "wouter";
 import { FaFly } from "react-icons/fa";
-import { LuBoxes, LuChartColumn, LuHistory, LuMessageSquareText, LuSearch } from "react-icons/lu";
+import { LuMessageSquareText } from "react-icons/lu";
 import { COMMUNITY_URL } from "../../../components/documentation-link";
-import type { IconType } from "react-icons";
 import { useAppStore } from "../../home/store";
 import { markTourSeen, useTourUserId } from "../../tours/first-use";
 import { useProjectStore } from "../store/project-store";
 import { projectTabHref } from "../lib/project-route";
 import { startProjectTour } from "../lib/workspace-tours";
-
-// Same order as the header tabs, so the overview maps onto what the user sees.
-const WORKSPACES: { label: string; description: string; icon: IconType }[] = [
-  {
-    label: "Build",
-    description:
-      "Explore the model and create scenarios through the synchronized tree, table, map, and chart.",
-    icon: LuBoxes,
-  },
-  {
-    label: "Run",
-    description: "Pick a playbook, run it on a scenario, and follow each block as it runs.",
-    icon: LuHistory,
-  },
-  {
-    label: "Inspect",
-    description: "Dive into the results of runs through the same synchronized views as Build.",
-    icon: LuSearch,
-  },
-  {
-    label: "Analyse",
-    description: "Compare runs in dashboards and explore their charts.",
-    icon: LuChartColumn,
-  },
-];
 
 // Gives the dialog's close transition and the tab switch a moment to settle
 // before driver.js measures the tour targets.
@@ -81,8 +55,8 @@ export function WelcomeDialog() {
             Welcome to {projectName ?? "your project"}
           </Dialog.Title>
           <Dialog.Description className="text-surface-300 mt-2 text-[14px] leading-6">
-            A project has four workspaces, one per tab, and each has a short tour. If you ever lose
-            it, the tour button{" "}
+            A project has four stages, one per tab: Build, Run, Inspect and Analyse. Each has a
+            short tour. If you ever lose it, the tour button{" "}
             <FaFly aria-hidden="true" size={15} className="text-surface-200 inline align-[-2px]" />{" "}
             in the header restarts it. Questions or ideas? Send them with the feedback button{" "}
             <LuMessageSquareText
@@ -101,22 +75,6 @@ export function WelcomeDialog() {
             </a>
             .
           </Dialog.Description>
-
-          <ol className="mt-5 flex flex-col gap-4">
-            {WORKSPACES.map(({ label, description, icon: Icon }, index) => (
-              <li key={label} className="flex items-center gap-3">
-                <span className="border-surface-600 bg-surface-900 text-accent-400 flex h-9 w-9 shrink-0 items-center justify-center rounded border">
-                  <Icon size={18} />
-                </span>
-                <div className="min-w-0">
-                  <div className="text-surface-50 text-[15px] font-semibold">
-                    <span className="text-surface-300">{index + 1}.</span> {label}
-                  </div>
-                  <div className="text-surface-300 text-[14px] leading-5">{description}</div>
-                </div>
-              </li>
-            ))}
-          </ol>
 
           <div className="mt-6 flex items-center justify-end gap-3">
             <DialogSupportActions />
