@@ -39,6 +39,7 @@ This needed DuckDB 2.0.1 in the session ([#796](https://github.com/manta-plan/ma
 
 Every query that the frontend sends through a `RecordHandle` goes in a request shared with the other queries of the same revision that were asked in the same turn of the event loop.
 A request carries at most eight queries.
+The combined statement returns one row, with each query's rows as a typed list in a column of its own, so a query's rows read the same as when it goes alone.
 The combined statement keeps the order of each query's rows.
 If a combined request fails, each of its queries is sent again on its own.
 
@@ -52,8 +53,9 @@ We considered these alternatives:
 - Fewer and larger queries, such as one per panel, would need each panel's queries to be rewritten, and would tie unrelated figures together.
 - Each page combines its own queries, as **Analyse** did.
   The reads of **Build** come from about 20 places, and every new read would have to opt in.
-- One column per query, instead of JSON, would keep DuckDB's types, such as dates.
-  We have not tried whether Quack carries a list of structs per column, and the queries of the frontend already return text for times.
+- Each query's rows come back as one JSON text, as in **Analyse**.
+  JSON turns a time into text, so a query would read differently in a shared request than alone.
+  The row alias of the JSON statement could also be read as a column of the query with the same name, such as the time axis `t` of a chart.
 
 ## Design
 
@@ -67,7 +69,7 @@ sequenceDiagram
     H->>H: Waits for the end of the turn
     H->>W: One statement for up to eight queries
     W->>S: One request over Quack
-    S-->>W: One row per query, its rows as JSON
+    S-->>W: One row, a typed list for each query
     W-->>H: Answer
     H-->>P: Each query's own rows
 ```
@@ -80,7 +82,8 @@ The change is in the frontend only, in `frontend/src/features/project/lib/record
 - The coalescer (`coalesce.ts`) collects the queries asked until the event loop's next task, and sends them in requests of at most the limit.
   A query asked alone goes as itself, with the rows that DuckDB-Wasm returns.
   If a combined request fails, each of its queries goes again on its own, so one bad query does not fail the others.
-- `combinedSql` (`batch.ts`) wraps each query as a subquery, numbers its rows with `row_number() OVER ()`, and collects them with `list(r ORDER BY n)` into one JSON text.
+- `combinedSql` (`batch.ts`) wraps each query as a subquery, numbers its rows with `row_number() OVER ()`, and collects them with `list(manta_row ORDER BY manta_order)` into the column `q0`, `q1`, and so on.
+  The aliases `manta_row` and `manta_order` are names that no query of the frontend uses, so a query's own columns can't shadow them.
   The number keeps the order of a query with `ORDER BY`.
   Without it, DuckDB 2.0.1 running on eight threads collected the rows of a sorted subquery of 3 million rows out of order, while one thread kept them in order.
 - **Analyse** uses the same path, so its own coalescer of element queries (`runElementSql`) is gone.
@@ -93,10 +96,9 @@ The queries in one request appear together, when the slowest of them is done, so
 The limit of eight bounds that wait.
 We plan to set it again from measurements on the deployed app.
 
-A query that goes in a combined request returns its rows as JSON, while a query that goes alone returns the values of DuckDB-Wasm.
-A query must therefore return values that read the same either way: numbers, text, lists, and structs.
-A time is returned as text, for example with `strftime`, and not as a timestamp.
-An infinite number or a NaN makes the JSON unreadable, and the queries of that request then go again one by one, which costs their round trips.
+Quack carries each list with its DuckDB types, so timestamps, dates, big integers, lists, structs, nulls, NaN, and infinite numbers read the same in a combined request as alone.
+This was checked on DuckDB-Wasm, and over Quack between two processes of DuckDB 2.0.1 in the session image.
+A query with no rows comes back as a null list, which `splitRows` reads as no rows.
 
 The rows of a combined request now keep their order in **Analyse** too, which was not guaranteed if the session's DuckDB runs on several threads.
 
