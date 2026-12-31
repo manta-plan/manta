@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { type RefObject, useContext, useEffect, useRef } from "react";
+import { type RefObject, useContext, useEffect, useLayoutEffect, useRef } from "react";
 import * as echarts from "echarts";
 import type { EChartsOption } from "echarts";
 import { chartFigure, FigureContext } from "../lib/figure";
@@ -16,6 +16,8 @@ import { chartFigure, FigureContext } from "../lib/figure";
 // `onCanvasClick` fires for any click on the canvas (not just on a series
 // item) with the chart and pixel point, so callers can resolve it against
 // the grid themselves — e.g. a click anywhere in a category's column.
+// The chart is drawn in layout effects, so it never lags behind the DOM around
+// it (a legend, a title) that the same render updated.
 export function EChart({
   option,
   className,
@@ -37,7 +39,7 @@ export function EChart({
     onCanvasClickRef.current = onCanvasClick;
   }, [onCanvasClick]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const container = containerRef.current;
     if (!container) return;
     const chart = echarts.init(container);
@@ -55,7 +57,7 @@ export function EChart({
   }, [chartRef]);
 
   const registerFigure = useContext(FigureContext);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!chartRef.current || !containerRef.current) return;
     return registerFigure?.(chartFigure(chartRef.current, containerRef.current));
   }, [chartRef, registerFigure]);
@@ -70,7 +72,7 @@ export function EChart({
     };
   }, [chartRef, group]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const chart = chartRef.current;
     if (!chart) return;
     chart.setOption(option, true);
