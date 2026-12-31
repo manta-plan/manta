@@ -61,6 +61,29 @@ const planDelayMs = 300;
 const titleClassName = "text-surface-50 min-w-0 truncate text-[13px] font-semibold";
 const cardLabelClassName = "text-surface-400 text-[11px] font-semibold tracking-wide uppercase";
 
+function RunValues({ title, values }: { title: string; values: Record<string, unknown> }) {
+  const entries = Object.entries(values);
+  return (
+    <section className="min-w-0">
+      <h3 className={cardLabelClassName}>{title}</h3>
+      {entries.length === 0 ? (
+        <p className="text-surface-400 mt-1 text-[12px]">None supplied</p>
+      ) : (
+        <dl className="mt-1 grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-x-3 gap-y-1 text-[12px] [overflow-wrap:anywhere]">
+          {entries.map(([key, value]) => (
+            <div className="contents" key={key}>
+              <dt className="text-surface-400">{key}</dt>
+              <dd className="text-surface-100 font-mono whitespace-pre-wrap">
+                {JSON.stringify(value, null, 2)}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </section>
+  );
+}
+
 function InputRow({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
   return (
     <div className="flex justify-between gap-3">
@@ -598,6 +621,20 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
                     </dd>
                   </div>
                 </dl>
+                <div className="border-surface-700 mt-3 grid gap-3 border-t pt-2 lg:grid-cols-2">
+                  {selected.detail ? (
+                    <>
+                      <RunValues title="Inputs" values={selected.detail.inputs} />
+                      <RunValues title="Playbook settings" values={selected.detail.settings} />
+                    </>
+                  ) : expanded?.error ? (
+                    <p role="alert" className="text-[12px] text-red-300">
+                      {expanded.error}
+                    </p>
+                  ) : (
+                    <p className="text-surface-400 text-[12px]">Loading inputs and settings…</p>
+                  )}
+                </div>
                 {playbook === undefined || playbook.description === "" ? null : (
                   <p className="border-surface-700 text-surface-400 mt-3 border-t pt-2 text-[11px] leading-4">
                     {playbook.description}
@@ -664,17 +701,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
             <p>
               The library no longer has the playbook {playbookId}, so the flow of this run cannot be
               drawn.
-              {selected.detail === null ? null : " It was started with these inputs and settings:"}
             </p>
-            {selected.detail === null ? null : (
-              <pre className="text-surface-200 font-mono text-[11px] whitespace-pre-wrap">
-                {JSON.stringify(
-                  { inputs: selected.detail.inputs, settings: selected.detail.settings },
-                  null,
-                  2,
-                )}
-              </pre>
-            )}
           </div>
         ) : playbookError !== undefined ? (
           <div

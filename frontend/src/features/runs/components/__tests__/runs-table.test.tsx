@@ -80,7 +80,9 @@ function linkText(markup: string) {
 }
 
 function headings(hidden: string[] = []) {
-  return [...renderTable(run, hidden).matchAll(/<th[^>]*>([^<]*)<\/th>/g)].map((match) => match[1]);
+  return [...renderTable(run, hidden).matchAll(/<th\b[^>]*>(?:<span[^>]*>)?([^<]*)/g)].map(
+    (match) => match[1],
+  );
 }
 
 describe("RunColumnPicker", () => {
@@ -122,6 +124,12 @@ describe("RunsTable", () => {
     expect(html).toContain(">Rolling dispatch<");
     expect(html).toContain(">dispatch<");
     expect(renderTable(run, ["Playbook"])).not.toContain(">dispatch<");
+  });
+
+  it("offers the table filter only when Status is shown", () => {
+    expect(renderTable(run)).toContain('aria-label="Filter Status"');
+    expect(renderTable(run)).toContain("Select none");
+    expect(renderTable(run, ["Status"])).not.toContain('aria-label="Filter Status"');
   });
 
   it("keeps the run and its details when optional columns are hidden", () => {

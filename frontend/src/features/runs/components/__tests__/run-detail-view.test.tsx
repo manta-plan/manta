@@ -270,3 +270,38 @@ describe("the draft page", () => {
     expect(text(page)).toContain(`Start run ${reason}`);
   });
 });
+
+describe("the submitted run configuration", () => {
+  it("shows false, zero, lists and nested step settings from the run", () => {
+    const page = text(
+      runPage({
+        kind: "run",
+        run,
+        detail: {
+          uuid: run.id,
+          project_uuid: "p1",
+          name: run.name,
+          playbook: run.playbook,
+          status: run.status,
+          created_at: run.startedAt,
+          start_time: null,
+          end_time: null,
+          data_record: { store_url: run.storeUrl, revision_uuid: "rev" },
+          scenario: null,
+          number: null,
+          result_revision_uuid: null,
+          inputs: { years: [2030, 2040], enabled: false, limit: 0 },
+          settings: { "plan/solve": { threads: 2 } },
+        },
+      }),
+    );
+    expect(page).toContain("Inputs years [ 2030, 2040 ] enabled false limit 0");
+    expect(page).toContain("Playbook settings plan/solve { &quot;threads&quot;: 2 }");
+  });
+
+  it("does not claim no values were given while the detail is loading", () => {
+    const page = text(runPage({ kind: "run", run, detail: null }));
+    expect(page).toContain("Loading inputs and settings");
+    expect(page).not.toContain("None supplied");
+  });
+});
