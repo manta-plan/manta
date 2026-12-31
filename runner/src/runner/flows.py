@@ -45,6 +45,7 @@ from prefect.settings import PREFECT_LOGGING_EXTRA_LOGGERS, PREFECT_LOGGING_LEVE
 from prefect.states import Cancelling, Completed, Pending
 
 from runner.config import (
+    block_poll_seconds,
     block_timeout_seconds,
     exec_image,
     playbook_heartbeat_seconds,
@@ -87,10 +88,6 @@ TIMED_OUT_STATE_NAME = "TimedOut"
 """The name Prefect gives the `FAILED` state of a flow run that exceeded its timeout,
 or that raised a `TimeoutError`. Nothing else tells a timeout from another failure:
 `PrefectBlockRunner` reads it off a step, and Manta's backend off a run."""
-
-BLOCK_POLL_SECONDS = 5
-"""How often `PrefectBlockRunner` asks whether a step has finished. The same interval
-`run_deployment` polls at when it does the waiting itself."""
 
 AWAITED_EVENT = "manta.playbook-step.awaited"
 """What a playbook run sends for the step it is waiting for, at the heartbeat interval.
@@ -483,7 +480,7 @@ def _wait_for_block_run(flow_run: FlowRun) -> FlowRun:
         with get_client(sync_client=True) as client:
             while flow_run.state is not None and not flow_run.state.is_final():
                 awaited.report_if_due(flow_run)
-                time.sleep(BLOCK_POLL_SECONDS)
+                time.sleep(block_poll_seconds())
                 flow_run = client.read_flow_run(flow_run.id)
     except BaseException:
         _cancel_block_run(flow_run.id)

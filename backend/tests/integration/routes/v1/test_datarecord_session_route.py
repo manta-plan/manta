@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import json
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
@@ -23,6 +24,14 @@ REGISTRATION = {"kind": "view", "store": STORE, "revision": str(uuid4()), "packs
 
 
 QUACK_AUTH_URL = "/v1/datarecord-session/quack-auth"
+
+
+@pytest.fixture(scope="module")
+def new_user_headers(create_user_headers: Callable[[], dict[str, str]]) -> dict[str, str]:
+    """The auth headers of one user for every test of this module, instead of a user for
+    each: a session belongs to a project, each test has a project of its own, and no
+    test here depends on what else its user has."""
+    return create_user_headers()
 
 
 @pytest.fixture

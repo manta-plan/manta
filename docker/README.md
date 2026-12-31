@@ -179,4 +179,5 @@ The `docs-ingest` service runs it on every deployment of an instance with the ch
 It is loaded on top of `compose-dev-services.yaml` (`-f compose-dev-services.yaml -f compose-test-services.yaml`) and gives the stack its own Compose project name.
 It also swaps the block image: blocks run from the backend's test block library in a slim image built from [`test-block-image.Dockerfile`](test-block-image.Dockerfile), and `block-image-builder-pypsa` is left out, so a test run never builds the PyPSA image.
 Host ports are randomized via [`.env.test`](.env.test), loaded on top of `backend/.env`, so a test run never clashes with a locally running dev stack.
+`.env.test` also shortens two waits to one second, `PREFECT_WORKER_QUERY_SECONDS` and `MANTA_BLOCK_POLL_SECONDS`, because a test block ends within seconds and a playbook run would otherwise spend most of its time waiting for the next look.
 You don't need to run any of this yourself; `uv run pytest tests/integration` boots and tears it down automatically.

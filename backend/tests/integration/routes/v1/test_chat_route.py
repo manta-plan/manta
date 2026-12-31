@@ -15,6 +15,10 @@ import pytest
 # `chat_app_server` is the app with the chat enabled and a fake model behind it (see
 # conftest.py). `app_server` is the app as it is by default: chat disabled.
 
+pytestmark = pytest.mark.xdist_group("chat")
+"""Each xdist worker that runs a test of this module starts a chat app of its own, which
+takes longer than most of these tests together. So they run on one xdist worker."""
+
 _ANSWER = "Hello from the fake model."
 _DAILY_LIMIT = 12
 # How long the app may take to notice a closed connection and free its slot.

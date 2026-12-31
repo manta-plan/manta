@@ -207,7 +207,7 @@ def _prefect_client(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(flows, "get_client", lambda sync_client: _FakePrefectClient())
     monkeypatch.setattr(flows, "emit_event", lambda **event: _EVENTS.append(event))
     # A step that is not final yet is asked for again without the real pause.
-    monkeypatch.setattr(flows, "BLOCK_POLL_SECONDS", 0)
+    monkeypatch.setenv("MANTA_BLOCK_POLL_SECONDS", "0")
 
 
 _BLOCK_FLOW_ID = uuid4()
