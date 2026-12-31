@@ -16,6 +16,9 @@ from mcp.client.streamable_http import streamable_http_client
 # `mcp_app_server` is the app with the MCP server on and the chat off (see conftest.py).
 # `app_server` is the app as it is by default: MCP off.
 
+# One pytest worker runs them all: each worker would start an `mcp_app_server` of its own.
+pytestmark = pytest.mark.xdist_group("mcp")
+
 _LIST_TOOLS = {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}
 _ACCEPT = {"Accept": "application/json, text/event-stream"}
 
