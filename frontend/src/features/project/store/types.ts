@@ -190,6 +190,10 @@ export interface ProjectState {
   record: LoadedRecord | null;
   recordStatus: "idle" | "loading" | "ready" | "error";
   recordError: string | null;
+  /** Why the record's scenario changes couldn't be read, until a retry starts; null otherwise. */
+  scenarioChangesError: string | null;
+  /** Reads the record's scenario changes again after scenarioChangesError. */
+  retryScenarioChanges: () => void;
   // The record asked for: a project's recordId, or null for the server's
   // default; undefined before any.
   recordRequest: string | null | undefined;
