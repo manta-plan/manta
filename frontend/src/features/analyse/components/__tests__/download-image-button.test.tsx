@@ -48,28 +48,27 @@ function Chart() {
   return <div>chart</div>;
 }
 
-function show(loadState: LoadState, children = <Chart />, title = "Supply") {
-  act(() =>
-    root.render(
-      <Tooltip.Provider>
-        <ElementCard
-          title={`${title}: Base · #14`}
-          subtitle="GW"
-          data={null}
-          dataSource={{
-            element: title,
-            run: { id: "r1", label: "Base · #14" },
-            comparison: null,
-            query: null,
-          }}
-          loadState={loadState}
-        >
-          {children}
-        </ElementCard>
-      </Tooltip.Provider>,
-    ),
+function render(loadState: LoadState, children = <Chart />, title = "Supply") {
+  root.render(
+    <Tooltip.Provider>
+      <ElementCard
+        title={`${title}: Base · #14`}
+        subtitle="GW"
+        data={null}
+        dataSource={{
+          element: title,
+          run: { id: "r1", label: "Base · #14" },
+          comparison: null,
+          query: null,
+        }}
+        loadState={loadState}
+      >
+        {children}
+      </ElementCard>
+    </Tooltip.Provider>,
   );
 }
+const show = (...shown: Parameters<typeof render>) => act(() => render(...shown));
 
 const button = () =>
   container.querySelector<HTMLButtonElement>('button[aria-label*=" image of "]') ?? null;
@@ -172,4 +171,43 @@ it("stops quietly when the element leaves the page", async () => {
   await wait(20_000);
   expect(mocks.figureImage).not.toHaveBeenCalled();
   expect(mocks.showToast).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["is made", () => IMAGE],
+  ["fails", () => Promise.reject(new Error("no canvas"))],
+])("stops quietly when the image %s after the element left the page", async (_name, outcome) => {
+  let settle = () => {};
+  const settled = new Promise<void>((resolve) => (settle = resolve));
+  mocks.figureImage.mockReturnValueOnce(settled.then(outcome));
+  show(READY);
+  await click();
+  expect(mocks.figureImage, "the image is being made").toHaveBeenCalledOnce();
+  act(() => root.render(null));
+  await act(async () => settle());
+  expect(mocks.downloadFile, "nothing is saved for a removed element").not.toHaveBeenCalled();
+  expect(mocks.showToast, "nothing is said about a removed element").not.toHaveBeenCalled();
+});
+
+it("saves the title on the page, also right after it changed", async () => {
+  isDrawn = false;
+  show(READY);
+  await click();
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", false);
+  const titleOnPage = new Promise((resolve) => {
+    const observer = new MutationObserver(() => {
+      observer.disconnect();
+      isDrawn = true;
+      vi.advanceTimersByTime(100);
+      resolve(container.querySelector(".truncate")?.textContent);
+    });
+    observer.observe(container, { subtree: true, childList: true, characterData: true });
+  });
+  render(READY, <Chart />, "Demand");
+  expect(await titleOnPage).toBe("Demand: Base · #14");
+  await vi.waitFor(() => expect(mocks.figureImage).toHaveBeenCalled());
+  expect(mocks.figureImage.mock.calls[0]?.[0].title, "the image has the title of its chart").toBe(
+    "Demand: Base · #14",
+  );
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 });

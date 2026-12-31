@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { LuImageDown } from "react-icons/lu";
 import { useMap } from "react-map-gl/maplibre";
 import { mapFigure, type Figure } from "../../project/lib/figure";
@@ -20,7 +20,7 @@ interface Shown {
   isRefreshing: boolean;
 }
 
-/** Saves what the element shows once it has settled, or says why it could not. */
+/** Saves what the element shows once it has settled, or says why it could not. Silent once the element is gone. */
 async function saveImage(latest: RefObject<Shown>, bodyRef: RefObject<HTMLElement | null>) {
   const { title } = latest.current;
   try {
@@ -41,8 +41,10 @@ async function saveImage(latest: RefObject<Shown>, bodyRef: RefObject<HTMLElemen
       return;
     }
     const shown = latest.current;
-    downloadFile(shown.fileName, await figureImage({ ...shown, body }));
+    const image = await figureImage({ ...shown, body });
+    if (bodyRef.current === body) downloadFile(shown.fileName, image);
   } catch {
+    if (!bodyRef.current) return;
     showToast({
       title: `Couldn't save an image of “${title}”`,
       description: "Try again, or take a screenshot instead.",
@@ -60,7 +62,7 @@ export function DownloadImageButton({
   const figures = map ? [...charts, mapFigure(map.getMap())] : charts;
   const [isSaving, setSaving] = useState(false);
   const latest = useRef<Shown>({ ...shown, figures });
-  useEffect(() => {
+  useLayoutEffect(() => {
     latest.current = { ...shown, figures };
   });
   if (figures.length === 0) return null;

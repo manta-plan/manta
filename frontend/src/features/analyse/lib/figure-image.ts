@@ -52,25 +52,54 @@ export function wrapText(
   return line ? [...lines, line] : lines;
 }
 
-/** Checks `isDone` until it holds; false when it still does not after `timeoutMs`. */
+/** Checks `isDone` until it holds; false when it still does not after `timeoutMs`, however late timers run. */
 export async function waitUntil(isDone: () => boolean, timeoutMs = 10_000, everyMs = 100) {
-  for (let waited = 0; !isDone(); waited += everyMs) {
-    if (waited >= timeoutMs) return false;
-    await new Promise((resolve) => setTimeout(resolve, everyMs));
+  const deadline = performance.now() + timeoutMs;
+  while (!isDone()) {
+    const left = deadline - performance.now();
+    if (left <= 0) return false;
+    await new Promise((resolve) => setTimeout(resolve, Math.min(everyMs, left)));
   }
   return true;
 }
 
-/** The text and legends the page lays over or beside the figures, on a clear background. */
+/** A copy of `body` that React does not update, left of the page but beside it, so the same styles apply. */
+function copyOffPage(body: HTMLElement) {
+  const { width, height } = body.getBoundingClientRect();
+  const holder = document.createElement("div");
+  holder.inert = true;
+  Object.assign(holder.style, {
+    position: "fixed",
+    top: "0",
+    left: `${-2 * width}px`,
+    width: `${width}px`,
+  });
+  const copy = body.cloneNode(true) as HTMLElement;
+  copy.style.height = `${height}px`;
+  holder.append(copy);
+  body.after(holder);
+  return { copy, remove: () => holder.remove() };
+}
+
+/**
+ * The text and legends the page lays over or beside the figures, on a clear background. They are
+ * those at the time of the call: the capture takes a while, and the page can change meanwhile.
+ */
 async function drawPageParts(body: HTMLElement): Promise<HTMLCanvasElement> {
-  const { snapdom } = await import("@zumer/snapdom");
-  const result = await snapdom(body, { scale: FIGURE_SCALE, dpr: 1, exclude: NOT_IN_IMAGE });
-  return result.toCanvas();
+  const { copy, remove } = copyOffPage(body);
+  try {
+    const { snapdom } = await import("@zumer/snapdom");
+    const result = await snapdom(copy, { scale: FIGURE_SCALE, dpr: 1, exclude: NOT_IN_IMAGE });
+    return await result.toCanvas();
+  } finally {
+    remove();
+  }
 }
 
 /**
  * A PNG of an element, `body` being the part under its header. Colours and font are those on
- * screen, so the image follows the theme.
+ * screen, so the image follows the theme. Every part is read before the first wait, so all of them
+ * show the same data.
  */
 export async function figureImage({
   title,
