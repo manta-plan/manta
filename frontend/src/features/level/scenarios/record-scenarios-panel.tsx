@@ -111,6 +111,8 @@ export function RecordScenariosPanel({
   const recordStatus = useProjectStore((s) => s.recordStatus);
   const recordError = useProjectStore((s) => s.recordError);
   const reconnect = useProjectStore((s) => s.reconnect);
+  const scenarioChangesError = useProjectStore((s) => s.scenarioChangesError);
+  const retryScenarioChanges = useProjectStore((s) => s.retryScenarioChanges);
 
   if (!record) {
     if (recordStatus !== "error") return <ScenariosSkeleton />;
@@ -155,9 +157,24 @@ export function RecordScenariosPanel({
 
   return (
     <div className="flex h-full flex-col overflow-hidden">
+      {activeTab === "changes" && scenarioChangesError && record.scenarioChanges === null && (
+        <div
+          className="border-surface-700/60 text-surface-400 border-b px-3 py-2 text-[12px]"
+          title={scenarioChangesError}
+        >
+          Can't read the scenarios' changes.{" "}
+          <button
+            type="button"
+            onClick={retryScenarioChanges}
+            className="text-accent-400 cursor-pointer font-medium hover:underline"
+          >
+            Retry
+          </button>
+        </div>
+      )}
       <div className="min-h-0 flex-1 overflow-y-auto py-1">
         {scenarios.map((scenario) => {
-          const changes = record.scenarioChanges.filter(
+          const changes = (record.scenarioChanges ?? []).filter(
             (change) => change.scenario === scenario.name,
           );
           const runResults = runResultsOf(info, scenario.name);
@@ -185,7 +202,7 @@ export function RecordScenariosPanel({
             ) : activeTab === "results" ? (
               ""
             ) : parent ? (
-              plural(changes.length, "change", "changes")
+              record.scenarioChanges && plural(changes.length, "change", "changes")
             ) : (
               "Base"
             );

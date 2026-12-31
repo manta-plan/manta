@@ -92,6 +92,90 @@ beforeEach(() => {
 });
 
 describe("the record slice", () => {
+  it("shows the record before the changes of its scenarios are read, then adds them", async () => {
+    const held = deferred<void>();
+    api.putRegistration.mockImplementation(
+      async (_project: string, name: string, request: RegistrationRequest) => {
+        if (request.kind === "diff") await held.promise;
+        return registration(name, request);
+      },
+    );
+    session.rows = (sql) => (sql.includes("AS subjects") ? [{ scenario: "x" }] : []);
+    const get = createStore();
+    get().loadRecord("p-late", "s");
+    await until(() => get().recordStatus === "ready", "the record loaded");
+
+    expect(get().record!.scenarioChanges, "not read yet").toBeNull();
+    held.resolve();
+    await until(() => get().record!.scenarioChanges !== null, "the changes were read");
+    expect(get().record!.scenarioChanges).toEqual([{ scenario: "x" }]);
+    session.rows = () => [];
+  });
+
+  it("doesn't add the changes of a record that another load replaced", async () => {
+    const heldOld = deferred<void>();
+    const heldNew = deferred<void>();
+    api.putRegistration.mockImplementation(
+      async (_project: string, name: string, request: RegistrationRequest) => {
+        if (request.kind === "diff")
+          await (request.after.startsWith("p-old") ? heldOld : heldNew).promise;
+        return registration(name, request);
+      },
+    );
+    session.rows = (sql) =>
+      sql.includes("AS subjects") ? [{ scenario: sql.includes('"dpold') ? "p-old" : "p-new" }] : [];
+    const get = createStore();
+    get().loadRecord("p-old", "s");
+    await until(() => get().recordStatus === "ready", "p-old loaded");
+    get().loadRecord("p-new", "s");
+    await until(
+      () => get().recordStatus === "ready" && get().record?.handle.project === "p-new",
+      "p-new loaded",
+    );
+    heldOld.resolve();
+    await settle();
+
+    expect(
+      get().record!.scenarioChanges,
+      "p-old's changes, read late, are not added to p-new",
+    ).toBeNull();
+    heldNew.resolve();
+    await until(() => get().record!.scenarioChanges !== null, "p-new's changes were read");
+    expect(get().record!.scenarioChanges, "p-new keeps its own changes").toEqual([
+      { scenario: "p-new" },
+    ]);
+    session.rows = () => [];
+  });
+
+  it("keeps the record shown when its scenarios' changes can't be read, and reads them on retry", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    let failing = true;
+    api.putRegistration.mockImplementation(
+      async (_project: string, name: string, request: RegistrationRequest) => {
+        if (request.kind === "diff" && failing) throw new Error("HTTP 500");
+        return registration(name, request);
+      },
+    );
+    session.rows = (sql) => (sql.includes("AS subjects") ? [{ scenario: "x" }] : []);
+    const get = createStore();
+    get().loadRecord("p-unread", "s");
+    await until(() => get().recordStatus === "ready", "the record loaded");
+    await until(() => get().scenarioChangesError !== null, "the failure was kept");
+
+    expect(get().recordStatus).toBe("ready");
+    expect(get().record!.scenarioChanges).toBeNull();
+    expect(get().scenarioChangesError).toContain("HTTP 500");
+
+    failing = false;
+    get().retryScenarioChanges();
+    expect(get().scenarioChangesError, "a retry clears the failure while it reads").toBeNull();
+    await until(() => get().record!.scenarioChanges !== null, "the changes were read on retry");
+    expect(get().record!.scenarioChanges).toEqual([{ scenario: "x" }]);
+    expect(get().scenarioChangesError).toBeNull();
+    logged.mockRestore();
+    session.rows = () => [];
+  });
+
   it("shows the last scenario asked for when an earlier one's registration answers late", async () => {
     const get = createStore();
     get().loadRecord("p1", "s");
