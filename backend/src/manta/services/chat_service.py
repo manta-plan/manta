@@ -49,10 +49,8 @@ from manta.config.chat_config import (
     get_chat_slots,
 )
 from manta.config.database_config import get_db_session
-from manta.services.chat_tool_service import ChatToolService
 from manta.services.results.authenticated_user_result import AuthenticatedUserResult
 from manta.services.results.chat_result import (
-    ChatCitationResult,
     ChatCitedSourceResult,
     ChatDoneResult,
     ChatErrorResult,
@@ -63,7 +61,9 @@ from manta.services.results.chat_result import (
     ChatUsageResult,
     GetChatStatusResult,
 )
+from manta.services.results.tool_result import CitationResult
 from manta.services.run_service import RunService
+from manta.services.tool_service import ToolService
 from manta.services.worker_state import SharedHits, Slots, worker_state_path
 from manta.usage import record_usage
 
@@ -257,7 +257,7 @@ class ChatTurn:
     text: str = ""
     """The answer as streamed to the client so far, from every request to the model."""
 
-    citations: list[ChatCitationResult] = field(default_factory=list)
+    citations: list[CitationResult] = field(default_factory=list)
     """Every documentation section the tools gave the model, numbered across the turn."""
 
     tool_names: list[str] = field(default_factory=list)
@@ -274,7 +274,7 @@ class ChatService:
     def __init__(
         self,
         db: Session = Depends(get_db_session),
-        tool_service: ChatToolService = Depends(),
+        tool_service: ToolService = Depends(),
         run_service: RunService = Depends(),
         client: httpx2.Client = Depends(get_chat_http_client),
         slots: Slots = Depends(get_chat_slots),
@@ -619,7 +619,7 @@ def _provider_error_status(response: httpx2.Response) -> str:
     return str(status)[:40] if status else "unknown"
 
 
-def _cited_sources(citations: list[ChatCitationResult], text: str) -> list[ChatCitedSourceResult]:
+def _cited_sources(citations: list[CitationResult], text: str) -> list[ChatCitedSourceResult]:
     """The sections the answer's text cites by a marker such as `[2]` or `[1, 3]`,
     one per section `url`, numbered from 1 in the order the text first cites them.
     A number no section of the turn has is not a citation, so it is left out."""

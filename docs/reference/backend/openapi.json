@@ -1332,6 +1332,182 @@
         }
       }
     },
+    "/v1/mcp/status": {
+      "get": {
+        "tags": [
+          "mcp"
+        ],
+        "summary": "Get Mcp Status",
+        "operationId": "get_mcp_status_v1_mcp_status_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GetMcpStatusResult"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/v1/mcp": {
+      "post": {
+        "tags": [
+          "mcp"
+        ],
+        "summary": "Answer Mcp Request",
+        "description": "Answers one message of the Model Context Protocol, for an outside AI assistant\nthat shows a personal token.",
+        "operationId": "answer_mcp_request_v1_mcp_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "MCP is disabled."
+          }
+        },
+        "security": [
+          {
+            "PersonalToken": []
+          }
+        ]
+      }
+    },
+    "/v1/personal-tokens": {
+      "get": {
+        "tags": [
+          "mcp"
+        ],
+        "summary": "List Personal Tokens",
+        "operationId": "list_personal_tokens_v1_personal_tokens_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListPersonalTokensResult"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "MCP is disabled, or there is no such token."
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "mcp"
+        ],
+        "summary": "Create Personal Token",
+        "description": "Creates a token for an outside AI assistant. This answer is the only one that\nhas the token itself.",
+        "operationId": "create_personal_token_v1_personal_tokens_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePersonalTokenRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatePersonalTokenResult"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "MCP is disabled, or there is no such token."
+          },
+          "403": {
+            "description": "Guests cannot create tokens."
+          },
+          "409": {
+            "description": "The user has the most tokens allowed."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/v1/personal-tokens/{token_uuid}": {
+      "delete": {
+        "tags": [
+          "mcp"
+        ],
+        "summary": "Revoke Personal Token",
+        "operationId": "revoke_personal_token_v1_personal_tokens__token_uuid__delete",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "token_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Token Uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "MCP is disabled, or there is no such token."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/playbooks": {
       "get": {
         "tags": [
@@ -3092,6 +3268,75 @@
         "title": "CreateDatarecordReferenceRequest",
         "description": "A new reference made from the reference `base`. `revision` is the revision the\ncaller expects `base` to point to, and the new reference points to it."
       },
+      "CreatePersonalTokenRequest": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "CreatePersonalTokenRequest"
+      },
+      "CreatePersonalTokenResult": {
+        "properties": {
+          "uuid": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Uuid"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "token_end": {
+            "type": "string",
+            "title": "Token End"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          },
+          "token": {
+            "type": "string",
+            "title": "Token"
+          }
+        },
+        "type": "object",
+        "required": [
+          "uuid",
+          "name",
+          "token_end",
+          "created_at",
+          "expires_at",
+          "last_used_at",
+          "token"
+        ],
+        "title": "CreatePersonalTokenResult"
+      },
       "CreateProjectRequest": {
         "properties": {
           "name": {
@@ -3907,6 +4152,19 @@
         ],
         "title": "GetChatStatusResult"
       },
+      "GetMcpStatusResult": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          }
+        },
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "title": "GetMcpStatusResult"
+      },
       "GetPlaybookResult": {
         "properties": {
           "id": {
@@ -4492,6 +4750,22 @@
         "title": "ListInput",
         "description": "Entries that each fit `items`, such as `[2030, 2050]` for `items: {type: number}`."
       },
+      "ListPersonalTokensResult": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PersonalTokenResult"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "ListPersonalTokensResult"
+      },
       "ListPlaybooksResult": {
         "properties": {
           "items": {
@@ -4829,6 +5103,55 @@
         ],
         "title": "OpenDatarecordSessionResultLine",
         "description": "The last line of the stream of a session start that succeeded."
+      },
+      "PersonalTokenResult": {
+        "properties": {
+          "uuid": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Uuid"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "token_end": {
+            "type": "string",
+            "title": "Token End"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "uuid",
+          "name",
+          "token_end",
+          "created_at",
+          "expires_at",
+          "last_used_at"
+        ],
+        "title": "PersonalTokenResult"
       },
       "PlaybookBlockResult": {
         "properties": {
@@ -6015,6 +6338,11 @@
             "tokenUrl": "v1/auth/login"
           }
         }
+      },
+      "PersonalToken": {
+        "type": "http",
+        "description": "A personal token, from the Access tokens page.",
+        "scheme": "bearer"
       }
     }
   }

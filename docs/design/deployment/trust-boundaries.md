@@ -61,6 +61,11 @@ It assumes you have read [The parts of Manta](../parts.md).
       It is off unless `CHAT_ENABLED` is on.
     - The feedback dialog posts to the script at `FEEDBACK_SCRIPT_URL`.
       The backend answers `503` when it is not set.
+- With `MCP_ENABLED` on, a user can connect an AI assistant of their own at `/v1/mcp`.
+    - The assistant shows a personal token, which only reads, works only there, and lasts 7 days.
+      The backend stores its hash, and checks with Keycloak at most 5 minutes apart that the account is still enabled.
+    - The assistant sends what it reads, such as run names and logs, to a provider that the user picks and Manta does not know.
+    - A log or a name can hold text that tries to instruct the assistant, so no tool changes anything.
 - With the chat on, the docs ingest downloads the PyPSA user guide from docs.pypsa.org on every deployment and stores it in the docs index.
   The download holds only public pages, and the chat cites each page it uses.
 - The hosted instance pulls its images from GitHub Container Registry and the third-party images from their own registries.

@@ -4,6 +4,7 @@
 
 import { DialogSupportActions } from "./dialog-support-actions";
 import { Dialog } from "@base-ui/react/dialog";
+import type { ComponentProps } from "react";
 
 interface ConfirmDialogProps {
   open: boolean;
@@ -17,6 +18,8 @@ interface ConfirmDialogProps {
   confirmDisabled?: boolean;
   /** The button that closes the dialog and does nothing. */
   cancelLabel?: string;
+  /** What takes the focus once the dialog closes; by default what had it before. */
+  finalFocus?: ComponentProps<typeof Dialog.Popup>["finalFocus"];
 }
 
 export function ConfirmDialog({
@@ -30,14 +33,18 @@ export function ConfirmDialog({
   confirmingLabel = "Removing...",
   confirmDisabled = false,
   cancelLabel = "Cancel",
+  finalFocus,
 }: ConfirmDialogProps) {
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 z-40 bg-black/50" />
-        <Dialog.Popup className="border-surface-600 bg-surface-800 fixed top-1/2 left-1/2 z-40 w-[400px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 rounded-lg border p-5 shadow-2xl shadow-black/50 outline-none">
+        <Dialog.Popup
+          finalFocus={finalFocus}
+          className="border-surface-600 bg-surface-800 fixed top-1/2 left-1/2 z-40 w-[400px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 rounded-lg border p-5 shadow-2xl shadow-black/50 outline-none"
+        >
           <Dialog.Title className="text-surface-50 text-[14px] font-semibold">{title}</Dialog.Title>
-          <Dialog.Description className="text-surface-400 mt-2 text-[12px] leading-5">
+          <Dialog.Description className="text-surface-400 mt-2 text-[12px] leading-5 wrap-anywhere">
             {description}
           </Dialog.Description>
           <div className="mt-5 flex justify-end gap-2">

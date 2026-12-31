@@ -45,7 +45,7 @@ The administrator can pick the model, as [Any model provider](#any-model-provide
 
 !!! warning "Planned"
 
-    This section describes how AI in Manta is meant to work, not how it works today.
+    This section describes how AI in Manta is meant to work, not how it works today, except for the MCP server under [With your own AI tools](#with-your-own-ai-tools).
     [Issue #102](https://github.com/manta-plan/manta/issues/102) tracks the work in the milestone [M4: Feature Parity](https://github.com/manta-plan/manta/milestone/2).
 
 Our goal is an assistant that can take any action in Manta that you can take.
@@ -76,8 +76,10 @@ Many organisations have already chosen an AI assistant.
 Many modellers already work with an AI coding tool.
 We plan for both to work with Manta directly.
 
-We plan to add a server for the Model Context Protocol (MCP), the open standard through which an AI assistant uses the tools of other software.
-You then connect your own assistant to Manta and sign in as yourself.
+Manta has a server for the Model Context Protocol (MCP), the open standard through which an AI assistant uses the tools of other software.
+An administrator can turn it on for an instance.
+You then [connect your own assistant](../howto/connect-your-ai-assistant.md) with an access token that you create.
+Currently it can only read, as Rai does, and we plan for you to sign in through Keycloak instead.
 Your assistant gets the same tools as Rai, under the same rules, and can combine Manta with your other sources, such as your organisation's own data and documents.
 
 Manta also keeps models, playbooks, and blocks in open formats, so an AI coding tool can read and write them.

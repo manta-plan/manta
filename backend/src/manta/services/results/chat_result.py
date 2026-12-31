@@ -6,6 +6,8 @@ from typing import ClassVar, Literal
 
 from pydantic import BaseModel
 
+from manta.services.results.tool_result import CitationResult
+
 
 class GetChatStatusResult(BaseModel):
     enabled: bool
@@ -28,20 +30,7 @@ class GetChatStatusResult(BaseModel):
     has seen: the count is kept in memory."""
 
 
-class ChatCitationResult(BaseModel):
-    """A documentation section the model was given for this answer."""
-
-    index: int
-    """The number the model refers to the section by, from 1, within one answer."""
-
-    title: str
-    heading_path: str
-    url: str
-    """Relative to the docs root for Manta's docs, e.g. `user-guide/run.md#start-a-run`,
-    and a full address for the PyPSA documentation."""
-
-
-class ChatCitedSourceResult(ChatCitationResult):
+class ChatCitedSourceResult(CitationResult):
     """A documentation section the finished answer cites, sent once per section."""
 
     event: ClassVar[str] = "citation"
@@ -53,16 +42,6 @@ class ChatCitedSourceResult(ChatCitationResult):
     markers: list[int]
     """The numbers the answer's text cites the section by, ascending. More than one
     when the model was given the same section twice."""
-
-
-class ChatToolResult(BaseModel):
-    """What one tool call gave back, for ChatService only: `content` goes to the
-    model, never to the client."""
-
-    name: str
-    ok: bool
-    content: str
-    citations: list[ChatCitationResult] = []
 
 
 class ChatTextDeltaResult(BaseModel):
