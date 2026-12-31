@@ -34,6 +34,7 @@ import { rememberAnalyseLocation } from "../lib/last-analyse-location";
 import { startProjectTabTour } from "../lib/project-tab-tours";
 import { useWorkspaceView } from "../lib/use-workspace-view";
 import { MantaLogo } from "../../home/components/manta-logo";
+import { ProposalsButton } from "../../proposals/components/proposals-button";
 import { RaiIcon } from "./rai-mascot";
 
 const TABS: { id: ProjectTab; label: string }[] = [
@@ -228,6 +229,8 @@ export function Header() {
           {activeTab === "analyse" && isDataPage && <InspectResultToolbar />}
 
           <LevelToolbarActions />
+
+          <ProposalsButton inToolbar />
 
           <div data-tour="project-help" className="flex items-center gap-1">
             <Toolbar.Group className="flex items-center gap-0.5">

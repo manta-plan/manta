@@ -17,9 +17,10 @@ import { FeedbackButton } from "./feedback-dialog";
 import { GradientWashBackground } from "./gradient-wash-background";
 import { NewProjectDrawer } from "./new-project-drawer";
 import { RenameProjectDrawer } from "./rename-project-drawer";
-import { HOME_ROUTES } from "../routes";
+import { useHomeRoutes } from "../routes";
 import { useProjects } from "../lib/home-data";
 import { startHomeTour } from "../lib/tours";
+import { ProposalsButton } from "../../proposals/components/proposals-button";
 import { useBetaLimitsDue } from "../../beta/beta-limits-seen";
 import { firstUnseenTour, markTourSeen, useTourUserId } from "../../tours/first-use";
 import { enterTourPage, isTourRunning, leaveTourPage } from "../../tours/tour-runner";
@@ -48,6 +49,7 @@ export function HomeLayout({ children }: HomeLayoutProps) {
   const [logoutDialogOpen, setLogoutDialogOpen] = useState(false);
   const tourUserId = useTourUserId();
   const projects = useProjects();
+  const routes = useHomeRoutes();
   const homeReady = location === "/" && projects.status === "ready";
   const isBetaLimitsDue = useBetaLimitsDue();
 
@@ -73,6 +75,7 @@ export function HomeLayout({ children }: HomeLayoutProps) {
       <header className="border-surface-600 bg-surface-800 flex h-11 shrink-0 items-center justify-between border-b px-4">
         <MantaLogo />
         <div className="flex items-center gap-1">
+          <ProposalsButton />
           <DocumentationLink />
           <button
             onClick={() => startHomeTour()}
@@ -115,7 +118,7 @@ export function HomeLayout({ children }: HomeLayoutProps) {
       <div className="flex flex-1 overflow-hidden">
         <aside className="border-surface-600 bg-surface-800 flex w-56 shrink-0 flex-col border-r">
           <nav data-tour="home-nav" className="flex flex-col gap-0.5 p-2">
-            {HOME_ROUTES.map((item) => {
+            {routes.map((item) => {
               const isActive = location === item.path;
               const Icon = item.icon;
               return (

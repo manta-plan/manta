@@ -41,6 +41,9 @@ do no modelling, so a playbook run takes seconds. Its job image is built by
 docker/compose-test-services.yaml."""
 TEST_BLOCK_LIBRARY_PATH = INTEGRATION_DIR / "block_library"
 """The folder TEST_BLOCK_LIBRARY is imported from."""
+APP_STOP_TIMEOUT = 60.0
+"""How long an app subprocess gets to stop. It writes its coverage data as it stops, which
+takes a while when every core of the CI runner is busy."""
 MAX_CONCURRENT_RUNS_PER_USER = 4
 """The app under test's MANTA_MAX_CONCURRENT_RUNS_PER_USER. Set here rather than left
 to backend/.env, whose value suits a deployment: a test may start as many runs as this
@@ -152,7 +155,7 @@ def run_app(env: dict[str, str], log: IO[str] | None = None) -> Iterator[str]:
         yield base_url
     finally:
         process.terminate()
-        process.wait(timeout=10)
+        process.wait(timeout=APP_STOP_TIMEOUT)
 
 
 def _print_logs(config: pytest.Config, label: str, stdout: str, stderr: str = "") -> None:

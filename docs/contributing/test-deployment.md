@@ -403,6 +403,7 @@ The table below lists the events.
 | `login_failed`    | each login that Keycloak refused for a wrong username or password    |                                       |
 | `run_created`     | each run that starts                                                 | `playbook`: the ID of the playbook    |
 | `chat_message`    | each message to the AI chat that the backend accepts                 |                                       |
+| `mcp_tool_call`   | each tool call of an outside AI assistant that runs                  | `tool`: the name of the tool          |
 | `feedback`        | each feedback message that is stored                                 | `category`: the category the user set |
 
 The login page asks for its configuration when it loads, and again when the browser comes back online while the page is open.
@@ -482,6 +483,24 @@ To turn the chat on for an instance:
    If that download fails, the deployment warns and the index keeps the PyPSA pages it had, as [Chat docs index](https://github.com/manta-plan/manta/blob/main/docker/README.md#chat-docs-index) in `docker/README.md` describes.
 
 The calls to Vertex AI also need the access scope `cloud-platform` on the VM, which every VM that the workflow creates has.
+
+## MCP server
+
+The MCP server lets users connect their own AI assistant to the instance.
+It is off unless the [instance setting](#instance-settings) `MCP_ENABLED` is `true`, and it does not depend on `CHAT_ENABLED`.
+Before you turn it on, check that the privacy policy covers it, because a user's assistant sends what it reads to a provider of the user's choice.
+
+`MCP_CALLS_PER_MINUTE` is the number of tool calls that one user may make per minute, 60 by default.
+`MCP_MAX_CONCURRENT` is the number of tool calls that the instance runs at once, 4 by default.
+A change to any of the three takes effect with the next deployment.
+Turning the server off keeps the tokens, so those that have not expired work again when it is back on.
+
+## Changes proposed by AI
+
+With the [instance setting](#instance-settings) `AI_CHANGES_ENABLED` set to `true`, Rai and the assistants that connect through MCP can propose a run or a dashboard.
+It is off by default.
+Nothing changes until the user accepts the proposal in the web app, and an outside assistant also needs a token that its user allowed to propose changes.
+A change to the setting takes effect with the next deployment.
 
 ## Summary
 

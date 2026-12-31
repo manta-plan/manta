@@ -120,8 +120,23 @@ describe("chatReducer", () => {
         { index: 1, markers: [1], title: "Run", heading_path: "Start", url: "run.md#start" },
         { index: 2, markers: [2], title: "Run", heading_path: "Logs", url: "run.md#logs" },
       ],
+      proposals: [],
       note: null,
     });
+  });
+
+  it("keeps the proposals of a reply by id, each once", () => {
+    const state = reduce(
+      asked,
+      ...events(
+        { type: "proposal", uuid: "proposal-a" },
+        { type: "proposal", uuid: "proposal-a" },
+        { type: "proposal", uuid: "proposal-b" },
+        { type: "done", finish_reason: "stop" },
+      ),
+    );
+
+    expect(state.messages.at(-1)?.proposals).toEqual(["proposal-a", "proposal-b"]);
   });
 
   it("closes the reply on done", () => {
@@ -248,6 +263,7 @@ describe("buildHistory", () => {
       status: "complete",
       tools: [],
       citations: [],
+      proposals: [],
       note: null,
       ...overrides,
     };

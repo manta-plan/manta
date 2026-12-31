@@ -15,7 +15,16 @@ function reply(
   citations: ChatCitation[],
   status: ChatMessage["status"] = "complete",
 ): ChatMessage {
-  return { id: "a-0", role: "assistant", text, status, tools: [], citations, note: null };
+  return {
+    id: "a-0",
+    role: "assistant",
+    text,
+    status,
+    tools: [],
+    citations,
+    proposals: [],
+    note: null,
+  };
 }
 
 describe("toMarkers", () => {

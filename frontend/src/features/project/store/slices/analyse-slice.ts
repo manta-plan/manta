@@ -19,8 +19,16 @@ import {
   type EditOptions,
 } from "../../../analyse/lib/dashboard-history";
 import { duplicateAsLive, freezeDashboard } from "../../../analyse/lib/freeze";
-import { listDashboards, listSavedElements } from "../../../analyse/lib/dashboards-api";
-import { adoptLoadedDashboards, flushPendingSaves } from "../../../analyse/lib/dashboard-sync";
+import {
+  listDashboards,
+  listSavedElements,
+  type LoadedDashboard,
+} from "../../../analyse/lib/dashboards-api";
+import {
+  adoptLoadedDashboard,
+  adoptLoadedDashboards,
+  flushPendingSaves,
+} from "../../../analyse/lib/dashboard-sync";
 import { elementSync } from "../../../analyse/lib/dashboard-sync";
 import { withRef, type RefField, type RefScope } from "../../../analyse/lib/run-refs";
 import type { Run } from "../../../analyse/lib/run-source";
@@ -172,6 +180,14 @@ export function createAnalyseSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
         dashboards: state.dashboards.map((item) => (item.id === dashboard.id ? dashboard : item)),
         dashboardHistory: forgetHistory(state.dashboardHistory, dashboard.id),
       })),
+    /** Adds a dashboard made on the backend; the others, and their unsaved edits, stay as they are. */
+    addLoadedDashboard: (projectId: string, loaded: LoadedDashboard) => {
+      const { dashboards, dashboardsProjectId, dashboardsStatus } = get();
+      if (dashboardsStatus !== "ready" || dashboardsProjectId !== projectId) return;
+      if (dashboards.some((item) => item.id === loaded.dashboard.id)) return;
+      adoptLoadedDashboard(loaded);
+      addCopy(loaded.dashboard);
+    },
     selectedDashboardId: null as string | null,
     selectDashboard: (id: string | null) =>
       set((state) =>

@@ -100,6 +100,15 @@ export function adoptLoadedDashboards(projectId: string, loaded: LoadedDashboard
   );
 }
 
+/**
+ * The backend's version of one more dashboard, made there while the project is open. The caller
+ * lists the dashboard in the same step: one that is known here but not listed counts as deleted.
+ */
+export function adoptLoadedDashboard({ dashboard, version }: LoadedDashboard) {
+  versions.set(dashboard.id, version);
+  dashboardSync.accept(dashboard);
+}
+
 /** Saves at once what is still waiting, for when the page is hidden or the project changes. */
 export async function flushPendingSaves() {
   await Promise.all([dashboardSync.flush(), elementSync.flush()]);

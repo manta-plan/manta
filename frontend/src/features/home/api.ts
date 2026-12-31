@@ -14,6 +14,40 @@ export type ListProjectsResponse = {
   offset: number;
 };
 
+export type PersonalToken = {
+  uuid: string;
+  name: string;
+  token_end: string;
+  created_at: string;
+  expires_at: string;
+  last_used_at: string | null;
+  /** Whether an assistant with the token may propose changes, which the user then accepts. */
+  can_propose: boolean;
+};
+
+/** A token as its creation returns it, the only time the backend sends `token` itself. */
+export type CreatedPersonalToken = PersonalToken & { token: string };
+
+export function getMcpStatus() {
+  return getJson<{ enabled: boolean; changes_enabled: boolean }>("/v1/mcp/status");
+}
+
+export function listPersonalTokens() {
+  return getJson<{ items: PersonalToken[] }>("/v1/personal-tokens");
+}
+
+/** `canPropose` is sent only when it is on, as the backend refuses it where changes are off. */
+export function createPersonalToken(name: string, canPropose: boolean) {
+  return postJson<CreatedPersonalToken>("/v1/personal-tokens", {
+    name,
+    ...(canPropose && { can_propose: true }),
+  });
+}
+
+export function revokePersonalToken(tokenUuid: string) {
+  return deleteRequest(`/v1/personal-tokens/${encodeURIComponent(tokenUuid)}`);
+}
+
 export function getProject(projectUuid: string) {
   return getJson<ProjectResponse>(`/v1/projects/${encodeURIComponent(projectUuid)}`);
 }

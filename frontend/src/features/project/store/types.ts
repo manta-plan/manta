@@ -4,6 +4,7 @@
 
 import type { Dashboard } from "../../analyse/data/dashboards";
 import type { RefField, RefScope } from "../../analyse/lib/run-refs";
+import type { LoadedDashboard } from "../../analyse/lib/dashboards-api";
 import type { DashboardHistories, EditOptions } from "../../analyse/lib/dashboard-history";
 import type { Run as ListedRun } from "../../analyse/lib/run-source";
 import type { SavedElement } from "../../analyse/lib/element-library";
@@ -249,6 +250,8 @@ export interface ProjectState {
   dashboardsError: string | null;
   loadProjectDashboards: (projectId: string) => Promise<void>;
   replaceDashboard: (dashboard: Dashboard) => void;
+  /** Lists a dashboard made on the backend, when `projectId` is open and does not list it yet. */
+  addLoadedDashboard: (projectId: string, loaded: LoadedDashboard) => void;
   /** The dashboard open on the Analyse tab: a built-in one or one of `dashboards`. (selectedInspectionId is only a type or entity page on Inspect.) */
   selectedDashboardId: string | null;
   selectDashboard: (id: string | null) => void;

@@ -50,6 +50,8 @@ export type ChatStreamEvent =
   | { type: "tool_call"; name: string; label: string }
   | { type: "tool_result_summary"; name: string; ok: boolean }
   | ({ type: "citation" } & ChatCitation)
+  /** A change the reply proposed; what it is and its state are read from the backend. */
+  | { type: "proposal"; uuid: string }
   | { type: "usage"; input_tokens: number; output_tokens: number }
   | { type: "error"; code: ChatErrorCode; message: string }
   | { type: "done"; finish_reason: ChatFinishReason }

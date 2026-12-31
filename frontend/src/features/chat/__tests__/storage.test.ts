@@ -62,7 +62,15 @@ afterEach(() => {
 const now = Date.parse("2026-11-25T10:00:00Z");
 
 function message(overrides: Partial<ChatMessage> & Pick<ChatMessage, "id" | "role">): ChatMessage {
-  return { text: "", status: "complete", tools: [], citations: [], note: null, ...overrides };
+  return {
+    text: "",
+    status: "complete",
+    tools: [],
+    citations: [],
+    proposals: [],
+    note: null,
+    ...overrides,
+  };
 }
 
 const chat: ChatSnapshot = {
@@ -86,6 +94,7 @@ const chat: ChatSnapshot = {
           url: "user-guide/run.md#logs",
         },
       ],
+      proposals: ["proposal-a"],
       note: "The answer reached the length limit and was cut short.",
     }),
     message({ id: "u-2", role: "user", text: "And then?" }),
@@ -198,6 +207,24 @@ describe("round trip", () => {
     expect(sessionStorage.length).toBe(1);
     expect(sessionStorage.key(0)).toBe("manta.chat.user-a");
     expect(localStorage.length).toBe(0);
+  });
+
+  it("reads a conversation stored before replies could propose changes", () => {
+    saveStoredChat("user-a", chat, now);
+    const entry = storedEntry()!;
+    for (const item of entry.messages as Record<string, unknown>[]) delete item.proposals;
+    sessionStorage.setItem(chatStorageKey("user-a"), JSON.stringify(entry));
+
+    const messages = loadStoredChat("user-a", now)?.messages;
+    expect(messages?.map((item) => item.text)).toEqual(chat.messages.map((item) => item.text));
+    expect(messages?.map((item) => item.proposals)).toEqual([[], [], [], []]);
+  });
+
+  it("stores a proposal as its id only, as its state can change", () => {
+    saveStoredChat("user-a", chat, now);
+
+    const stored = (storedEntry()!.messages as Record<string, unknown>[])[1];
+    expect(stored.proposals).toEqual(["proposal-a"]);
   });
 
   it("stores no tool names", () => {
@@ -398,6 +425,7 @@ describe("data that cannot be used", () => {
           { index: 1, markers: ["1"], title: "Run", heading_path: "", url: "run.md" },
         ]),
     ],
+    ["a proposal without an id", (entry) => (reply(entry).proposals = [{}])],
     ["no citations", (entry) => delete reply(entry).citations],
   ])("discards an entry with %s", (_case, change) => {
     storeChanged(change);

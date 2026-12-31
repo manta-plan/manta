@@ -16,8 +16,7 @@ An assistant then does work that would take an analyst hours.
 
 Manta is designed so that you can check everything the assistant does.
 It acts only through the actions that you can take yourself.
-Currently it only reads.
-We plan for each change that it proposes to wait for your approval.
+It never changes anything by itself: each change that it proposes waits for your approval.
 Every number comes from a run that you can reproduce and audit.
 So an organisation in a security-critical sector, such as a grid operator, a utility, or a ministry, can use AI in a study that has to pass a review.
 
@@ -34,8 +33,9 @@ You can ask Rai two kinds of question:
   Rai looks up your runs, the status, the steps, and the log of a run, or the settings of a playbook, and explains them in plain language.
 
 An answer that needed a lookup lists each lookup that Rai made.
-Currently Rai reads and explains, but you make every change yourself.
-[What we plan](#what-we-plan) describes the changes that we plan for Rai to propose.
+When an administrator has turned it on, Rai can also propose a run or a dashboard that you ask for.
+A card in the chat shows the proposal, and nothing changes until you review and accept it.
+[What we plan](#what-we-plan) describes the other changes that we plan for Rai to propose.
 
 Rai currently uses Gemini, a language model from Google.
 However, Rai is built with a flexible API that allows integrating Manta with other language models, including local ones.
@@ -45,7 +45,7 @@ The administrator can pick the model, as [Any model provider](#any-model-provide
 
 !!! warning "Planned"
 
-    This section describes how AI in Manta is meant to work, not how it works today.
+    This section describes how AI in Manta is meant to work, not how it works today, except for the MCP server under [With your own AI tools](#with-your-own-ai-tools).
     [Issue #102](https://github.com/manta-plan/manta/issues/102) tracks the work in the milestone [M4: Feature Parity](https://github.com/manta-plan/manta/milestone/2).
 
 Our goal is an assistant that can take any action in Manta that you can take.
@@ -76,8 +76,11 @@ Many organisations have already chosen an AI assistant.
 Many modellers already work with an AI coding tool.
 We plan for both to work with Manta directly.
 
-We plan to add a server for the Model Context Protocol (MCP), the open standard through which an AI assistant uses the tools of other software.
-You then connect your own assistant to Manta and sign in as yourself.
+Manta has a server for the Model Context Protocol (MCP), the open standard through which an AI assistant uses the tools of other software.
+An administrator can turn it on for an instance.
+You then [connect your own assistant](../howto/connect-your-ai-assistant.md) with an access token that you create.
+It reads what Rai reads, and can propose changes when you allow it for that token.
+We plan for you to sign in through Keycloak instead.
 Your assistant gets the same tools as Rai, under the same rules, and can combine Manta with your other sources, such as your organisation's own data and documents.
 
 Manta also keeps models, playbooks, and blocks in open formats, so an AI coding tool can read and write them.
@@ -118,7 +121,8 @@ A run that an assistant proposed passes the same checks as a run that you set up
 Every tool runs as the signed-in user.
 Today that means Rai reads only your own runs.
 Manta also filters storage addresses and text that looks like a password or a key out of the result of each lookup of a run or a playbook before the language model reads it.
-We plan for each tool that changes something to show you the change and wait for your approval.
+A tool that changes something only proposes the change, and Manta makes it once you accept it in the web app.
+Today these are the tools that start a run and build a dashboard, on an instance that has them turned on.
 The web app already shows each change of a scenario with its value before and after, so a change that an assistant proposes is reviewed in the same view as your own.
 
 ### One interface for each part

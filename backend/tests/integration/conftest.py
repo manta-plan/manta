@@ -419,8 +419,8 @@ def fake_chat_model() -> Iterator[FakeChatModel]:
 def chat_app_server(
     app_env: dict[str, str], app_server: str, fake_chat_model: FakeChatModel
 ) -> Iterator[str]:
-    """A second app subprocess with the chat enabled and pointed at the fake model.
-    `app_server` keeps the chat disabled, which is the default and has tests of its
+    """A second app subprocess with the chat and AI changes enabled and pointed at the fake
+    model. `app_server` keeps both disabled, which is the default and has tests of its
     own. Started after it, so migrations and example data are already in place. One
     per xdist worker, so only the tests of one worker share its slots and counts.
 
@@ -439,6 +439,23 @@ def chat_app_server(
         "CHAT_MODEL": "fake-model",
         "CHAT_MAX_CONCURRENT": "1",
         "CHAT_DAILY_MESSAGE_LIMIT": "12",
+        "AI_CHANGES_ENABLED": "true",
+    }
+    with run_app(env) as base_url:
+        yield base_url
+
+
+@pytest.fixture(scope="session")
+def mcp_app_server(app_env: dict[str, str], app_server: str) -> Iterator[str]:
+    """An app subprocess with the MCP server and AI changes on, two workers and the chat off.
+    `app_server` keeps MCP off, which is the default. Started after it, so migrations and
+    example data are already in place."""
+    env = {
+        **app_env,
+        "EXAMPLE_DATA_SEED": "false",
+        "MCP_ENABLED": "true",
+        "AI_CHANGES_ENABLED": "true",
+        "APP_WORKERS": "2",
     }
     with run_app(env) as base_url:
         yield base_url

@@ -18,12 +18,13 @@ import {
 import { citedSources, numberMarkers } from "../../chat/citations";
 import { chatRetentionMs } from "../../chat/storage";
 import type { ChatRun, ChatStatus } from "../../chat/types";
+import { ProposalCard } from "../../proposals/components/proposal-card";
 import { RaiAnimated, RaiMascot } from "./rai-mascot";
 import { COMMUNITY_URL, DOCUMENTATION_URL } from "../../../components/documentation-link";
 
 const GREETING = `Hi, I'm Rai, Manta's AI assistant. Ask me about Manta, such as "What is a playbook?", and I'll answer from the documentation and list the pages I used. Or ask about your runs, such as "Why did my last run fail?", and I'll read the run's blocks and log and explain them.
 
-In this beta I can only read and explain. We plan to expand my capabilities so that I can draft scenarios, fill in run settings, explain and debug results, and build custom charts for you. I can also integrate with your favorite AI provider, or run on a local model!`;
+In this beta I read and explain, and I never change anything myself. We plan to expand my capabilities so that I can draft scenarios, fill in run settings, explain and debug results, and build custom charts for you. I can also integrate with your favorite AI provider, or run on a local model!`;
 
 // Shown when the deployment has chat turned off, and when its status cannot be read.
 const DISABLED_GREETING =
@@ -223,6 +224,13 @@ function AssistantMessage({ message, onRetry }: { message: ChatMessage; onRetry?
                 </li>
               ))}
             </ol>
+          </div>
+        )}
+        {!isStreaming && message.proposals.length > 0 && (
+          <div className="mt-1.5 space-y-1.5">
+            {message.proposals.map((uuid) => (
+              <ProposalCard key={uuid} uuid={uuid} />
+            ))}
           </div>
         )}
         {message.note !== null &&

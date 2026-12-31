@@ -35,6 +35,7 @@ vi.mock("../../../home/components/feedback-dialog", () => ({ FeedbackDialog: () 
 vi.mock("../../../analyse/components/inspect-result-toolbar", () => ({
   InspectResultToolbar: () => null,
 }));
+vi.mock("../../../proposals/components/proposals-button", () => ({ ProposalsButton: () => null }));
 vi.mock("../rai-mascot", () => ({ RaiIcon: () => null }));
 vi.mock("../about-dialog", () => ({ AboutDialog: () => null }));
 vi.mock("../keyboard-shortcuts-dialog", () => ({ KeyboardShortcutsDialog: () => null }));

@@ -17,10 +17,15 @@ import { runsOf, type Run } from "./run-source";
 // How often the page asks the backend for runs that started or finished since it loaded.
 const RUNS_REFRESH_MS = 15_000;
 
+/** The cache key of all runs of a project. */
+export function projectRunsKey(projectId: string) {
+  return ["analyse-runs", projectId] as const;
+}
+
 /** The project's runs from the backend; none while they load, or when they cannot be read. */
 export function useBackendRuns() {
   const { projectId } = useParams<{ projectId: string }>();
-  const { data } = useSWR(["analyse-runs", projectId], () => listAllRuns(projectId), {
+  const { data } = useSWR(projectRunsKey(projectId), () => listAllRuns(projectId), {
     refreshInterval: RUNS_REFRESH_MS,
     onError: (error: unknown) => console.error("Failed to read the project's runs", error),
   });

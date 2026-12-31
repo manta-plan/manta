@@ -40,6 +40,8 @@ type StoredMessage = {
   status: ChatMessageStatus;
   tools: { label: string; state: ChatToolStep["state"] }[];
   citations: ChatCitation[];
+  /** Absent on a conversation stored before replies could propose changes. */
+  proposals?: string[];
   note: string | null;
 };
 
@@ -98,6 +100,7 @@ export function saveStoredChat(
       status: message.status,
       tools: message.tools.map((tool) => ({ label: tool.label, state: tool.state })),
       citations: message.citations,
+      proposals: message.proposals,
       note: message.note,
     })),
   };
@@ -227,8 +230,9 @@ function parseMessage(value: unknown): ChatMessage | null {
 
   const tools = value.tools.map(parseTool);
   const citations = value.citations.map(parseCitation);
+  const proposals = value.proposals ?? [];
 
-  if (tools.includes(null) || citations.includes(null)) {
+  if (tools.includes(null) || citations.includes(null) || !isTextList(proposals)) {
     return null;
   }
 
@@ -239,6 +243,7 @@ function parseMessage(value: unknown): ChatMessage | null {
     status: value.status as ChatMessageStatus,
     tools: tools as ChatToolStep[],
     citations: citations as ChatCitation[],
+    proposals,
     note: value.note,
   };
 
@@ -246,6 +251,10 @@ function parseMessage(value: unknown): ChatMessage | null {
   return message.status === "streaming"
     ? { ...message, status: "interrupted", note: interruptedNote }
     : message;
+}
+
+function isTextList(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === "string");
 }
 
 function parseTool(value: unknown): ChatToolStep | null {

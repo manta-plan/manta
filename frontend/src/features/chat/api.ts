@@ -152,6 +152,8 @@ export function toChatStreamEvent({ event, data }: SseEvent): ChatStreamEvent | 
           }
         : null;
     }
+    case "proposal":
+      return typeof body.uuid === "string" ? { type: "proposal", uuid: body.uuid } : null;
     case "usage":
       return typeof body.input_tokens === "number" && typeof body.output_tokens === "number"
         ? { type: "usage", input_tokens: body.input_tokens, output_tokens: body.output_tokens }

@@ -73,6 +73,20 @@ describe("requests", () => {
   });
 });
 
+describe("a proposal in the stream", () => {
+  it("is read by its id, whatever its state was when it was sent", () => {
+    const data = JSON.stringify({ uuid: "proposal-a", kind: "start_run", status: "pending" });
+    expect(toChatStreamEvent({ event: "proposal", data })).toEqual({
+      type: "proposal",
+      uuid: "proposal-a",
+    });
+  });
+
+  it("is skipped without an id", () => {
+    expect(toChatStreamEvent({ event: "proposal", data: '{"kind":"start_run"}' })).toBeNull();
+  });
+});
+
 describe("streamChatReply", () => {
   it("posts the conversation and the run, and nothing else", async () => {
     mockedPostStream.mockResolvedValue(streamResponse(sse("done", { finish_reason: "stop" })));
