@@ -4,24 +4,34 @@
 
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 import httpx2
 import psycopg
 import pytest
 from prefect.client.orchestration import SyncPrefectClient
-from prefect.client.schemas.filters import DeploymentFilter, DeploymentFilterId
+from prefect.client.schemas.filters import (
+    DeploymentFilter,
+    DeploymentFilterId,
+    FlowRunFilter,
+    FlowRunFilterState,
+    FlowRunFilterStateType,
+)
+from prefect.client.schemas.objects import FlowRun, StateType
 from prefect.client.schemas.sorting import FlowRunSort
 from prefect.exceptions import ObjectNotFound
+from prefect.states import Cancelling
 from runner.flows import PLAYBOOK_DEPLOYMENT
 
 pytestmark = pytest.mark.xdist_group("playbook-runs")
 """Every run starts a block container per step on the shared stack, and several tests hold
 runs active until they cancel them. Spread over several xdist workers, those runs and
 their cancellations compete for the CI runner's few cores and outlast
-_RUN_COMPLETION_TIMEOUT. So they run on one xdist worker, one after another."""
+_RUN_COMPLETION_TIMEOUT. So they run on one xdist worker, one after another, and
+_no_run_outlives_its_test stops the runs a test leaves behind."""
 
 _PLAYBOOK = "branching"
 """The test block library's playbook (see stack.TEST_BLOCK_LIBRARY). With its default
@@ -45,6 +55,16 @@ _RUN_COMPLETION_TIMEOUT = 60.0
 # the flow's state already reports COMPLETED. Poll for logs to actually show
 # up rather than assuming they're there the instant the run finishes.
 _LOGS_AVAILABLE_TIMEOUT = 15.0
+_CANCELLATION_TIMEOUT = 120.0
+"""How long a cancelled run gets to end. The playbook worker misses a cancellation that
+arrives while it starts the run's process, and an automation then ends the run after
+runner.deploy.CANCELLATION_TIMEOUT_SECONDS, which is all of _RUN_COMPLETION_TIMEOUT."""
+_LEFTOVER_RUNS_TIMEOUT = 120.0
+"""How long the runs a test leaves behind get to end: the test stack's block timeout
+(MANTA_BLOCK_TIMEOUT_SECONDS in docker/.env.test), after which a block is stopped anyway."""
+_STEP_CANCELLATION_TIME = timedelta(seconds=40)
+"""How long a step may be `CANCELLING` before it counts as ended: the 30 seconds Prefect
+gives its process to exit before it kills it, and some room."""
 _UNTIL_CANCELLED = {"prepare": {"wait_seconds": 100}}
 """Settings that keep a run active until a test cancels it, and below the test stack's
 block timeout (MANTA_BLOCK_TIMEOUT_SECONDS in docker/.env.test), so that a run a failed
@@ -75,6 +95,64 @@ def _wait_for_deployment_registered(
             except ObjectNotFound:
                 time.sleep(0.25)
     raise TimeoutError(f"Deployment {PLAYBOOK_DEPLOYMENT} was not registered within {timeout}s")
+
+
+def _has_ended_without_saying_so(flow_run: FlowRun, playbook_deployment_id: UUID) -> bool:
+    """Whether a step has been `CANCELLING` for so long that its process is gone. A step
+    cancelled while its process starts can stay `CANCELLING` for good, as that process
+    exits without reporting it. A playbook run cannot: an automation ends it."""
+    state = flow_run.state
+    return (
+        flow_run.deployment_id != playbook_deployment_id
+        and state is not None
+        and state.type == StateType.CANCELLING
+        and datetime.now(UTC) - state.timestamp > _STEP_CANCELLATION_TIME
+    )
+
+
+def _stop_leftover_runs(
+    prefect_service: dict[str, str], timeout: float = _LEFTOVER_RUNS_TIMEOUT
+) -> None:
+    """Cancels every playbook run that has not ended, and waits until no playbook or block
+    run is active. Asks Prefect and not the app, as a test may have deleted the run's row."""
+    api_url = f"http://{prefect_service['host']}:{prefect_service['port']}/api"
+    active = FlowRunFilter(
+        state=FlowRunFilterState(
+            type=FlowRunFilterStateType(
+                any_=[
+                    StateType.SCHEDULED,
+                    StateType.PENDING,
+                    StateType.RUNNING,
+                    StateType.CANCELLING,
+                ]
+            )
+        )
+    )
+    deadline = time.monotonic() + timeout
+    with SyncPrefectClient(api=api_url, auth_string=prefect_service["auth_string"]) as client:
+        playbook = client.read_deployment_by_name(PLAYBOOK_DEPLOYMENT)
+        while flow_runs := [
+            flow_run
+            for flow_run in client.read_flow_runs(flow_run_filter=active)
+            if not _has_ended_without_saying_so(flow_run, playbook.id)
+        ]:
+            if time.monotonic() > deadline:
+                left = [(flow_run.name, flow_run.state_name) for flow_run in flow_runs]
+                raise TimeoutError(f"Runs left by the test did not end within {timeout}s: {left}")
+            for flow_run in flow_runs:
+                if (
+                    flow_run.deployment_id == playbook.id
+                    and flow_run.state_type != StateType.CANCELLING
+                ):
+                    client.set_flow_run_state(flow_run.id, Cancelling())
+            time.sleep(0.5)
+
+
+@pytest.fixture(autouse=True)
+def _no_run_outlives_its_test(prefect_service: dict[str, str]) -> Iterator[None]:
+    """Stops the runs a test did not wait for, so they take no cores from the next test."""
+    yield
+    _stop_leftover_runs(prefect_service)
 
 
 def _count_playbook_flow_runs(prefect_service: dict[str, str], store_url: str) -> int:
@@ -160,6 +238,11 @@ def _wait_for_terminal_status(
         f"Run {run_uuid} did not reach a terminal status within {timeout}s "
         f"(last status: {last_status})"
     )
+
+
+def _wait_until_cancelled(app_server: str, run_uuid: str, headers: dict[str, str]) -> None:
+    status = _wait_for_terminal_status(app_server, run_uuid, headers, _CANCELLATION_TIMEOUT)
+    assert status == "CANCELLED", f"run {run_uuid} was cancelled, but ended {status}"
 
 
 def _wait_for_completion(app_server: str, run_uuid: str, headers: dict[str, str]) -> None:
@@ -542,7 +625,7 @@ def test_create_run_beyond_the_users_active_run_limit_returns_429(
     run_uuid = accepted[0].json()["uuid"]
     cancel = httpx2.post(f"{app_server}/v1/runs/{run_uuid}/cancel", headers=new_user_headers)
     assert cancel.status_code == 200, cancel.text
-    assert _wait_for_terminal_status(app_server, run_uuid, new_user_headers) == "CANCELLED"
+    _wait_until_cancelled(app_server, run_uuid, new_user_headers)
     _create_run(app_server, projects[0], example_store, new_user_headers)
 
 
@@ -600,7 +683,7 @@ def test_cancel_run_stops_the_users_active_runs_and_frees_their_slots(
 
     # And every run ends as cancelled, with no step left running
     for run_uuid in run_uuids:
-        assert _wait_for_terminal_status(app_server, run_uuid, headers) == "CANCELLED"
+        _wait_until_cancelled(app_server, run_uuid, headers)
         statuses = _wait_for_no_active_step(app_server, run_uuid, headers)
         assert "COMPLETED" not in statuses[-1:], "a stopped run does not finish its last step"
 
@@ -886,7 +969,7 @@ def test_delete_project_with_an_active_run_is_a_409_until_the_run_finishes(
     # And once the run has been cancelled, the delete goes through
     cancel = httpx2.post(f"{app_server}/v1/runs/{run_uuid}/cancel", headers=headers)
     assert cancel.status_code == 200, cancel.text
-    assert _wait_for_terminal_status(app_server, run_uuid, headers) == "CANCELLED"
+    _wait_until_cancelled(app_server, run_uuid, headers)
     response = httpx2.delete(f"{app_server}/v1/projects/{project_uuid}", headers=headers)
     assert response.status_code == 204
 
